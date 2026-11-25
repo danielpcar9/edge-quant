@@ -1,0 +1,353 @@
+"""Real-time NFL & NBA injury report ingestor (ESPN live feeds + NBA player usage weighting)."""
+
+from __future__ import annotations
+
+import logging
+from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
+from typing import Any
+from zoneinfo import ZoneInfo
+
+from curl_cffi import requests as cffi_requests
+
+from db.database import db_session
+from ingestors.odds_api import parse_utc
+from ingestors.stats_nba import current_nba_season_str
+from ingestors.team_names import normalize_team_name
+
+logger = logging.getLogger(__name__)
+
+ESPN_INJURY_URLS: dict[str, str] = {
+    "NFL": "https://site.api.espn.com/apis/site/v2/sports/football/nfl/injuries",
+    "NBA": "https://site.api.espn.com/apis/site/v2/sports/basketball/nba/injuries",
+}
+
+NFL_HIGH_IMPACT_POS = {"WR", "OT", "LT", "RT", "DE", "EDGE", "CB", "TE", "RB", "LB", "DT", "S", "C", "G", "OLB"}
+NFL_OUT_STATUSES = {"Out", "Doubtful", "Injured Reserve"}
+NFL_ACTIVE_STATUSES = {"Out", "Doubtful", "Questionable", "Injured Reserve"}
+NBA_ACTIVE_STATUSES = {"Out", "Doubtful", "Day-To-Day", "Questionable"}
+
+MAX_NFL_TEAM_INJURY_IMPACT = 4.5
+MAX_NBA_TEAM_INJURY_IMPACT = 5.0
+
+
+def _normalize_player_key(name: str) -> str:
+    return "".join(ch for ch in name.lower() if ch.isalnum())
+
+
+def _fetch_nba_player_usage(season: str | None = None) -> dict[str, dict[str, float]]:
+    """Fetch current NBA season per-game MIN and PTS via nba_api to weight star vs bench injuries."""
+    try:
+        from nba_api.stats.endpoints import LeagueDashPlayerStats
+
+        target_season = season or current_nba_season_str()
+        ep = LeagueDashPlayerStats(
+            season=target_season,
+            per_mode_detailed="PerGame",
+            timeout=20,
+        )
+        df = ep.get_data_frames()[0]
+        lookup: dict[str, dict[str, float]] = {}
+        for _, row in df.iterrows():
+            key = _normalize_player_key(str(row.get("PLAYER_NAME", "")))
+            if key:
+                lookup[key] = {
+                    "min": float(row.get("MIN") or 0.0),
+                    "pts": float(row.get("PTS") or 0.0),
+                    "plus_minus": float(row.get("PLUS_MINUS") or 0.0),
+                    "gp": float(row.get("GP") or 0.0),
+                }
+        logger.info("Loaded NBA player usage metrics for %d players (%s).", len(lookup), target_season)
+        return lookup
+    except Exception as exc:
+        logger.warning("Could not load NBA player usage stats (falling back to flat weights): %s", exc)
+        return {}
+
+
+def estimate_nfl_injury_impact(
+    position: str,
+    status: str,
+    short_comment: str,
+    is_recent: bool,
+) -> float:
+    """Estimate point-spread impact of an NFL player injury (0.0 to 3.0 pts)."""
+    pos = (position or "").upper()
+    st = (status or "").strip()
+    comment_lower = (short_comment or "").lower()
+
+    if st not in NFL_ACTIVE_STATUSES:
+        return 0.0
+
+    # Long-term IR (>14 days old) is already baked into recent 4-game EPA
+    if st == "Injured Reserve" and not is_recent:
+        return 0.0
+
+    is_backup_note = any(tok in comment_lower for tok in ("backup", "no. 2", "third-string", "practice squad"))
+
+    if pos == "QB":
+        if is_backup_note:
+            return 0.25 if st in NFL_OUT_STATUSES else 0.1
+        if st in ("Out", "Doubtful", "Injured Reserve"):
+            return 3.0
+        if st == "Questionable":
+            return 1.0
+
+    if pos in NFL_HIGH_IMPACT_POS:
+        if st in ("Out", "Doubtful"):
+            return 0.55 if is_recent else 0.25
+        if st == "Injured Reserve":
+            return 0.35 if is_recent else 0.0
+        if st == "Questionable":
+            return 0.2
+
+    return 0.15 if (st in ("Out", "Doubtful") and is_recent) else 0.0
+
+
+def estimate_nba_injury_impact(
+    player_name: str,
+    status: str,
+    usage_lookup: dict[str, dict[str, float]],
+    is_recent: bool,
+    short_comment: str = "",
+    today_et: date | None = None,
+) -> float:
+    """Estimate point-spread impact of an NBA player injury weighted by current-season MIN/PTS."""
+    st = (status or "").strip()
+    if st not in NBA_ACTIVE_STATUSES:
+        return 0.0
+
+    comment_lower = (short_comment or "").lower()
+    # Probable players (~85-90% play rate) should carry minimal penalty
+    if "probable" in comment_lower:
+        return 0.1
+
+    stats = usage_lookup.get(_normalize_player_key(player_name))
+
+    # Detect stale single-game notes from yesterday/2 days ago (e.g. "Saturday's game" when today is Sunday)
+    ref_day = today_et or datetime.now(ZoneInfo("America/New_York")).date()
+    weekdays = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
+    today_name = weekdays[ref_day.weekday()]
+    yday_name = weekdays[(ref_day.weekday() - 1) % 7]
+    two_days_ago_name = weekdays[(ref_day.weekday() - 2) % 7]
+    refers_to_past_game = (
+        (f"{yday_name}'s game" in comment_lower or f"on {yday_name}" in comment_lower or f"for {yday_name}" in comment_lower)
+        or (f"{two_days_ago_name}'s game" in comment_lower or f"for {two_days_ago_name}" in comment_lower)
+    ) and (today_name not in comment_lower)
+
+    # ESPN often tags NBA Out/Doubtful players as "Day-To-Day" with explicit wording in shortComment
+    explicit_out = (
+        st in ("Out", "Doubtful")
+        or any(tok in comment_lower for tok in ("doubtful", "ruled out", "won't play", "will not play", "will sit", "out for"))
+    )
+    # If the note explicitly refers to a PAST game (e.g. rested Saturday on a B2B), don't assume confirmed OUT today
+    is_out = explicit_out and not refers_to_past_game
+
+    if stats:
+        mins = stats["min"]
+        pts = stats["pts"]
+        pm = float(stats.get("plus_minus", 0.0))
+        if mins < 14.0:
+            # Deep bench outside top 6-8 rotation -> minimal spread impact
+            base = 0.12 if is_out else 0.05
+        else:
+            # Smooth continuous player impact with strong 0.65 shrinkage on PLUS_MINUS and hard 4.0 pt cap
+            pm_shrunk = 0.65 * max(-6.0, min(10.0, pm))
+            out_value = (mins / 36.0) * (0.11 * pts + 0.10 * max(0.0, pm_shrunk))
+            out_value = min(4.0, max(0.20, out_value))
+            base = out_value if is_out else (out_value * 0.42)
+    else:
+        # Player hasn't played yet this season (e.g. preseason/long-term injury) -> already priced in stats
+        base = 0.25 if (is_out and is_recent) else 0.1
+
+    # Rested yesterday on a B2B usually means the player IS playing today -> small residual risk only
+    if refers_to_past_game:
+        base *= 0.25 if "(rest)" in comment_lower or "rest" in comment_lower else 0.55
+
+    # Discount ongoing multi-week absences or older reports since recent 10-game NetRtg already prices much of it
+    is_ongoing_absence = any(
+        tok in comment_lower
+        for tok in ("more weeks", "at least", "weeks", "re-evaluated", "surgery", "months", "indefinitely", "remain out", "six-to-eight", "four-to-six")
+    )
+    if not is_recent or is_ongoing_absence:
+        base *= 0.45
+
+    return round(base, 2)
+
+
+def parse_espn_injuries(
+    sport: str,
+    payload: dict[str, Any],
+    usage_lookup: dict[str, dict[str, float]] | None = None,
+    now: datetime | None = None,
+) -> tuple[list[dict[str, Any]], dict[str, dict[str, Any]]]:
+    """
+    Parse ESPN injuries payload into normalized player injury records and per-team summary:
+      team_summary[team] = {"injury_flag": 0|1, "impact_points": float, "key_count": int}
+    """
+    sport_upper = sport.upper()
+    ref_now = now or datetime.now(timezone.utc)
+    now_iso = ref_now.isoformat()
+    recent_cutoff = ref_now - timedelta(days=14 if sport_upper == "NFL" else 7)
+    usage = usage_lookup or {}
+
+    records: list[dict[str, Any]] = []
+    team_totals: dict[str, dict[str, Any]] = {}
+
+    for team_entry in payload.get("injuries", []):
+        raw_team = str(team_entry.get("displayName", ""))
+        team = normalize_team_name(sport_upper, raw_team)
+        if not team:
+            continue
+
+        team_impact = 0.0
+        key_count = 0
+        qb_flagged = False
+        best_qb_impact = 0.0
+        today_et = ref_now.astimezone(ZoneInfo("America/New_York")).date()
+
+        for inj in team_entry.get("injuries", []):
+            status = str(inj.get("status", "")).strip()
+            valid_statuses = NFL_ACTIVE_STATUSES if sport_upper == "NFL" else NBA_ACTIVE_STATUSES
+            if status not in valid_statuses:
+                continue
+
+            athlete = inj.get("athlete") or {}
+            player_name = str(athlete.get("displayName") or "").strip()
+            if not player_name:
+                continue
+            position = str((athlete.get("position") or {}).get("abbreviation") or "")
+            details = inj.get("details") or {}
+            injury_type = str(details.get("type") or details.get("detail") or "")
+            short_comment = str(inj.get("shortComment") or "").strip()
+            reported_raw = str(inj.get("date") or "")
+
+            is_recent = True
+            if reported_raw:
+                try:
+                    is_recent = parse_utc(reported_raw) >= recent_cutoff
+                except Exception:
+                    is_recent = True
+
+            if sport_upper == "NFL":
+                impact = estimate_nfl_injury_impact(position, status, short_comment, is_recent)
+                if position.upper() == "QB" and impact >= 1.0:
+                    qb_flagged = True
+                    # Never double-count 2 injured QBs on the same team; only count incremental QB impact
+                    if impact <= best_qb_impact:
+                        impact = 0.25
+                    else:
+                        best_qb_impact = impact
+            else:
+                impact = estimate_nba_injury_impact(
+                    player_name, status, usage, is_recent, short_comment=short_comment, today_et=today_et
+                )
+
+            if impact <= 0.0:
+                continue
+
+            team_impact += impact
+            if impact >= 0.55:
+                key_count += 1
+
+            records.append(
+                {
+                    "sport": sport_upper,
+                    "team": team,
+                    "player_name": player_name,
+                    "position": position,
+                    "status": status,
+                    "injury_type": injury_type,
+                    "short_comment": short_comment[:240],
+                    "reported_at": reported_raw or now_iso,
+                    "impact_points": round(impact, 2),
+                    "is_recent": 1 if is_recent else 0,
+                    "updated_at": now_iso,
+                }
+            )
+
+        cap = MAX_NFL_TEAM_INJURY_IMPACT if sport_upper == "NFL" else MAX_NBA_TEAM_INJURY_IMPACT
+        capped_impact = round(min(team_impact, cap), 2)
+        flag = 1 if (capped_impact >= 1.5 or qb_flagged or key_count >= 2) else 0
+        team_totals[team] = {
+            "injury_flag": flag,
+            "impact_points": capped_impact,
+            "key_count": key_count,
+        }
+
+    return records, team_totals
+
+
+def ingest_injuries(sport: str | None = None, db_path: Path | None = None) -> dict[str, int]:
+    """Fetch live NFL and/or NBA injury reports, store in team_injuries, and update team_stats.injury_flag."""
+    sports = [sport.upper()] if sport else ["NFL", "NBA"]
+    results: dict[str, int] = {}
+
+    for sp in sports:
+        url = ESPN_INJURY_URLS.get(sp)
+        if not url:
+            continue
+
+        try:
+            resp = cffi_requests.get(url, impersonate="chrome", timeout=20)
+            resp.raise_for_status()
+            payload = resp.json()
+        except Exception as exc:
+            logger.error("Failed to fetch %s injury feed (%s): %s", sp, url, exc)
+            results[sp] = 0
+            continue
+
+        usage_lookup = _fetch_nba_player_usage() if sp == "NBA" else {}
+        records, team_summary = parse_espn_injuries(sp, payload, usage_lookup=usage_lookup)
+
+        with db_session(db_path=db_path) as conn:
+            conn.execute("DELETE FROM team_injuries WHERE sport = ?", (sp,))
+            if records:
+                conn.executemany(
+                    """
+                    INSERT INTO team_injuries (
+                        sport, team, player_name, position, status,
+                        injury_type, short_comment, reported_at,
+                        impact_points, is_recent, updated_at
+                    ) VALUES (
+                        :sport, :team, :player_name, :position, :status,
+                        :injury_type, :short_comment, :reported_at,
+                        :impact_points, :is_recent, :updated_at
+                    )
+                    """,
+                    records,
+                )
+
+            # Reset injury_flag on latest team_stats rows for this sport, then apply fresh flags
+            for team_name, info in team_summary.items():
+                latest = conn.execute(
+                    """
+                    SELECT id FROM team_stats
+                    WHERE sport = ? AND team = ?
+                    ORDER BY updated_at DESC, id DESC
+                    LIMIT 1
+                    """,
+                    (sp, team_name),
+                ).fetchone()
+                if latest:
+                    conn.execute(
+                        "UPDATE team_stats SET injury_flag = ? WHERE id = ?",
+                        (info["injury_flag"], latest["id"]),
+                    )
+
+        flagged_teams = sum(1 for v in team_summary.values() if v["injury_flag"] == 1)
+        logger.info(
+            "Ingested %d %s active injury entries across %d teams (%d teams flagged with injury_flag=1).",
+            len(records),
+            sp,
+            len(team_summary),
+            flagged_teams,
+        )
+        results[sp] = len(records)
+
+    return results
+
+
+if __name__ == "__main__":
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(name)s: %(message)s")
+    out = ingest_injuries()
+    print(f"Injuries ingested: {out}")

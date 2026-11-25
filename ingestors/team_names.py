@@ -1,0 +1,127 @@
+"""Canonical team name normalization for NFL and NBA across APIs and scrapers."""
+
+from __future__ import annotations
+
+import re
+
+NFL_ABBR_TO_FULL: dict[str, str] = {
+    "ARI": "Arizona Cardinals",
+    "ATL": "Atlanta Falcons",
+    "BAL": "Baltimore Ravens",
+    "BUF": "Buffalo Bills",
+    "CAR": "Carolina Panthers",
+    "CHI": "Chicago Bears",
+    "CIN": "Cincinnati Bengals",
+    "CLE": "Cleveland Browns",
+    "DAL": "Dallas Cowboys",
+    "DEN": "Denver Broncos",
+    "DET": "Detroit Lions",
+    "GB": "Green Bay Packers",
+    "HOU": "Houston Texans",
+    "IND": "Indianapolis Colts",
+    "JAX": "Jacksonville Jaguars",
+    "JAC": "Jacksonville Jaguars",
+    "KC": "Kansas City Chiefs",
+    "LA": "Los Angeles Rams",
+    "LAR": "Los Angeles Rams",
+    "LAC": "Los Angeles Chargers",
+    "LV": "Las Vegas Raiders",
+    "OAK": "Las Vegas Raiders",
+    "MIA": "Miami Dolphins",
+    "MIN": "Minnesota Vikings",
+    "NE": "New England Patriots",
+    "NO": "New Orleans Saints",
+    "NYG": "New York Giants",
+    "NYJ": "New York Jets",
+    "PHI": "Philadelphia Eagles",
+    "PIT": "Pittsburgh Steelers",
+    "SEA": "Seattle Seahawks",
+    "SF": "San Francisco 49ers",
+    "TB": "Tampa Bay Buccaneers",
+    "TEN": "Tennessee Titans",
+    "WAS": "Washington Commanders",
+    "WSH": "Washington Commanders",
+}
+
+NBA_ABBR_TO_FULL: dict[str, str] = {
+    "ATL": "Atlanta Hawks",
+    "BOS": "Boston Celtics",
+    "BKN": "Brooklyn Nets",
+    "BRK": "Brooklyn Nets",
+    "CHA": "Charlotte Hornets",
+    "CHO": "Charlotte Hornets",
+    "CHI": "Chicago Bulls",
+    "CLE": "Cleveland Cavaliers",
+    "DAL": "Dallas Mavericks",
+    "DEN": "Denver Nuggets",
+    "DET": "Detroit Pistons",
+    "GSW": "Golden State Warriors",
+    "GS": "Golden State Warriors",
+    "HOU": "Houston Rockets",
+    "IND": "Indiana Pacers",
+    "LAC": "Los Angeles Clippers",
+    "LAL": "Los Angeles Lakers",
+    "MEM": "Memphis Grizzlies",
+    "MIA": "Miami Heat",
+    "MIL": "Milwaukee Bucks",
+    "MIN": "Minnesota Timberwolves",
+    "NOP": "New Orleans Pelicans",
+    "NO": "New Orleans Pelicans",
+    "NYK": "New York Knicks",
+    "NY": "New York Knicks",
+    "OKC": "Oklahoma City Thunder",
+    "ORL": "Orlando Magic",
+    "PHI": "Philadelphia 76ers",
+    "PHX": "Phoenix Suns",
+    "PHO": "Phoenix Suns",
+    "POR": "Portland Trail Blazers",
+    "SAC": "Sacramento Kings",
+    "SAS": "San Antonio Spurs",
+    "SA": "San Antonio Spurs",
+    "TOR": "Toronto Raptors",
+    "UTA": "Utah Jazz",
+    "UTAH": "Utah Jazz",
+    "WAS": "Washington Wizards",
+    "WSH": "Washington Wizards",
+}
+
+_NBA_ALIASES: dict[str, str] = {
+    "LA Clippers": "Los Angeles Clippers",
+    "LA Lakers": "Los Angeles Lakers",
+    "NY Knicks": "New York Knicks",
+}
+
+
+def _clean_key(name: str) -> str:
+    return re.sub(r"[^a-z0-9]", "", name.lower())
+
+
+def _build_lookup(abbr_map: dict[str, str], extra_aliases: dict[str, str] | None = None) -> dict[str, str]:
+    lookup: dict[str, str] = {}
+    for abbr, full in abbr_map.items():
+        lookup[_clean_key(abbr)] = full
+        lookup[_clean_key(full)] = full
+        # Mascot / last token (e.g., "Chiefs", "Celtics")
+        mascot = full.split()[-1]
+        lookup[_clean_key(mascot)] = full
+    if extra_aliases:
+        for alias, full in extra_aliases.items():
+            lookup[_clean_key(alias)] = full
+    return lookup
+
+
+_NFL_LOOKUP = _build_lookup(NFL_ABBR_TO_FULL)
+_NBA_LOOKUP = _build_lookup(NBA_ABBR_TO_FULL, _NBA_ALIASES)
+
+
+def normalize_team_name(sport: str, raw_name: str) -> str:
+    """Normalize any abbreviation, nickname, or full team name to canonical full name."""
+    if not raw_name:
+        return ""
+    cleaned = _clean_key(raw_name.strip())
+    sport_upper = sport.upper()
+    if sport_upper == "NFL":
+        return _NFL_LOOKUP.get(cleaned, raw_name.strip())
+    if sport_upper == "NBA":
+        return _NBA_LOOKUP.get(cleaned, raw_name.strip())
+    return raw_name.strip()

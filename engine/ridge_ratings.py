@@ -1,0 +1,155 @@
+"""Opponent-Adjusted Bayesian Ridge Ratings (pure NumPy) for NFL EPA/play and NBA Net Rating."""
+
+from __future__ import annotations
+
+import numpy as np
+import pandas as pd
+
+
+def solve_nfl_bayesian_epa(
+    matchup_rows: list[dict[str, object]],
+    alpha: float = 1.0,
+) -> dict[str, tuple[float, float]]:
+    """
+    Estimate opponent-adjusted (off_epa, def_epa) per NFL team via weighted Bayesian Ridge:
+        y_k (offense i vs defense j) = mu + off_i + def_j + eps
+    where alpha is the Gaussian Bayesian prior precision pulling low-sample teams toward 0.
+
+    Returns dict[team_abbr] -> (adj_off_epa, adj_def_epa) where higher off_epa is better
+    and lower (more negative) def_epa allowed is better.
+    """
+    if not matchup_rows:
+        return {}
+
+    teams = sorted(
+        {str(r["off_team"]) for r in matchup_rows} | {str(r["def_team"]) for r in matchup_rows}
+    )
+    n_teams = len(teams)
+    if n_teams < 2:
+        return {}
+
+    idx_map = {t: i for i, t in enumerate(teams)}
+    n_obs = len(matchup_rows)
+    # Parameters: [off_0..off_{T-1}, def_0..def_{T-1}, intercept]
+    p = 2 * n_teams + 1
+    X = np.zeros((n_obs, p), dtype=np.float64)
+    y = np.zeros(n_obs, dtype=np.float64)
+    w = np.ones(n_obs, dtype=np.float64)
+
+    for k, row in enumerate(matchup_rows):
+        oi = idx_map[str(row["off_team"])]
+        di = idx_map[str(row["def_team"])]
+        X[k, oi] = 1.0
+        X[k, n_teams + di] = 1.0
+        X[k, -1] = 1.0
+        y[k] = float(row["epa"])
+        w[k] = float(row.get("weight", 1.0))
+
+    # Weighted Ridge: (X^T W X + R) beta = X^T W y (do not penalize global intercept)
+    Xw = X * w[:, None]
+    A = Xw.T @ X
+    reg = np.full(p, alpha, dtype=np.float64)
+    reg[-1] = 1e-6
+    A += np.diag(reg)
+    b = Xw.T @ y
+
+    beta = np.linalg.solve(A, b)
+    mu = float(beta[-1])
+    off_vals = beta[:n_teams]
+    def_vals = beta[n_teams : 2 * n_teams]
+
+    # Center ratings around league mean mu so off_epa and def_epa remain on the exact EPA/play scale
+    off_adj = off_vals - float(np.mean(off_vals)) + mu
+    def_adj = def_vals - float(np.mean(def_vals)) + mu
+
+    return {
+        team: (round(float(off_adj[i]), 4), round(float(def_adj[i]), 4))
+        for i, team in enumerate(teams)
+    }
+
+
+def solve_nba_bayesian_net_rating(
+    gamelog_df: pd.DataFrame,
+    alpha: float = 1.5,
+    recent_games: int = 10,
+) -> dict[str, float]:
+    """
+    Estimate opponent-adjusted NBA Net Rating (points per ~100 possessions) via weighted Bayesian Ridge
+    directly from nba_api LeagueGameFinder regular-season game logs (controlling for HCA and SOS).
+    """
+    if gamelog_df is None or gamelog_df.empty:
+        return {}
+
+    required = {"GAME_ID", "TEAM_NAME", "MATCHUP", "PLUS_MINUS"}
+    if not required.issubset(set(gamelog_df.columns)):
+        return {}
+
+    df = gamelog_df.copy()
+    # Filter out preseason ('001...') and exhibition games if present — only regular season ('002...') or playoffs ('004...')
+    gid_str = df["GAME_ID"].astype(str)
+    if gid_str.str.startswith("002").any():
+        df = df[gid_str.str.startswith("002") | gid_str.str.startswith("004")].copy()
+    if "GAME_DATE" in df.columns:
+        df["_dt"] = pd.to_datetime(df["GAME_DATE"], errors="coerce")
+        df = df.sort_values("_dt")
+
+    # Pair home & away rows by GAME_ID while preserving chronological GAME_DATE order (NBA Cup IDs can be out of date order)
+    matchups: list[tuple[str, str, float, float]] = []
+    grouped = df.groupby("GAME_ID", sort=False)
+    game_order = list(grouped.groups.keys())
+    total_games = max(1, len(game_order))
+
+    for g_idx, (_, grp) in enumerate(grouped):
+        if len(grp) != 2:
+            continue
+        home_rows = grp[grp["MATCHUP"].astype(str).str.contains(" vs. ", regex=False)]
+        away_rows = grp[grp["MATCHUP"].astype(str).str.contains(" @ ", regex=False)]
+        if len(home_rows) != 1 or len(away_rows) != 1:
+            continue
+        h_row = home_rows.iloc[0]
+        a_row = away_rows.iloc[0]
+        if pd.isna(h_row["PLUS_MINUS"]):
+            continue
+        # Recency weight: games in the most recent third of the season get up to 2.0x weight
+        recency_ratio = g_idx / total_games
+        weight = 2.0 if recency_ratio >= 0.55 else 1.0
+        matchups.append(
+            (
+                str(h_row["TEAM_NAME"]),
+                str(a_row["TEAM_NAME"]),
+                float(h_row["PLUS_MINUS"]),
+                weight,
+            )
+        )
+
+    if len(matchups) < 10:
+        return {}
+
+    teams = sorted({m[0] for m in matchups} | {m[1] for m in matchups})
+    n_teams = len(teams)
+    idx_map = {t: i for i, t in enumerate(teams)}
+
+    # Model: home_margin = r_home - r_away + hca
+    p = n_teams + 1
+    X = np.zeros((len(matchups), p), dtype=np.float64)
+    y = np.zeros(len(matchups), dtype=np.float64)
+    w = np.ones(len(matchups), dtype=np.float64)
+
+    for k, (h_team, a_team, margin, wt) in enumerate(matchups):
+        X[k, idx_map[h_team]] = 1.0
+        X[k, idx_map[a_team]] = -1.0
+        X[k, -1] = 1.0  # Home-court intercept
+        y[k] = margin
+        w[k] = wt
+
+    Xw = X * w[:, None]
+    A = Xw.T @ X
+    reg = np.full(p, alpha, dtype=np.float64)
+    reg[-1] = 1e-6
+    A += np.diag(reg)
+    b = Xw.T @ y
+
+    beta = np.linalg.solve(A, b)
+    ratings = beta[:n_teams] - float(np.mean(beta[:n_teams]))
+
+    return {team: round(float(ratings[i]), 2) for i, team in enumerate(teams)}

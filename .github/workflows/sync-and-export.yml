@@ -1,0 +1,46 @@
+name: Sync Market Data & Export Static Snapshot
+
+on:
+  schedule:
+    # Runs every hour (at minute 10 UTC) to refresh odds, splits, injuries, CLV & static JSON for Cloudflare Pages
+    - cron: "10 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: edge-quant-sync
+  cancel-in-progress: false
+
+jobs:
+  sync-and-export:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: Install Python dependencies
+        run: uv sync --frozen
+
+      - name: Sync live data and export static JSON for Cloudflare Pages
+        env:
+          ODDS_API_KEY: ${{ secrets.ODDS_API_KEY }}
+        run: .venv/bin/python -m scripts.export_static --sync
+
+      - name: Commit updated SQLite DB and static JSON bundle
+        run: |
+          git config user.name "edge-quant-bot"
+          git config user.email "bot@edge-quant.local"
+          git add data/sports_mvp.db frontend/public/data/
+          if ! git diff --cached --quiet; then
+            git commit -m "chore(data): auto-sync odds, splits, CLV & static snapshot"
+            git push
+          else
+            echo "No data changes to commit."
+          fi

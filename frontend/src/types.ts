@@ -1,0 +1,238 @@
+export type SportFilter = 'ALL' | 'NFL' | 'NBA';
+export type MarketFilter = 'spreads' | 'totals';
+
+export interface InjuryItem {
+  player_name: string;
+  position: string;
+  status: string;
+  injury_type: string;
+  short_comment: string;
+  impact_points: number;
+  is_recent: number;
+}
+
+export interface DefensiveContextItem {
+  category: 'vulnerability' | 'strength';
+  metric_key: string;
+  rank: number;
+  value: number;
+  unit_label: string;
+  label_es: string;
+}
+
+export interface SideComparison {
+  key: 'home' | 'away' | 'over' | 'under';
+  team: string;
+  label: string;
+  market_line: number;
+  fair_line: number;
+  odds: number;
+  edge_pts: number;
+  bets_pct: number | null;
+  money_pct: number | null;
+  pillars: {
+    fair_line: boolean;
+    sharp_money: boolean;
+    rlm: boolean;
+  };
+  score: number;
+  cover_prob_pct: number;
+  ev_pct: number;
+}
+
+export interface MoneylineSummary {
+  projected_home_pts: number;
+  projected_away_pts: number;
+  home_win_prob_pct: number;
+  away_win_prob_pct: number;
+  home_fair_odds: number;
+  away_fair_odds: number;
+  home_market_odds: number | null;
+  away_market_odds: number | null;
+  home_ev_pct: number | null;
+  away_ev_pct: number | null;
+}
+
+export interface SparklinePoint {
+  timestamp: string;
+  home_line: number;
+  is_opening: boolean;
+  is_closing: boolean;
+}
+
+export interface ActiveSignal {
+  game_id: string;
+  market: MarketFilter;
+  sport: 'NFL' | 'NBA';
+  home_team: string;
+  away_team: string;
+  commence_time: string;
+  status: string;
+  bookmaker: string;
+  opening_line: number;
+  current_line: number;
+  line_move: number;
+  fair_line: number;
+  fair_total: number | null;
+  moneyline?: MoneylineSummary;
+  stat_edge: number;
+  recommended_side: string;
+  recommended_team: string;
+  side_key: 'home' | 'away' | 'over' | 'under';
+  side_fair_line: number;
+  side_market_line: number;
+  side_odds: number;
+  simulations: number;
+  cover_prob_pct: number;
+  push_prob_pct: number;
+  implied_prob_pct: number;
+  ev_pct: number;
+  kelly_units: number;
+  confluence_score: number;
+  confluence_pillars: {
+    fair_line: boolean;
+    sharp_money: boolean;
+    rlm: boolean;
+  };
+  confluence_label: string;
+  confidence_score: number;
+  confidence_tier: 'very_high' | 'high' | 'medium' | 'low';
+  confidence_label: string;
+  sides: SideComparison[];
+  verdict: 'PICK' | 'MAYBE' | 'SKIP';
+  verdict_reason: string;
+  tier: number;
+  stake_units: number;
+  rlm_detected: boolean;
+  rlm_side: 'home' | 'away' | 'over' | 'under' | null;
+  sharp_money_detected: boolean;
+  sharp_side: 'home' | 'away' | 'over' | 'under' | null;
+  money_diff_pct: number | null;
+  injury_shock: boolean;
+  key_number_crossed: number | null;
+  home_bets_pct: number | null;
+  away_bets_pct: number | null;
+  home_money_pct: number | null;
+  away_money_pct: number | null;
+  home_rest_days: number | null;
+  away_rest_days: number | null;
+  rest_adjustment: number;
+  is_neutral: boolean;
+  is_indoor: boolean;
+  weather_condition: string | null;
+  travel_adjustment: number;
+  weather_total_adjustment: number;
+  home_injury_flag: boolean;
+  away_injury_flag: boolean;
+  home_injury_impact: number;
+  away_injury_impact: number;
+  injury_adjustment: number;
+  home_injuries: InjuryItem[];
+  away_injuries: InjuryItem[];
+  home_defensive_context?: DefensiveContextItem[];
+  away_defensive_context?: DefensiveContextItem[];
+  notes: string;
+  sparkline: SparklinePoint[];
+}
+
+export interface ActiveSignalsResponse {
+  market: MarketFilter;
+  count: number;
+  summary: {
+    tier1_count: number;
+    tier2_count: number;
+    blocked_count: number;
+    pick_count: number;
+    maybe_count: number;
+    skip_count: number;
+    confluence_3_count: number;
+    confluence_2_count: number;
+    max_edge: number;
+    avg_signal_edge: number;
+  };
+  signals: ActiveSignal[];
+}
+
+export interface OddsSnapshotPoint {
+  timestamp: string;
+  bookmaker: string;
+  home_line: number;
+  home_odds: number | null;
+  away_line: number | null;
+  away_odds: number | null;
+  is_opening: boolean;
+  is_closing: boolean;
+}
+
+export interface OddsHistoryResponse {
+  game: {
+    game_id: string;
+    sport: 'NFL' | 'NBA';
+    home_team: string;
+    away_team: string;
+    commence_time: string;
+    status: string;
+  };
+  primary_bookmaker: string;
+  fair_home_spread: number | null;
+  fair_total: number | null;
+  fair_components: Record<string, number>;
+  opening_home_line: number | null;
+  current_home_line: number | null;
+  closing_home_line: number | null;
+  history: OddsSnapshotPoint[];
+  by_bookmaker: Record<string, OddsSnapshotPoint[]>;
+}
+
+export interface ClvBucket {
+  count: number;
+  positive_clv_pct: number;
+  avg_clv_points: number;
+  win_rate_pct: number;
+  roi_pct: number;
+  net_units: number;
+  mae_vs_opening?: number;
+  mae_vs_closing?: number;
+}
+
+export interface AuditedSignalRow {
+  id: number;
+  sport: 'NFL' | 'NBA';
+  game_id: string;
+  matchup: string;
+  recommended_side: string;
+  fair_line: number;
+  market_line_at_signal: number;
+  closing_line: number;
+  clv_points: number;
+  rlm_detected: boolean;
+  sharp_money_detected: boolean;
+  tier: number;
+  stake_units: number;
+  bookmaker: string;
+  home_score: number | null;
+  away_score: number | null;
+  outcome: 'win' | 'loss' | 'push' | null;
+  profit_units: number;
+  commence_time: string | null;
+  timestamp: string;
+}
+
+export interface ClvValidationResponse {
+  overall: ClvBucket;
+  by_sport: {
+    NFL: ClvBucket;
+    NBA: ClvBucket;
+  };
+  breakdown: {
+    stats_only: ClvBucket;
+    stats_plus_market: ClvBucket;
+  };
+  targets: {
+    min_sample_size: number;
+    positive_clv_pct_target: number;
+    nfl_avg_clv_target: number;
+    nba_avg_clv_target: number;
+  };
+  recent_signals: AuditedSignalRow[];
+}

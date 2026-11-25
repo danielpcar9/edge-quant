@@ -1,0 +1,450 @@
+"""Joint Student-t Monte Carlo (10,000 trials) score simulation deriving Moneyline, Spread, Over/Under, EV%, 0.25x Kelly, and 3-pillar confluence."""
+
+from __future__ import annotations
+
+import zlib
+from dataclasses import dataclass
+
+import numpy as np
+
+# Empirical long-term standard deviations (out-of-sample constants, never fit to current data)
+MARGIN_STD_BY_SPORT: dict[str, float] = {
+    "NFL": 13.5,
+    "NBA": 11.8,
+}
+
+TOTAL_STD_BY_SPORT: dict[str, float] = {
+    "NFL": 13.8,
+    "NBA": 19.5,
+}
+
+# Student-t degrees of freedom (heavier tails in NFL for blowouts, mild tails in NBA)
+STUDENT_T_DF_BY_SPORT: dict[str, float] = {
+    "NFL": 8.0,
+    "NBA": 12.0,
+}
+
+DEFAULT_SIMULATIONS = 10_000
+QUARTER_KELLY_MULTIPLIER = 0.25
+MAX_KELLY_UNITS = 1.5
+# Gentle Bayesian prior anchored strictly to the OPENING line (never current line) for Monte Carlo probability smoothing
+OPENING_PRIOR_WEIGHT = 0.15
+
+
+@dataclass(frozen=True)
+class JointSimulationResult:
+    simulations: int
+    projected_home_pts: float
+    projected_away_pts: float
+    home_win_prob_pct: float
+    away_win_prob_pct: float
+    home_fair_ml_odds: int
+    away_fair_ml_odds: int
+
+
+@dataclass(frozen=True)
+class ProbabilityMetrics:
+    simulations: int
+    side_odds: float
+    implied_prob_pct: float
+    cover_prob_pct: float
+    push_prob_pct: float
+    ev_pct: float
+    kelly_units: float
+    confluence_score: int  # 0, 1, 2, or 3 (Línea Real + Sharp Money + RLM)
+    confluence_pillars: dict[str, bool]
+    confluence_label: str
+    confidence_score: int  # 0..95 composite conviction score
+    confidence_tier: str  # 'very_high' | 'high' | 'medium' | 'low'
+    confidence_label: str
+    verdict: str  # 'PICK' | 'MAYBE' | 'SKIP'
+    verdict_reason: str
+
+
+def american_to_decimal_profit(odds: float) -> float:
+    """Return net profit multiplier `b` per 1 unit staked (e.g., -110 -> 0.9091, +105 -> 1.05)."""
+    if odds == 0:
+        return 100.0 / 110.0
+    if odds < 0:
+        return 100.0 / abs(odds)
+    return odds / 100.0
+
+
+def prob_to_american_odds(prob: float) -> int:
+    """Convert win probability (0..1) to vig-free American Moneyline odds."""
+    p = min(0.99, max(0.01, prob))
+    if p >= 0.5:
+        return int(round(-100.0 * p / (1.0 - p)))
+    return int(round(100.0 * (1.0 - p) / p))
+
+
+def compute_moneyline_ev(win_prob_pct: float, market_odds: float | None) -> float | None:
+    """Compute Moneyline EV% given simulated win probability (%) and American market odds."""
+    if market_odds is None or market_odds == 0:
+        return None
+    p_win = min(0.995, max(0.005, win_prob_pct / 100.0))
+    b = american_to_decimal_profit(float(market_odds))
+    ev = (p_win * b) - (1.0 - p_win)
+    return round(ev * 100.0, 2)
+
+
+def _student_t_sample(rng: np.random.Generator, loc: float, sigma: float, df: float, size: int) -> np.ndarray:
+    """Draw variance-matched Student-t samples so Var(X) == sigma^2 while preserving heavy tails."""
+    scale = sigma * np.sqrt((df - 2.0) / df)
+    return loc + scale * rng.standard_t(df=df, size=size)
+
+
+def _ev_and_kelly(p_win: float, p_push: float, p_loss: float, odds: float) -> tuple[float, float, float, float, float]:
+    b = american_to_decimal_profit(odds)
+    implied_prob = 1.0 / (1.0 + b)
+    ev = (p_win * b) - p_loss
+    ev_pct = round(ev * 100.0, 2)
+    full_kelly_fraction = max(0.0, ev / b) if b > 0 else 0.0
+    kelly_units = round(min(MAX_KELLY_UNITS, QUARTER_KELLY_MULTIPLIER * full_kelly_fraction * 100.0), 2)
+    return (
+        round(p_win * 100.0, 1),
+        round(p_push * 100.0, 1),
+        round(implied_prob * 100.0, 1),
+        ev_pct,
+        kelly_units,
+    )
+
+
+def simulate_joint_scores(
+    sport: str,
+    fair_home_spread: float,
+    fair_total: float,
+    opening_home_spread: float | None = None,
+    opening_total: float | None = None,
+    n_sims: int = DEFAULT_SIMULATIONS,
+) -> tuple[np.ndarray, np.ndarray, JointSimulationResult]:
+    """
+    Jointly simulate 10,000 coherent (home_pts, away_pts) score pairs via Student-t margin + total.
+    Derives Moneyline win probabilities, fair ML odds, and projected scores from one unified simulation.
+    """
+    sport_upper = sport.upper()
+    df = STUDENT_T_DF_BY_SPORT.get(sport_upper, 10.0)
+    sigma_m = MARGIN_STD_BY_SPORT.get(sport_upper, 12.5)
+    sigma_t = TOTAL_STD_BY_SPORT.get(sport_upper, 16.0)
+
+    eff_spread = (
+        (1.0 - OPENING_PRIOR_WEIGHT) * float(fair_home_spread) + OPENING_PRIOR_WEIGHT * float(opening_home_spread)
+        if opening_home_spread is not None
+        else float(fair_home_spread)
+    )
+    eff_total = (
+        (1.0 - OPENING_PRIOR_WEIGHT) * float(fair_total) + OPENING_PRIOR_WEIGHT * float(opening_total)
+        if opening_total is not None
+        else float(fair_total)
+    )
+    expected_home_margin = -eff_spread
+
+    seed_bytes = f"joint:{sport_upper}:{eff_spread:.2f}:{eff_total:.2f}".encode("utf-8")
+    rng = np.random.default_rng(zlib.crc32(seed_bytes) & 0xFFFFFFFF)
+
+    sim_margin = _student_t_sample(rng, expected_home_margin, sigma_m, df, n_sims)
+    sim_total = np.maximum(
+        10.0 if sport_upper == "NFL" else 140.0,
+        _student_t_sample(rng, eff_total, sigma_t, df, n_sims),
+    )
+
+    home_pts = np.maximum(0.0, np.rint((sim_total + sim_margin) / 2.0))
+    away_pts = np.maximum(0.0, np.rint((sim_total - sim_margin) / 2.0))
+
+    # Overtime tie resolution (50/50 split on regulation ties -> exact ML win probabilities)
+    ties = home_pts == away_pts
+    n_ties = int(np.sum(ties))
+    home_wins = float(np.sum(home_pts > away_pts)) + 0.5 * n_ties
+    p_home = min(0.99, max(0.01, home_wins / n_sims))
+    p_away = 1.0 - p_home
+
+    summary = JointSimulationResult(
+        simulations=n_sims,
+        projected_home_pts=round(float(np.mean(home_pts)), 1),
+        projected_away_pts=round(float(np.mean(away_pts)), 1),
+        home_win_prob_pct=round(p_home * 100.0, 1),
+        away_win_prob_pct=round(p_away * 100.0, 1),
+        home_fair_ml_odds=prob_to_american_odds(p_home),
+        away_fair_ml_odds=prob_to_american_odds(p_away),
+    )
+    return home_pts, away_pts, summary
+
+
+def simulate_spread_probability(
+    sport: str,
+    side_fair_line: float,
+    side_market_line: float,
+    side_odds: float | None = -110.0,
+    opening_side_line: float | None = None,
+    n_sims: int = DEFAULT_SIMULATIONS,
+) -> tuple[float, float, float, float, float]:
+    """Run 10,000 Student-t Monte Carlo trials for Spread coverage (optional 0.85/0.15 opening-line prior)."""
+    sport_upper = sport.upper()
+    sigma = MARGIN_STD_BY_SPORT.get(sport_upper, 12.5)
+    df = STUDENT_T_DF_BY_SPORT.get(sport_upper, 10.0)
+    odds = float(side_odds) if side_odds is not None and side_odds != 0 else -110.0
+
+    effective_fair = (
+        (1.0 - OPENING_PRIOR_WEIGHT) * float(side_fair_line) + OPENING_PRIOR_WEIGHT * float(opening_side_line)
+        if opening_side_line is not None
+        else float(side_fair_line)
+    )
+    expected_side_margin = -effective_fair
+    seed_bytes = f"spread_t:{sport_upper}:{effective_fair:.2f}:{side_market_line:.2f}".encode("utf-8")
+    rng = np.random.default_rng(zlib.crc32(seed_bytes) & 0xFFFFFFFF)
+
+    int_margins = np.rint(_student_t_sample(rng, expected_side_margin, sigma, df, n_sims))
+    ats_result = int_margins + float(side_market_line)
+
+    return _ev_and_kelly(
+        float(np.mean(ats_result > 0)),
+        float(np.mean(ats_result == 0)),
+        float(np.mean(ats_result < 0)),
+        odds,
+    )
+
+
+def simulate_total_probability(
+    sport: str,
+    fair_total: float,
+    market_total: float,
+    side: str,  # 'over' | 'under'
+    side_odds: float | None = -110.0,
+    opening_total: float | None = None,
+    n_sims: int = DEFAULT_SIMULATIONS,
+) -> tuple[float, float, float, float, float]:
+    """Run 10,000 Student-t Monte Carlo trials for Over/Under Total coverage (optional 0.85/0.15 opening-line prior)."""
+    sport_upper = sport.upper()
+    sigma = TOTAL_STD_BY_SPORT.get(sport_upper, 16.0)
+    df = STUDENT_T_DF_BY_SPORT.get(sport_upper, 10.0)
+    odds = float(side_odds) if side_odds is not None and side_odds != 0 else -110.0
+
+    effective_fair = (
+        (1.0 - OPENING_PRIOR_WEIGHT) * float(fair_total) + OPENING_PRIOR_WEIGHT * float(opening_total)
+        if opening_total is not None
+        else float(fair_total)
+    )
+    seed_bytes = f"total_t:{sport_upper}:{side}:{effective_fair:.2f}:{market_total:.2f}".encode("utf-8")
+    rng = np.random.default_rng(zlib.crc32(seed_bytes) & 0xFFFFFFFF)
+
+    int_totals = np.rint(_student_t_sample(rng, effective_fair, sigma, df, n_sims))
+    if side.lower() == "over":
+        diff = int_totals - float(market_total)
+    else:
+        diff = float(market_total) - int_totals
+
+    return _ev_and_kelly(
+        float(np.mean(diff > 0)),
+        float(np.mean(diff == 0)),
+        float(np.mean(diff < 0)),
+        odds,
+    )
+
+
+def _evaluate_confluence_and_verdict(
+    *,
+    cover_pct: float,
+    push_pct: float,
+    implied_pct: float,
+    ev_pct: float,
+    kelly_u: float,
+    odds: float,
+    tier: int,
+    fair_edge_ok: bool,
+    rlm_detected: bool,
+    sharp_money_detected: bool,
+    injury_shock: bool,
+    recommended_side_injured: bool,
+    opposing_market_team: str | None,
+    opposing_signals_label: str | None,
+    n_sims: int,
+) -> ProbabilityMetrics:
+    pillars = {
+        "fair_line": bool(fair_edge_ok),
+        "sharp_money": bool(sharp_money_detected),
+        "rlm": bool(rlm_detected),
+    }
+    score = int(pillars["fair_line"]) + int(pillars["sharp_money"]) + int(pillars["rlm"])
+    pos_ev = max(0.0, float(ev_pct))
+
+    if injury_shock:
+        verdict = "SKIP"
+        confidence_tier = "low"
+        confidence_score = 0
+        confidence_label = "Bloqueada"
+        label = f"{score}/3 · Bloqueada (Injury Shock)"
+        reason = "Bloqueada por Injury Shock (movimiento abrupto en <15 min)"
+        kelly_u = 0.0
+    elif score == 3 and ev_pct > 0.0 and not opposing_signals_label:
+        verdict = "PICK"
+        confidence_tier = "very_high"
+        confidence_score = int(min(95, round(88.0 + min(7.0, pos_ev * 0.6))))
+        confidence_label = "Confianza Muy Alta · EV+"
+        label = f"3/3 · Confianza Muy Alta · EV+ ({confidence_score}%)"
+        if recommended_side_injured:
+            reason = f"Confluencia completa 3/3 (+{ev_pct:.1f}% EV) — confirmar alineación por lesión antes de entrar (1.0u)"
+        else:
+            reason = f"Confluencia completa 3/3: Línea Real + Sharp + RLM (+{ev_pct:.1f}% EV) · Apuesta recomendada 1.0u"
+    elif score == 2 and not opposing_signals_label:
+        if not pillars["fair_line"]:
+            verdict = "PICK"
+            confidence_tier = "high"
+            confidence_score = 72
+            confidence_label = "Confianza Alta · Mercado"
+            label = f"2/3 · Confianza Alta · Solo Mercado ({confidence_score}%)"
+            reason = "Sharp Money + RLM coinciden en este lado (sin ventaja en Línea Real) · Apuesta media unidad (0.5u)"
+            if kelly_u <= 0.0:
+                kelly_u = 0.5
+        elif ev_pct > 0.0:
+            missing = "RLM" if not pillars["rlm"] else "Sharp Money"
+            verdict = "PICK"
+            confidence_tier = "high"
+            confidence_score = int(min(84, round(74.0 + min(10.0, pos_ev * 0.8))))
+            confidence_label = "Confianza Alta · EV+"
+            label = f"2/3 · Confianza Alta · EV+ ({confidence_score}%)"
+            if recommended_side_injured:
+                reason = f"2 de 3 pilares (+{ev_pct:.1f}% EV, falta {missing}) · Revisar lesión antes de entrar (0.75u)"
+            else:
+                reason = f"2 de 3 pilares a favor (+{ev_pct:.1f}% EV, falta {missing}) · Pick recomendado (0.75u)"
+        else:
+            verdict = "MAYBE"
+            confidence_tier = "medium"
+            confidence_score = 58
+            confidence_label = "Hay valor · 0.5u"
+            label = f"2/3 · Hay valor en línea · 0.5u ({confidence_score}%)"
+            reason = "2 de 3 pilares a favor pero el momio actual reduce el EV · Evalúa media unidad (0.5u) o mejor momio"
+            kelly_u = min(kelly_u, 0.5) if kelly_u > 0 else 0.0
+    elif tier == 0 or ev_pct <= 0.0 or opposing_signals_label:
+        verdict = "SKIP"
+        confidence_tier = "low"
+        if opposing_signals_label:
+            confidence_score = 32
+        elif score == 1:
+            confidence_score = 42
+        else:
+            confidence_score = 25 if ev_pct > 0.0 else 18
+        confidence_label = "Pasar"
+        label = f"{score}/3 · Pasar"
+        if opposing_market_team and opposing_signals_label:
+            reason = f"Conflicto: {opposing_signals_label} a favor de {opposing_market_team}"
+        else:
+            reason = "Sin confluencia suficiente o ventaja demasiado pequeña"
+        kelly_u = 0.0
+    else:
+        verdict = "MAYBE"
+        confidence_tier = "medium"
+        confidence_score = int(min(68, round(56.0 + min(12.0, pos_ev * 0.9))))
+        confidence_label = "Hay valor · 0.5u"
+        label = f"1/3 · Hay valor · Media unidad ({confidence_score}%)"
+        reason = f"Hay valor estadístico (+{ev_pct:.1f}% EV en Línea Real, sin RLM/Sharp) · Apuesta media unidad (0.5u)"
+
+    return ProbabilityMetrics(
+        simulations=n_sims,
+        side_odds=odds,
+        implied_prob_pct=implied_pct,
+        cover_prob_pct=cover_pct,
+        push_prob_pct=push_pct,
+        ev_pct=ev_pct,
+        kelly_units=kelly_u,
+        confluence_score=score,
+        confluence_pillars=pillars,
+        confluence_label=label,
+        confidence_score=confidence_score,
+        confidence_tier=confidence_tier,
+        confidence_label=confidence_label,
+        verdict=verdict,
+        verdict_reason=reason,
+    )
+
+
+def compute_signal_verdict(
+    sport: str,
+    side_fair_line: float,
+    side_market_line: float,
+    side_odds: float | None,
+    tier: int,
+    injury_shock: bool,
+    recommended_side_injured: bool,
+    rlm_detected: bool,
+    sharp_money_detected: bool,
+    fair_edge_ok: bool | None = None,
+    opening_side_line: float | None = None,
+    opposing_market_team: str | None = None,
+    opposing_signals_label: str | None = None,
+    n_sims: int = DEFAULT_SIMULATIONS,
+) -> ProbabilityMetrics:
+    """Compute spread probability, 3-pillar confluence (3/3, 2/3, 1/3), and PICK/MAYBE/SKIP verdict."""
+    odds = float(side_odds) if side_odds is not None and side_odds != 0 else -110.0
+    cover_pct, push_pct, implied_pct, ev_pct, kelly_u = simulate_spread_probability(
+        sport=sport,
+        side_fair_line=side_fair_line,
+        side_market_line=side_market_line,
+        side_odds=odds,
+        opening_side_line=opening_side_line,
+        n_sims=n_sims,
+    )
+    edge_ok = fair_edge_ok if fair_edge_ok is not None else (tier in (1, 2))
+    return _evaluate_confluence_and_verdict(
+        cover_pct=cover_pct,
+        push_pct=push_pct,
+        implied_pct=implied_pct,
+        ev_pct=ev_pct,
+        kelly_u=kelly_u,
+        odds=odds,
+        tier=tier,
+        fair_edge_ok=edge_ok,
+        rlm_detected=rlm_detected,
+        sharp_money_detected=sharp_money_detected,
+        injury_shock=injury_shock,
+        recommended_side_injured=recommended_side_injured,
+        opposing_market_team=opposing_market_team,
+        opposing_signals_label=opposing_signals_label,
+        n_sims=n_sims,
+    )
+
+
+def compute_total_verdict(
+    sport: str,
+    fair_total: float,
+    market_total: float,
+    side: str,  # 'over' | 'under'
+    side_odds: float | None,
+    tier: int,
+    fair_edge_ok: bool,
+    injury_shock: bool,
+    any_team_injured: bool,
+    rlm_detected: bool,
+    sharp_money_detected: bool,
+    opening_total: float | None = None,
+    opposing_side_label: str | None = None,
+    opposing_signals_label: str | None = None,
+    n_sims: int = DEFAULT_SIMULATIONS,
+) -> ProbabilityMetrics:
+    """Compute Over/Under probability, 3-pillar confluence (3/3, 2/3, 1/3), and PICK/MAYBE/SKIP verdict."""
+    odds = float(side_odds) if side_odds is not None and side_odds != 0 else -110.0
+    cover_pct, push_pct, implied_pct, ev_pct, kelly_u = simulate_total_probability(
+        sport=sport,
+        fair_total=fair_total,
+        market_total=market_total,
+        side=side,
+        side_odds=odds,
+        opening_total=opening_total,
+        n_sims=n_sims,
+    )
+    return _evaluate_confluence_and_verdict(
+        cover_pct=cover_pct,
+        push_pct=push_pct,
+        implied_pct=implied_pct,
+        ev_pct=ev_pct,
+        kelly_u=kelly_u,
+        odds=odds,
+        tier=tier,
+        fair_edge_ok=fair_edge_ok,
+        rlm_detected=rlm_detected,
+        sharp_money_detected=sharp_money_detected,
+        injury_shock=injury_shock,
+        recommended_side_injured=any_team_injured,
+        opposing_market_team=opposing_side_label,
+        opposing_signals_label=opposing_signals_label,
+        n_sims=n_sims,
+    )

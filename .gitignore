@@ -1,0 +1,25 @@
+# Python
+__pycache__/
+*.py[oc]
+build/
+dist/
+wheels/
+*.egg-info
+.venv/
+.pytest_cache/
+
+# Environment & secrets
+.env
+.env.*
+!.env.example
+
+# SQLite transient WAL/SHM files (main .db is checkpointed cleanly)
+data/*.db-wal
+data/*.db-shm
+
+# Frontend dependencies & build output
+frontend/node_modules/
+frontend/dist/
+
+# OS files
+.DS_Store

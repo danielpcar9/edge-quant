@@ -1,0 +1,40 @@
+id,timestamp,sport,game_id,away_team,home_team,recommended_side,tier,stake_units,fair_line,market_line_at_signal,closing_line,clv_points,stat_edge,rlm_detected,sharp_money_detected
+1,2026-11-21T18:34:45.364209+00:00,NBA,nba_an_295479,New Orleans Pelicans,San Antonio Spurs,San Antonio Spurs -18.5,2,0.5,-28.84,-18.5,-19.17,0.67,10.34,0,0
+2,2026-11-21T18:34:45.366811+00:00,NBA,nba_an_295480,Boston Celtics,Sacramento Kings,Boston Celtics -13.5,2,0.5,-20.63,-13.5,-12.5,-1.0,7.13,0,0
+3,2026-11-21T18:34:45.376542+00:00,NFL,nfl_an_290989,Baltimore Ravens,Carolina Panthers,Carolina Panthers -2.5,2,0.5,-8.13,-2.5,-2.74,0.24,5.63,0,0
+4,2026-11-21T18:34:45.380454+00:00,NFL,nfl_an_290992,Pittsburgh Steelers,Philadelphia Eagles,Pittsburgh Steelers -3.5,1,1.0,-5.0,-3.5,-3.57,0.07,1.5,1,0
+5,2026-11-21T18:34:45.382639+00:00,NFL,nfl_an_290991,New York Jets,Los Angeles Chargers,New York Jets +3.0,2,0.5,-1.88,3.0,3.31,-0.31,4.88,0,0
+6,2026-11-21T18:34:45.388179+00:00,NFL,nfl_an_290824,Minnesota Vikings,San Francisco 49ers,San Francisco 49ers -3.5,1,1.0,-9.53,-3.5,-4.45,0.95,6.03,0,1
+7,2026-11-21T18:34:45.802572+00:00,NBA,nba_an_295460,Milwaukee Bucks,Miami Heat,Miami Heat -12.5,2,0.5,-18.44,-12.5,-12.16,-0.34,5.94,0,0
+8,2026-11-21T18:34:45.803228+00:00,NBA,nba_an_295461,Memphis Grizzlies,Cleveland Cavaliers,Memphis Grizzlies +5.5,2,0.5,-2.75,5.5,4.81,0.69,8.25,0,0
+9,2026-11-21T18:34:45.805110+00:00,NBA,nba_an_295465,Detroit Pistons,New Orleans Pelicans,Detroit Pistons -6.5,2,0.5,-13.98,-6.5,-4.53,-1.97,7.48,0,0
+10,2026-11-21T18:34:45.806468+00:00,NBA,nba_an_295468,Golden State Warriors,Dallas Mavericks,Golden State Warriors +6.5,2,0.5,2.37,6.5,5.09,1.41,4.13,0,0
+11,2026-11-21T18:34:45.807086+00:00,NBA,nba_an_295467,Boston Celtics,Denver Nuggets,Boston Celtics -2.5,2,0.5,-5.92,-2.5,-2.4,-0.1,3.42,0,0
+12,2026-11-21T18:34:45.808098+00:00,NBA,nba_an_295470,Phoenix Suns,Sacramento Kings,Phoenix Suns -6.5,2,0.5,-12.25,-6.5,-7.33,0.83,5.75,0,0
+13,2026-11-21T18:34:45.808685+00:00,NBA,nba_an_295471,New York Knicks,Minnesota Timberwolves,Minnesota Timberwolves +1.5,2,0.5,-4.69,1.5,1.19,0.31,6.19,0,0
+14,2026-11-21T18:34:45.809258+00:00,NBA,nba_an_295472,Portland Trail Blazers,Milwaukee Bucks,Portland Trail Blazers -9.5,2,0.5,-13.25,-9.5,-9.67,0.17,3.75,0,0
+15,2026-11-21T18:34:45.809852+00:00,NBA,nba_an_295473,Los Angeles Clippers,San Antonio Spurs,San Antonio Spurs -16.5,2,0.5,-21.12,-16.5,-15.4,-1.1,4.62,0,0
+16,2026-11-21T18:34:45.811050+00:00,NFL,nfl_an_290983,Indianapolis Colts,Houston Texans,Houston Texans -5.5,2,0.5,-12.86,-5.5,-12.5,7.0,7.36,0,0
+17,2026-11-21T18:34:45.811648+00:00,NBA,nba_an_295206,Charlotte Hornets,Atlanta Hawks,Atlanta Hawks -4.5,2,0.5,-15.62,-4.5,-7.43,2.93,11.12,0,0
+18,2026-11-21T18:34:45.813075+00:00,NBA,nba_an_295209,Toronto Raptors,Detroit Pistons,Detroit Pistons -1.5,2,0.5,-11.9,-1.5,-6.81,5.31,10.4,0,0
+19,2026-11-21T18:34:45.813656+00:00,NBA,nba_an_295210,New Orleans Pelicans,Oklahoma City Thunder,Oklahoma City Thunder -10.5,2,0.5,-20.21,-10.5,-11.03,0.53,9.71,0,0
+20,2026-11-21T18:34:45.814220+00:00,NBA,nba_an_295211,Washington Wizards,Chicago Bulls,Chicago Bulls -3.5,2,0.5,-6.83,-3.5,-1.76,-1.74,3.33,0,0
+21,2026-11-21T18:34:45.815219+00:00,NBA,nba_an_295213,Houston Rockets,Denver Nuggets,Houston Rockets +3.5,2,0.5,-0.99,3.5,-1.6,5.1,4.49,0,0
+22,2026-11-21T18:34:45.815784+00:00,NBA,nba_an_295214,Sacramento Kings,Los Angeles Lakers,Los Angeles Lakers -14.5,2,0.5,-18.62,-14.5,-14.26,-0.24,4.12,0,0
+23,2026-11-21T22:03:14.464518+00:00,NFL,nfl_an_290986,Arizona Cardinals,Kansas City Chiefs,Kansas City Chiefs -16.0,1,1.0,-17.63,-16.0,-15.5,-0.5,1.63,1,0
+28,2026-11-22T06:27:48.669271+00:00,NBA,nba_an_295487,Boston Celtics,Golden State Warriors,Golden State Warriors +9.5,2,0.5,1.7,9.5,8.03,1.47,7.8,0,0
+30,2026-11-22T06:37:46.958274+00:00,NBA,nba_an_295483,Denver Nuggets,Chicago Bulls,Chicago Bulls +8.5,2,0.5,5.08,8.5,9.84,-1.34,3.42,0,0
+34,2026-11-22T16:58:46.361624+00:00,NBA,nba_an_295462,Philadelphia 76ers,Orlando Magic,Orlando Magic +1.5,2,0.5,-2.45,1.5,-4.26,5.76,3.95,0,0
+35,2026-11-22T16:58:46.363551+00:00,NBA,nba_an_295466,Atlanta Hawks,Oklahoma City Thunder,Atlanta Hawks +7.5,2,0.5,1.3,7.5,6.67,0.83,6.2,0,0
+36,2026-11-22T16:58:46.364206+00:00,NBA,nba_an_295469,Utah Jazz,Los Angeles Lakers,Utah Jazz +12.5,2,0.5,9.49,12.5,11.77,0.73,3.01,0,0
+37,2026-11-22T16:58:46.365812+00:00,NBA,nba_an_295208,Orlando Magic,Brooklyn Nets,Brooklyn Nets +4.5,2,0.5,0.33,4.5,6.57,-2.07,4.17,0,0
+38,2026-11-22T16:58:46.367670+00:00,NBA,nba_an_295476,Portland Trail Blazers,New York Knicks,Portland Trail Blazers +5.5,2,0.5,2.15,5.5,-1.6,7.1,3.35,0,0
+40,2026-11-22T19:44:20.319502+00:00,NBA,nba_an_295485,Dallas Mavericks,Utah Jazz,Utah Jazz +1.5,2,0.5,-2.11,1.5,2.13,-0.63,3.61,0,0
+45,2026-11-22T23:45:16.974591+00:00,NBA,nba_an_295484,Orlando Magic,Washington Wizards,Washington Wizards +4.5,1,1.0,2.18,4.5,4.84,-0.34,2.32,0,1
+47,2026-11-23T06:47:50.402582+00:00,NBA,nba_an_295488,Portland Trail Blazers,Philadelphia 76ers,Portland Trail Blazers +3.5,2,0.5,-0.79,3.5,-1.35,4.85,4.29,0,0
+48,2026-11-23T06:47:50.406486+00:00,NBA,nba_an_295489,Memphis Grizzlies,Charlotte Hornets,Memphis Grizzlies -3.5,2,0.5,-9.98,-3.5,-2.84,-0.66,6.48,0,0
+49,2026-11-23T06:47:50.411113+00:00,NBA,nba_an_295490,Oklahoma City Thunder,Indiana Pacers,Indiana Pacers +4.5,2,0.5,1.06,4.5,4.47,0.03,3.44,0,0
+50,2026-11-23T06:47:50.417683+00:00,NBA,nba_an_295492,Milwaukee Bucks,Toronto Raptors,Milwaukee Bucks +10.5,1,1.0,7.04,10.5,10.36,0.14,3.46,1,0
+51,2026-11-23T06:47:50.420727+00:00,NBA,nba_an_295493,Phoenix Suns,New Orleans Pelicans,Phoenix Suns -3.5,2,0.5,-8.16,-3.5,-3.26,-0.24,4.66,0,0
+52,2026-11-23T06:47:50.433459+00:00,NBA,nba_an_295497,Utah Jazz,Los Angeles Lakers,Utah Jazz +13.5,2,0.5,9.14,13.5,12.67,0.83,4.36,0,0
+60,2026-11-23T23:51:13.694913+00:00,NBA,nba_an_295496,San Antonio Spurs,Sacramento Kings,Sacramento Kings +12.5,1,1.0,10.37,12.5,8.09,4.41,2.13,0,1

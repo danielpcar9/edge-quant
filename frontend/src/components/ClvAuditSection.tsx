@@ -1,0 +1,578 @@
+import { useState } from 'react';
+import {
+  Activity,
+  ArrowRight,
+  CheckCircle2,
+  Flame,
+  MinusCircle,
+  TrendingDown,
+  TrendingUp,
+  XCircle,
+} from 'lucide-react';
+import type { AuditedSignalRow, ClvValidationResponse, SportFilter } from '../types';
+import { TeamLogo } from './TeamLogo';
+
+interface ClvAuditSectionProps {
+  clvData: ClvValidationResponse | null;
+  sportFilter: SportFilter;
+}
+
+type RowFilter = 'all' | 'clv_pos' | 'win' | 'loss';
+
+function formatSpread(val: number, decimals = 1): string {
+  return val > 0 ? `+${val.toFixed(decimals)}` : val.toFixed(decimals);
+}
+
+function formatShortDate(iso: string | null): string {
+  if (!iso) return '';
+  try {
+    return new Date(iso).toLocaleDateString('es-MX', {
+      day: '2-digit',
+      month: 'short',
+    });
+  } catch {
+    return '';
+  }
+}
+
+function shortMatchup(matchup: string): string {
+  const parts = matchup.split(' @ ');
+  if (parts.length !== 2) return matchup;
+  const away = parts[0].split(' ').slice(-1)[0];
+  const home = parts[1].split(' ').slice(-1)[0];
+  return `${away} @ ${home}`;
+}
+
+function getModelHealthSummary(clvData: ClvValidationResponse | null, sportFilter: SportFilter) {
+  const bucket =
+    sportFilter === 'NFL'
+      ? clvData?.by_sport.NFL
+      : sportFilter === 'NBA'
+        ? clvData?.by_sport.NBA
+        : clvData?.overall;
+  const targets = clvData?.targets;
+  if (!bucket || !targets || bucket.count === 0) {
+    return null;
+  }
+
+  const avgTarget =
+    sportFilter === 'NFL'
+      ? targets.nfl_avg_clv_target
+      : sportFilter === 'NBA'
+        ? targets.nba_avg_clv_target
+        : 0.5;
+  const minSample = targets.min_sample_size;
+  const remaining = Math.max(0, minSample - bucket.count);
+  const samplePct = Math.min(100, Math.round((bucket.count / minSample) * 100));
+
+  const beatsClvPct = bucket.positive_clv_pct >= targets.positive_clv_pct_target;
+  const beatsAvgClv = bucket.avg_clv_points >= avgTarget;
+  const clvStatus: 'good' | 'mixed' | 'bad' =
+    beatsClvPct && beatsAvgClv ? 'good' : beatsClvPct || beatsAvgClv ? 'mixed' : 'bad';
+
+  const maeOpen = bucket.mae_vs_opening ?? 0;
+  const maeClose = bucket.mae_vs_closing ?? 0;
+  const maeConverges = maeOpen > 0 && maeClose < maeOpen;
+  const atsProfitable = bucket.win_rate_pct > 52.4 && bucket.net_units > 0;
+
+  let verdictTone: 'good' | 'early' | 'warn';
+  let verdictTitle: string;
+  let verdictText: string;
+
+  if (clvStatus === 'good' && bucket.count >= minSample) {
+    verdictTone = 'good';
+    verdictTitle = 'Modelo validado';
+    verdictText = `Supera las metas con muestra completa (${bucket.count} señales): ${bucket.positive_clv_pct.toFixed(1)}% CLV+ y ${formatSpread(bucket.avg_clv_points, 2)} pts promedio.`;
+  } else if (clvStatus === 'good') {
+    verdictTone = 'early';
+    verdictTitle = 'Señales tempranas positivas';
+    verdictText = `Le estás ganando al cierre (${bucket.positive_clv_pct.toFixed(1)}% CLV+ y ${formatSpread(bucket.avg_clv_points, 2)} pts), pero faltan ${remaining} señales para validar con muestra mínima de ${minSample}.`;
+  } else if (clvStatus === 'mixed') {
+    verdictTone = 'early';
+    verdictTitle = 'Desempeño mixto';
+    verdictText = `Cumple parcialmente las metas de CLV (${bucket.positive_clv_pct.toFixed(1)}% CLV+, ${formatSpread(bucket.avg_clv_points, 2)} pts). Conviene acumular más datos antes de ajustar pesos.`;
+  } else {
+    verdictTone = 'warn';
+    verdictTitle = 'Debajo de meta de mercado';
+    verdictText = `El cierre no está acompañando tus entradas (${bucket.positive_clv_pct.toFixed(1)}% CLV+, ${formatSpread(bucket.avg_clv_points, 2)} pts). Revisa el cálculo de Línea Real y lesiones.`;
+  }
+
+  return {
+    bucket,
+    avgTarget,
+    minSample,
+    remaining,
+    samplePct,
+    clvStatus,
+    maeOpen,
+    maeClose,
+    maeConverges,
+    atsProfitable,
+    verdictTone,
+    verdictTitle,
+    verdictText,
+  };
+}
+
+function OutcomeBadge({ row }: { row: AuditedSignalRow }) {
+  const hasScore = row.away_score !== null && row.home_score !== null;
+  const scoreLabel = hasScore ? `${row.away_score}–${row.home_score}` : null;
+  const unitsLabel =
+    row.profit_units > 0
+      ? `+${row.profit_units.toFixed(2)}u`
+      : row.profit_units < 0
+        ? `${row.profit_units.toFixed(2)}u`
+        : '0.00u';
+
+  if (row.outcome === 'win') {
+    return (
+      <div className="flex flex-col items-end">
+        <span className="mono-nums inline-flex items-center gap-1 rounded-full border border-[#C8F135]/40 bg-[#C8F135]/14 px-2 py-0.5 text-[11px] font-bold text-[#C8F135]">
+          <CheckCircle2 className="h-3 w-3" aria-hidden="true" />
+          GANADA · {unitsLabel}
+        </span>
+        {scoreLabel && (
+          <span
+            className="mono-nums mt-0.5 text-[11px] text-[#9CA3AF]"
+            title={`Marcador final (${row.matchup}): ${scoreLabel}`}
+          >
+            Final {scoreLabel}
+          </span>
+        )}
+      </div>
+    );
+  }
+
+  if (row.outcome === 'loss') {
+    return (
+      <div className="flex flex-col items-end">
+        <span className="mono-nums inline-flex items-center gap-1 rounded-full border border-rose-400/35 bg-rose-500/12 px-2 py-0.5 text-[11px] font-bold text-rose-300">
+          <XCircle className="h-3 w-3" aria-hidden="true" />
+          PERDIDA · {unitsLabel}
+        </span>
+        {scoreLabel && (
+          <span
+            className="mono-nums mt-0.5 text-[11px] text-[#9CA3AF]"
+            title={`Marcador final (${row.matchup}): ${scoreLabel}`}
+          >
+            Final {scoreLabel}
+          </span>
+        )}
+      </div>
+    );
+  }
+
+  if (row.outcome === 'push') {
+    return (
+      <div className="flex flex-col items-end">
+        <span className="mono-nums inline-flex items-center gap-1 rounded-full border border-white/15 bg-white/[0.06] px-2 py-0.5 text-[11px] font-semibold text-[#D1D5DB]">
+          <MinusCircle className="h-3 w-3" aria-hidden="true" />
+          EMPATE · 0.00u
+        </span>
+        {scoreLabel && (
+          <span className="mono-nums mt-0.5 text-[11px] text-[#9CA3AF]">
+            Final {scoreLabel}
+          </span>
+        )}
+      </div>
+    );
+  }
+
+  return (
+    <span className="mono-nums text-[11px] text-[#6B7280]">
+      Sin marcador final
+    </span>
+  );
+}
+
+export function ClvAuditSection({ clvData, sportFilter }: ClvAuditSectionProps) {
+  const [rowFilter, setRowFilter] = useState<RowFilter>('all');
+  const [showAll, setShowAll] = useState(false);
+
+  const health = getModelHealthSummary(clvData, sportFilter);
+
+  const sportRows =
+    clvData?.recent_signals.filter((r) =>
+      sportFilter === 'ALL' ? true : r.sport === sportFilter
+    ) ?? [];
+
+  const filteredRows = sportRows.filter((r) => {
+    if (rowFilter === 'clv_pos') return r.clv_points > 0;
+    if (rowFilter === 'win') return r.outcome === 'win';
+    if (rowFilter === 'loss') return r.outcome === 'loss';
+    return true;
+  });
+
+  const visibleRows = showAll ? filteredRows : filteredRows.slice(0, 12);
+
+  const filterCounts = {
+    all: sportRows.length,
+    clv_pos: sportRows.filter((r) => r.clv_points > 0).length,
+    win: sportRows.filter((r) => r.outcome === 'win').length,
+    loss: sportRows.filter((r) => r.outcome === 'loss').length,
+  };
+
+  return (
+    <section aria-labelledby="clv-audit-heading" className="mt-16">
+      <div className="mb-5 flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <p className="mono-nums text-xs font-semibold tracking-[0.16em] text-[#9CA3AF] uppercase">
+            Auditoría Post-Partido · Validación del Modelo
+          </p>
+          <h2
+            id="clv-audit-heading"
+            className="mt-1 text-2xl font-bold tracking-tight text-[#F3F4F6] sm:text-3xl"
+          >
+            Historial de Closing Line Value (CLV)
+          </h2>
+        </div>
+        <span className="mono-nums inline-flex items-center gap-1.5 text-xs text-[#9CA3AF]">
+          <Activity className="h-3.5 w-3.5 text-[#C8F135]" aria-hidden="true" />
+          CLV = Línea tomada − Cierre sin vig (positivo = ganaste al mercado)
+        </span>
+      </div>
+
+      {/* Model Health Diagnostic Strip */}
+      {health && (
+        <div className="elevated-card mb-5 rounded-3xl p-5 sm:p-6">
+          <div className="flex flex-wrap items-start justify-between gap-3 border-b border-white/[0.06] pb-4">
+            <div>
+              <span
+                className={`mono-nums inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
+                  health.verdictTone === 'good'
+                    ? 'bg-[#C8F135] text-[#090A0D]'
+                    : health.verdictTone === 'early'
+                      ? 'border border-amber-300/40 bg-amber-400/14 text-amber-200'
+                      : 'border border-rose-400/35 bg-rose-500/12 text-rose-200'
+                }`}
+              >
+                {health.verdictTitle}
+              </span>
+              <p className="mt-2 text-sm text-[#D1D5DB]">{health.verdictText}</p>
+            </div>
+          </div>
+
+          <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            {/* 1. Sample size */}
+            <div className="rounded-2xl border border-white/[0.06] bg-[#090A0D]/55 p-3.5">
+              <p className="mono-nums text-[10px] font-semibold tracking-wider text-[#9CA3AF] uppercase">
+                1. Muestra auditada
+              </p>
+              <p className="mono-nums mt-1 text-lg font-bold text-[#F3F4F6]">
+                {health.bucket.count} / {health.minSample}
+              </p>
+              <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-white/[0.08]">
+                <div
+                  className="h-full rounded-full bg-[#C8F135]"
+                  style={{ width: `${Math.max(4, health.samplePct)}%` }}
+                />
+              </div>
+              <p className="mt-1.5 text-[11px] text-[#9CA3AF]">
+                {health.remaining > 0
+                  ? `Faltan ${health.remaining} para concluir sin sesgo`
+                  : 'Muestra mínima alcanzada'}
+              </p>
+            </div>
+
+            {/* 2. Beating the closing line */}
+            <div className="rounded-2xl border border-white/[0.06] bg-[#090A0D]/55 p-3.5">
+              <p className="mono-nums text-[10px] font-semibold tracking-wider text-[#9CA3AF] uppercase">
+                2. ¿Vences al cierre?
+              </p>
+              <p
+                className={`mono-nums mt-1 text-lg font-bold ${
+                  health.clvStatus === 'good'
+                    ? 'text-[#C8F135]'
+                    : health.clvStatus === 'mixed'
+                      ? 'text-amber-200'
+                      : 'text-rose-300'
+                }`}
+              >
+                {health.bucket.positive_clv_pct.toFixed(1)}% · {formatSpread(health.bucket.avg_clv_points, 2)} pts
+              </p>
+              <p className="mt-1.5 text-[11px] text-[#9CA3AF]">
+                Meta: &gt; 55% CLV+ y &gt; +{health.avgTarget.toFixed(2)} pts
+              </p>
+            </div>
+
+            {/* 3. Market convergence (MAE) */}
+            <div className="rounded-2xl border border-white/[0.06] bg-[#090A0D]/55 p-3.5">
+              <p className="mono-nums text-[10px] font-semibold tracking-wider text-[#9CA3AF] uppercase">
+                3. Dirección del mercado
+              </p>
+              <p
+                className={`mono-nums mt-1 text-lg font-bold ${
+                  health.maeConverges ? 'text-[#C8F135]' : 'text-[#F3F4F6]'
+                }`}
+              >
+                {health.maeOpen.toFixed(2)} → {health.maeClose.toFixed(2)} pts
+              </p>
+              <p className="mt-1.5 text-[11px] text-[#9CA3AF]">
+                {health.maeConverges
+                  ? 'El cierre se acerca a tu Línea Real'
+                  : 'El cierre no se acerca a tu Línea Real'}
+              </p>
+            </div>
+
+            {/* 4. Real ATS outcome */}
+            <div className="rounded-2xl border border-white/[0.06] bg-[#090A0D]/55 p-3.5">
+              <p className="mono-nums text-[10px] font-semibold tracking-wider text-[#9CA3AF] uppercase">
+                4. Resultado real (ATS)
+              </p>
+              <p
+                className={`mono-nums mt-1 text-lg font-bold ${
+                  health.atsProfitable ? 'text-[#C8F135]' : 'text-[#F3F4F6]'
+                }`}
+              >
+                {health.bucket.win_rate_pct.toFixed(1)}% · {health.bucket.net_units >= 0 ? '+' : ''}
+                {health.bucket.net_units.toFixed(2)}u
+              </p>
+              <p className="mt-1.5 text-[11px] text-[#9CA3AF]">
+                ROI {health.bucket.roi_pct >= 0 ? '+' : ''}
+                {health.bucket.roi_pct.toFixed(1)}% (break-even 52.4% a -110)
+              </p>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Collapsible Plain-Language Guide using native <details> */}
+      <details className="clv-guide-details elevated-card mb-5 rounded-2xl px-5 py-3.5">
+        <summary className="text-xs font-semibold text-[#F3F4F6] select-none hover:text-[#C8F135]">
+          ¿Cómo leer esta tabla y saber si el modelo funciona?
+        </summary>
+        <div className="mt-3.5 grid grid-cols-1 gap-3 border-t border-white/[0.06] pt-3.5 text-xs leading-relaxed text-[#9CA3AF] md:grid-cols-3">
+          <div className="rounded-xl border border-white/[0.06] bg-[#090A0D]/55 p-3">
+            <p className="font-semibold text-[#F3F4F6]">1. Qué mide el CLV</p>
+            <p className="mt-1">
+              Compara la línea que tomaste contra la línea final justo antes del inicio (sin vig). Si tomaste{' '}
+              <strong className="text-[#C8F135]">+12.5</strong> y cerró en{' '}
+              <strong className="text-[#F3F4F6]">+8.1</strong>, ganaste{' '}
+              <strong className="text-[#C8F135]">+4.4 pts</strong> al mercado.
+            </p>
+          </div>
+          <div className="rounded-xl border border-white/[0.06] bg-[#090A0D]/55 p-3">
+            <p className="font-semibold text-[#F3F4F6]">2. Línea Real vs Tomada → Cierre</p>
+            <p className="mt-1">
+              Si la línea se mueve desde <strong className="text-[#F3F4F6]">Tomada</strong> en dirección hacia tu{' '}
+              <strong className="text-[#C8F135]">Línea Real</strong>, tu modelo detectó un precio mal puesto antes que
+              las casas de apuestas.
+            </p>
+          </div>
+          <div className="rounded-xl border border-white/[0.06] bg-[#090A0D]/55 p-3">
+            <p className="font-semibold text-[#F3F4F6]">3. CLV vs Ganar / Perder</p>
+            <p className="mt-1">
+              En 1 partido manda la suerte (puedes sacar <strong className="text-[#C8F135]">+4 pts CLV</strong> y
+              perder). El modelo funciona si mantiene <strong className="text-[#C8F135]">&gt;55% CLV positivo</strong>{' '}
+              tras <strong className="text-[#F3F4F6]">150+ señales</strong>.
+            </p>
+          </div>
+        </div>
+      </details>
+
+      {/* Quick Filter Bar */}
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+        <div
+          role="group"
+          aria-label="Filtrar historial auditado"
+          className="inline-flex flex-wrap items-center gap-1.5 rounded-full border border-white/[0.08] bg-[#12141A] p-1"
+        >
+          {(
+            [
+              { id: 'all', label: `Todas (${filterCounts.all})` },
+              { id: 'clv_pos', label: `Ganó al cierre (${filterCounts.clv_pos})` },
+              { id: 'win', label: `Ganadas (${filterCounts.win})` },
+              { id: 'loss', label: `Perdidas (${filterCounts.loss})` },
+            ] as const
+          ).map((tab) => {
+            const active = rowFilter === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                aria-pressed={active}
+                onClick={() => setRowFilter(tab.id)}
+                className={`mono-nums rounded-full px-3 py-1 text-[11px] font-semibold transition-colors ${
+                  active
+                    ? 'bg-[#C8F135] text-[#090A0D]'
+                    : 'text-[#9CA3AF] hover:text-[#F3F4F6]'
+                }`}
+              >
+                {tab.label}
+              </button>
+            );
+          })}
+        </div>
+
+        <span className="mono-nums text-[11px] text-[#9CA3AF]">
+          Mostrando {visibleRows.length} de {filteredRows.length} señales únicas
+        </span>
+      </div>
+
+      {/* Responsive Semantic Table */}
+      {visibleRows.length > 0 ? (
+        <div
+          tabIndex={0}
+          role="region"
+          aria-labelledby="clv-audit-table-caption"
+          className="clv-table-wrapper elevated-card rounded-3xl"
+        >
+          <table className="clv-table text-left text-sm">
+            <caption id="clv-audit-table-caption" className="visually-hidden">
+              Historial de señales auditadas comparando Línea Real, línea tomada, cierre sin vig, ventaja CLV y resultado
+              real contra el spread
+            </caption>
+            <thead>
+              <tr className="text-[11px] font-semibold tracking-wider text-[#9CA3AF] uppercase">
+                <th scope="col" className="px-5 py-3.5">
+                  Pick / Partido
+                </th>
+                <th scope="col" className="px-4 py-3.5">
+                  Confirmación
+                </th>
+                <th scope="col" className="px-4 py-3.5 text-right">
+                  Línea Real
+                </th>
+                <th scope="col" className="px-4 py-3.5 text-right">
+                  Tomada → Cierre
+                </th>
+                <th scope="col" className="px-4 py-3.5 text-right">
+                  CLV (Ventaja)
+                </th>
+                <th scope="col" className="px-5 py-3.5 text-right">
+                  Resultado ATS
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {visibleRows.map((row) => {
+                const clvPos = row.clv_points > 0;
+                const clvFlat = Math.abs(row.clv_points) < 0.01;
+                const dateLabel = formatShortDate(row.commence_time ?? row.timestamp);
+
+                return (
+                  <tr key={row.id} className="transition-colors">
+                    <th scope="row" className="px-5 py-3.5">
+                      <div className="flex items-center gap-3">
+                        <TeamLogo
+                          sport={row.sport}
+                          team={row.recommended_side}
+                          size={28}
+                          framed
+                          lazy
+                        />
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="font-semibold text-[#F3F4F6]">{row.recommended_side}</span>
+                            <span className="mono-nums rounded border border-white/10 bg-white/[0.05] px-1.5 py-0.5 text-[10px] font-semibold text-[#9CA3AF]">
+                              {row.sport}
+                            </span>
+                            <span className="mono-nums rounded bg-white/[0.04] px-1.5 py-0.5 text-[10px] text-[#9CA3AF]">
+                              {row.stake_units.toFixed(1)}u
+                            </span>
+                          </div>
+                          <p className="mt-0.5 text-xs text-[#9CA3AF]" title={row.matchup}>
+                            {shortMatchup(row.matchup)}
+                            {dateLabel ? ` · ${dateLabel}` : ''}
+                          </p>
+                        </div>
+                      </div>
+                    </th>
+
+                    <td className="px-4 py-3.5">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {row.rlm_detected && (
+                          <span className="mono-nums inline-flex items-center gap-1 rounded-md bg-[#C8F135]/12 px-2 py-0.5 text-[10px] font-semibold text-[#C8F135]">
+                            <TrendingUp className="h-2.5 w-2.5" aria-hidden="true" />
+                            RLM
+                          </span>
+                        )}
+                        {row.sharp_money_detected && (
+                          <span className="mono-nums inline-flex items-center gap-1 rounded-md bg-[#8B5CF6]/20 px-2 py-0.5 text-[10px] font-semibold text-[#C4B5FD]">
+                            <Flame className="h-2.5 w-2.5 text-[#8B5CF6]" aria-hidden="true" />
+                            SHARP
+                          </span>
+                        )}
+                        {!row.rlm_detected && !row.sharp_money_detected && (
+                          <span className="mono-nums text-[11px] text-[#6B7280]">Solo Stats</span>
+                        )}
+                      </div>
+                    </td>
+
+                    <td className="mono-nums px-4 py-3.5 text-right text-xs font-semibold text-[#C8F135]">
+                      {formatSpread(row.fair_line, 1)}
+                    </td>
+
+                    <td className="mono-nums px-4 py-3.5 text-right text-xs">
+                      <div className="flex flex-col items-end">
+                        <div className="inline-flex items-center justify-end gap-1.5">
+                          <span className="font-semibold text-[#F3F4F6]">
+                            {formatSpread(row.market_line_at_signal, 1)}
+                          </span>
+                          <ArrowRight className="h-3 w-3 text-[#6B7280]" aria-hidden="true" />
+                          <span className="text-[#9CA3AF]">{formatSpread(row.closing_line, 2)}</span>
+                        </div>
+                        <span className="mt-0.5 text-[10px] text-[#6B7280] uppercase">
+                          {row.bookmaker}
+                        </span>
+                      </div>
+                    </td>
+
+                    <td className="mono-nums px-4 py-3.5 text-right">
+                      <div className="flex flex-col items-end">
+                        <span
+                          className={`inline-flex items-center gap-1 text-xs font-bold ${
+                            clvPos ? 'text-[#C8F135]' : clvFlat ? 'text-[#9CA3AF]' : 'text-amber-200/80'
+                          }`}
+                        >
+                          {clvPos ? (
+                            <TrendingUp className="h-3 w-3" aria-hidden="true" />
+                          ) : !clvFlat ? (
+                            <TrendingDown className="h-3 w-3" aria-hidden="true" />
+                          ) : null}
+                          {row.clv_points > 0
+                            ? `+${row.clv_points.toFixed(2)}`
+                            : row.clv_points.toFixed(2)}{' '}
+                          pts
+                        </span>
+                        <span
+                          className={`mt-0.5 text-[10px] ${
+                            clvPos ? 'text-[#C8F135]/80' : 'text-[#6B7280]'
+                          }`}
+                        >
+                          {clvPos ? 'Ganó al cierre' : clvFlat ? 'Igual al cierre' : 'Peor que cierre'}
+                        </span>
+                      </div>
+                    </td>
+
+                    <td className="px-5 py-3.5 text-right">
+                      <OutcomeBadge row={row} />
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      ) : (
+        <div className="elevated-card rounded-3xl p-10 text-center text-sm text-[#9CA3AF]">
+          No hay señales auditadas que coincidan con este filtro.
+        </div>
+      )}
+
+      {filteredRows.length > 12 && (
+        <div className="mt-3 text-center">
+          <button
+            type="button"
+            onClick={() => setShowAll((prev) => !prev)}
+            className="mono-nums inline-flex min-h-[34px] items-center rounded-full border border-white/[0.10] bg-[#12141A] px-4 py-1.5 text-xs font-medium text-[#D1D5DB] transition-colors hover:border-[#C8F135]/40 hover:text-[#C8F135]"
+          >
+            {showAll
+              ? 'Mostrar solo las 12 más recientes'
+              : `Ver todas las ${filteredRows.length} señales auditadas`}
+          </button>
+        </div>
+      )}
+    </section>
+  );
+}

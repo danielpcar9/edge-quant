@@ -1,0 +1,264 @@
+"""NFL daily batch stats ingestor using nflverse 2026 PBP parquet (with nfl_data_py fallback)."""
+
+from __future__ import annotations
+
+import io
+import logging
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+import pandas as pd
+import polars as pl
+from curl_cffi import requests as cffi_requests
+
+from config.settings import settings
+from db.database import db_session
+from engine.ridge_ratings import solve_nfl_bayesian_epa
+from ingestors.team_names import normalize_team_name
+
+logger = logging.getLogger(__name__)
+
+NFLVERSE_PBP_URL = "https://github.com/nflverse/nflverse-data/releases/download/pbp/play_by_play_{season}.parquet"
+NFLVERSE_GAMES_URL = "https://raw.githubusercontent.com/nflverse/nfldata/master/data/games.csv"
+
+
+def current_nfl_season(now: datetime | None = None) -> int:
+    """Return the active NFL season year (Sept-Feb belongs to the Sept start year)."""
+    dt = now or datetime.now(timezone.utc)
+    return dt.year if dt.month >= 9 else dt.year - 1
+
+
+def compute_nfl_team_metrics(
+    pbp_df: pd.DataFrame | pl.DataFrame,
+    schedules_df: pd.DataFrame | None = None,
+    recent_games: int = settings.nfl_recent_games,
+    recent_weight: float = settings.nfl_recent_weight,
+    season_weight: float = settings.nfl_season_weight,
+) -> list[dict[str, Any]]:
+    """Compute weighted NFL EPA/play (60% last 4 games, 40% season) and success rate."""
+    if pbp_df is None:
+        return []
+
+    if isinstance(pbp_df, pl.DataFrame):
+        if pbp_df.is_empty():
+            return []
+        lf = pbp_df
+    else:
+        if pbp_df.empty:
+            return []
+        required_cols = {"posteam", "defteam", "epa", "play_type", "game_id", "week"}
+        missing = required_cols - set(pbp_df.columns)
+        if missing:
+            raise ValueError(f"Missing required PBP columns: {sorted(missing)}")
+        cols = list(required_cols | ({"success", "game_date"} & set(pbp_df.columns)))
+        lf = pl.from_pandas(pbp_df[cols])
+
+    plays = lf.filter(
+        pl.col("play_type").is_in(["pass", "run"])
+        & pl.col("epa").is_not_null()
+        & pl.col("posteam").is_not_null()
+        & pl.col("defteam").is_not_null()
+    )
+
+    if "success" not in plays.columns:
+        plays = plays.with_columns((pl.col("epa") > 0).cast(pl.Float64).alias("success"))
+    else:
+        plays = plays.with_columns(pl.col("success").cast(pl.Float64))
+
+    off_games = (
+        plays.group_by(["posteam", "game_id", "week"])
+        .agg(
+            pl.col("epa").mean().alias("off_epa"),
+            pl.col("success").mean().alias("off_sr"),
+            pl.len().alias("plays_count"),
+        )
+        .sort(["posteam", "week", "game_id"])
+    )
+
+    def_games = (
+        plays.group_by(["defteam", "game_id", "week"])
+        .agg(
+            pl.col("epa").mean().alias("def_epa"),
+            pl.col("success").mean().alias("def_sr"),
+        )
+        .sort(["defteam", "week", "game_id"])
+    )
+
+    rest_map: dict[str, int] = {}
+    if schedules_df is not None and not schedules_df.empty:
+        sched = schedules_df.copy()
+        if "gameday" in sched.columns:
+            sched["gameday_dt"] = pd.to_datetime(sched["gameday"], errors="coerce")
+            today = pd.Timestamp.now(tz=None).normalize()
+            upcoming = sched[sched["gameday_dt"] >= today].sort_values("gameday_dt")
+            for _, row in upcoming.iterrows():
+                home = str(row.get("home_team", ""))
+                away = str(row.get("away_team", ""))
+                if home and home not in rest_map and pd.notna(row.get("home_rest")):
+                    rest_map[home] = int(row["home_rest"])
+                if away and away not in rest_map and pd.notna(row.get("away_rest")):
+                    rest_map[away] = int(row["away_rest"])
+
+    teams = sorted(
+        set(off_games["posteam"].unique().to_list())
+        | set(def_games["defteam"].unique().to_list())
+    )
+
+    # Opponent-adjusted Bayesian Ridge EPA (controls for Strength of Schedule!)
+    matchup_games = (
+        plays.group_by(["posteam", "defteam", "game_id", "week"])
+        .agg(pl.col("epa").mean().alias("epa"))
+        .sort(["week", "game_id"])
+    )
+    max_week = int(matchup_games["week"].max()) if matchup_games.height > 0 else 1
+    ridge_inputs = [
+        {
+            "off_team": str(r["posteam"]),
+            "def_team": str(r["defteam"]),
+            "epa": float(r["epa"]),
+            "weight": 2.0 if int(r["week"]) > max_week - recent_games else 1.0,
+        }
+        for r in matchup_games.to_dicts()
+    ]
+    # Only apply schedule-adjusted Ridge when we have a real multi-team league (>= 4 teams)
+    # Mild alpha=1.0 prevents double-shrinkage on top of fair_line.py's NFL_EPA_SHRINKAGE
+    ridge_epa = solve_nfl_bayesian_epa(ridge_inputs, alpha=1.0) if len(teams) >= 4 else {}
+
+    now_iso = datetime.now(timezone.utc).isoformat()
+    records: list[dict[str, Any]] = []
+
+    for abbr in teams:
+        t_off = off_games.filter(pl.col("posteam") == abbr)
+        t_def = def_games.filter(pl.col("defteam") == abbr)
+        if t_off.height == 0 or t_def.height == 0:
+            continue
+
+        season_off_epa = float(t_off["off_epa"].mean())
+        recent_off_epa = float(t_off.tail(recent_games)["off_epa"].mean())
+        raw_weighted_off = recent_weight * recent_off_epa + season_weight * season_off_epa
+
+        season_def_epa = float(t_def["def_epa"].mean())
+        recent_def_epa = float(t_def.tail(recent_games)["def_epa"].mean())
+        raw_weighted_def = recent_weight * recent_def_epa + season_weight * season_def_epa
+
+        if abbr in ridge_epa:
+            sos_off, sos_def = ridge_epa[abbr]
+            # Blend 65% opponent-adjusted Bayesian Ridge + 35% raw weighted form for smooth SOS correction
+            weighted_off_epa = 0.65 * sos_off + 0.35 * raw_weighted_off
+            weighted_def_epa = 0.65 * sos_def + 0.35 * raw_weighted_def
+        else:
+            weighted_off_epa = raw_weighted_off
+            weighted_def_epa = raw_weighted_def
+
+        season_sr = float(t_off["off_sr"].mean())
+        recent_sr = float(t_off.tail(recent_games)["off_sr"].mean())
+        weighted_sr = recent_weight * recent_sr + season_weight * season_sr
+
+        avg_plays = float(t_off["plays_count"].mean())
+        net_epa = weighted_off_epa - weighted_def_epa
+
+        records.append(
+            {
+                "sport": "NFL",
+                "team": normalize_team_name("NFL", abbr),
+                "updated_at": now_iso,
+                "off_metric": round(weighted_off_epa, 4),
+                "def_metric": round(weighted_def_epa, 4),
+                "net_metric": round(net_epa, 4),
+                "success_rate": round(weighted_sr, 4),
+                "pace_or_tempo": round(avg_plays, 2),
+                "rest_days": rest_map.get(abbr, 7),
+                "injury_flag": 0,
+            }
+        )
+
+    return records
+
+
+def _fetch_nflverse_pbp_parquet(season: int) -> pl.DataFrame | None:
+    """Download official nflverse play-by-play parquet directly into Polars."""
+    url = NFLVERSE_PBP_URL.format(season=season)
+    cols = ["posteam", "defteam", "epa", "play_type", "game_id", "week", "success"]
+    try:
+        logger.info("Downloading nflverse PBP parquet for season %s...", season)
+        resp = cffi_requests.get(url, impersonate="chrome", timeout=45)
+        if resp.status_code != 200:
+            logger.warning("nflverse PBP parquet HTTP %s for season %s", resp.status_code, season)
+            return None
+        return pl.read_parquet(io.BytesIO(resp.content), columns=cols)
+    except Exception as exc:
+        logger.warning("Direct nflverse PBP parquet download failed (%s): %s", season, exc)
+        return None
+
+
+def _fetch_nflverse_schedules(season: int) -> pd.DataFrame | None:
+    try:
+        resp = cffi_requests.get(NFLVERSE_GAMES_URL, impersonate="chrome", timeout=20)
+        if resp.status_code == 200:
+            df = pd.read_csv(io.BytesIO(resp.content))
+            if "season" in df.columns:
+                return df[df["season"] == season]
+            return df
+    except Exception as exc:
+        logger.warning("Could not load nflverse schedules CSV: %s", exc)
+    return None
+
+
+def ingest_nfl_stats(season: int | None = None, db_path: Path | None = None) -> int:
+    """Download current NFL play-by-play data (nflverse parquet / nfl_data_py) and persist to team_stats."""
+    target_season = season or current_nfl_season()
+    pbp_data: pl.DataFrame | pd.DataFrame | None = None
+    schedules_df: pd.DataFrame | None = None
+
+    for candidate in (target_season, target_season - 1):
+        pbp_data = _fetch_nflverse_pbp_parquet(candidate)
+        if pbp_data is not None and not pbp_data.is_empty():
+            schedules_df = _fetch_nflverse_schedules(candidate)
+            break
+
+        try:
+            import nfl_data_py as nfl
+
+            logger.info("Falling back to nfl_data_py.import_pbp_data([%s])...", candidate)
+            pbp_df = nfl.import_pbp_data([candidate], downcast=True)
+            if pbp_df is not None and not pbp_df.empty:
+                pbp_data = pbp_df
+                try:
+                    schedules_df = nfl.import_schedules([candidate])
+                except Exception:
+                    pass
+                break
+        except Exception as exc:
+            logger.warning("nfl_data_py fallback failed for %s: %s", candidate, exc)
+
+    if pbp_data is None:
+        logger.error("Unable to fetch NFL PBP data.")
+        return 0
+
+    records = compute_nfl_team_metrics(pbp_data, schedules_df=schedules_df)
+    if not records:
+        return 0
+
+    with db_session(db_path=db_path) as conn:
+        conn.executemany(
+            """
+            INSERT INTO team_stats (
+                sport, team, updated_at, off_metric, def_metric,
+                pace_or_tempo, rest_days, injury_flag, net_metric, success_rate
+            ) VALUES (
+                :sport, :team, :updated_at, :off_metric, :def_metric,
+                :pace_or_tempo, :rest_days, :injury_flag, :net_metric, :success_rate
+            )
+            """,
+            records,
+        )
+
+    logger.info("Inserted %d live NFL team_stats rows (season %s).", len(records), target_season)
+    return len(records)
+
+
+if __name__ == "__main__":
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(name)s: %(message)s")
+    count = ingest_nfl_stats()
+    print(f"NFL team stats ingested: {count}")

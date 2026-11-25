@@ -1,0 +1,342 @@
+"""Anti-bot public betting splits scraper using curl_cffi TLS spoofing (Action Network v2 + __NEXT_DATA__)."""
+
+from __future__ import annotations
+
+import json
+import logging
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+from zoneinfo import ZoneInfo
+
+from bs4 import BeautifulSoup
+from curl_cffi import requests as cffi_requests
+
+from db.database import db_session
+from ingestors.team_names import normalize_team_name
+
+logger = logging.getLogger(__name__)
+
+ACTION_NETWORK_URLS: dict[str, str] = {
+    "NFL": "https://www.actionnetwork.com/nfl/public-betting",
+    "NBA": "https://www.actionnetwork.com/nba/public-betting",
+}
+
+
+def extract_next_data_json(html: str) -> dict[str, Any] | None:
+    """Extract embedded Next.js __NEXT_DATA__ JSON payload without fragile CSS selectors."""
+    soup = BeautifulSoup(html, "html.parser")
+    script = soup.find("script", id="__NEXT_DATA__")
+    if not script or not script.string:
+        return None
+    try:
+        return json.loads(script.string)
+    except json.JSONDecodeError as exc:
+        logger.warning("Failed to decode __NEXT_DATA__ JSON: %s", exc)
+        return None
+
+
+def _walk_for_games(node: Any, collected: list[dict[str, Any]]) -> None:
+    """Recursively locate Action Network-style game objects carrying teams and betting splits."""
+    if isinstance(node, dict):
+        if "teams" in node and ("markets" in node or "odds" in node or "betting" in node):
+            collected.append(node)
+        for v in node.values():
+            _walk_for_games(v, collected)
+    elif isinstance(node, list):
+        for item in node:
+            _walk_for_games(item, collected)
+
+
+def _extract_pct(obj: dict[str, Any], *keys: str) -> float | None:
+    for key in keys:
+        val = obj.get(key)
+        if val is not None:
+            try:
+                num = float(val)
+                if 0.0 <= num <= 100.0:
+                    return num
+            except (TypeError, ValueError):
+                continue
+    return None
+
+
+def parse_action_network_next_data(sport: str, next_data: dict[str, Any]) -> list[dict[str, Any]]:
+    """Parse team matchups and % Bets / % Money splits from Action Network __NEXT_DATA__ or v2 API JSON."""
+    raw_games: list[dict[str, Any]] = []
+    _walk_for_games(next_data, raw_games)
+
+    parsed: list[dict[str, Any]] = []
+    seen_pairs: set[tuple[str, str]] = set()
+
+    for game in raw_games:
+        teams = game.get("teams")
+        if not isinstance(teams, list) or len(teams) < 2:
+            continue
+
+        home_id = game.get("home_team_id")
+        away_id = game.get("away_team_id")
+        home_raw = away_raw = ""
+
+        for t in teams:
+            if not isinstance(t, dict):
+                continue
+            tid = t.get("id")
+            name = t.get("full_name") or t.get("display_name") or t.get("abbr") or ""
+            if home_id is not None and tid == home_id:
+                home_raw = str(name)
+            elif away_id is not None and tid == away_id:
+                away_raw = str(name)
+
+        if not home_raw or not away_raw:
+            away_raw = str(teams[0].get("full_name") or teams[0].get("abbr") or "")
+            home_raw = str(teams[1].get("full_name") or teams[1].get("abbr") or "")
+
+        home_team = normalize_team_name(sport, home_raw)
+        away_team = normalize_team_name(sport, away_raw)
+        if not home_team or not away_team or (home_team, away_team) in seen_pairs:
+            continue
+
+        home_bets = away_bets = home_money = away_money = None
+
+        odds_list = game.get("odds")
+        if isinstance(odds_list, list) and odds_list:
+            for book in odds_list:
+                if not isinstance(book, dict):
+                    continue
+                hb = _extract_pct(book, "spread_home_public", "home_bets_pct", "ml_home_public")
+                ab = _extract_pct(book, "spread_away_public", "away_bets_pct", "ml_away_public")
+                hm = _extract_pct(book, "spread_home_money", "home_money_pct", "ml_home_money")
+                am = _extract_pct(book, "spread_away_money", "away_money_pct", "ml_away_money")
+                if hb is not None or ab is not None:
+                    home_bets = hb if hb is not None else (100.0 - ab if ab is not None else None)
+                    away_bets = ab if ab is not None else (100.0 - hb if hb is not None else None)
+                    home_money = hm if hm is not None else (100.0 - am if am is not None else None)
+                    away_money = am if am is not None else (100.0 - hm if hm is not None else None)
+                    break
+
+        if home_bets is None and isinstance(game.get("markets"), dict):
+            # Prefer book 15 (consensus) first for cleanest public splits
+            markets_dict = game["markets"]
+            ordered_books = ["15"] + [k for k in markets_dict.keys() if k != "15"]
+            for bk in ordered_books:
+                book_markets = markets_dict.get(bk)
+                if not isinstance(book_markets, dict):
+                    continue
+                event_mkt = book_markets.get("event", {})
+                spreads = event_mkt.get("spread", []) if isinstance(event_mkt, dict) else []
+                for side in spreads:
+                    if not isinstance(side, dict):
+                        continue
+                    bet_info = side.get("bet_info", {}) or {}
+                    tickets = (bet_info.get("tickets") or {}).get("percent")
+                    money = (bet_info.get("money") or {}).get("percent")
+                    side_label = str(side.get("side", "")).lower()
+                    if side_label == "home":
+                        if tickets is not None:
+                            home_bets = float(tickets)
+                        if money is not None:
+                            home_money = float(money)
+                    elif side_label == "away":
+                        if tickets is not None:
+                            away_bets = float(tickets)
+                        if money is not None:
+                            away_money = float(money)
+                if home_bets is not None or away_bets is not None:
+                    break
+
+        # Also extract Over/Under (totals) splits from markets
+        over_bets = under_bets = over_money = under_money = None
+        if isinstance(game.get("markets"), dict):
+            markets_dict = game["markets"]
+            ordered_books = ["15"] + [k for k in markets_dict.keys() if k != "15"]
+            for bk in ordered_books:
+                book_markets = markets_dict.get(bk)
+                if not isinstance(book_markets, dict):
+                    continue
+                event_mkt = book_markets.get("event", {})
+                totals = event_mkt.get("total", []) if isinstance(event_mkt, dict) else []
+                for side in totals:
+                    if not isinstance(side, dict):
+                        continue
+                    bet_info = side.get("bet_info", {}) or {}
+                    tickets = (bet_info.get("tickets") or {}).get("percent")
+                    money = (bet_info.get("money") or {}).get("percent")
+                    side_label = str(side.get("side", "")).lower()
+                    if side_label == "over":
+                        if tickets is not None:
+                            over_bets = float(tickets)
+                        if money is not None:
+                            over_money = float(money)
+                    elif side_label == "under":
+                        if tickets is not None:
+                            under_bets = float(tickets)
+                        if money is not None:
+                            under_money = float(money)
+                if over_bets is not None or under_bets is not None:
+                    break
+
+        if home_bets is None and away_bets is None and over_bets is None and under_bets is None:
+            continue
+
+        seen_pairs.add((home_team, away_team))
+
+        if home_bets is not None or away_bets is not None:
+            if home_bets is None and away_bets is not None:
+                home_bets = round(100.0 - away_bets, 1)
+            if away_bets is None and home_bets is not None:
+                away_bets = round(100.0 - home_bets, 1)
+            if home_money is None and away_money is not None:
+                home_money = round(100.0 - away_money, 1)
+            if away_money is None and home_money is not None:
+                away_money = round(100.0 - home_money, 1)
+            parsed.append(
+                {
+                    "home_team": home_team,
+                    "away_team": away_team,
+                    "market": "spreads",
+                    "home_bets_pct": home_bets,
+                    "away_bets_pct": away_bets,
+                    "home_money_pct": home_money,
+                    "away_money_pct": away_money,
+                    "source": "action_network",
+                }
+            )
+
+        if over_bets is not None or under_bets is not None:
+            if over_bets is None and under_bets is not None:
+                over_bets = round(100.0 - under_bets, 1)
+            if under_bets is None and over_bets is not None:
+                under_bets = round(100.0 - over_bets, 1)
+            if over_money is None and under_money is not None:
+                over_money = round(100.0 - under_money, 1)
+            if under_money is None and over_money is not None:
+                under_money = round(100.0 - over_money, 1)
+            parsed.append(
+                {
+                    "home_team": home_team,
+                    "away_team": away_team,
+                    "market": "totals",
+                    "home_bets_pct": over_bets,
+                    "away_bets_pct": under_bets,
+                    "home_money_pct": over_money,
+                    "away_money_pct": under_money,
+                    "source": "action_network",
+                }
+            )
+
+    return parsed
+
+
+def persist_public_splits(
+    sport: str,
+    splits: list[dict[str, Any]],
+    captured_at: datetime | None = None,
+    db_path: Path | None = None,
+) -> int:
+    """Match parsed splits to scheduled/live games in SQLite and append to public_splits."""
+    now_iso = (captured_at or datetime.now(timezone.utc)).isoformat()
+    inserted = 0
+
+    with db_session(db_path=db_path) as conn:
+        active_games = conn.execute(
+            """
+            SELECT game_id, home_team, away_team FROM games
+            WHERE sport = ? AND status IN ('scheduled', 'live')
+            """,
+            (sport.upper(),),
+        ).fetchall()
+
+        game_lookup = {
+            (normalize_team_name(sport, row["home_team"]), normalize_team_name(sport, row["away_team"])): row["game_id"]
+            for row in active_games
+        }
+
+        for sp in splits:
+            key = (sp["home_team"], sp["away_team"])
+            game_id = game_lookup.get(key)
+            if not game_id:
+                continue
+
+            conn.execute(
+                """
+                INSERT INTO public_splits (
+                    game_id, timestamp, source, market,
+                    home_bets_pct, away_bets_pct,
+                    home_money_pct, away_money_pct
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    game_id,
+                    now_iso,
+                    sp.get("source", "action_network"),
+                    sp.get("market", "spreads"),
+                    sp["home_bets_pct"],
+                    sp["away_bets_pct"],
+                    sp.get("home_money_pct"),
+                    sp.get("away_money_pct"),
+                ),
+            )
+            inserted += 1
+
+    return inserted
+
+
+def scrape_public_splits(sport: str, date_str: str | None = None, db_path: Path | None = None) -> int:
+    """
+    Fetch real-time public betting splits via curl_cffi (Chrome TLS):
+      1. Action Network v2 scoreboard JSON (date-aware for NBA today's slate)
+      2. Fallback to HTML __NEXT_DATA__ JSON extraction
+    """
+    sport_upper = sport.upper()
+    if sport_upper not in ACTION_NETWORK_URLS:
+        raise ValueError(f"Unsupported sport for splits scraper: {sport}")
+
+    splits: list[dict[str, Any]] = []
+
+    # Primary: Action Network v2 scoreboard API (matches today's exact NBA slate & current NFL week)
+    if sport_upper == "NBA":
+        target_date = date_str or datetime.now(ZoneInfo("America/New_York")).strftime("%Y%m%d")
+        v2_url = f"https://api.actionnetwork.com/web/v2/scoreboard/nba?date={target_date}&periods=event"
+    else:
+        v2_url = "https://api.actionnetwork.com/web/v2/scoreboard/nfl?periods=event"
+
+    try:
+        v2_resp = cffi_requests.get(v2_url, impersonate="chrome", timeout=20)
+        if v2_resp.status_code == 200:
+            splits = parse_action_network_next_data(sport_upper, v2_resp.json())
+    except Exception as exc:
+        logger.warning("Action Network v2 splits fetch failed for %s: %s", sport_upper, exc)
+
+    # Fallback: HTML page with embedded <script id="__NEXT_DATA__">
+    if not splits:
+        url = ACTION_NETWORK_URLS[sport_upper]
+        headers = {
+            "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+            "Accept-Language": "en-US,en;q=0.9",
+            "Cache-Control": "no-cache",
+        }
+        try:
+            resp = cffi_requests.get(url, impersonate="chrome", headers=headers, timeout=20)
+            resp.raise_for_status()
+            next_data = extract_next_data_json(resp.text)
+            if next_data:
+                splits = parse_action_network_next_data(sport_upper, next_data)
+        except Exception as exc:
+            logger.warning("Splits HTML scrape failed for %s (%s): %s", sport_upper, url, exc)
+            return 0
+
+    if not splits:
+        logger.info("Parsed 0 split entries for %s.", sport_upper)
+        return 0
+
+    stored = persist_public_splits(sport_upper, splits, db_path=db_path)
+    logger.info("Scraped %d %s splits; matched & persisted %d rows.", len(splits), sport_upper, stored)
+    return stored
+
+
+if __name__ == "__main__":
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(name)s: %(message)s")
+    for s in ("NFL", "NBA"):
+        n = scrape_public_splits(s)
+        print(f"{s} splits persisted: {n}")
