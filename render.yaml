@@ -1,0 +1,17 @@
+services:
+  - type: web
+    name: edge-quant-api
+    runtime: python
+    plan: free
+    region: oregon
+    branch: main
+    healthCheckPath: /api/health
+    buildCommand: pip install --upgrade uv && uv sync --frozen
+    startCommand: .venv/bin/uvicorn api.server:app --host 0.0.0.0 --port $PORT
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.11
+      - key: CF_WORKER_URL
+        value: https://edge-quant.eldanypalomo.workers.dev
+      - key: SYNC_SECRET
+        sync: false

@@ -3,13 +3,19 @@
 from __future__ import annotations
 
 import argparse
+import gc
+import gzip
 import json
 import logging
+import os
+import sqlite3
+import tempfile
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
 
+import httpx
 from fastapi.testclient import TestClient
 
 from api.server import create_app
@@ -90,6 +96,8 @@ def run_cloud_sync(db_path: Path | None = None) -> dict[str, Any]:
             summary["stats_nfl"] = ingest_nfl_stats(db_path=target_db)
         except Exception as exc:
             logger.warning("NFL stats refresh failed (keeping existing team_stats): %s", exc)
+        finally:
+            gc.collect()
 
     for label, fn in (
         ("splits_nfl", lambda: scrape_public_splits("NFL", db_path=target_db)),
@@ -107,6 +115,8 @@ def run_cloud_sync(db_path: Path | None = None) -> dict[str, Any]:
             summary["defensive_context"] = ingest_defensive_context(db_path=target_db)
         except Exception as exc:
             logger.warning("Defensive context refresh failed (keeping existing rows): %s", exc)
+        finally:
+            gc.collect()
 
     try:
         new_sigs = run_signal_evaluation(send_alerts=False, db_path=target_db)
@@ -123,14 +133,12 @@ def run_cloud_sync(db_path: Path | None = None) -> dict[str, Any]:
     return summary
 
 
-def export_static_json(
+def build_static_bundle(
     db_path: Path | None = None,
-    out_dir: Path | None = None,
-) -> dict[str, Any]:
-    """Export spreads, totals, CLV audit, and per-game odds history to static JSON files."""
+    mode: str = "static",
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Build spreads, totals, CLV audit, per-game history, and meta payloads in memory."""
     target_db = Path(db_path or settings.db_path)
-    target_out = Path(out_dir or DEFAULT_OUT_DIR)
-    target_out.mkdir(parents=True, exist_ok=True)
     init_db(db_path=target_db)
 
     client = TestClient(create_app(db_path=target_db))
@@ -150,7 +158,7 @@ def export_static_json(
     exported_at = datetime.now(timezone.utc).isoformat()
     meta = {
         "exported_at": exported_at,
-        "mode": "static",
+        "mode": mode,
         "spreads_count": spreads.get("count", 0),
         "totals_count": totals.get("count", 0),
         "clv_count": clv.get("overall", {}).get("count", 0),
@@ -163,6 +171,106 @@ def export_static_json(
         "history.json": history_map,
         "meta.json": meta,
     }
+    return files, meta
+
+
+def restore_db_from_worker(
+    db_path: Path,
+    cf_worker_url: str,
+    sync_secret: str,
+) -> bool:
+    """Download latest gzipped SQLite DB from Cloudflare Worker KV before running ephemeral-disk sync."""
+    base = cf_worker_url.rstrip("/")
+    headers = {"Authorization": f"Bearer {sync_secret}"}
+    try:
+        with httpx.Client(timeout=30.0) as client:
+            resp = client.get(f"{base}/internal/db", headers=headers)
+        if resp.status_code == 404 or not resp.content:
+            logger.info("No remote DB backup found in KV yet; using bundled SQLite database.")
+            return False
+        resp.raise_for_status()
+        raw_db = gzip.decompress(resp.content)
+        if not raw_db.startswith(b"SQLite format 3\x00"):
+            logger.warning("Remote DB payload failed SQLite header check; skipping restore.")
+            return False
+
+        db_path.parent.mkdir(parents=True, exist_ok=True)
+        fd, tmp_name = tempfile.mkstemp(prefix="restore_", suffix=".db", dir=str(db_path.parent))
+        tmp_path = Path(tmp_name)
+        try:
+            with os.fdopen(fd, "wb") as handle:
+                handle.write(raw_db)
+            check_conn = sqlite3.connect(str(tmp_path))
+            try:
+                check_res = check_conn.execute("PRAGMA quick_check;").fetchone()
+            finally:
+                check_conn.close()
+            if not check_res or str(check_res[0]).lower() != "ok":
+                logger.warning("Remote DB failed PRAGMA quick_check (%s); skipping restore.", check_res)
+                return False
+
+            for suffix in ("-wal", "-shm"):
+                sidecar = Path(f"{db_path}{suffix}")
+                if sidecar.exists():
+                    sidecar.unlink()
+            os.replace(tmp_path, db_path)
+            logger.info("Restored SQLite DB (%d bytes) from Cloudflare KV.", len(raw_db))
+            return True
+        finally:
+            if tmp_path.exists():
+                tmp_path.unlink()
+    except Exception as exc:
+        logger.warning("Could not restore DB from Cloudflare KV (continuing with local DB): %s", exc)
+        return False
+
+
+def push_bundle_to_worker(
+    db_path: Path,
+    files: dict[str, Any],
+    cf_worker_url: str,
+    sync_secret: str,
+) -> bool:
+    """Upload updated JSON snapshots and gzipped SQLite DB directly into Cloudflare Worker KV."""
+    base = cf_worker_url.rstrip("/")
+    headers = {"Authorization": f"Bearer {sync_secret}"}
+    _checkpoint_sqlite(db_path)
+
+    with httpx.Client(timeout=30.0) as client:
+        for filename, content in files.items():
+            payload_bytes = json.dumps(content, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+            resp = client.put(
+                f"{base}/internal/kv/{filename}",
+                headers={**headers, "Content-Type": "application/json; charset=utf-8"},
+                content=payload_bytes,
+            )
+            resp.raise_for_status()
+
+        db_gz = gzip.compress(db_path.read_bytes(), compresslevel=6)
+        db_resp = client.put(
+            f"{base}/internal/db",
+            headers={**headers, "Content-Type": "application/gzip"},
+            content=db_gz,
+        )
+        db_resp.raise_for_status()
+
+    logger.info(
+        "Pushed %d JSON snapshots + gzipped DB (%d bytes) to Cloudflare KV.",
+        len(files),
+        len(db_gz),
+    )
+    return True
+
+
+def export_static_json(
+    db_path: Path | None = None,
+    out_dir: Path | None = None,
+) -> dict[str, Any]:
+    """Export spreads, totals, CLV audit, and per-game odds history to static JSON files."""
+    target_db = Path(db_path or settings.db_path)
+    target_out = Path(out_dir or DEFAULT_OUT_DIR)
+    target_out.mkdir(parents=True, exist_ok=True)
+
+    files, meta = build_static_bundle(db_path=target_db)
     for filename, content in files.items():
         (target_out / filename).write_text(
             json.dumps(content, ensure_ascii=False, separators=(",", ":")),

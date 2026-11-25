@@ -156,8 +156,24 @@ export default function App() {
 
     if (staticMode) {
       clearStaticHistoryCache();
-      setSyncNotice('Recargando último snapshot en la nube...');
+      setSyncNotice('Actualizando cuotas, splits y lesiones en la nube...');
       try {
+        try {
+          const refreshResp = await fetch('/api/live-refresh', { method: 'POST' });
+          const isJson = (refreshResp.headers.get('content-type') ?? '').includes('application/json');
+          if (refreshResp.ok && isJson) {
+            const payload = (await refreshResp.json()) as { status?: string };
+            if (payload.status === 'cooldown') {
+              await fetchDashboard(sportFilter, marketFilter, true);
+              setSyncNotice((prev) =>
+                prev ? `${prev} (ya actualizado recientemente)` : 'Datos actualizados recientemente'
+              );
+              return;
+            }
+          }
+        } catch {
+          // Graceful fallback to reloading latest KV / static snapshot
+        }
         await fetchDashboard(sportFilter, marketFilter, true);
       } finally {
         setSyncing(false);
@@ -207,19 +223,9 @@ export default function App() {
     }
   };
 
-  const refreshButtonLabel = syncing
-    ? staticMode
-      ? 'Recargando...'
-      : 'Sincronizando...'
-    : staticMode
-      ? 'Recargar datos'
-      : 'Actualizar en vivo';
+  const refreshButtonLabel = syncing ? 'Actualizando...' : 'Actualizar en vivo';
 
-  const refreshButtonShortLabel = syncing
-    ? 'Cargando...'
-    : staticMode
-      ? 'Recargar'
-      : 'En vivo';
+  const refreshButtonShortLabel = syncing ? 'Cargando...' : 'Actualizar';
 
   return (
     <MotionConfig reducedMotion="user">

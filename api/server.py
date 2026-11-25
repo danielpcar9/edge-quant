@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
+import hmac
+import os
 import threading
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
 
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import FastAPI, Header, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 
 from config.settings import settings
@@ -176,6 +178,10 @@ def create_app(db_path: Path | None = None) -> FastAPI:
         chosen = str(rows[-1]["bookmaker"])
         return chosen, [dict(r) for r in rows if r["bookmaker"] == chosen]
 
+    @app.get("/")
+    def root_status() -> dict[str, str]:
+        return {"service": "edge-quant-api", "status": "ok"}
+
     @app.get("/api/health")
     def health() -> dict[str, Any]:
         _ensure_db_exists()
@@ -263,6 +269,58 @@ def create_app(db_path: Path | None = None) -> FastAPI:
                 "injuries": injuries,
                 "new_signals": len(new_sigs),
                 "clv_updated": clv_updated,
+            }
+        finally:
+            sync_lock.release()
+
+    @app.post("/api/cloud-sync")
+    def cloud_sync_to_kv(
+        authorization: str | None = Header(default=None),
+    ) -> dict[str, Any]:
+        """Authenticated cloud sync: restore DB from Cloudflare KV -> live sync -> push JSON + DB back to KV."""
+        expected_secret = os.environ.get("SYNC_SECRET", "").strip()
+        if not expected_secret:
+            raise HTTPException(status_code=503, detail="SYNC_SECRET is not configured on server")
+
+        token = ""
+        if authorization and authorization.lower().startswith("bearer "):
+            token = authorization[7:].strip()
+        if not token or not hmac.compare_digest(token.encode("utf-8"), expected_secret.encode("utf-8")):
+            raise HTTPException(status_code=401, detail="Unauthorized")
+
+        if not sync_lock.acquire(blocking=False):
+            return {
+                "status": "already_running",
+                "synced_at": datetime.now(timezone.utc).isoformat(),
+            }
+
+        try:
+            from scripts.export_static import (
+                build_static_bundle,
+                push_bundle_to_worker,
+                restore_db_from_worker,
+                run_cloud_sync,
+            )
+
+            cf_worker_url = os.environ.get("CF_WORKER_URL", "").strip()
+            restored = False
+            if cf_worker_url:
+                restored = restore_db_from_worker(target_db, cf_worker_url, expected_secret)
+
+            sync_summary = run_cloud_sync(db_path=target_db)
+            files_map, meta = build_static_bundle(db_path=target_db)
+
+            pushed = False
+            if cf_worker_url:
+                pushed = push_bundle_to_worker(target_db, files_map, cf_worker_url, expected_secret)
+
+            return {
+                "status": "ok",
+                "synced_at": meta["exported_at"],
+                "restored_from_kv": restored,
+                "pushed_to_kv": pushed,
+                "meta": meta,
+                "sync": sync_summary,
             }
         finally:
             sync_lock.release()
