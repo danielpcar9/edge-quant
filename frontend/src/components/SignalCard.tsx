@@ -1,14 +1,17 @@
-import { useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import {
   Activity,
   AlertCircle,
   Ban,
+  Check,
   CheckCircle2,
   ChevronDown,
   Clock,
   Flame,
   Info,
+  Loader2,
+  Share2,
   Shield,
   ShieldAlert,
   Stethoscope,
@@ -20,6 +23,7 @@ import { LineSparkline } from './LineSparkline';
 import { MoneySplitBar } from './MoneySplitBar';
 import { TeamLogo } from './TeamLogo';
 import { fetchStaticGameHistory } from '../utils/staticFallback';
+import { shareOrDownloadSignalCard } from '../utils/shareSignalCard';
 
 interface SignalCardProps {
   signal: ActiveSignal;
@@ -86,6 +90,8 @@ function parseOddsToProfitMultiplier(raw: string): { b: number; impliedPct: numb
 export function SignalCard({ signal, apiBaseUrl, staticMode = false }: SignalCardProps) {
   const [expanded, setExpanded] = useState(false);
   const [showPillarInfo, setShowPillarInfo] = useState(false);
+  const [shareState, setShareState] = useState<'idle' | 'generating' | 'shared' | 'downloaded' | 'error'>('idle');
+  const shareTimerRef = useRef<number | null>(null);
   const [historyData, setHistoryData] = useState<OddsHistoryResponse | null>(null);
   const [loadingHistory, setLoadingHistory] = useState(false);
   const isTotals = signal.market === 'totals';
@@ -167,6 +173,39 @@ export function SignalCard({ signal, apiBaseUrl, staticMode = false }: SignalCar
   const sharpConfirms = signal.sharp_money_detected && signal.sharp_side === signal.side_key;
   const rlmOpposes = signal.rlm_detected && signal.rlm_side !== null && signal.rlm_side !== signal.side_key;
   const sharpOpposes = signal.sharp_money_detected && signal.sharp_side !== null && signal.sharp_side !== signal.side_key;
+
+  useEffect(() => {
+    return () => {
+      if (shareTimerRef.current !== null) {
+        window.clearTimeout(shareTimerRef.current);
+      }
+    };
+  }, []);
+
+  const handleShareCard = async () => {
+    if (shareState === 'generating') return;
+    if (shareTimerRef.current !== null) {
+      window.clearTimeout(shareTimerRef.current);
+      shareTimerRef.current = null;
+    }
+    setShareState('generating');
+    try {
+      const outcome = await shareOrDownloadSignalCard(signal);
+      if (outcome === 'cancelled') {
+        setShareState('idle');
+        return;
+      }
+      setShareState(outcome === 'shared' ? 'shared' : 'downloaded');
+      shareTimerRef.current = window.setTimeout(() => {
+        setShareState('idle');
+      }, 2200);
+    } catch {
+      setShareState('error');
+      shareTimerRef.current = window.setTimeout(() => {
+        setShareState('idle');
+      }, 2200);
+    }
+  };
 
   const handleToggle = async () => {
     const next = !expanded;
@@ -766,28 +805,67 @@ export function SignalCard({ signal, apiBaseUrl, staticMode = false }: SignalCar
         </div>
       </div>
 
-      {/* Expandable Disclosure Trigger & Detailed Line Movement Chart */}
-      <footer className="mt-4 border-t border-white/[0.06] pt-3.5">
-        <button
-          type="button"
-          onClick={handleToggle}
-          aria-expanded={expanded}
-          aria-controls={panelId}
-          className="flex min-h-[36px] w-full items-center justify-between gap-2 rounded-xl px-2 py-1.5 text-left text-xs font-medium text-[#9CA3AF] transition-colors hover:bg-white/[0.04] hover:text-[#F3F4F6]"
-        >
-          <span>
-            {expanded
-              ? 'Ocultar evolución de línea y libros'
-              : 'Inspeccionar Apertura → Actual → Línea Real'}
-          </span>
-          <motion.span
-            animate={{ rotate: expanded ? 180 : 0 }}
-            transition={prefersReducedMotion ? { duration: 0 } : SPRING}
-            aria-hidden="true"
+      {/* Expandable Disclosure Trigger + Share PNG Action */}
+      <footer className="mt-4 border-t border-white/[0.06] pt-3">
+        <div className="flex items-center justify-between gap-2">
+          <button
+            type="button"
+            onClick={handleToggle}
+            aria-expanded={expanded}
+            aria-controls={panelId}
+            className="flex min-h-[38px] min-w-0 flex-1 items-center justify-between gap-2 rounded-xl px-2 py-1.5 text-left text-xs font-medium text-[#9CA3AF] transition-colors hover:bg-white/[0.04] hover:text-[#F3F4F6]"
           >
-            <ChevronDown className="h-4 w-4" />
-          </motion.span>
-        </button>
+            <span className="truncate sm:hidden">
+              {expanded ? 'Ocultar detalles' : 'Detalles y calculadora'}
+            </span>
+            <span className="hidden sm:inline">
+              {expanded
+                ? 'Ocultar evolución de línea y libros'
+                : 'Inspeccionar Apertura → Actual → Línea Real'}
+            </span>
+            <motion.span
+              animate={{ rotate: expanded ? 180 : 0 }}
+              transition={prefersReducedMotion ? { duration: 0 } : SPRING}
+              aria-hidden="true"
+              className="shrink-0"
+            >
+              <ChevronDown className="h-4 w-4" />
+            </motion.span>
+          </button>
+
+          <button
+            type="button"
+            onClick={handleShareCard}
+            disabled={shareState === 'generating'}
+            aria-label={`Compartir imagen de ${signal.recommended_side}`}
+            className={`mono-nums inline-flex min-h-[38px] shrink-0 items-center gap-1.5 rounded-full border px-3 py-1.5 text-[11px] font-semibold transition-colors disabled:cursor-wait disabled:opacity-75 ${
+              shareState === 'shared' || shareState === 'downloaded'
+                ? 'border-[#C8F135]/50 bg-[#C8F135]/15 text-[#C8F135]'
+                : shareState === 'error'
+                  ? 'border-rose-400/40 bg-rose-500/12 text-rose-300'
+                  : 'border-white/[0.10] bg-white/[0.04] text-[#D1D5DB] hover:border-[#C8F135]/45 hover:text-[#C8F135]'
+            }`}
+          >
+            {shareState === 'generating' ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin text-[#C8F135]" aria-hidden="true" />
+            ) : shareState === 'shared' || shareState === 'downloaded' ? (
+              <Check className="h-3.5 w-3.5" aria-hidden="true" />
+            ) : (
+              <Share2 className="h-3.5 w-3.5" aria-hidden="true" />
+            )}
+            <span>
+              {shareState === 'generating'
+                ? 'Generando...'
+                : shareState === 'shared'
+                  ? 'Compartida'
+                  : shareState === 'downloaded'
+                    ? 'PNG guardado'
+                    : shareState === 'error'
+                      ? 'Reintentar'
+                      : 'Compartir'}
+            </span>
+          </button>
+        </div>
 
         <AnimatePresence initial={false}>
           {expanded && (
