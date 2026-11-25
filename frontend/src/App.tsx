@@ -49,6 +49,7 @@ export default function App() {
   const [staticMode, setStaticMode] = useState<boolean>(FORCE_STATIC);
   const [loading, setLoading] = useState(true);
   const [syncing, setSyncing] = useState(false);
+  const [syncStatusText, setSyncStatusText] = useState<string | null>(null);
   const [syncFailed, setSyncFailed] = useState(false);
   const [lastUpdatedAt, setLastUpdatedAt] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -165,14 +166,56 @@ export default function App() {
 
     if (staticMode) {
       clearStaticHistoryCache();
+      setSyncStatusText('Despertando servidor...');
       try {
         const refreshResp = await fetch('/api/live-refresh', { method: 'POST' });
         const isJson = (refreshResp.headers.get('content-type') ?? '').includes('application/json');
-        if (refreshResp.status === 502) {
+        const payload = isJson
+          ? ((await refreshResp.json()) as {
+              status?: string;
+              previous_exported_at?: string | null;
+            })
+          : null;
+
+        if (!refreshResp.ok && refreshResp.status !== 202) {
           setSyncFailed(true);
-        } else if (refreshResp.ok && isJson) {
-          setSyncFailed(false);
+          await fetchDashboard(sportFilter, marketFilter, true);
+          setError('No se pudo conectar con el servidor de actualización. Intenta de nuevo en unos segundos');
+          return;
         }
+
+        if (refreshResp.status === 202 || payload?.status === 'started') {
+          const prevExportedAt = payload?.previous_exported_at ?? lastUpdatedAt;
+          setSyncStatusText('Sincronizando datos...');
+          let updated = false;
+          for (let attempt = 0; attempt < 25; attempt += 1) {
+            await new Promise((resolve) => setTimeout(resolve, 4000));
+            try {
+              const metaResp = await fetch(`/data/meta.json?t=${Date.now()}`, {
+                cache: 'no-store',
+              });
+              if (metaResp.ok) {
+                const meta = (await metaResp.json()) as { exported_at?: string };
+                if (meta.exported_at && meta.exported_at !== prevExportedAt) {
+                  updated = true;
+                  break;
+                }
+              }
+            } catch {
+              // Keep polling while Render finishes pushing snapshots to KV
+            }
+          }
+          await fetchDashboard(sportFilter, marketFilter, true);
+          if (!updated) {
+            setSyncFailed(true);
+            setError('La actualización tardó más de lo normal; recarga en unos segundos para ver los datos nuevos');
+          } else {
+            setSyncFailed(false);
+          }
+          return;
+        }
+
+        setSyncFailed(false);
         await fetchDashboard(sportFilter, marketFilter, true);
       } catch {
         setSyncFailed(true);
@@ -181,8 +224,10 @@ export default function App() {
         } catch {
           // Handled in fetchDashboard
         }
+        setError('No se pudo conectar con el servidor de actualización. Intenta de nuevo en unos segundos');
       } finally {
         setSyncing(false);
+        setSyncStatusText(null);
       }
       return;
     }
@@ -202,8 +247,9 @@ export default function App() {
       );
     } finally {
       setSyncing(false);
+      setSyncStatusText(null);
     }
-  }, [fetchDashboard, marketFilter, sportFilter, staticMode, syncing]);
+  }, [fetchDashboard, lastUpdatedAt, marketFilter, sportFilter, staticMode, syncing]);
 
   useEffect(() => {
     fetchDashboard(sportFilter, marketFilter);
@@ -265,7 +311,7 @@ export default function App() {
                 className={`mono-nums inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium ${freshnessChipClass}`}
               >
                 <span className={`h-2 w-2 shrink-0 rounded-full ${freshnessDotClass}`} aria-hidden="true" />
-                <span>{syncing ? 'Actualizando...' : freshness.label}</span>
+                <span>{syncing ? (syncStatusText ?? 'Actualizando...') : freshness.label}</span>
               </span>
 
               {trackedPicks.length > 0 && (
@@ -303,7 +349,7 @@ export default function App() {
               role="alert"
               className="mt-4 rounded-2xl border border-rose-400/35 bg-rose-500/12 px-4 py-3 text-sm text-rose-200"
             >
-              <strong>API desconectada:</strong> {error}.
+              <strong>Aviso de sincronización:</strong> {error}.
             </div>
           )}
 

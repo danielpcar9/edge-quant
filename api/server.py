@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hmac
+import logging
 import os
 import threading
 from datetime import datetime, timedelta, timezone
@@ -12,6 +13,9 @@ from zoneinfo import ZoneInfo
 
 from fastapi import FastAPI, Header, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+
+logger = logging.getLogger(__name__)
 
 from config.settings import settings
 from db.database import db_session, init_db
@@ -276,7 +280,8 @@ def create_app(db_path: Path | None = None) -> FastAPI:
     @app.post("/api/cloud-sync")
     def cloud_sync_to_kv(
         authorization: str | None = Header(default=None),
-    ) -> dict[str, Any]:
+        background: bool = Query(default=False),
+    ) -> Any:
         """Authenticated cloud sync: restore DB from Cloudflare KV -> live sync -> push JSON + DB back to KV."""
         expected_secret = os.environ.get("SYNC_SECRET", "").strip()
         if not expected_secret:
@@ -289,41 +294,65 @@ def create_app(db_path: Path | None = None) -> FastAPI:
             raise HTTPException(status_code=401, detail="Unauthorized")
 
         if not sync_lock.acquire(blocking=False):
-            return {
+            payload = {
                 "status": "already_running",
                 "synced_at": datetime.now(timezone.utc).isoformat(),
             }
+            return JSONResponse(payload, status_code=202 if background else 200)
 
-        try:
-            from scripts.export_static import (
-                build_static_bundle,
-                push_bundle_to_worker,
-                restore_db_from_worker,
-                run_cloud_sync,
+        def _execute_cloud_sync() -> dict[str, Any]:
+            try:
+                from scripts.export_static import (
+                    build_static_bundle,
+                    push_bundle_to_worker,
+                    restore_db_from_worker,
+                    run_cloud_sync,
+                )
+
+                cf_worker_url = os.environ.get("CF_WORKER_URL", "").strip()
+                restored = False
+                if cf_worker_url:
+                    restored = restore_db_from_worker(target_db, cf_worker_url, expected_secret)
+
+                sync_summary = run_cloud_sync(db_path=target_db)
+                files_map, meta = build_static_bundle(db_path=target_db)
+
+                pushed = False
+                if cf_worker_url:
+                    pushed = push_bundle_to_worker(target_db, files_map, cf_worker_url, expected_secret)
+
+                return {
+                    "status": "ok",
+                    "synced_at": meta["exported_at"],
+                    "restored_from_kv": restored,
+                    "pushed_to_kv": pushed,
+                    "meta": meta,
+                    "sync": sync_summary,
+                }
+            except Exception:
+                logger.exception("Background cloud sync failed")
+                raise
+            finally:
+                sync_lock.release()
+
+        if background:
+            def _bg_runner() -> None:
+                try:
+                    _execute_cloud_sync()
+                except Exception:
+                    # Already logged with traceback inside _execute_cloud_sync
+                    pass
+
+            threading.Thread(target=_bg_runner, name="cloud-sync-worker", daemon=True).start()
+            return JSONResponse(
+                {
+                    "status": "started",
+                    "started_at": datetime.now(timezone.utc).isoformat(),
+                },
+                status_code=202,
             )
 
-            cf_worker_url = os.environ.get("CF_WORKER_URL", "").strip()
-            restored = False
-            if cf_worker_url:
-                restored = restore_db_from_worker(target_db, cf_worker_url, expected_secret)
-
-            sync_summary = run_cloud_sync(db_path=target_db)
-            files_map, meta = build_static_bundle(db_path=target_db)
-
-            pushed = False
-            if cf_worker_url:
-                pushed = push_bundle_to_worker(target_db, files_map, cf_worker_url, expected_secret)
-
-            return {
-                "status": "ok",
-                "synced_at": meta["exported_at"],
-                "restored_from_kv": restored,
-                "pushed_to_kv": pushed,
-                "meta": meta,
-                "sync": sync_summary,
-            }
-        finally:
-            sync_lock.release()
+        return _execute_cloud_sync()
 
     @app.get("/api/signals/active")
     def get_active_signals(

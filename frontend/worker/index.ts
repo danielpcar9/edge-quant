@@ -83,47 +83,179 @@ function jsonResponse(payload: Record<string, unknown>, status = 200): Response 
   });
 }
 
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function readCurrentExportedAt(env: WorkerEnv): Promise<string | null> {
+  try {
+    const raw = await env.EDGE_DATA.get('data:meta.json', 'text');
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as { exported_at?: unknown };
+    return typeof parsed.exported_at === 'string' ? parsed.exported_at : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Render Free spins down after 15 min idle and immediately returns 502 to POST requests
+ * while asleep, whereas GET /api/health wakes the container cleanly (~25-45s cold start).
+ */
+async function wakeRenderService(
+  renderSyncUrl: string,
+  source: 'cron' | 'manual'
+): Promise<{ ok: boolean; status: number }> {
+  const healthUrl = new URL('/api/health', renderSyncUrl).toString();
+  const startedAt = Date.now();
+  let lastStatus = 502;
+
+  for (let attempt = 1; attempt <= 3; attempt += 1) {
+    try {
+      const resp = await fetch(healthUrl, {
+        method: 'GET',
+        headers: { 'User-Agent': 'edge-quant-worker/1.0' },
+        signal: AbortSignal.timeout(35_000),
+      });
+      lastStatus = resp.status;
+      await resp.body?.cancel();
+      if (resp.ok) {
+        console.log(
+          JSON.stringify({
+            event: 'render_awake',
+            source,
+            attempt,
+            elapsed_ms: Date.now() - startedAt,
+          })
+        );
+        return { ok: true, status: resp.status };
+      }
+      console.log(
+        JSON.stringify({
+          event: 'render_wakeup_retry',
+          source,
+          attempt,
+          status: resp.status,
+          elapsed_ms: Date.now() - startedAt,
+        })
+      );
+    } catch (err) {
+      lastStatus = 504;
+      console.log(
+        JSON.stringify({
+          event: 'render_wakeup_timeout',
+          source,
+          attempt,
+          elapsed_ms: Date.now() - startedAt,
+          error: err instanceof Error ? err.message : String(err),
+        })
+      );
+    }
+    if (attempt < 3) {
+      await sleep(2500);
+    }
+  }
+
+  return { ok: false, status: lastStatus };
+}
+
 async function triggerRenderSync(
   env: WorkerEnv,
   source: 'cron' | 'manual'
-): Promise<{ ok: boolean; status: number; bodyText?: string }> {
+): Promise<{
+  ok: boolean;
+  status: number;
+  accepted?: boolean;
+  stage?: 'config' | 'wakeup' | 'sync';
+  bodyText?: string;
+}> {
   const renderUrl = env.RENDER_SYNC_URL?.trim();
   const secret = env.SYNC_SECRET?.trim();
   if (!renderUrl || !secret) {
     console.log(JSON.stringify({ event: 'sync_skipped_unconfigured', source }));
-    return { ok: false, status: 503 };
+    return { ok: false, status: 503, stage: 'config' };
   }
 
-  const startedAt = Date.now();
-  try {
-    const resp = await fetch(renderUrl, {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${secret}`,
-        'User-Agent': 'edge-quant-worker/1.0',
-      },
-    });
-    const bodyText = await resp.text();
-    console.log(
-      JSON.stringify({
-        event: resp.ok ? 'sync_succeeded' : 'sync_upstream_error',
-        source,
-        status: resp.status,
-        elapsed_ms: Date.now() - startedAt,
-      })
-    );
-    return { ok: resp.ok, status: resp.status, bodyText };
-  } catch (err) {
+  const wake = await wakeRenderService(renderUrl, source);
+  if (!wake.ok) {
     console.error(
       JSON.stringify({
-        event: 'sync_network_error',
+        event: 'sync_wakeup_failed',
         source,
-        elapsed_ms: Date.now() - startedAt,
-        error: err instanceof Error ? err.message : String(err),
+        status: wake.status,
       })
     );
-    return { ok: false, status: 502 };
+    return { ok: false, status: wake.status, stage: 'wakeup' };
   }
+
+  const syncUrl = new URL(renderUrl);
+  syncUrl.searchParams.set('background', 'true');
+
+  const startedAt = Date.now();
+  let lastStatus = 502;
+  let lastBody = '';
+
+  for (let attempt = 1; attempt <= 2; attempt += 1) {
+    try {
+      const resp = await fetch(syncUrl.toString(), {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${secret}`,
+          'User-Agent': 'edge-quant-worker/1.0',
+        },
+        signal: AbortSignal.timeout(45_000),
+      });
+      lastStatus = resp.status;
+      lastBody = await resp.text();
+      if (resp.ok) {
+        console.log(
+          JSON.stringify({
+            event: resp.status === 202 ? 'sync_dispatched' : 'sync_succeeded',
+            source,
+            attempt,
+            status: resp.status,
+            elapsed_ms: Date.now() - startedAt,
+          })
+        );
+        return {
+          ok: true,
+          status: resp.status,
+          accepted: resp.status === 202,
+          bodyText: lastBody,
+        };
+      }
+      console.log(
+        JSON.stringify({
+          event: 'sync_upstream_error',
+          source,
+          attempt,
+          status: resp.status,
+          elapsed_ms: Date.now() - startedAt,
+        })
+      );
+      if ((resp.status === 502 || resp.status === 503) && attempt < 2) {
+        await sleep(3000);
+        continue;
+      }
+      return { ok: false, status: resp.status, stage: 'sync', bodyText: lastBody };
+    } catch (err) {
+      console.error(
+        JSON.stringify({
+          event: 'sync_network_error',
+          source,
+          attempt,
+          elapsed_ms: Date.now() - startedAt,
+          error: err instanceof Error ? err.message : String(err),
+        })
+      );
+      lastStatus = 502;
+      if (attempt < 2) {
+        await sleep(3000);
+      }
+    }
+  }
+
+  return { ok: false, status: lastStatus, stage: 'sync', bodyText: lastBody };
 }
 
 export default {
@@ -167,10 +299,12 @@ export default {
         return jsonResponse({ status: 'not_configured' }, 503);
       }
 
+      const previousExportedAt = await readCurrentExportedAt(env);
       const lastRefresh = await env.EDGE_DATA.get(COOLDOWN_KV_KEY, 'text');
       if (lastRefresh) {
         return jsonResponse({
           status: 'cooldown',
+          exported_at: previousExportedAt,
           message: 'Datos actualizados hace menos de 2 minutos',
         });
       }
@@ -183,8 +317,21 @@ export default {
       if (!result.ok) {
         await env.EDGE_DATA.delete(COOLDOWN_KV_KEY);
         return jsonResponse(
-          { status: 'upstream_error', upstream_status: result.status },
+          {
+            status: 'upstream_error',
+            upstream_status: result.status,
+            stage: result.stage ?? 'sync',
+          },
           502
+        );
+      }
+      if (result.accepted) {
+        return jsonResponse(
+          {
+            status: 'started',
+            previous_exported_at: previousExportedAt,
+          },
+          202
         );
       }
       return jsonResponse({ status: 'synced' });
