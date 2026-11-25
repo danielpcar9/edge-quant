@@ -303,7 +303,7 @@ function SignalsGroupView({
                     </td>
 
                     {/* Edge (Primary hero figure) */}
-                    <td className="mono-nums px-3 py-3.5 text-right">
+                    <td className="mono-nums whitespace-nowrap px-3 py-3.5 text-right">
                       <span
                         className={`text-base font-bold ${
                           isSkip
@@ -320,7 +320,7 @@ function SignalsGroupView({
                     </td>
 
                     {/* Single large Stake */}
-                    <td className="mono-nums px-3 py-3.5 text-right">
+                    <td className="mono-nums whitespace-nowrap px-3 py-3.5 text-right">
                       {!isSkip && stakeStr ? (
                         <span className="text-base font-bold text-[#F3F4F6]">{stakeStr}</span>
                       ) : (
@@ -329,7 +329,7 @@ function SignalsGroupView({
                     </td>
 
                     {/* EV (or Skip reason) */}
-                    <td className={`px-3 py-3.5 ${isSkipGroup ? 'text-left' : 'mono-nums text-right'}`}>
+                    <td className={`px-3 py-3.5 ${isSkipGroup ? 'text-left' : 'mono-nums whitespace-nowrap text-right'}`}>
                       {isSkip ? (
                         <span className="text-xs text-[#D1D5DB]">{getSkipReason(signal)}</span>
                       ) : (
@@ -353,7 +353,7 @@ function SignalsGroupView({
                     </td>
 
                     {/* Full date + live countdown */}
-                    <td className="mono-nums px-3 py-3.5 text-xs">
+                    <td className="mono-nums whitespace-nowrap px-3 py-3.5 text-xs">
                       <time
                         dateTime={signal.commence_time}
                         className={sched.isLive ? 'font-semibold text-amber-200' : 'text-[#D1D5DB]'}
@@ -373,7 +373,7 @@ function SignalsGroupView({
 
                     {/* Actions */}
                     <td className="px-4 py-3.5 text-right">
-                      <div className="inline-flex flex-wrap items-center justify-end gap-1.5">
+                      <div className="inline-flex items-center justify-end gap-1.5 whitespace-nowrap">
                         {!isSkip && (
                           <button
                             type="button"

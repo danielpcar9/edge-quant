@@ -660,11 +660,15 @@ export function SignalDetailsPanel({
               <input
                 id={lineInputId}
                 name="line"
-                type="number"
-                step="0.5"
+                type="text"
+                inputMode="text"
+                autoCorrect="off"
+                autoCapitalize="none"
+                spellCheck={false}
                 enterKeyHint="next"
                 value={myLineInput}
                 onChange={(e) => setMyLineInput(e.target.value)}
+                placeholder={isTotals ? '48.5' : '+1.5 o -3.5'}
                 className="mono-nums min-w-0 flex-1 rounded-lg border border-white/[0.14] bg-[#090A0D]/80 px-2.5 py-2 text-base text-[#F3F4F6] sm:py-1.5 sm:text-xs"
               />
               {!isTotals && (
