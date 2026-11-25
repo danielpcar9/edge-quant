@@ -1,0 +1,746 @@
+import { Fragment, useEffect, useRef, useState } from 'react';
+import {
+  ArrowDown,
+  Bookmark,
+  BookmarkCheck,
+  Check,
+  ChevronDown,
+  Loader2,
+  Share2,
+} from 'lucide-react';
+import type { ActiveSignal } from '../types';
+import { shareOrDownloadSignalCard } from '../utils/shareSignalCard';
+import { formatGameSchedule } from '../utils/timeFormat';
+import { pickStorageId } from '../utils/trackedPicks';
+import { PillarDots } from './PillarDots';
+import { SignalDetailsPanel } from './SignalDetailsPanel';
+import { TeamLogo } from './TeamLogo';
+
+export type SortField = 'edge' | 'time' | 'ev';
+export type SortDirection = 'asc' | 'desc';
+
+interface SignalsListProps {
+  signals: ActiveSignal[];
+  apiBaseUrl: string;
+  staticMode?: boolean;
+  nowMs: number;
+  lastUpdatedAt?: string | null;
+  trackedIds: Set<string>;
+  onToggleTrack: (signal: ActiveSignal) => void;
+}
+
+function formatStakeUnits(units: number): string {
+  return units % 1 === 0 ? `${units.toFixed(1)}u` : `${units}u`;
+}
+
+function getSkipReason(signal: ActiveSignal): string {
+  if (signal.injury_shock) return 'Injury shock';
+  const rlmOpposes =
+    signal.rlm_detected && signal.rlm_side !== null && signal.rlm_side !== signal.side_key;
+  const sharpOpposes =
+    signal.sharp_money_detected &&
+    signal.sharp_side !== null &&
+    signal.sharp_side !== signal.side_key;
+  if (rlmOpposes || sharpOpposes) return 'Dinero en contra';
+  if (signal.confluence_score === 1) return '1/3 pilares';
+  if (signal.stat_edge <= 0) return 'Sin ventaja';
+  return '0/3 pilares';
+}
+
+function sortSignals(
+  list: ActiveSignal[],
+  field: SortField,
+  direction: SortDirection
+): ActiveSignal[] {
+  const factor = direction === 'asc' ? 1 : -1;
+  return [...list].sort((a, b) => {
+    let cmp = 0;
+    if (field === 'edge') {
+      cmp = a.stat_edge - b.stat_edge;
+    } else if (field === 'ev') {
+      cmp = a.ev_pct - b.ev_pct;
+    } else {
+      cmp = new Date(a.commence_time).getTime() - new Date(b.commence_time).getTime();
+    }
+    if (cmp !== 0) return factor * cmp;
+    return b.stat_edge - a.stat_edge;
+  });
+}
+
+function ShareButton({ signal }: { signal: ActiveSignal }) {
+  const [state, setState] = useState<'idle' | 'generating' | 'shared' | 'downloaded' | 'error'>('idle');
+  const timerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (timerRef.current !== null) window.clearTimeout(timerRef.current);
+    };
+  }, []);
+
+  const handleClick = async () => {
+    if (state === 'generating') return;
+    if (timerRef.current !== null) window.clearTimeout(timerRef.current);
+    setState('generating');
+    try {
+      const outcome = await shareOrDownloadSignalCard(signal);
+      if (outcome === 'cancelled') {
+        setState('idle');
+        return;
+      }
+      setState(outcome === 'shared' ? 'shared' : 'downloaded');
+      timerRef.current = window.setTimeout(() => setState('idle'), 2200);
+    } catch {
+      setState('error');
+      timerRef.current = window.setTimeout(() => setState('idle'), 2200);
+    }
+  };
+
+  return (
+    <button
+      type="button"
+      onClick={handleClick}
+      disabled={state === 'generating'}
+      aria-label={`Compartir imagen de ${signal.recommended_side}`}
+      className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition-colors disabled:cursor-wait disabled:opacity-70 ${
+        state === 'shared' || state === 'downloaded'
+          ? 'border-emerald-400/50 bg-emerald-500/15 text-emerald-300'
+          : state === 'error'
+            ? 'border-rose-400/40 bg-rose-500/12 text-rose-200'
+            : 'border-white/[0.12] bg-white/[0.04] text-[#E5E7EB] hover:border-[#C8F135]/50 hover:text-[#C8F135]'
+      }`}
+    >
+      {state === 'generating' ? (
+        <Loader2 className="h-3.5 w-3.5 animate-spin text-[#C8F135]" aria-hidden="true" />
+      ) : state === 'shared' || state === 'downloaded' ? (
+        <Check className="h-3.5 w-3.5" aria-hidden="true" />
+      ) : (
+        <Share2 className="h-3.5 w-3.5" aria-hidden="true" />
+      )}
+      <span>
+        {state === 'generating'
+          ? 'Creando...'
+          : state === 'shared'
+            ? 'Compartida'
+            : state === 'downloaded'
+              ? 'PNG guardado'
+              : state === 'error'
+                ? 'Reintentar'
+                : 'Compartir'}
+      </span>
+    </button>
+  );
+}
+
+interface SignalsGroupViewProps {
+  signals: ActiveSignal[];
+  caption: string;
+  isSkipGroup?: boolean;
+  sortField: SortField;
+  sortDirection: SortDirection;
+  onSort: (field: SortField) => void;
+  expandedIds: Set<string>;
+  onToggleExpand: (id: string) => void;
+  trackedIds: Set<string>;
+  onToggleTrack: (signal: ActiveSignal) => void;
+  apiBaseUrl: string;
+  staticMode?: boolean;
+  nowMs: number;
+  lastUpdatedAt?: string | null;
+}
+
+function SignalsGroupView({
+  signals,
+  caption,
+  isSkipGroup = false,
+  sortField,
+  sortDirection,
+  onSort,
+  expandedIds,
+  onToggleExpand,
+  trackedIds,
+  onToggleTrack,
+  apiBaseUrl,
+  staticMode,
+  nowMs,
+  lastUpdatedAt,
+}: SignalsGroupViewProps) {
+  const renderSortIcon = () => (
+    <span className="sort-indicator" aria-hidden="true">
+      <ArrowDown className="h-3.5 w-3.5" />
+    </span>
+  );
+
+  return (
+    <>
+      {/* Desktop: Sortable semantic table */}
+      <div className="hidden overflow-x-auto rounded-2xl border border-white/[0.08] bg-[#12141A]/85 md:block">
+        <table className="w-full min-w-[780px] border-collapse text-left">
+          <caption className="visually-hidden">{caption}</caption>
+          <thead>
+            <tr className="border-b border-white/[0.08] text-xs font-semibold text-[#D1D5DB]">
+              <th scope="col" className="px-4 py-3">
+                Pick y partido
+              </th>
+              <th
+                scope="col"
+                aria-sort={sortField === 'edge' ? (sortDirection === 'asc' ? 'ascending' : 'descending') : undefined}
+                className="p-0 text-right"
+              >
+                <button
+                  type="button"
+                  onClick={() => onSort('edge')}
+                  className="inline-flex w-full items-center justify-end gap-1.5 px-3 py-3 text-xs font-semibold text-[#D1D5DB] hover:text-[#F3F4F6]"
+                >
+                  <span>Edge</span>
+                  {renderSortIcon()}
+                </button>
+              </th>
+              <th scope="col" className="px-3 py-3 text-right">
+                Stake
+              </th>
+              <th
+                scope="col"
+                aria-sort={
+                  !isSkipGroup && sortField === 'ev'
+                    ? sortDirection === 'asc'
+                      ? 'ascending'
+                      : 'descending'
+                    : undefined
+                }
+                className={isSkipGroup ? 'px-3 py-3 text-left' : 'p-0 text-right'}
+              >
+                {isSkipGroup ? (
+                  'Motivo'
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => onSort('ev')}
+                    className="inline-flex w-full items-center justify-end gap-1.5 px-3 py-3 text-xs font-semibold text-[#D1D5DB] hover:text-[#F3F4F6]"
+                  >
+                    <span>EV (est.)</span>
+                    {renderSortIcon()}
+                  </button>
+                )}
+              </th>
+              <th
+                scope="col"
+                aria-sort={sortField === 'time' ? (sortDirection === 'asc' ? 'ascending' : 'descending') : undefined}
+                className="p-0 text-left"
+              >
+                <button
+                  type="button"
+                  onClick={() => onSort('time')}
+                  className="inline-flex w-full items-center gap-1.5 px-3 py-3 text-xs font-semibold text-[#D1D5DB] hover:text-[#F3F4F6]"
+                >
+                  <span>Hora</span>
+                  {renderSortIcon()}
+                </button>
+              </th>
+              <th scope="col" className="px-3 py-3 text-center">
+                Pilares
+              </th>
+              <th scope="col" className="px-4 py-3 text-right">
+                Acciones
+              </th>
+            </tr>
+          </thead>
+
+          <tbody className="divide-y divide-white/[0.08]">
+            {signals.map((signal) => {
+              const rowId = pickStorageId(signal);
+              const isExpanded = expandedIds.has(rowId);
+              const isTracked = trackedIds.has(rowId);
+              const isSkip = signal.verdict === 'SKIP';
+              const isTotals = signal.market === 'totals';
+              const sched = formatGameSchedule(signal.commence_time, nowMs);
+              const stakeStr = signal.stake_units > 0 ? formatStakeUnits(signal.stake_units) : null;
+
+              return (
+                <Fragment key={rowId}>
+                  <tr className="transition-colors hover:bg-white/[0.03]">
+                    {/* Pick + Matchup */}
+                    <td className="px-4 py-3.5">
+                      <div className="flex items-center gap-2.5">
+                        {!isTotals && (
+                          <TeamLogo
+                            sport={signal.sport}
+                            team={signal.recommended_team}
+                            size={28}
+                            framed
+                          />
+                        )}
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span
+                              className={`text-sm font-bold ${
+                                isSkip ? 'text-[#D1D5DB]' : 'text-[#F3F4F6]'
+                              }`}
+                            >
+                              {signal.recommended_side}
+                            </span>
+                            <span
+                              className={`rounded-full px-2 py-0.5 text-xs font-semibold ${
+                                signal.verdict === 'PICK'
+                                  ? 'bg-[#C8F135] text-[#090A0D]'
+                                  : signal.verdict === 'MAYBE'
+                                    ? 'border border-amber-300/45 bg-amber-400/14 text-amber-200'
+                                    : 'border border-white/15 bg-white/[0.05] text-[#D1D5DB]'
+                              }`}
+                            >
+                              {signal.verdict === 'PICK'
+                                ? 'Pick'
+                                : signal.verdict === 'MAYBE'
+                                  ? 'Valor'
+                                  : 'Skip'}
+                            </span>
+                            <span className="mono-nums text-xs text-[#9CA3AF]">{signal.sport}</span>
+                          </div>
+                          <p className="mt-0.5 text-xs text-[#9CA3AF]">
+                            {signal.away_team} @ {signal.home_team}
+                          </p>
+                        </div>
+                      </div>
+                    </td>
+
+                    {/* Edge (Primary hero figure) */}
+                    <td className="mono-nums px-3 py-3.5 text-right">
+                      <span
+                        className={`text-base font-bold ${
+                          isSkip
+                            ? 'text-[#9CA3AF]'
+                            : signal.stat_edge > 0
+                              ? 'text-emerald-400'
+                              : signal.stat_edge < 0
+                                ? 'text-rose-400'
+                                : 'text-[#F3F4F6]'
+                        }`}
+                      >
+                        {signal.stat_edge >= 0 ? `+${signal.stat_edge.toFixed(1)}` : signal.stat_edge.toFixed(1)} pts
+                      </span>
+                    </td>
+
+                    {/* Single large Stake */}
+                    <td className="mono-nums px-3 py-3.5 text-right">
+                      {!isSkip && stakeStr ? (
+                        <span className="text-base font-bold text-[#F3F4F6]">{stakeStr}</span>
+                      ) : (
+                        <span className="text-xs text-[#9CA3AF]">—</span>
+                      )}
+                    </td>
+
+                    {/* EV (or Skip reason) */}
+                    <td className={`px-3 py-3.5 ${isSkipGroup ? 'text-left' : 'mono-nums text-right'}`}>
+                      {isSkip ? (
+                        <span className="text-xs text-[#D1D5DB]">{getSkipReason(signal)}</span>
+                      ) : (
+                        <div>
+                          <span
+                            className={`text-xs font-semibold ${
+                              signal.ev_pct > 0
+                                ? 'text-emerald-400'
+                                : signal.ev_pct < 0
+                                  ? 'text-rose-400'
+                                  : 'text-[#D1D5DB]'
+                            }`}
+                          >
+                            {signal.ev_pct >= 0 ? `+${signal.ev_pct.toFixed(1)}%` : `${signal.ev_pct.toFixed(1)}%`}
+                          </span>
+                          <p className="text-xs text-[#9CA3AF]">
+                            Prob. {signal.cover_prob_pct.toFixed(0)}%
+                          </p>
+                        </div>
+                      )}
+                    </td>
+
+                    {/* Full date + live countdown */}
+                    <td className="mono-nums px-3 py-3.5 text-xs">
+                      <time
+                        dateTime={signal.commence_time}
+                        className={sched.isLive ? 'font-semibold text-amber-200' : 'text-[#D1D5DB]'}
+                      >
+                        {sched.fullLabel}
+                      </time>
+                    </td>
+
+                    {/* 3 Pillar dots */}
+                    <td className="px-3 py-3.5 text-center">
+                      <PillarDots
+                        pillars={signal.confluence_pillars}
+                        score={signal.confluence_score}
+                        compact
+                      />
+                    </td>
+
+                    {/* Actions */}
+                    <td className="px-4 py-3.5 text-right">
+                      <div className="inline-flex flex-wrap items-center justify-end gap-1.5">
+                        {!isSkip && (
+                          <button
+                            type="button"
+                            onClick={() => onToggleTrack(signal)}
+                            aria-pressed={isTracked}
+                            className={`inline-flex items-center gap-1 rounded-full border px-3 py-1.5 text-xs font-medium transition-colors ${
+                              isTracked
+                                ? 'border-[#C8F135]/60 bg-[#C8F135]/15 text-[#C8F135]'
+                                : 'border-white/[0.12] bg-white/[0.04] text-[#E5E7EB] hover:border-[#C8F135]/50 hover:text-[#C8F135]'
+                            }`}
+                          >
+                            {isTracked ? (
+                              <BookmarkCheck className="h-3.5 w-3.5" aria-hidden="true" />
+                            ) : (
+                              <Bookmark className="h-3.5 w-3.5" aria-hidden="true" />
+                            )}
+                            <span>{isTracked ? 'Siguiendo' : 'Seguir pick'}</span>
+                          </button>
+                        )}
+                        {!isSkip && <ShareButton signal={signal} />}
+                        <button
+                          type="button"
+                          onClick={() => onToggleExpand(rowId)}
+                          aria-expanded={isExpanded}
+                          className="inline-flex items-center gap-1 rounded-full border border-white/[0.12] bg-white/[0.04] px-3 py-1.5 text-xs font-medium text-[#E5E7EB] transition-colors hover:border-white/30 hover:text-[#F3F4F6]"
+                        >
+                          <span>{isExpanded ? 'Ocultar' : 'Detalles'}</span>
+                          <ChevronDown
+                            className={`h-3.5 w-3.5 transition-transform ${isExpanded ? 'rotate-180' : ''}`}
+                            aria-hidden="true"
+                          />
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+
+                  {isExpanded && (
+                    <tr className="bg-[#090A0D]/55">
+                      <td colSpan={7} className="px-5 pb-5">
+                        <SignalDetailsPanel
+                          signal={signal}
+                          apiBaseUrl={apiBaseUrl}
+                          staticMode={staticMode}
+                          nowMs={nowMs}
+                          lastUpdatedAt={lastUpdatedAt}
+                        />
+                      </td>
+                    </tr>
+                  )}
+                </Fragment>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+
+      {/* Mobile (< 768px): Compact 2-line cards */}
+      <div className="space-y-3 md:hidden">
+        {signals.map((signal) => {
+          const rowId = pickStorageId(signal);
+          const isExpanded = expandedIds.has(rowId);
+          const isTracked = trackedIds.has(rowId);
+          const isSkip = signal.verdict === 'SKIP';
+          const isTotals = signal.market === 'totals';
+          const sched = formatGameSchedule(signal.commence_time, nowMs);
+          const stakeStr = signal.stake_units > 0 ? formatStakeUnits(signal.stake_units) : null;
+
+          return (
+            <article
+              key={rowId}
+              className={`signal-card elevated-card rounded-2xl p-3.5 ${
+                signal.verdict === 'PICK' ? 'ring-1 ring-[#C8F135]/30' : ''
+              }`}
+            >
+              {/* Line 1: Pick + Edge (hero) + single Stake */}
+              <div className="flex items-start justify-between gap-2.5">
+                <div className="flex min-w-0 items-center gap-2">
+                  {!isTotals && (
+                    <TeamLogo
+                      sport={signal.sport}
+                      team={signal.recommended_team}
+                      size={28}
+                      framed
+                    />
+                  )}
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span
+                        className={`rounded-full px-2 py-0.5 text-xs font-bold ${
+                          signal.verdict === 'PICK'
+                            ? 'bg-[#C8F135] text-[#090A0D]'
+                            : signal.verdict === 'MAYBE'
+                              ? 'border border-amber-300/45 bg-amber-400/14 text-amber-200'
+                              : 'border border-white/15 bg-white/[0.05] text-[#D1D5DB]'
+                        }`}
+                      >
+                        {signal.verdict === 'PICK'
+                          ? 'Pick'
+                          : signal.verdict === 'MAYBE'
+                            ? 'Valor'
+                            : 'Skip'}
+                      </span>
+                      <span className="mono-nums text-xs text-[#9CA3AF]">{signal.sport}</span>
+                    </div>
+                    <h3
+                      className={`mt-1 text-base leading-tight font-bold ${
+                        isSkip ? 'text-[#D1D5DB]' : 'text-[#F3F4F6]'
+                      }`}
+                    >
+                      {signal.recommended_side}
+                    </h3>
+                  </div>
+                </div>
+
+                <div className="mono-nums shrink-0 text-right">
+                  <p
+                    className={`text-lg leading-tight font-bold ${
+                      isSkip
+                        ? 'text-[#9CA3AF]'
+                        : signal.stat_edge > 0
+                          ? 'text-emerald-400'
+                          : signal.stat_edge < 0
+                            ? 'text-rose-400'
+                            : 'text-[#F3F4F6]'
+                    }`}
+                  >
+                    {signal.stat_edge >= 0 ? `+${signal.stat_edge.toFixed(1)}` : signal.stat_edge.toFixed(1)} pts
+                  </p>
+                  {!isSkip && stakeStr ? (
+                    <p className="mt-0.5 text-sm font-bold text-[#F3F4F6]">Stake {stakeStr}</p>
+                  ) : (
+                    <p className="mt-0.5 text-xs text-[#D1D5DB]">{getSkipReason(signal)}</p>
+                  )}
+                </div>
+              </div>
+
+              {/* Line 2: Date/countdown + 3 Pillar dots */}
+              <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-white/[0.08] pt-2.5">
+                <time
+                  dateTime={signal.commence_time}
+                  className={`mono-nums text-xs ${
+                    sched.isLive ? 'font-semibold text-amber-200' : 'text-[#D1D5DB]'
+                  }`}
+                >
+                  {sched.fullLabel}
+                </time>
+                <PillarDots
+                  pillars={signal.confluence_pillars}
+                  score={signal.confluence_score}
+                  compact
+                />
+              </div>
+
+              {/* Action row: Detalles + Seguir pick + Compartir (only PICK & VALOR) */}
+              <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-white/[0.08] pt-2.5">
+                <button
+                  type="button"
+                  onClick={() => onToggleExpand(rowId)}
+                  aria-expanded={isExpanded}
+                  className="inline-flex items-center gap-1 rounded-full border border-white/[0.12] bg-white/[0.04] px-3 py-1.5 text-xs font-medium text-[#E5E7EB]"
+                >
+                  <span>{isExpanded ? 'Ocultar detalles' : 'Detalles'}</span>
+                  <ChevronDown
+                    className={`h-3.5 w-3.5 transition-transform ${isExpanded ? 'rotate-180' : ''}`}
+                    aria-hidden="true"
+                  />
+                </button>
+
+                {!isSkip && (
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => onToggleTrack(signal)}
+                      aria-pressed={isTracked}
+                      className={`inline-flex items-center gap-1 rounded-full border px-3 py-1.5 text-xs font-medium transition-colors ${
+                        isTracked
+                          ? 'border-[#C8F135]/60 bg-[#C8F135]/15 text-[#C8F135]'
+                          : 'border-white/[0.12] bg-white/[0.04] text-[#E5E7EB]'
+                      }`}
+                    >
+                      {isTracked ? (
+                        <BookmarkCheck className="h-3.5 w-3.5" aria-hidden="true" />
+                      ) : (
+                        <Bookmark className="h-3.5 w-3.5" aria-hidden="true" />
+                      )}
+                      <span>{isTracked ? 'Siguiendo' : 'Seguir pick'}</span>
+                    </button>
+                    <ShareButton signal={signal} />
+                  </div>
+                )}
+              </div>
+
+              {/* Expanded Details Panel */}
+              {isExpanded && (
+                <div className="mt-3 border-t border-white/[0.08]">
+                  <SignalDetailsPanel
+                    signal={signal}
+                    apiBaseUrl={apiBaseUrl}
+                    staticMode={staticMode}
+                    nowMs={nowMs}
+                    lastUpdatedAt={lastUpdatedAt}
+                  />
+                </div>
+              )}
+            </article>
+          );
+        })}
+      </div>
+    </>
+  );
+}
+
+export function SignalsList({
+  signals,
+  apiBaseUrl,
+  staticMode = false,
+  nowMs,
+  lastUpdatedAt = null,
+  trackedIds,
+  onToggleTrack,
+}: SignalsListProps) {
+  const [sortField, setSortField] = useState<SortField>('edge');
+  const [sortDirection, setSortDirection] = useState<SortDirection>('desc');
+  const [sortAnnouncement, setSortAnnouncement] = useState('');
+  const [expandedIds, setExpandedIds] = useState<Set<string>>(() => new Set());
+
+  const handleSort = (field: SortField) => {
+    let nextDir: SortDirection;
+    if (sortField === field) {
+      nextDir = sortDirection === 'asc' ? 'desc' : 'asc';
+    } else {
+      nextDir = field === 'time' ? 'asc' : 'desc';
+    }
+    setSortField(field);
+    setSortDirection(nextDir);
+    const labelMap: Record<SortField, string> = {
+      edge: 'edge',
+      time: 'hora',
+      ev: 'EV',
+    };
+    setSortAnnouncement(
+      `Lista ordenada por ${labelMap[field]}, ${nextDir === 'asc' ? 'ascendente' : 'descendente'}`
+    );
+  };
+
+  const handleToggleExpand = (id: string) => {
+    setExpandedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  // Strict group order: PICK -> VALOR -> SKIP (sorted within each group!)
+  const pickSignals = sortSignals(
+    signals.filter((s) => s.verdict === 'PICK'),
+    sortField,
+    sortDirection
+  );
+  const valorSignals = sortSignals(
+    signals.filter((s) => s.verdict === 'MAYBE'),
+    sortField,
+    sortDirection
+  );
+  const skipSignals = sortSignals(
+    signals.filter((s) => s.verdict === 'SKIP'),
+    sortField,
+    sortDirection
+  );
+
+  const actionableSignals = [...pickSignals, ...valorSignals];
+
+  return (
+    <div className="space-y-4">
+      {/* Screen-reader announcement for sort changes (per sortable-table guide) */}
+      <div role="status" aria-live="polite" className="visually-hidden">
+        {sortAnnouncement}
+      </div>
+
+      {/* Mobile sort bar */}
+      {actionableSignals.length > 1 && (
+        <div className="flex flex-wrap items-center justify-between gap-2 md:hidden">
+          <span className="text-xs font-medium text-[#9CA3AF]">Ordenar por:</span>
+          <div
+            role="group"
+            aria-label="Ordenar señales"
+            className="inline-flex rounded-full border border-white/[0.10] bg-[#12141A] p-0.5"
+          >
+            {(
+              [
+                { id: 'edge', label: 'Edge' },
+                { id: 'time', label: 'Hora' },
+                { id: 'ev', label: 'EV' },
+              ] as const
+            ).map((opt) => {
+              const active = sortField === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => handleSort(opt.id)}
+                  className={`inline-flex items-center gap-1 rounded-full px-3 py-1 text-xs font-semibold transition-colors ${
+                    active ? 'bg-[#C8F135] text-[#090A0D]' : 'text-[#D1D5DB]'
+                  }`}
+                >
+                  <span>{opt.label}</span>
+                  {active && (
+                    <span aria-hidden="true">{sortDirection === 'asc' ? '↑' : '↓'}</span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* Actionable PICK + VALOR list */}
+      {actionableSignals.length > 0 ? (
+        <SignalsGroupView
+          signals={actionableSignals}
+          caption="Señales con valor: primero Pick y luego Valor"
+          sortField={sortField}
+          sortDirection={sortDirection}
+          onSort={handleSort}
+          expandedIds={expandedIds}
+          onToggleExpand={handleToggleExpand}
+          trackedIds={trackedIds}
+          onToggleTrack={onToggleTrack}
+          apiBaseUrl={apiBaseUrl}
+          staticMode={staticMode}
+          nowMs={nowMs}
+          lastUpdatedAt={lastUpdatedAt}
+        />
+      ) : (
+        <div className="elevated-card rounded-2xl p-6 text-center text-sm text-[#D1D5DB]">
+          No hay picks ni señales de valor para este filtro en este momento.
+        </div>
+      )}
+
+      {/* Collapsed SKIP section ("Ver N partidos sin valor") */}
+      {skipSignals.length > 0 && (
+        <details className="clv-guide-details rounded-2xl border border-white/[0.08] bg-[#12141A]/60 px-4 py-3">
+          <summary className="text-sm font-semibold text-[#D1D5DB] select-none hover:text-[#F3F4F6]">
+            Ver {skipSignals.length} {skipSignals.length === 1 ? 'partido sin valor' : 'partidos sin valor'}
+          </summary>
+          <div className="mt-3">
+            <SignalsGroupView
+              signals={skipSignals}
+              caption="Partidos sin valor (Skip)"
+              isSkipGroup
+              sortField={sortField}
+              sortDirection={sortDirection}
+              onSort={handleSort}
+              expandedIds={expandedIds}
+              onToggleExpand={handleToggleExpand}
+              trackedIds={trackedIds}
+              onToggleTrack={onToggleTrack}
+              apiBaseUrl={apiBaseUrl}
+              staticMode={staticMode}
+              nowMs={nowMs}
+              lastUpdatedAt={lastUpdatedAt}
+            />
+          </div>
+        </details>
+      )}
+    </div>
+  );
+}

@@ -260,6 +260,26 @@
   outline-offset: 3px;
 }
 
+/* Sortable table header indicator driven directly by th[aria-sort] */
+th .sort-indicator {
+  display: inline-flex;
+  align-items: center;
+  opacity: 0.55;
+  transition: transform 150ms ease, opacity 150ms ease, color 150ms ease;
+}
+
+th[aria-sort="ascending"] .sort-indicator {
+  opacity: 1;
+  color: #C8F135;
+  transform: rotate(180deg);
+}
+
+th[aria-sort="descending"] .sort-indicator {
+  opacity: 1;
+  color: #C8F135;
+  transform: rotate(0deg);
+}
+
 /* Responsive CLV Audit Table (sticky headers + container-query stacked cards) */
 .clv-table-wrapper {
   overflow: auto;

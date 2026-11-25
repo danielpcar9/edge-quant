@@ -10,6 +10,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import type { AuditedSignalRow, ClvValidationResponse, SportFilter } from '../types';
+import { CumulativeClvChart } from './CumulativeClvChart';
 import { TeamLogo } from './TeamLogo';
 
 interface ClvAuditSectionProps {
@@ -399,6 +400,9 @@ export function ClvAuditSection({ clvData, sportFilter }: ClvAuditSectionProps) 
               </div>
             ))}
           </div>
+
+          {/* Cumulative CLV SVG Chart + Median + % Positive CLV */}
+          <CumulativeClvChart rows={confirmRows} />
         </div>
       ) : (
         <div className="elevated-card mb-5 rounded-2xl p-5 text-sm text-[#D1D5DB]">
