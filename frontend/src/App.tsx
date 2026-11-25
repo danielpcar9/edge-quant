@@ -20,6 +20,7 @@ import type {
   SportFilter,
 } from './types';
 import { clearStaticHistoryCache, fetchStaticDashboard } from './utils/staticFallback';
+import { useMinuteClock } from './utils/timeFormat';
 
 const API_BASE = import.meta.env.VITE_API_URL ?? '';
 const FORCE_STATIC = import.meta.env.VITE_STATIC_MODE === 'true';
@@ -65,9 +66,11 @@ export default function App() {
   const [loading, setLoading] = useState(true);
   const [syncing, setSyncing] = useState(false);
   const [syncNotice, setSyncNotice] = useState<string | null>(null);
+  const [lastUpdatedAt, setLastUpdatedAt] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [bgPaused, setBgPaused] = useState(false);
   const prefersReducedMotion = useReducedMotion();
+  const nowMs = useMinuteClock();
   const headerRef = useRef<HTMLElement>(null);
 
   // Fallback for hiding the sticky header on scroll-down where CSS scroll-state queries aren't supported (Safari/Firefox)
@@ -103,8 +106,9 @@ export default function App() {
         setActiveData(res.active);
         setClvData(res.clv);
         setStaticMode(true);
+        setLastUpdatedAt(res.exportedAt);
         setSyncNotice(
-          `Modo nube (auto-actualización cada hora) · Última actualización: ${formatSnapshotTime(res.exportedAt)}`
+          `Actualización automática cada hora · Última sincronización: ${formatSnapshotTime(res.exportedAt)}`
         );
       };
 
@@ -132,6 +136,7 @@ export default function App() {
         setActiveData(sigJson);
         setClvData(clvJson);
         setStaticMode(false);
+        setLastUpdatedAt(new Date().toISOString());
       } catch (err) {
         try {
           await loadStatic();
@@ -391,7 +396,7 @@ export default function App() {
           )}
 
           {/* Hero Expressive Typography KPIs */}
-          <HeroMetrics clv={clvData} active={activeData} sportFilter={sportFilter} />
+          <HeroMetrics clv={clvData} active={activeData} sportFilter={sportFilter} nowMs={nowMs} />
 
           {/* Active Signals Bento Grid */}
           <section aria-labelledby="active-signals-heading" className="mt-2">
@@ -503,6 +508,8 @@ export default function App() {
                     signal={sig}
                     apiBaseUrl={API_BASE}
                     staticMode={staticMode}
+                    nowMs={nowMs}
+                    lastUpdatedAt={lastUpdatedAt}
                   />
                 ))}
               </motion.div>

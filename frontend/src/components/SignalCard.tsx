@@ -1,7 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import {
-  Activity,
   AlertCircle,
   Ban,
   Check,
@@ -16,19 +15,23 @@ import {
   ShieldAlert,
   Stethoscope,
   TrendingUp,
-  Zap,
 } from 'lucide-react';
 import type { ActiveSignal, OddsHistoryResponse } from '../types';
 import { LineSparkline } from './LineSparkline';
 import { MoneySplitBar } from './MoneySplitBar';
+import { PillarDots } from './PillarDots';
 import { TeamLogo } from './TeamLogo';
 import { fetchStaticGameHistory } from '../utils/staticFallback';
 import { shareOrDownloadSignalCard } from '../utils/shareSignalCard';
+import { getTeamBranding } from '../utils/teamLogos';
+import { formatGameSchedule, formatVerifiedAgo } from '../utils/timeFormat';
 
 interface SignalCardProps {
   signal: ActiveSignal;
   apiBaseUrl: string;
   staticMode?: boolean;
+  nowMs: number;
+  lastUpdatedAt?: string | null;
 }
 
 const SPRING = { type: 'spring' as const, stiffness: 300, damping: 30 };
@@ -37,18 +40,8 @@ function formatSpread(val: number): string {
   return val > 0 ? `+${val.toFixed(1)}` : val.toFixed(1);
 }
 
-function formatCommenceTime(iso: string): string {
-  try {
-    const dt = new Date(iso);
-    return dt.toLocaleString('es-MX', {
-      weekday: 'short',
-      hour: '2-digit',
-      minute: '2-digit',
-      hour12: false,
-    });
-  } catch {
-    return iso;
-  }
+function formatStakeUnits(units: number): string {
+  return units % 1 === 0 ? `${units.toFixed(1)}u` : `${units}u`;
 }
 
 /** Standard normal CDF via Abramowitz & Stegun erf approximation (error < 1.5e-7). */
@@ -87,7 +80,13 @@ function parseOddsToProfitMultiplier(raw: string): { b: number; impliedPct: numb
   return { b, impliedPct: (1 / (1 + b)) * 100 };
 }
 
-export function SignalCard({ signal, apiBaseUrl, staticMode = false }: SignalCardProps) {
+export function SignalCard({
+  signal,
+  apiBaseUrl,
+  staticMode = false,
+  nowMs,
+  lastUpdatedAt = null,
+}: SignalCardProps) {
   const [expanded, setExpanded] = useState(false);
   const [showPillarInfo, setShowPillarInfo] = useState(false);
   const [shareState, setShareState] = useState<'idle' | 'generating' | 'shared' | 'downloaded' | 'error'>('idle');
@@ -139,7 +138,6 @@ export function SignalCard({ signal, apiBaseUrl, staticMode = false }: SignalCar
   const prefersReducedMotion = useReducedMotion();
 
   const isTier1 = signal.tier === 1 && !signal.injury_shock;
-  const isTier2 = signal.tier === 2 && !signal.injury_shock;
   const hasInjuryFlag = signal.home_injury_flag || signal.away_injury_flag;
   const keyInjuriesCount =
     signal.home_injuries.filter((i) => i.impact_points >= 0.55).length +
@@ -173,6 +171,21 @@ export function SignalCard({ signal, apiBaseUrl, staticMode = false }: SignalCar
   const sharpConfirms = signal.sharp_money_detected && signal.sharp_side === signal.side_key;
   const rlmOpposes = signal.rlm_detected && signal.rlm_side !== null && signal.rlm_side !== signal.side_key;
   const sharpOpposes = signal.sharp_money_detected && signal.sharp_side !== null && signal.sharp_side !== signal.side_key;
+  const schedule = formatGameSchedule(signal.commence_time, nowMs);
+  const verifiedLabel = formatVerifiedAgo(lastUpdatedAt, nowMs);
+  const awayAbbr = getTeamBranding(signal.sport, signal.away_team)?.abbr ?? signal.away_team.slice(0, 3).toUpperCase();
+  const homeAbbr = getTeamBranding(signal.sport, signal.home_team)?.abbr ?? signal.home_team.slice(0, 3).toUpperCase();
+  const awayKeyInjuries = signal.away_injuries.filter((i) => i.impact_points >= 0.55);
+  const homeKeyInjuries = signal.home_injuries.filter((i) => i.impact_points >= 0.55);
+  const stakeText = signal.stake_units > 0 ? formatStakeUnits(signal.stake_units) : null;
+  const kellyNote =
+    signal.verdict === 'SKIP' || signal.stake_units <= 0
+      ? null
+      : signal.kelly_units > signal.stake_units + 0.005
+        ? `¼ Kelly = ${signal.kelly_units.toFixed(2)}u, tope aplicado ${stakeText}`
+        : signal.kelly_units > 0
+          ? `¼ Kelly = ${signal.kelly_units.toFixed(2)}u`
+          : null;
 
   useEffect(() => {
     return () => {
@@ -257,111 +270,100 @@ export function SignalCard({ signal, apiBaseUrl, staticMode = false }: SignalCar
         />
       )}
 
-      {/* Header row: Sport + Kickoff + Signal Badges */}
+      {/* Header row: Sport + Full Date/Countdown + Verdict & 3 Pillar Dots */}
       <header className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
-            <span className="mono-nums rounded-lg border border-white/10 bg-white/[0.04] px-2.5 py-1 text-[11px] font-semibold tracking-wider text-[#F3F4F6]">
+            <span className="mono-nums rounded-lg border border-white/15 bg-white/[0.04] px-2.5 py-1 text-xs font-semibold text-[#F3F4F6]">
               {signal.sport}
             </span>
-            <span className="mono-nums inline-flex items-center gap-1 text-xs text-[#9CA3AF]">
-              <Clock className="h-3.5 w-3.5 text-[#6B7280]" aria-hidden="true" />
-              {formatCommenceTime(signal.commence_time)}
-            </span>
+            <time
+              dateTime={signal.commence_time}
+              className={`mono-nums inline-flex items-center gap-1.5 text-xs ${
+                schedule.isLive ? 'font-semibold text-amber-200' : 'text-[#D1D5DB]'
+              }`}
+            >
+              <Clock className="h-3.5 w-3.5 text-[#9CA3AF]" aria-hidden="true" />
+              {schedule.fullLabel}
+            </time>
             {signal.sport === 'NBA' && (signal.home_rest_days === 0 || signal.away_rest_days === 0) && (
-              <span className="mono-nums rounded-md bg-white/[0.06] px-2 py-0.5 text-[10px] font-medium text-[#F3F4F6]">
-                B2B {signal.away_rest_days === 0 ? 'Visita' : 'Local'}
-                {signal.travel_adjustment > 0 ? ' + Viaje' : ''}
+              <span className="mono-nums rounded-md bg-white/[0.06] px-2 py-0.5 text-xs font-medium text-[#E5E7EB]">
+                B2B {signal.away_rest_days === 0 ? 'visita' : 'local'}
+                {signal.travel_adjustment > 0 ? ' + viaje' : ''}
               </span>
             )}
             {signal.is_neutral && (
-              <span className="mono-nums rounded-md border border-sky-400/35 bg-sky-400/12 px-2 py-0.5 text-[10px] font-semibold text-sky-200">
-                SEDE NEUTRAL
+              <span className="mono-nums rounded-md border border-sky-400/35 bg-sky-400/12 px-2 py-0.5 text-xs font-semibold text-sky-200">
+                Sede neutral
               </span>
             )}
             {signal.weather_total_adjustment < 0 && (
-              <span className="mono-nums rounded-md border border-cyan-400/35 bg-cyan-400/12 px-2 py-0.5 text-[10px] font-semibold text-cyan-200">
-                CLIMA {signal.weather_total_adjustment.toFixed(1)} pts
+              <span className="mono-nums rounded-md border border-cyan-400/35 bg-cyan-400/12 px-2 py-0.5 text-xs font-semibold text-cyan-200">
+                Clima {signal.weather_total_adjustment.toFixed(1)} pts
               </span>
             )}
           </div>
 
           <div className="flex flex-wrap items-center gap-1.5">
-            {/* Confidence & Verdict Chip: 3/3 Very High EV+ | 2/3 High | 1/3 Value 0.5u | SKIP */}
-            {signal.verdict === 'PICK' && signal.confidence_tier === 'very_high' && (
-              <span className="mono-nums inline-flex items-center gap-1.5 rounded-full bg-[#C8F135] px-3 py-1 text-[11px] font-bold text-[#090A0D] shadow-[0_0_16px_rgba(200,241,53,0.35)]">
+            {signal.verdict === 'PICK' && (
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-[#C8F135] px-3 py-1 text-xs font-bold text-[#090A0D]">
                 <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
-                PICK · {signal.confidence_label.toUpperCase()} · {signal.confidence_score}%
-              </span>
-            )}
-            {signal.verdict === 'PICK' && signal.confidence_tier !== 'very_high' && (
-              <span className="mono-nums inline-flex items-center gap-1.5 rounded-full border border-[#C8F135]/60 bg-[#C8F135]/18 px-3 py-1 text-[11px] font-bold text-[#C8F135]">
-                <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
-                PICK · {signal.confidence_label.toUpperCase()} · {signal.confidence_score}%
+                Pick
               </span>
             )}
             {signal.verdict === 'MAYBE' && (
-              <span className="mono-nums inline-flex items-center gap-1.5 rounded-full border border-amber-300/45 bg-amber-400/14 px-3 py-1 text-[11px] font-bold text-amber-200">
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-300/45 bg-amber-400/14 px-3 py-1 text-xs font-bold text-amber-200">
                 <AlertCircle className="h-3.5 w-3.5" aria-hidden="true" />
-                HAY VALOR · 0.5u · {signal.confidence_score}%
+                Valor
               </span>
             )}
             {signal.verdict === 'SKIP' && (
-              <span className="mono-nums inline-flex items-center gap-1 rounded-full border border-white/10 bg-white/[0.04] px-2.5 py-1 text-[11px] font-semibold text-[#9CA3AF]">
-                <Ban className="h-3 w-3" aria-hidden="true" />
-                SKIP
+              <span className="inline-flex items-center gap-1 rounded-full border border-white/15 bg-white/[0.04] px-2.5 py-1 text-xs font-semibold text-[#D1D5DB]">
+                <Ban className="h-3.5 w-3.5" aria-hidden="true" />
+                Skip
               </span>
             )}
+
+            <PillarDots pillars={signal.confluence_pillars} score={signal.confluence_score} />
 
             {signal.injury_shock && (
-              <span className="mono-nums inline-flex items-center gap-1 rounded-full border border-amber-400/35 bg-amber-400/12 px-2.5 py-1 text-[11px] font-semibold text-amber-300">
+              <span className="inline-flex items-center gap-1 rounded-full border border-amber-400/35 bg-amber-400/12 px-2.5 py-1 text-xs font-semibold text-amber-200">
                 <ShieldAlert className="h-3.5 w-3.5" aria-hidden="true" />
-                BLOQUEADA · INJURY SHOCK
-              </span>
-            )}
-
-            {(isTier1 || isTier2) && signal.verdict !== 'SKIP' && signal.stake_units > 0 && (
-              <span className="mono-nums inline-flex items-center gap-1 rounded-full border border-white/15 bg-white/[0.06] px-2.5 py-1 text-[11px] font-semibold text-[#F3F4F6]">
-                {isTier1 ? (
-                  <Zap className="h-3 w-3 text-[#C8F135]" aria-hidden="true" />
-                ) : (
-                  <Activity className="h-3 w-3 text-amber-200" aria-hidden="true" />
-                )}
-                STAKE {signal.stake_units % 1 === 0 ? signal.stake_units.toFixed(1) : signal.stake_units}u
+                Bloqueada · injury shock
               </span>
             )}
 
             {rlmConfirms && !signal.injury_shock && (
-              <span className="mono-nums inline-flex items-center gap-1 rounded-full border border-[#C8F135]/40 bg-[#C8F135]/12 px-2.5 py-1 text-[11px] font-semibold text-[#C8F135]">
-                <TrendingUp className="h-3 w-3" aria-hidden="true" />
+              <span className="inline-flex items-center gap-1 rounded-full border border-emerald-400/40 bg-emerald-500/12 px-2.5 py-1 text-xs font-semibold text-emerald-300">
+                <TrendingUp className="h-3.5 w-3.5" aria-hidden="true" />
                 RLM · {rlmTeam}
               </span>
             )}
 
             {rlmOpposes && !signal.injury_shock && (
-              <span className="mono-nums inline-flex items-center gap-1 rounded-full border border-amber-400/35 bg-amber-400/10 px-2.5 py-1 text-[11px] font-semibold text-amber-200">
-                <TrendingUp className="h-3 w-3" aria-hidden="true" />
-                RLM EN CONTRA · {rlmTeam}
+              <span className="inline-flex items-center gap-1 rounded-full border border-rose-400/35 bg-rose-500/12 px-2.5 py-1 text-xs font-semibold text-rose-200">
+                <TrendingUp className="h-3.5 w-3.5" aria-hidden="true" />
+                RLM en contra · {rlmTeam}
               </span>
             )}
 
             {sharpConfirms && !signal.injury_shock && (
-              <span className="mono-nums inline-flex items-center gap-1 rounded-full border border-[#8B5CF6]/50 bg-[#8B5CF6]/18 px-2.5 py-1 text-[11px] font-semibold text-[#C4B5FD]">
-                <Flame className="h-3 w-3 text-[#8B5CF6]" aria-hidden="true" />
-                SHARP · {sharpTeam}
+              <span className="inline-flex items-center gap-1 rounded-full border border-[#8B5CF6]/50 bg-[#8B5CF6]/18 px-2.5 py-1 text-xs font-semibold text-[#C4B5FD]">
+                <Flame className="h-3.5 w-3.5 text-[#A78BFA]" aria-hidden="true" />
+                Sharp · {sharpTeam}
               </span>
             )}
 
             {sharpOpposes && !signal.injury_shock && (
-              <span className="mono-nums inline-flex items-center gap-1 rounded-full border border-amber-400/35 bg-amber-400/10 px-2.5 py-1 text-[11px] font-semibold text-amber-200">
-                <Flame className="h-3 w-3 text-amber-300" aria-hidden="true" />
-                SHARP EN CONTRA · {sharpTeam}
+              <span className="inline-flex items-center gap-1 rounded-full border border-rose-400/35 bg-rose-500/12 px-2.5 py-1 text-xs font-semibold text-rose-200">
+                <Flame className="h-3.5 w-3.5 text-rose-300" aria-hidden="true" />
+                Sharp en contra · {sharpTeam}
               </span>
             )}
 
             {hasInjuryFlag && (
-              <span className="mono-nums inline-flex items-center gap-1 rounded-full border border-rose-400/35 bg-rose-500/12 px-2.5 py-1 text-[11px] font-semibold text-rose-300">
-                <Stethoscope className="h-3 w-3" aria-hidden="true" />
-                INJURY{keyInjuriesCount > 0 ? ` · ${keyInjuriesCount}` : ''}
+              <span className="inline-flex items-center gap-1 rounded-full border border-rose-400/35 bg-rose-500/12 px-2.5 py-1 text-xs font-semibold text-rose-200">
+                <Stethoscope className="h-3.5 w-3.5" aria-hidden="true" />
+                Bajas{keyInjuriesCount > 0 ? ` · ${keyInjuriesCount}` : ''}
               </span>
             )}
           </div>
@@ -369,61 +371,94 @@ export function SignalCard({ signal, apiBaseUrl, staticMode = false }: SignalCar
 
       {/* Size-aware main body: 1-col stacked in grid/mobile, 3-col horizontal row when >= 720px */}
       <div className="signal-card-body mt-4">
-        {/* Column 1: Matchup, Primary Pick, Key Lines & 10k Probability/EV */}
+        {/* Column 1: Matchup, Primary Pick, Primary Edge + Single Stake, Secondary Model Estimates */}
         <div className="signal-card-col">
           <div>
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <p className="inline-flex flex-wrap items-center gap-1.5 text-xs font-medium text-[#9CA3AF]">
+              <p className="inline-flex flex-wrap items-center gap-1.5 text-xs font-medium text-[#D1D5DB]">
                 <span className="inline-flex items-center gap-1.5">
                   <TeamLogo sport={signal.sport} team={signal.away_team} size={18} />
                   <span>{signal.away_team}</span>
                 </span>
-                <span className="text-[#6B7280]">@</span>
+                <span className="text-[#9CA3AF]">@</span>
                 <span className="inline-flex items-center gap-1.5">
                   <TeamLogo sport={signal.sport} team={signal.home_team} size={18} />
                   <span>{signal.home_team}</span>
                 </span>
               </p>
               {signal.verdict === 'SKIP' && (
-                <span className="mono-nums text-[10px] tracking-wider text-[#6B7280] uppercase">
+                <span className="text-xs text-[#9CA3AF]">
                   {signal.injury_shock
-                    ? 'Bloqueada por Injury Shock · No apostar'
+                    ? 'Bloqueada por injury shock'
                     : rlmOpposes || sharpOpposes
-                      ? 'Conflicto modelo vs mercado · No apostar'
+                      ? 'Dinero en contra'
                       : signal.stat_edge > 0
-                        ? 'Solo inclinación estadística · No apostar'
-                        : 'Sin ventaja estadística · No apostar'}
+                        ? `${signal.confluence_score}/3 pilares`
+                        : 'Sin ventaja estadística'}
                 </span>
               )}
             </div>
-            <div className="mt-1.5 flex flex-wrap items-center justify-between gap-3">
-              <div className="flex items-center gap-2.5">
-                {!isTotals && (
-                  <TeamLogo
-                    sport={signal.sport}
-                    team={signal.recommended_team}
-                    size={30}
-                    framed
-                  />
-                )}
-                <h3
-                  className={`text-xl font-bold tracking-tight sm:text-2xl ${
-                    signal.verdict === 'SKIP' ? 'text-[#9CA3AF]' : 'text-[#F3F4F6]'
-                  }`}
-                >
-                  {signal.recommended_side}
-                </h3>
-              </div>
-              <span
-                className={`mono-nums text-lg font-bold ${
-                  isTier1 ? 'text-[#C8F135]' : signal.verdict === 'SKIP' ? 'text-[#9CA3AF]' : 'text-[#F3F4F6]'
+
+            <div className="mt-2 flex items-center gap-2.5">
+              {!isTotals && (
+                <TeamLogo
+                  sport={signal.sport}
+                  team={signal.recommended_team}
+                  size={32}
+                  framed
+                />
+              )}
+              <h3
+                className={`text-xl font-bold tracking-tight sm:text-2xl ${
+                  signal.verdict === 'SKIP' ? 'text-[#9CA3AF]' : 'text-[#F3F4F6]'
                 }`}
               >
-                {signal.stat_edge >= 0 ? `+${signal.stat_edge.toFixed(2)}` : signal.stat_edge.toFixed(2)} pts edge
-              </span>
+                {signal.recommended_side}
+              </h3>
             </div>
+
+            {/* Primary numbers: Edge in points (hero) + single large Stake */}
+            <div className="mt-3 flex flex-wrap items-end justify-between gap-3 border-y border-white/[0.08] py-3">
+              <div>
+                <p className="text-xs text-[#9CA3AF]">Edge del modelo</p>
+                <p
+                  className={`mono-nums mt-0.5 text-2xl font-bold tracking-tight sm:text-3xl ${
+                    signal.verdict === 'SKIP'
+                      ? 'text-[#9CA3AF]'
+                      : signal.stat_edge > 0
+                        ? 'text-emerald-400'
+                        : signal.stat_edge < 0
+                          ? 'text-rose-400'
+                          : 'text-[#F3F4F6]'
+                  }`}
+                >
+                  {signal.stat_edge >= 0 ? `+${signal.stat_edge.toFixed(2)}` : signal.stat_edge.toFixed(2)}{' '}
+                  <span className="text-base font-semibold">pts</span>
+                </p>
+              </div>
+
+              <div className="text-right">
+                <p className="text-xs text-[#9CA3AF]">Stake recomendado</p>
+                {stakeText && signal.verdict !== 'SKIP' ? (
+                  <p className="mono-nums mt-0.5 text-2xl font-bold text-[#F3F4F6] sm:text-3xl">
+                    Stake {stakeText}
+                  </p>
+                ) : (
+                  <p className="mono-nums mt-0.5 text-lg font-semibold text-[#9CA3AF]">
+                    Sin apuesta
+                  </p>
+                )}
+              </div>
+            </div>
+
+            {kellyNote && (
+              <p className="mono-nums mt-1.5 text-xs text-[#9CA3AF]">
+                {kellyNote}
+              </p>
+            )}
+
             {(rlmOpposes || sharpOpposes) && (
-              <p className="mt-1.5 text-xs text-amber-200/90">
+              <p className="mt-1.5 text-xs text-rose-200">
                 {signal.verdict_reason}
               </p>
             )}
@@ -431,81 +466,67 @@ export function SignalCard({ signal, apiBaseUrl, staticMode = false }: SignalCar
               !signal.confluence_pillars.fair_line &&
               signal.verdict !== 'SKIP' && (
                 <p className="mt-1.5 text-xs font-medium text-[#C4B5FD]">
-                  Jugada puramente basada en sharp money
+                  Señal basada en dinero profesional (sharp + RLM)
                 </p>
               )}
           </div>
 
           {/* Key Quantitative Lines Strip */}
-          <div className="grid grid-cols-3 gap-2 rounded-2xl border border-white/[0.06] bg-white/[0.02] p-2.5 sm:gap-2.5 sm:p-3">
+          <div className="grid grid-cols-3 gap-2 rounded-2xl border border-white/[0.08] bg-white/[0.02] p-2.5 sm:gap-2.5 sm:p-3">
             <div className="min-w-0">
-              <p className="text-[10px] font-medium tracking-wider text-[#9CA3AF] uppercase">
-                Línea Real
-              </p>
-              <p className="mono-nums mt-0.5 text-sm font-semibold text-[#C8F135]">
+              <p className="text-xs text-[#9CA3AF]">Línea real</p>
+              <p className="mono-nums mt-0.5 text-sm font-semibold text-[#F3F4F6]">
                 {formatLine(signal.side_fair_line)}
               </p>
             </div>
             <div className="min-w-0">
-              <p className="truncate text-[10px] font-medium tracking-wider text-[#9CA3AF] uppercase">
-                {signal.bookmaker}
-              </p>
+              <p className="truncate text-xs text-[#9CA3AF]">{signal.bookmaker}</p>
               <p className="mono-nums mt-0.5 text-sm font-semibold text-[#F3F4F6]">
                 {formatLine(signal.side_market_line)}
               </p>
             </div>
             <div className="min-w-0">
-              <p className="text-[10px] font-medium tracking-wider text-[#9CA3AF] uppercase">
-                Mov. Línea
-              </p>
+              <p className="text-xs text-[#9CA3AF]">Movimiento</p>
               <p className="mono-nums mt-0.5 text-sm font-semibold text-[#F3F4F6]">
                 {signal.line_move > 0 ? `+${signal.line_move.toFixed(1)}` : signal.line_move.toFixed(1)} pts
               </p>
             </div>
           </div>
 
-          {/* 10,000-Sim Probability, EV% & 0.25x Kelly Strip */}
-          <div className="grid grid-cols-3 gap-2 rounded-2xl border border-white/[0.06] bg-[#090A0D]/55 p-2.5 sm:gap-2.5 sm:p-3">
-            <div className="min-w-0">
-              <p className="text-[10px] font-medium tracking-wider text-[#9CA3AF] uppercase">
-                Prob. (10k)
-              </p>
-              <p className="mono-nums mt-0.5 text-sm font-semibold text-[#F3F4F6]">
-                {signal.cover_prob_pct.toFixed(1)}%
-              </p>
-              <p className="mono-nums text-[10px] text-[#6B7280]">
-                Impl. {signal.implied_prob_pct.toFixed(1)}%
-              </p>
+          {/* Secondary Model Estimates: Prob. & EV labeled "estimado por el modelo" */}
+          <div className="rounded-2xl border border-white/[0.08] bg-[#090A0D]/55 p-3">
+            <div className="mb-2 flex flex-wrap items-center justify-between gap-1">
+              <span className="text-xs font-medium text-[#D1D5DB]">Probabilidad y EV</span>
+              <span className="text-xs text-[#9CA3AF]">estimado por el modelo</span>
             </div>
-            <div className="min-w-0">
-              <p className="text-[10px] font-medium tracking-wider text-[#9CA3AF] uppercase">
-                EV Est.
-              </p>
-              <p
-                className={`mono-nums mt-0.5 text-sm font-bold ${
-                  signal.ev_pct > 0 && signal.verdict !== 'SKIP' ? 'text-[#C8F135]' : 'text-[#9CA3AF]'
-                }`}
-              >
-                {signal.ev_pct >= 0 ? `+${signal.ev_pct.toFixed(1)}%` : `${signal.ev_pct.toFixed(1)}%`}
-              </p>
-              <p className="mono-nums text-[10px] text-[#6B7280]">
-                Momio {signal.side_odds > 0 ? `+${Math.round(signal.side_odds)}` : Math.round(signal.side_odds)}
-              </p>
-            </div>
-            <div className="min-w-0">
-              <p className="text-[10px] font-medium tracking-wider text-[#9CA3AF] uppercase">
-                0.25x Kelly
-              </p>
-              <p className="mono-nums mt-0.5 text-sm font-semibold text-[#F3F4F6]">
-                {signal.kelly_units > 0 ? `${signal.kelly_units.toFixed(2)}u` : '0.00u'}
-              </p>
-              <p className="mono-nums text-[10px] text-[#6B7280]">
-                {signal.verdict === 'PICK'
-                  ? 'Entrar'
-                  : signal.verdict === 'MAYBE'
-                    ? 'Media unidad'
-                    : 'Pasar'}
-              </p>
+            <div className="grid grid-cols-2 gap-3">
+              <div className="min-w-0">
+                <p className="mono-nums text-sm font-semibold text-[#F3F4F6]">
+                  Prob. {signal.cover_prob_pct.toFixed(1)}%
+                </p>
+                <p className="mono-nums text-xs text-[#9CA3AF]">
+                  Impl. {signal.implied_prob_pct.toFixed(1)}%
+                  {signal.push_prob_pct > 0 ? ` · Empate ${signal.push_prob_pct.toFixed(1)}%` : ''}
+                </p>
+              </div>
+              <div className="min-w-0 text-right">
+                <p
+                  className={`mono-nums text-sm font-semibold ${
+                    signal.verdict === 'SKIP'
+                      ? 'text-[#9CA3AF]'
+                      : signal.ev_pct > 0
+                        ? 'text-emerald-400'
+                        : signal.ev_pct < 0
+                          ? 'text-rose-400'
+                          : 'text-[#D1D5DB]'
+                  }`}
+                >
+                  EV {signal.ev_pct >= 0 ? `+${signal.ev_pct.toFixed(1)}%` : `${signal.ev_pct.toFixed(1)}%`}
+                </p>
+                <p className="mono-nums text-xs text-[#9CA3AF]">
+                  Momio {signal.side_odds > 0 ? `+${Math.round(signal.side_odds)}` : Math.round(signal.side_odds)}
+                </p>
+              </div>
             </div>
           </div>
         </div>
@@ -772,21 +793,37 @@ export function SignalCard({ signal, apiBaseUrl, staticMode = false }: SignalCar
             opponentMoneyPct={oppMoney}
           />
 
-          {/* Compact Key Injuries Preview Strip */}
-          {hasInjuryFlag && (
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-rose-400/20 bg-rose-500/[0.06] px-3 py-2 text-[11px]">
-              <div className="min-w-0 flex-1 truncate text-rose-200">
-                <span className="font-semibold text-rose-300">Bajas clave: </span>
-                {[
-                  ...signal.away_injuries.filter((i) => i.impact_points >= 0.55).slice(0, 2),
-                  ...signal.home_injuries.filter((i) => i.impact_points >= 0.55).slice(0, 2),
-                ]
-                  .map((inj) => `${inj.player_name} (${inj.position || inj.status} · ${inj.status})`)
-                  .join(', ') || 'Reporte activo en expansión'}
+          {/* Team-grouped Key Injuries (no truncation + verification timestamp) */}
+          {hasInjuryFlag && (awayKeyInjuries.length > 0 || homeKeyInjuries.length > 0) && (
+            <div className="space-y-1.5 rounded-xl border border-rose-400/25 bg-rose-500/[0.06] px-3 py-2.5 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-semibold text-rose-200">
+                  Bajas clave · <span className="font-normal text-[#D1D5DB]">{verifiedLabel}</span>
+                </span>
+                <span className="mono-nums font-semibold text-rose-200">
+                  Ajuste {signal.injury_adjustment >= 0 ? `+${signal.injury_adjustment.toFixed(1)}` : signal.injury_adjustment.toFixed(1)} pts
+                </span>
               </div>
-              <span className="mono-nums shrink-0 font-semibold text-rose-200">
-                Adj {signal.injury_adjustment >= 0 ? `+${signal.injury_adjustment.toFixed(1)}` : signal.injury_adjustment.toFixed(1)} pts
-              </span>
+              <div className="space-y-1 text-[#E5E7EB]">
+                {awayKeyInjuries.length > 0 && (
+                  <p className="leading-snug">
+                    <span className="mono-nums font-semibold text-rose-200">{awayAbbr}:</span>{' '}
+                    {awayKeyInjuries
+                      .slice(0, 3)
+                      .map((inj) => `${inj.player_name} (${inj.position ? `${inj.position} · ` : ''}${inj.status})`)
+                      .join(', ')}
+                  </p>
+                )}
+                {homeKeyInjuries.length > 0 && (
+                  <p className="leading-snug">
+                    <span className="mono-nums font-semibold text-rose-200">{homeAbbr}:</span>{' '}
+                    {homeKeyInjuries
+                      .slice(0, 3)
+                      .map((inj) => `${inj.player_name} (${inj.position ? `${inj.position} · ` : ''}${inj.status})`)
+                      .join(', ')}
+                  </p>
+                )}
+              </div>
             </div>
           )}
 
@@ -922,51 +959,52 @@ export function SignalCard({ signal, apiBaseUrl, staticMode = false }: SignalCar
                   </div>
                 )}
 
-                {/* Detailed Injury Report Breakdown */}
+                {/* Detailed Injury Report Breakdown (grouped by team, zero truncation) */}
                 {(signal.away_injuries.length > 0 || signal.home_injuries.length > 0) && (
-                  <div className="rounded-2xl border border-white/[0.07] bg-[#090A0D]/70 p-3.5">
+                  <div className="rounded-2xl border border-white/[0.08] bg-[#090A0D]/70 p-3.5">
                     <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
-                      <span className="mono-nums inline-flex items-center gap-1.5 text-[11px] font-semibold tracking-wider text-[#9CA3AF] uppercase">
+                      <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#E5E7EB]">
                         <Stethoscope className="h-3.5 w-3.5 text-rose-300" aria-hidden="true" />
-                        Reporte de Lesiones (Impacto en Línea Real)
+                        Reporte de bajas ({verifiedLabel})
                       </span>
-                      <span className="mono-nums text-[11px] text-rose-200">
-                        Neto Local: {signal.injury_adjustment >= 0 ? `+${signal.injury_adjustment.toFixed(1)}` : signal.injury_adjustment.toFixed(1)} pts
+                      <span className="mono-nums text-xs text-rose-200">
+                        Neto local: {signal.injury_adjustment >= 0 ? `+${signal.injury_adjustment.toFixed(1)}` : signal.injury_adjustment.toFixed(1)} pts
                       </span>
                     </div>
 
                     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                       {[
-                        { label: signal.away_team, items: signal.away_injuries, imp: signal.away_injury_impact },
-                        { label: signal.home_team, items: signal.home_injuries, imp: signal.home_injury_impact },
+                        { abbr: awayAbbr, label: signal.away_team, items: signal.away_injuries, imp: signal.away_injury_impact },
+                        { abbr: homeAbbr, label: signal.home_team, items: signal.home_injuries, imp: signal.home_injury_impact },
                       ].map((side) => (
                         <div key={side.label} className="space-y-1.5">
-                          <div className="flex items-center justify-between text-[11px]">
+                          <div className="flex items-center justify-between text-xs">
                             <span className="inline-flex items-center gap-1.5 font-semibold text-[#F3F4F6]">
                               <TeamLogo sport={signal.sport} team={side.label} size={16} lazy />
+                              <span className="mono-nums text-[#9CA3AF]">{side.abbr}</span>
                               <span>{side.label}</span>
                             </span>
                             <span className="mono-nums text-[#9CA3AF]">-{side.imp.toFixed(1)} pts</span>
                           </div>
                           {side.items.length > 0 ? (
-                            <ul className="space-y-1">
-                              {side.items.slice(0, 4).map((inj) => (
+                            <ul className="space-y-1.5">
+                              {side.items.slice(0, 5).map((inj) => (
                                 <li
                                   key={`${side.label}-${inj.player_name}`}
-                                  className="flex items-center justify-between gap-2 text-[11px] text-[#9CA3AF]"
+                                  className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 text-xs text-[#D1D5DB]"
                                 >
-                                  <span className="truncate">
-                                    <strong className="font-medium text-[#F3F4F6]">{inj.player_name}</strong>{' '}
-                                    {inj.position ? `(${inj.position})` : ''}
+                                  <span>
+                                    <strong className="font-medium text-[#F3F4F6]">{inj.player_name}</strong>
+                                    {inj.position ? ` (${inj.position})` : ''}
                                   </span>
-                                  <span className="mono-nums shrink-0 rounded bg-white/[0.05] px-1.5 py-0.5 text-[10px] text-rose-200">
+                                  <span className="mono-nums shrink-0 rounded bg-white/[0.06] px-1.5 py-0.5 text-xs text-rose-200">
                                     {inj.status} · -{inj.impact_points.toFixed(1)}
                                   </span>
                                 </li>
                               ))}
                             </ul>
                           ) : (
-                            <p className="text-[11px] text-[#6B7280]">Sin bajas relevantes reportadas</p>
+                            <p className="text-xs text-[#9CA3AF]">Sin bajas relevantes reportadas</p>
                           )}
                         </div>
                       ))}
@@ -1224,29 +1262,29 @@ export function SignalCard({ signal, apiBaseUrl, staticMode = false }: SignalCar
                               : 'SKIP';
 
                     return (
-                      <div className="mt-3 grid grid-cols-2 gap-2.5 rounded-xl border border-white/[0.07] bg-white/[0.025] px-3 py-2.5 sm:grid-cols-3">
+                      <div className="mt-3 grid grid-cols-2 gap-2.5 rounded-xl border border-white/[0.08] bg-white/[0.025] px-3 py-2.5 sm:grid-cols-3">
                         <div className="min-w-0">
-                          <p className="text-[10px] text-[#9CA3AF]">Prob. vs Impl.</p>
+                          <p className="text-xs text-[#9CA3AF]">Prob. vs impl.</p>
                           <p className="mono-nums text-xs font-semibold text-[#F3F4F6]">
                             {(pWin * 100).toFixed(1)}% / {oddsInfo.impliedPct.toFixed(1)}%
                           </p>
                         </div>
                         <div className="min-w-0 text-right sm:text-left">
-                          <p className="text-[10px] text-[#9CA3AF]">EV% ({myBook})</p>
+                          <p className="text-xs text-[#9CA3AF]">EV ({myBook})</p>
                           <p
                             className={`mono-nums text-xs font-bold ${
-                              evPct > 0 ? 'text-[#C8F135]' : 'text-[#9CA3AF]'
+                              evPct > 0 ? 'text-emerald-400' : evPct < 0 ? 'text-rose-400' : 'text-[#9CA3AF]'
                             }`}
                           >
                             {evPct >= 0 ? `+${evPct.toFixed(1)}%` : `${evPct.toFixed(1)}%`} ({customEdge >= 0 ? `+${customEdge.toFixed(1)}` : customEdge.toFixed(1)} pts)
                           </p>
                         </div>
-                        <div className="col-span-2 flex items-center justify-between border-t border-white/[0.06] pt-2 sm:col-span-1 sm:block sm:border-t-0 sm:pt-0 sm:text-right">
-                          <p className="text-[10px] text-[#9CA3AF]">Veredicto · Kelly</p>
+                        <div className="col-span-2 flex items-center justify-between border-t border-white/[0.08] pt-2 sm:col-span-1 sm:block sm:border-t-0 sm:pt-0 sm:text-right">
+                          <p className="text-xs text-[#9CA3AF]">Veredicto (¼ Kelly)</p>
                           <p
                             className={`mono-nums text-xs font-bold ${
                               customVerdict.startsWith('PICK')
-                                ? 'text-[#C8F135]'
+                                ? 'text-emerald-400'
                                 : customVerdict.startsWith('VALOR')
                                   ? 'text-amber-200'
                                   : 'text-[#9CA3AF]'
@@ -1265,15 +1303,15 @@ export function SignalCard({ signal, apiBaseUrl, staticMode = false }: SignalCar
                   <strong className="text-[#F3F4F6]">
                     Veredicto (
                     {signal.verdict === 'PICK'
-                      ? `PICK · ${signal.confidence_label} · ${signal.confidence_score}%`
+                      ? `Pick · ${signal.confluence_score}/3 pilares`
                       : signal.verdict === 'MAYBE'
-                        ? `HAY VALOR · 0.5u · ${signal.confidence_score}%`
-                        : 'SKIP'}
+                        ? `Valor · ${signal.confluence_score}/3 pilares`
+                        : 'Skip'}
                     ):
                   </strong>{' '}
                   {signal.verdict_reason}.
                   {signal.notes && signal.notes !== signal.verdict_reason ? ` ${signal.notes}` : ''}
-                  {signal.key_number_crossed ? ` · Cruzó Key Number NFL #${signal.key_number_crossed}` : ''}
+                  {signal.key_number_crossed ? ` · Cruzó número clave NFL #${signal.key_number_crossed}` : ''}
                 </p>
               </div>
             </motion.div>

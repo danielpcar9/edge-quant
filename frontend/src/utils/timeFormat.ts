@@ -1,0 +1,120 @@
+import { useEffect, useState } from 'react';
+
+/**
+ * Shared minute-aligned clock hook so countdowns and "verificado hace X min"
+ * update automatically every minute in the user's browser timezone.
+ */
+export function useMinuteClock(): number {
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
+
+  useEffect(() => {
+    let intervalId: number | null = null;
+    const msUntilNextMinute = 60_000 - (Date.now() % 60_000);
+
+    const timeoutId = window.setTimeout(() => {
+      setNowMs(Date.now());
+      intervalId = window.setInterval(() => {
+        setNowMs(Date.now());
+      }, 60_000);
+    }, msUntilNextMinute);
+
+    return () => {
+      window.clearTimeout(timeoutId);
+      if (intervalId !== null) {
+        window.clearInterval(intervalId);
+      }
+    };
+  }, []);
+
+  return nowMs;
+}
+
+/**
+ * Format full date + live countdown in the browser's local timezone:
+ * e.g. "jue 26 nov · en 14 h 20 min" or "jue 26 nov · en curso".
+ */
+export function formatGameSchedule(iso: string, nowMs: number): {
+  fullLabel: string;
+  dateLabel: string;
+  countdownLabel: string;
+  isLive: boolean;
+} {
+  try {
+    const dt = new Date(iso);
+    if (Number.isNaN(dt.getTime())) {
+      return { fullLabel: iso, dateLabel: iso, countdownLabel: '', isLive: false };
+    }
+
+    const weekday = dt
+      .toLocaleDateString('es-MX', { weekday: 'short' })
+      .replace(/\.$/, '')
+      .toLowerCase();
+    const day = dt.getDate();
+    const month = dt
+      .toLocaleDateString('es-MX', { month: 'short' })
+      .replace(/\.$/, '')
+      .toLowerCase();
+    const dateLabel = `${weekday} ${day} ${month}`;
+
+    const diffMs = dt.getTime() - nowMs;
+    if (diffMs <= 0) {
+      return {
+        fullLabel: `${dateLabel} · en curso`,
+        dateLabel,
+        countdownLabel: 'en curso',
+        isLive: true,
+      };
+    }
+
+    const totalMinutes = Math.max(1, Math.floor(diffMs / 60_000));
+    const totalHours = Math.floor(totalMinutes / 60);
+    const remMinutes = totalMinutes % 60;
+
+    let countdownLabel: string;
+    if (totalHours === 0) {
+      countdownLabel = `en ${remMinutes} min`;
+    } else if (totalHours < 72) {
+      countdownLabel =
+        remMinutes > 0 ? `en ${totalHours} h ${remMinutes} min` : `en ${totalHours} h`;
+    } else {
+      const days = Math.floor(totalHours / 24);
+      const remHours = totalHours % 24;
+      countdownLabel = remHours > 0 ? `en ${days} d ${remHours} h` : `en ${days} d`;
+    }
+
+    return {
+      fullLabel: `${dateLabel} · ${countdownLabel}`,
+      dateLabel,
+      countdownLabel,
+      isLive: false,
+    };
+  } catch {
+    return { fullLabel: iso, dateLabel: iso, countdownLabel: '', isLive: false };
+  }
+}
+
+/**
+ * Format relative verification age from a real snapshot/sync timestamp:
+ * e.g. "verificado hace 12 min" or "verificado hace 1 h 15 min".
+ */
+export function formatVerifiedAgo(iso: string | null, nowMs: number): string {
+  if (!iso) return 'verificado en esta sesión';
+  try {
+    const dt = new Date(iso);
+    if (Number.isNaN(dt.getTime())) return 'verificado recientemente';
+    const diffMin = Math.max(0, Math.floor((nowMs - dt.getTime()) / 60_000));
+    if (diffMin < 1) return 'verificado hace menos de 1 min';
+    if (diffMin < 60) return `verificado hace ${diffMin} min`;
+    const hours = Math.floor(diffMin / 60);
+    const remMin = diffMin % 60;
+    if (hours < 24) {
+      return remMin > 0
+        ? `verificado hace ${hours} h ${remMin} min`
+        : `verificado hace ${hours} h`;
+    }
+    const days = Math.floor(hours / 24);
+    return `verificado hace ${days} d`;
+  } catch {
+    return 'verificado recientemente';
+  }
+}

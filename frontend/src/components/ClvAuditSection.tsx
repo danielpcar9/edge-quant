@@ -18,6 +18,7 @@ interface ClvAuditSectionProps {
 }
 
 type RowFilter = 'all' | 'clv_pos' | 'win' | 'loss';
+type ConfirmFilter = 'all' | 'sharp' | 'rlm' | 'stats_only';
 
 function formatSpread(val: number, decimals = 1): string {
   return val > 0 ? `+${val.toFixed(decimals)}` : val.toFixed(decimals);
@@ -75,6 +76,7 @@ function getModelHealthSummary(clvData: ClvValidationResponse | null, sportFilte
   const maeConverges = maeOpen > 0 && maeClose < maeOpen;
   const atsProfitable = bucket.win_rate_pct > 52.4 && bucket.net_units > 0;
 
+  const posCount = Math.round((bucket.positive_clv_pct / 100) * bucket.count);
   let verdictTone: 'good' | 'early' | 'warn';
   let verdictTitle: string;
   let verdictText: string;
@@ -82,23 +84,24 @@ function getModelHealthSummary(clvData: ClvValidationResponse | null, sportFilte
   if (clvStatus === 'good' && bucket.count >= minSample) {
     verdictTone = 'good';
     verdictTitle = 'Modelo validado';
-    verdictText = `Supera las metas con muestra completa (${bucket.count} señales): ${bucket.positive_clv_pct.toFixed(1)}% CLV+ y ${formatSpread(bucket.avg_clv_points, 2)} pts promedio.`;
+    verdictText = `El modelo le gana al cierre en ${posCount} de ${bucket.count} picks (${bucket.positive_clv_pct.toFixed(1)}%, promedio ${formatSpread(bucket.avg_clv_points, 2)} pts) con muestra completa.`;
   } else if (clvStatus === 'good') {
     verdictTone = 'early';
     verdictTitle = 'Señales tempranas positivas';
-    verdictText = `Le estás ganando al cierre (${bucket.positive_clv_pct.toFixed(1)}% CLV+ y ${formatSpread(bucket.avg_clv_points, 2)} pts), pero faltan ${remaining} señales para validar con muestra mínima de ${minSample}.`;
+    verdictText = `El modelo le gana al cierre en ${posCount} de ${bucket.count} picks (${bucket.positive_clv_pct.toFixed(1)}%, promedio ${formatSpread(bucket.avg_clv_points, 2)} pts). Faltan ${remaining} picks para completar la muestra mínima de ${minSample}.`;
   } else if (clvStatus === 'mixed') {
     verdictTone = 'early';
     verdictTitle = 'Desempeño mixto';
-    verdictText = `Cumple parcialmente las metas de CLV (${bucket.positive_clv_pct.toFixed(1)}% CLV+, ${formatSpread(bucket.avg_clv_points, 2)} pts). Conviene acumular más datos antes de ajustar pesos.`;
+    verdictText = `El modelo le gana al cierre en ${posCount} de ${bucket.count} picks (${bucket.positive_clv_pct.toFixed(1)}%, promedio ${formatSpread(bucket.avg_clv_points, 2)} pts). Conviene acumular más muestra antes de ajustar pesos.`;
   } else {
     verdictTone = 'warn';
     verdictTitle = 'Debajo de meta de mercado';
-    verdictText = `El cierre no está acompañando tus entradas (${bucket.positive_clv_pct.toFixed(1)}% CLV+, ${formatSpread(bucket.avg_clv_points, 2)} pts). Revisa el cálculo de Línea Real y lesiones.`;
+    verdictText = `El modelo le gana al cierre en ${posCount} de ${bucket.count} picks (${bucket.positive_clv_pct.toFixed(1)}%, promedio ${formatSpread(bucket.avg_clv_points, 2)} pts), por debajo de la meta objetivo.`;
   }
 
   return {
     bucket,
+    posCount,
     avgTarget,
     minSample,
     remaining,
@@ -186,17 +189,27 @@ function OutcomeBadge({ row }: { row: AuditedSignalRow }) {
 }
 
 export function ClvAuditSection({ clvData, sportFilter }: ClvAuditSectionProps) {
+  const [leagueOverride, setLeagueOverride] = useState<SportFilter | null>(null);
+  const [confirmFilter, setConfirmFilter] = useState<ConfirmFilter>('all');
   const [rowFilter, setRowFilter] = useState<RowFilter>('all');
   const [showAll, setShowAll] = useState(false);
 
-  const health = getModelHealthSummary(clvData, sportFilter);
+  const activeLeague: SportFilter = leagueOverride ?? sportFilter;
+  const health = getModelHealthSummary(clvData, activeLeague);
 
-  const sportRows =
-    clvData?.recent_signals.filter((r) =>
-      sportFilter === 'ALL' ? true : r.sport === sportFilter
-    ) ?? [];
+  const allRows = clvData?.recent_signals ?? [];
+  const sportRows = allRows.filter((r) =>
+    activeLeague === 'ALL' ? true : r.sport === activeLeague
+  );
 
-  const filteredRows = sportRows.filter((r) => {
+  const confirmRows = sportRows.filter((r) => {
+    if (confirmFilter === 'sharp') return r.sharp_money_detected;
+    if (confirmFilter === 'rlm') return r.rlm_detected;
+    if (confirmFilter === 'stats_only') return !r.sharp_money_detected && !r.rlm_detected;
+    return true;
+  });
+
+  const filteredRows = confirmRows.filter((r) => {
     if (rowFilter === 'clv_pos') return r.clv_points > 0;
     if (rowFilter === 'win') return r.outcome === 'win';
     if (rowFilter === 'loss') return r.outcome === 'loss';
@@ -206,39 +219,49 @@ export function ClvAuditSection({ clvData, sportFilter }: ClvAuditSectionProps) 
   const visibleRows = showAll ? filteredRows : filteredRows.slice(0, 12);
 
   const filterCounts = {
-    all: sportRows.length,
-    clv_pos: sportRows.filter((r) => r.clv_points > 0).length,
-    win: sportRows.filter((r) => r.outcome === 'win').length,
-    loss: sportRows.filter((r) => r.outcome === 'loss').length,
+    all: confirmRows.length,
+    clv_pos: confirmRows.filter((r) => r.clv_points > 0).length,
+    win: confirmRows.filter((r) => r.outcome === 'win').length,
+    loss: confirmRows.filter((r) => r.outcome === 'loss').length,
   };
 
+  const confirmCounts = {
+    all: sportRows.length,
+    sharp: sportRows.filter((r) => r.sharp_money_detected).length,
+    rlm: sportRows.filter((r) => r.rlm_detected).length,
+    stats_only: sportRows.filter((r) => !r.sharp_money_detected && !r.rlm_detected).length,
+  };
+
+  const nflBucket = clvData?.by_sport.NFL ?? null;
+  const nbaBucket = clvData?.by_sport.NBA ?? null;
+
   return (
-    <section aria-labelledby="clv-audit-heading" className="mt-16">
+    <section aria-labelledby="clv-audit-heading" className="mt-14">
       <div className="mb-5 flex flex-wrap items-end justify-between gap-4">
         <div>
-          <p className="mono-nums text-xs font-semibold tracking-[0.16em] text-[#9CA3AF] uppercase">
-            Auditoría Post-Partido · Validación del Modelo
+          <p className="mono-nums text-xs font-semibold tracking-[0.14em] text-[#9CA3AF] uppercase">
+            Auditoría CLV
           </p>
           <h2
             id="clv-audit-heading"
             className="mt-1 text-2xl font-bold tracking-tight text-[#F3F4F6] sm:text-3xl"
           >
-            Historial de Closing Line Value (CLV)
+            Historial de cierre de mercado
           </h2>
         </div>
         <span className="mono-nums inline-flex items-center gap-1.5 text-xs text-[#9CA3AF]">
-          <Activity className="h-3.5 w-3.5 text-[#C8F135]" aria-hidden="true" />
-          CLV = Línea tomada − Cierre sin vig (positivo = ganaste al mercado)
+          <Activity className="h-3.5 w-3.5 text-emerald-400" aria-hidden="true" />
+          CLV = línea tomada − cierre sin vig (positivo indica mejor precio que el cierre)
         </span>
       </div>
 
-      {/* Model Health Diagnostic Strip */}
-      {health && (
+      {/* Model Health Diagnostic Strip + Per-League CLV */}
+      {health ? (
         <div className="elevated-card mb-5 rounded-2xl p-4 sm:rounded-3xl sm:p-6">
-          <div className="flex flex-wrap items-start justify-between gap-3 border-b border-white/[0.06] pb-4">
+          <div className="flex flex-wrap items-start justify-between gap-3 border-b border-white/[0.08] pb-4">
             <div>
               <span
-                className={`mono-nums inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
+                className={`mono-nums inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-bold ${
                   health.verdictTone === 'good'
                     ? 'bg-[#C8F135] text-[#090A0D]'
                     : health.verdictTone === 'early'
@@ -248,15 +271,15 @@ export function ClvAuditSection({ clvData, sportFilter }: ClvAuditSectionProps) 
               >
                 {health.verdictTitle}
               </span>
-              <p className="mt-2 text-sm text-[#D1D5DB]">{health.verdictText}</p>
+              <p className="mt-2 text-sm text-[#E5E7EB]">{health.verdictText}</p>
             </div>
           </div>
 
           <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
             {/* 1. Sample size */}
-            <div className="rounded-2xl border border-white/[0.06] bg-[#090A0D]/55 p-3.5">
-              <p className="mono-nums text-[10px] font-semibold tracking-wider text-[#9CA3AF] uppercase">
-                1. Muestra auditada
+            <div className="rounded-2xl border border-white/[0.08] bg-[#090A0D]/55 p-3.5">
+              <p className="text-xs font-medium text-[#D1D5DB]">
+                Muestra auditada <span className="mono-nums text-[#9CA3AF]">· n={health.bucket.count}</span>
               </p>
               <p className="mono-nums mt-1 text-lg font-bold text-[#F3F4F6]">
                 {health.bucket.count} / {health.minSample}
@@ -267,7 +290,7 @@ export function ClvAuditSection({ clvData, sportFilter }: ClvAuditSectionProps) 
                   style={{ width: `${Math.max(4, health.samplePct)}%` }}
                 />
               </div>
-              <p className="mt-1.5 text-[11px] text-[#9CA3AF]">
+              <p className="mt-1.5 text-xs text-[#9CA3AF]">
                 {health.remaining > 0
                   ? `Faltan ${health.remaining} para concluir sin sesgo`
                   : 'Muestra mínima alcanzada'}
@@ -275,64 +298,115 @@ export function ClvAuditSection({ clvData, sportFilter }: ClvAuditSectionProps) 
             </div>
 
             {/* 2. Beating the closing line */}
-            <div className="rounded-2xl border border-white/[0.06] bg-[#090A0D]/55 p-3.5">
-              <p className="mono-nums text-[10px] font-semibold tracking-wider text-[#9CA3AF] uppercase">
-                2. ¿Vences al cierre?
+            <div className="rounded-2xl border border-white/[0.08] bg-[#090A0D]/55 p-3.5">
+              <p className="text-xs font-medium text-[#D1D5DB]">
+                CLV positivo <span className="mono-nums text-[#9CA3AF]">· n={health.bucket.count}</span>
               </p>
               <p
                 className={`mono-nums mt-1 text-lg font-bold ${
                   health.clvStatus === 'good'
-                    ? 'text-[#C8F135]'
+                    ? 'text-emerald-400'
                     : health.clvStatus === 'mixed'
                       ? 'text-amber-200'
-                      : 'text-rose-300'
+                      : 'text-rose-400'
                 }`}
               >
                 {health.bucket.positive_clv_pct.toFixed(1)}% · {formatSpread(health.bucket.avg_clv_points, 2)} pts
               </p>
-              <p className="mt-1.5 text-[11px] text-[#9CA3AF]">
-                Meta: &gt; 55% CLV+ y &gt; +{health.avgTarget.toFixed(2)} pts
+              <p className="mt-1.5 text-xs text-[#9CA3AF]">
+                Meta: &gt;55% CLV+ y &gt;+{health.avgTarget.toFixed(2)} pts
               </p>
             </div>
 
             {/* 3. Market convergence (MAE) */}
-            <div className="rounded-2xl border border-white/[0.06] bg-[#090A0D]/55 p-3.5">
-              <p className="mono-nums text-[10px] font-semibold tracking-wider text-[#9CA3AF] uppercase">
-                3. Dirección del mercado
+            <div className="rounded-2xl border border-white/[0.08] bg-[#090A0D]/55 p-3.5">
+              <p className="text-xs font-medium text-[#D1D5DB]">
+                Dirección del mercado <span className="mono-nums text-[#9CA3AF]">· n={health.bucket.count}</span>
               </p>
               <p
                 className={`mono-nums mt-1 text-lg font-bold ${
-                  health.maeConverges ? 'text-[#C8F135]' : 'text-[#F3F4F6]'
+                  health.maeConverges ? 'text-emerald-400' : 'text-[#F3F4F6]'
                 }`}
               >
                 {health.maeOpen.toFixed(2)} → {health.maeClose.toFixed(2)} pts
               </p>
-              <p className="mt-1.5 text-[11px] text-[#9CA3AF]">
+              <p className="mt-1.5 text-xs text-[#9CA3AF]">
                 {health.maeConverges
-                  ? 'El cierre se acerca a tu Línea Real'
-                  : 'El cierre no se acerca a tu Línea Real'}
+                  ? 'El cierre converge hacia la línea del modelo'
+                  : 'El cierre no converge hacia la línea del modelo'}
               </p>
             </div>
 
             {/* 4. Real ATS outcome */}
-            <div className="rounded-2xl border border-white/[0.06] bg-[#090A0D]/55 p-3.5">
-              <p className="mono-nums text-[10px] font-semibold tracking-wider text-[#9CA3AF] uppercase">
-                4. Resultado real (ATS)
+            <div className="rounded-2xl border border-white/[0.08] bg-[#090A0D]/55 p-3.5">
+              <p className="text-xs font-medium text-[#D1D5DB]">
+                Acierto y retorno <span className="mono-nums text-[#9CA3AF]">· n={health.bucket.count}</span>
               </p>
               <p
                 className={`mono-nums mt-1 text-lg font-bold ${
-                  health.atsProfitable ? 'text-[#C8F135]' : 'text-[#F3F4F6]'
+                  health.atsProfitable ? 'text-emerald-400' : 'text-[#F3F4F6]'
                 }`}
               >
                 {health.bucket.win_rate_pct.toFixed(1)}% · {health.bucket.net_units >= 0 ? '+' : ''}
                 {health.bucket.net_units.toFixed(2)}u
               </p>
-              <p className="mt-1.5 text-[11px] text-[#9CA3AF]">
+              <p className="mt-1.5 text-xs text-[#9CA3AF]">
                 ROI {health.bucket.roi_pct >= 0 ? '+' : ''}
-                {health.bucket.roi_pct.toFixed(1)}% (break-even 52.4% a -110)
+                {health.bucket.roi_pct.toFixed(1)}% (punto de equilibrio 52.4%)
               </p>
             </div>
           </div>
+
+          {/* CLV breakdown by league (NFL vs NBA) with honest empty states */}
+          <div className="mt-4 grid grid-cols-1 gap-3 border-t border-white/[0.08] pt-4 sm:grid-cols-2">
+            {(
+              [
+                { sport: 'NFL' as const, bucket: nflBucket },
+                { sport: 'NBA' as const, bucket: nbaBucket },
+              ]
+            ).map(({ sport, bucket }) => (
+              <div
+                key={sport}
+                className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/[0.08] bg-[#090A0D]/45 px-3.5 py-2.5"
+              >
+                <div className="flex items-center gap-2">
+                  <span className="mono-nums rounded-md border border-white/15 bg-white/[0.05] px-2 py-0.5 text-xs font-bold text-[#F3F4F6]">
+                    {sport}
+                  </span>
+                  <span className="text-xs text-[#9CA3AF]">
+                    CLV por liga {bucket && bucket.count > 0 ? `· n=${bucket.count}` : ''}
+                  </span>
+                </div>
+                {bucket && bucket.count > 0 ? (
+                  <div className="mono-nums flex flex-wrap items-center gap-2 text-xs">
+                    <span
+                      className={`font-bold ${
+                        bucket.avg_clv_points >= 0 ? 'text-emerald-400' : 'text-rose-400'
+                      }`}
+                    >
+                      {formatSpread(bucket.avg_clv_points, 2)} pts
+                    </span>
+                    <span className="text-[#9CA3AF]">·</span>
+                    <span className="text-[#E5E7EB]">{bucket.positive_clv_pct.toFixed(1)}% CLV+</span>
+                    <span className="text-[#9CA3AF]">·</span>
+                    <span className="text-[#D1D5DB]">{bucket.win_rate_pct.toFixed(1)}% acierto</span>
+                  </div>
+                ) : (
+                  <span className="text-xs text-[#9CA3AF]">
+                    Sin picks {sport} auditados todavía
+                  </span>
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
+      ) : (
+        <div className="elevated-card mb-5 rounded-2xl p-5 text-sm text-[#D1D5DB]">
+          {activeLeague === 'NFL'
+            ? 'Sin picks NFL auditados todavía.'
+            : activeLeague === 'NBA'
+              ? 'Sin picks NBA auditados todavía.'
+              : 'Sin picks auditados todavía.'}
         </div>
       )}
 
@@ -341,72 +415,142 @@ export function ClvAuditSection({ clvData, sportFilter }: ClvAuditSectionProps) 
         <summary className="text-xs font-semibold text-[#F3F4F6] select-none hover:text-[#C8F135]">
           ¿Cómo leer esta tabla y saber si el modelo funciona?
         </summary>
-        <div className="mt-3.5 grid grid-cols-1 gap-3 border-t border-white/[0.06] pt-3.5 text-xs leading-relaxed text-[#9CA3AF] md:grid-cols-3">
-          <div className="rounded-xl border border-white/[0.06] bg-[#090A0D]/55 p-3">
+        <div className="mt-3.5 grid grid-cols-1 gap-3 border-t border-white/[0.08] pt-3.5 text-xs leading-relaxed text-[#D1D5DB] md:grid-cols-3">
+          <div className="rounded-xl border border-white/[0.08] bg-[#090A0D]/55 p-3">
             <p className="font-semibold text-[#F3F4F6]">1. Qué mide el CLV</p>
             <p className="mt-1">
-              Compara la línea que tomaste contra la línea final justo antes del inicio (sin vig). Si tomaste{' '}
-              <strong className="text-[#C8F135]">+12.5</strong> y cerró en{' '}
-              <strong className="text-[#F3F4F6]">+8.1</strong>, ganaste{' '}
-              <strong className="text-[#C8F135]">+4.4 pts</strong> al mercado.
+              Compara la línea tomada contra la línea final justo antes del inicio (sin vig). Si la entrada fue{' '}
+              <strong className="text-emerald-400">+12.5</strong> y cerró en{' '}
+              <strong className="text-[#F3F4F6]">+8.1</strong>, la ventaja al cierre es{' '}
+              <strong className="text-emerald-400">+4.4 pts</strong>.
             </p>
           </div>
-          <div className="rounded-xl border border-white/[0.06] bg-[#090A0D]/55 p-3">
-            <p className="font-semibold text-[#F3F4F6]">2. Línea Real vs Tomada → Cierre</p>
+          <div className="rounded-xl border border-white/[0.08] bg-[#090A0D]/55 p-3">
+            <p className="font-semibold text-[#F3F4F6]">2. Línea real vs tomada y cierre</p>
             <p className="mt-1">
-              Si la línea se mueve desde <strong className="text-[#F3F4F6]">Tomada</strong> en dirección hacia tu{' '}
-              <strong className="text-[#C8F135]">Línea Real</strong>, tu modelo detectó un precio mal puesto antes que
-              las casas de apuestas.
+              Cuando la línea se mueve desde la entrada hacia la{' '}
+              <strong className="text-[#F3F4F6]">línea real</strong> del modelo, indica que el precio inicial estaba mal ajustado.
             </p>
           </div>
-          <div className="rounded-xl border border-white/[0.06] bg-[#090A0D]/55 p-3">
-            <p className="font-semibold text-[#F3F4F6]">3. CLV vs Ganar / Perder</p>
+          <div className="rounded-xl border border-white/[0.08] bg-[#090A0D]/55 p-3">
+            <p className="font-semibold text-[#F3F4F6]">3. CLV frente a resultado</p>
             <p className="mt-1">
-              En 1 partido manda la suerte (puedes sacar <strong className="text-[#C8F135]">+4 pts CLV</strong> y
-              perder). El modelo funciona si mantiene <strong className="text-[#C8F135]">&gt;55% CLV positivo</strong>{' '}
-              tras <strong className="text-[#F3F4F6]">150+ señales</strong>.
+              En un partido individual influye la varianza. El modelo muestra ventaja sostenible si supera{' '}
+              <strong className="text-emerald-400">55% de CLV positivo</strong> tras{' '}
+              <strong className="text-[#F3F4F6]">150 picks</strong>.
             </p>
           </div>
         </div>
       </details>
 
-      {/* Quick Filter Bar */}
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-2.5 sm:gap-3">
-        <div
-          role="group"
-          aria-label="Filtrar historial auditado"
-          className="inline-flex w-full flex-wrap items-center gap-1.5 rounded-2xl border border-white/[0.08] bg-[#12141A] p-1 sm:w-auto sm:rounded-full"
-        >
-          {(
-            [
-              { id: 'all', label: `Todas (${filterCounts.all})` },
-              { id: 'clv_pos', label: `Ganó al cierre (${filterCounts.clv_pos})` },
-              { id: 'win', label: `Ganadas (${filterCounts.win})` },
-              { id: 'loss', label: `Perdidas (${filterCounts.loss})` },
-            ] as const
-          ).map((tab) => {
-            const active = rowFilter === tab.id;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                aria-pressed={active}
-                onClick={() => setRowFilter(tab.id)}
-                className={`mono-nums rounded-full px-3 py-1 text-[11px] font-semibold transition-colors ${
-                  active
-                    ? 'bg-[#C8F135] text-[#090A0D]'
-                    : 'text-[#9CA3AF] hover:text-[#F3F4F6]'
-                }`}
-              >
-                {tab.label}
-              </button>
-            );
-          })}
+      {/* Audit Filters: League + Confirmation + Outcome */}
+      <div className="mb-3 space-y-2.5">
+        <div className="flex flex-wrap items-center gap-2">
+          {/* League filter */}
+          <div
+            role="group"
+            aria-label="Filtrar auditoría por liga"
+            className="inline-flex flex-wrap items-center gap-1 rounded-full border border-white/[0.10] bg-[#12141A] p-1"
+          >
+            {(
+              [
+                { id: 'ALL', label: `Todas (${allRows.length})` },
+                { id: 'NFL', label: `NFL (${nflBucket?.count ?? 0})` },
+                { id: 'NBA', label: `NBA (${nbaBucket?.count ?? 0})` },
+              ] as const
+            ).map((tab) => {
+              const active = activeLeague === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => {
+                    setLeagueOverride(tab.id);
+                    setShowAll(false);
+                  }}
+                  className={`mono-nums rounded-full px-3 py-1 text-xs font-semibold transition-colors ${
+                    active ? 'bg-[#C8F135] text-[#090A0D]' : 'text-[#D1D5DB] hover:text-[#F3F4F6]'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Confirmation filter */}
+          <div
+            role="group"
+            aria-label="Filtrar auditoría por confirmación"
+            className="inline-flex flex-wrap items-center gap-1 rounded-2xl border border-white/[0.10] bg-[#12141A] p-1 sm:rounded-full"
+          >
+            {(
+              [
+                { id: 'all', label: `Cualquier señal (${confirmCounts.all})` },
+                { id: 'sharp', label: `Sharp (${confirmCounts.sharp})` },
+                { id: 'rlm', label: `RLM (${confirmCounts.rlm})` },
+                { id: 'stats_only', label: `Solo stats (${confirmCounts.stats_only})` },
+              ] as const
+            ).map((tab) => {
+              const active = confirmFilter === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => {
+                    setConfirmFilter(tab.id);
+                    setShowAll(false);
+                  }}
+                  className={`mono-nums rounded-full px-3 py-1 text-xs font-semibold transition-colors ${
+                    active ? 'bg-[#C8F135] text-[#090A0D]' : 'text-[#D1D5DB] hover:text-[#F3F4F6]'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              );
+            })}
+          </div>
         </div>
 
-        <span className="mono-nums text-[11px] text-[#9CA3AF]">
-          Mostrando {visibleRows.length} de {filteredRows.length} señales únicas
-        </span>
+        <div className="flex flex-wrap items-center justify-between gap-2.5">
+          <div
+            role="group"
+            aria-label="Filtrar historial por resultado"
+            className="inline-flex w-full flex-wrap items-center gap-1 rounded-2xl border border-white/[0.10] bg-[#12141A] p-1 sm:w-auto sm:rounded-full"
+          >
+            {(
+              [
+                { id: 'all', label: `Todas (${filterCounts.all})` },
+                { id: 'clv_pos', label: `Ganó al cierre (${filterCounts.clv_pos})` },
+                { id: 'win', label: `Ganadas (${filterCounts.win})` },
+                { id: 'loss', label: `Perdidas (${filterCounts.loss})` },
+              ] as const
+            ).map((tab) => {
+              const active = rowFilter === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => setRowFilter(tab.id)}
+                  className={`mono-nums rounded-full px-3 py-1 text-xs font-semibold transition-colors ${
+                    active
+                      ? 'bg-[#C8F135] text-[#090A0D]'
+                      : 'text-[#D1D5DB] hover:text-[#F3F4F6]'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              );
+            })}
+          </div>
+
+          <span className="mono-nums text-xs text-[#9CA3AF]">
+            Mostrando {visibleRows.length} de {filteredRows.length} señales únicas
+          </span>
+        </div>
       </div>
 
       {/* Responsive Semantic Table */}
@@ -555,8 +699,10 @@ export function ClvAuditSection({ clvData, sportFilter }: ClvAuditSectionProps) 
           </table>
         </div>
       ) : (
-        <div className="elevated-card rounded-3xl p-10 text-center text-sm text-[#9CA3AF]">
-          No hay señales auditadas que coincidan con este filtro.
+        <div className="elevated-card rounded-2xl p-8 text-center text-sm text-[#D1D5DB]">
+          {sportRows.length === 0 && activeLeague !== 'ALL'
+            ? `Sin picks ${activeLeague} auditados todavía.`
+            : 'No hay señales auditadas que coincidan con este filtro.'}
         </div>
       )}
 

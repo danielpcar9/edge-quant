@@ -25,6 +25,7 @@ export interface SideComparison {
   team: string;
   label: string;
   market_line: number;
+  opening_line?: number;
   fair_line: number;
   odds: number;
   edge_pts: number;

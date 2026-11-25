@@ -8,13 +8,16 @@ import {
   Target,
 } from 'lucide-react';
 import type { ActiveSignalsResponse, ClvValidationResponse, SportFilter } from '../types';
+import { formatGameSchedule } from '../utils/timeFormat';
 import { CountUp } from './CountUp';
+import { PillarDots } from './PillarDots';
 import { TeamLogo } from './TeamLogo';
 
 interface HeroMetricsProps {
   clv: ClvValidationResponse | null;
   active: ActiveSignalsResponse | null;
   sportFilter: SportFilter;
+  nowMs: number;
 }
 
 const SPRING = { type: 'spring' as const, stiffness: 300, damping: 30 };
@@ -24,7 +27,7 @@ function formatLineValue(val: number, isTotals: boolean): string {
   return val > 0 ? `+${val.toFixed(1)}` : val.toFixed(1);
 }
 
-export function HeroMetrics({ clv, active, sportFilter }: HeroMetricsProps) {
+export function HeroMetrics({ clv, active, sportFilter, nowMs }: HeroMetricsProps) {
   const bucket =
     sportFilter === 'NFL'
       ? clv?.by_sport.NFL
@@ -94,58 +97,64 @@ export function HeroMetrics({ clv, active, sportFilter }: HeroMetricsProps) {
               profesional para decirte de forma clara en qué partidos hay valor real y en cuáles pasar.
             </p>
 
-            {/* 3 Consumer-friendly Track Record KPIs (compact rows on mobile, 3-col cards on sm+) */}
-            <div className="mt-5 grid grid-cols-1 gap-2.5 border-t border-white/[0.07] pt-4 sm:mt-7 sm:grid-cols-3 sm:gap-5 sm:pt-6">
-              <div className="flex items-center justify-between gap-3 rounded-2xl border border-white/[0.06] bg-[#090A0D]/50 px-3.5 py-3 sm:block sm:p-3.5">
+            {/* 3 Consumer-friendly Track Record KPIs with explicit n=sampleCount */}
+            <div className="mt-5 grid grid-cols-1 gap-2.5 border-t border-white/[0.08] pt-4 sm:mt-7 sm:grid-cols-3 sm:gap-5 sm:pt-6">
+              <div className="flex items-center justify-between gap-3 rounded-2xl border border-white/[0.08] bg-[#090A0D]/55 px-3.5 py-3 sm:block sm:p-3.5">
                 <div className="min-w-0">
-                  <p className="text-xs font-medium text-[#9CA3AF]">Picks acertados</p>
-                  <p className="mt-0.5 text-[11px] text-[#6B7280] sm:hidden">Meta rentable: &gt;52.4%</p>
+                  <p className="text-xs font-medium text-[#D1D5DB]">
+                    Picks acertados <span className="mono-nums text-[#9CA3AF]">· n={sampleCount}</span>
+                  </p>
+                  <p className="mt-0.5 text-xs text-[#9CA3AF] sm:hidden">Meta rentable: &gt;52.4%</p>
                 </div>
                 <p
                   className={`mono-nums shrink-0 text-2xl font-bold sm:mt-1 sm:text-3xl ${
-                    winRate > 52.4 ? 'text-[#C8F135]' : 'text-[#F3F4F6]'
+                    winRate > 52.4 ? 'text-emerald-400' : 'text-[#F3F4F6]'
                   }`}
                 >
                   <CountUp to={winRate} decimals={1} suffix="%" />
                 </p>
-                <p className="mt-1 hidden text-[11px] text-[#6B7280] sm:block">Meta rentable: &gt;52.4%</p>
+                <p className="mt-1 hidden text-xs text-[#9CA3AF] sm:block">Meta rentable: &gt;52.4%</p>
               </div>
 
-              <div className="flex items-center justify-between gap-3 rounded-2xl border border-white/[0.06] bg-[#090A0D]/50 px-3.5 py-3 sm:block sm:p-3.5">
+              <div className="flex items-center justify-between gap-3 rounded-2xl border border-white/[0.08] bg-[#090A0D]/55 px-3.5 py-3 sm:block sm:p-3.5">
                 <div className="min-w-0">
-                  <p className="text-xs font-medium text-[#9CA3AF]">Retorno acumulado</p>
-                  <p className="mono-nums mt-0.5 text-[11px] text-[#6B7280] sm:hidden">
-                    {netUnits >= 0 ? `+${netUnits.toFixed(2)}u` : `${netUnits.toFixed(2)}u`} en {sampleCount} juegos
+                  <p className="text-xs font-medium text-[#D1D5DB]">
+                    Retorno acumulado <span className="mono-nums text-[#9CA3AF]">· n={sampleCount}</span>
+                  </p>
+                  <p className="mono-nums mt-0.5 text-xs text-[#9CA3AF] sm:hidden">
+                    {netUnits >= 0 ? `+${netUnits.toFixed(2)}u` : `${netUnits.toFixed(2)}u`} netas
                   </p>
                 </div>
                 <p
                   className={`mono-nums shrink-0 text-2xl font-bold sm:mt-1 sm:text-3xl ${
-                    roi > 0 ? 'text-[#C8F135]' : 'text-[#F3F4F6]'
+                    roi > 0 ? 'text-emerald-400' : roi < 0 ? 'text-rose-400' : 'text-[#F3F4F6]'
                   }`}
                 >
                   <CountUp to={roi} decimals={1} showSign suffix="%" />
                 </p>
-                <p className="mono-nums mt-1 hidden text-[11px] text-[#6B7280] sm:block">
-                  {netUnits >= 0 ? `+${netUnits.toFixed(2)}u` : `${netUnits.toFixed(2)}u`} en {sampleCount} juegos
+                <p className="mono-nums mt-1 hidden text-xs text-[#9CA3AF] sm:block">
+                  {netUnits >= 0 ? `+${netUnits.toFixed(2)}u` : `${netUnits.toFixed(2)}u`} netas
                 </p>
               </div>
 
-              <div className="flex items-center justify-between gap-3 rounded-2xl border border-white/[0.06] bg-[#090A0D]/50 px-3.5 py-3 sm:block sm:p-3.5">
+              <div className="flex items-center justify-between gap-3 rounded-2xl border border-white/[0.08] bg-[#090A0D]/55 px-3.5 py-3 sm:block sm:p-3.5">
                 <div className="min-w-0">
-                  <p className="text-xs font-medium text-[#9CA3AF]">Mejor que el cierre</p>
-                  <p className="mono-nums mt-0.5 text-[11px] text-[#6B7280] sm:hidden">
-                    Promedio {avgClv >= 0 ? `+${avgClv.toFixed(2)}` : avgClv.toFixed(2)} pts de ventaja
+                  <p className="text-xs font-medium text-[#D1D5DB]">
+                    Mejor que el cierre <span className="mono-nums text-[#9CA3AF]">· n={sampleCount}</span>
+                  </p>
+                  <p className="mono-nums mt-0.5 text-xs text-[#9CA3AF] sm:hidden">
+                    CLV promedio {avgClv >= 0 ? `+${avgClv.toFixed(2)}` : avgClv.toFixed(2)} pts
                   </p>
                 </div>
                 <p
                   className={`mono-nums shrink-0 text-2xl font-bold sm:mt-1 sm:text-3xl ${
-                    posClvPct >= 55 ? 'text-[#C8F135]' : 'text-[#F3F4F6]'
+                    posClvPct >= 55 ? 'text-emerald-400' : 'text-[#F3F4F6]'
                   }`}
                 >
                   <CountUp to={posClvPct} decimals={1} suffix="%" />
                 </p>
-                <p className="mono-nums mt-1 hidden text-[11px] text-[#6B7280] sm:block">
-                  Promedio {avgClv >= 0 ? `+${avgClv.toFixed(2)}` : avgClv.toFixed(2)} pts de ventaja
+                <p className="mono-nums mt-1 hidden text-xs text-[#9CA3AF] sm:block">
+                  CLV promedio {avgClv >= 0 ? `+${avgClv.toFixed(2)}` : avgClv.toFixed(2)} pts
                 </p>
               </div>
             </div>
@@ -207,56 +216,71 @@ export function HeroMetrics({ clv, active, sportFilter }: HeroMetricsProps) {
             </div>
 
             {/* Best Opportunity Spotlight */}
-            {topSignal && (
-              <div className="mt-3.5 rounded-2xl border border-white/[0.08] bg-[#090A0D]/60 p-3 sm:mt-4 sm:p-3.5">
-                <div className="flex flex-wrap items-center justify-between gap-1.5">
-                  <span className="mono-nums text-[10px] font-semibold tracking-wider text-[#9CA3AF] uppercase">
-                    Mayor ventaja ahora
-                  </span>
-                  <span
-                    className={`mono-nums rounded-full px-2 py-0.5 text-[10px] font-bold ${
-                      topSignal.verdict === 'PICK' && topSignal.confidence_tier === 'very_high'
-                        ? 'bg-[#C8F135] text-[#090A0D]'
-                        : topSignal.verdict === 'PICK'
-                          ? 'border border-[#C8F135]/50 bg-[#C8F135]/15 text-[#C8F135]'
+            {topSignal && (() => {
+              const sched = formatGameSchedule(topSignal.commence_time, nowMs);
+              const stakeLabel =
+                topSignal.stake_units > 0
+                  ? `Stake ${topSignal.stake_units % 1 === 0 ? topSignal.stake_units.toFixed(1) : topSignal.stake_units}u`
+                  : 'Sin apuesta';
+              return (
+                <div className="mt-3.5 rounded-2xl border border-white/[0.08] bg-[#090A0D]/60 p-3 sm:mt-4 sm:p-3.5">
+                  <div className="flex flex-wrap items-center justify-between gap-1.5">
+                    <span className="text-xs font-semibold text-[#D1D5DB]">
+                      Mayor ventaja ahora
+                    </span>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span
+                        className={`mono-nums rounded-full px-2.5 py-0.5 text-xs font-bold ${
+                          topSignal.verdict === 'PICK'
+                            ? 'bg-[#C8F135] text-[#090A0D]'
+                            : topSignal.verdict === 'MAYBE'
+                              ? 'border border-amber-300/40 bg-amber-400/14 text-amber-200'
+                              : 'border border-white/15 bg-white/[0.05] text-[#D1D5DB]'
+                        }`}
+                      >
+                        {topSignal.verdict === 'PICK'
+                          ? 'Pick'
                           : topSignal.verdict === 'MAYBE'
-                            ? 'border border-amber-300/40 bg-amber-400/14 text-amber-200'
-                            : 'border border-white/10 bg-white/[0.05] text-[#9CA3AF]'
-                    }`}
-                  >
-                    {topSignal.verdict === 'PICK'
-                      ? `${topSignal.confidence_label} · ${topSignal.confidence_score}%`
-                      : topSignal.verdict === 'MAYBE'
-                        ? `Hay valor 0.5u · ${topSignal.confidence_score}%`
-                        : 'SKIP'}
-                  </span>
-                </div>
-                <div className="mt-2 flex items-center justify-between gap-3">
-                  <div className="flex min-w-0 items-center gap-2.5">
-                    {topSignal.market === 'spreads' && (
-                      <TeamLogo
-                        sport={topSignal.sport}
-                        team={topSignal.recommended_team}
-                        size={28}
-                        framed
+                            ? 'Valor'
+                            : 'Skip'}
+                      </span>
+                      <PillarDots
+                        pillars={topSignal.confluence_pillars}
+                        score={topSignal.confluence_score}
+                        compact
                       />
-                    )}
-                    <div className="min-w-0">
-                      <p className="truncate text-sm font-bold text-[#F3F4F6]">
-                        {topSignal.recommended_side}
-                      </p>
-                      <p className="mono-nums text-[11px] text-[#9CA3AF]">
-                        Modelo {formatLineValue(topSignal.side_fair_line, topSignal.market === 'totals')} vs casa{' '}
-                        {formatLineValue(topSignal.side_market_line, topSignal.market === 'totals')}
-                      </p>
                     </div>
                   </div>
-                  <span className="mono-nums shrink-0 text-sm font-bold text-[#C8F135]">
-                    {topSignal.stat_edge >= 0 ? `+${topSignal.stat_edge.toFixed(1)}` : topSignal.stat_edge.toFixed(1)} pts
-                  </span>
+                  <div className="mt-2.5 flex items-center justify-between gap-3">
+                    <div className="flex min-w-0 items-center gap-2.5">
+                      {topSignal.market === 'spreads' && (
+                        <TeamLogo
+                          sport={topSignal.sport}
+                          team={topSignal.recommended_team}
+                          size={30}
+                          framed
+                        />
+                      )}
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-bold text-[#F3F4F6]">
+                          {topSignal.recommended_side}
+                        </p>
+                        <p className="mono-nums text-xs text-[#9CA3AF]">
+                          {stakeLabel} · {sched.fullLabel}
+                        </p>
+                        <p className="mono-nums text-xs text-[#9CA3AF]">
+                          Modelo {formatLineValue(topSignal.side_fair_line, topSignal.market === 'totals')} vs casa{' '}
+                          {formatLineValue(topSignal.side_market_line, topSignal.market === 'totals')}
+                        </p>
+                      </div>
+                    </div>
+                    <span className="mono-nums shrink-0 text-lg font-bold text-emerald-400">
+                      {topSignal.stat_edge >= 0 ? `+${topSignal.stat_edge.toFixed(1)}` : topSignal.stat_edge.toFixed(1)} pts
+                    </span>
+                  </div>
                 </div>
-              </div>
-            )}
+              );
+            })()}
 
             {/* Simple 3-Step Explainer */}
             <ul className="mt-4 space-y-2 text-xs text-[#9CA3AF]">

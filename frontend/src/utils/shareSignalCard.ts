@@ -1,5 +1,6 @@
 import type { ActiveSignal } from '../types';
 import { getTeamBranding } from './teamLogos';
+import { formatGameSchedule } from './timeFormat';
 
 export type ShareCardOutcome = 'shared' | 'downloaded' | 'cancelled';
 
@@ -29,16 +30,11 @@ function formatOdds(odds: number): string {
 }
 
 function formatCommenceTime(iso: string): string {
-  try {
-    return new Date(iso).toLocaleString('es-MX', {
-      weekday: 'short',
-      hour: '2-digit',
-      minute: '2-digit',
-      hour12: false,
-    });
-  } catch {
-    return iso;
-  }
+  return formatGameSchedule(iso, Date.now()).fullLabel;
+}
+
+function formatStakeUnits(units: number): string {
+  return units % 1 === 0 ? `${units.toFixed(1)}u` : `${units}u`;
 }
 
 function slugify(value: string): string {
@@ -287,7 +283,6 @@ function drawSignalCardLayout(
   const isTotals = signal.market === 'totals';
   const formatLine = (val: number) => (isTotals ? val.toFixed(1) : formatSpread(val));
   const isTier1 = signal.tier === 1 && !signal.injury_shock;
-  const isTier2 = signal.tier === 2 && !signal.injury_shock;
   const isPrimarySide = signal.side_key === 'home' || signal.side_key === 'over';
   const sideBets = isPrimarySide ? signal.home_bets_pct : signal.away_bets_pct;
   const sideMoney = isPrimarySide ? signal.home_money_pct : signal.away_money_pct;
@@ -450,96 +445,87 @@ function drawSignalCardLayout(
   }
   y += 38;
 
-  // --- 2. Verdict & Signal Badges ---
+  // --- 2. Verdict & Signal Badges (no confidence %, 3 pillar dots + single stake below) ---
   const badges: BadgeSpec[] = [];
-  if (signal.verdict === 'PICK' && signal.confidence_tier === 'very_high') {
+  const p = signal.confluence_pillars;
+  const dotsGlyph = `${p.fair_line ? '●' : '○'}${p.sharp_money ? '●' : '○'}${p.rlm ? '●' : '○'} ${signal.confluence_score}/3 pilares`;
+
+  if (signal.verdict === 'PICK') {
     badges.push({
-      text: `✓ PICK · ${signal.confidence_label.toUpperCase()} · ${signal.confidence_score}%`,
+      text: '✓ Pick',
       bg: '#C8F135',
       border: '#C8F135',
       color: '#090A0D',
       bold: true,
     });
-  } else if (signal.verdict === 'PICK') {
-    badges.push({
-      text: `✓ PICK · ${signal.confidence_label.toUpperCase()} · ${signal.confidence_score}%`,
-      bg: 'rgba(200, 241, 53, 0.18)',
-      border: 'rgba(200, 241, 53, 0.55)',
-      color: '#C8F135',
-      bold: true,
-    });
   } else if (signal.verdict === 'MAYBE') {
     badges.push({
-      text: `HAY VALOR · 0.5u · ${signal.confidence_score}%`,
-      bg: 'rgba(251, 191, 36, 0.14)',
+      text: 'Valor',
+      bg: 'rgba(251, 191, 36, 0.16)',
       border: 'rgba(252, 211, 77, 0.45)',
       color: '#FDE68A',
       bold: true,
     });
   } else {
     badges.push({
-      text: 'SKIP',
+      text: 'Skip',
       bg: 'rgba(255, 255, 255, 0.05)',
-      border: 'rgba(255, 255, 255, 0.12)',
-      color: '#9CA3AF',
+      border: 'rgba(255, 255, 255, 0.14)',
+      color: '#D1D5DB',
     });
   }
 
+  badges.push({
+    text: dotsGlyph,
+    bg: 'rgba(255, 255, 255, 0.05)',
+    border: 'rgba(255, 255, 255, 0.14)',
+    color: '#E5E7EB',
+  });
+
   if (signal.injury_shock) {
     badges.push({
-      text: 'BLOQUEADA · INJURY SHOCK',
+      text: 'Bloqueada · injury shock',
       bg: 'rgba(251, 191, 36, 0.14)',
       border: 'rgba(251, 191, 36, 0.40)',
       color: '#FCD34D',
     });
   }
 
-  if ((isTier1 || isTier2) && signal.verdict !== 'SKIP' && signal.stake_units > 0) {
-    const stakeStr =
-      signal.stake_units % 1 === 0 ? signal.stake_units.toFixed(1) : `${signal.stake_units}`;
-    badges.push({
-      text: `STAKE ${stakeStr}u`,
-      bg: 'rgba(255, 255, 255, 0.07)',
-      border: 'rgba(255, 255, 255, 0.16)',
-      color: '#F3F4F6',
-    });
-  }
-
   if (rlmConfirms && !signal.injury_shock && rlmTeam) {
     badges.push({
       text: `RLM · ${rlmTeam}`,
-      bg: 'rgba(200, 241, 53, 0.12)',
-      border: 'rgba(200, 241, 53, 0.40)',
-      color: '#C8F135',
+      bg: 'rgba(52, 211, 153, 0.14)',
+      border: 'rgba(52, 211, 153, 0.40)',
+      color: '#6EE7B7',
     });
   } else if (rlmOpposes && !signal.injury_shock && rlmTeam) {
     badges.push({
-      text: `RLM EN CONTRA · ${rlmTeam}`,
-      bg: 'rgba(251, 191, 36, 0.10)',
-      border: 'rgba(251, 191, 36, 0.35)',
-      color: '#FDE68A',
+      text: `RLM en contra · ${rlmTeam}`,
+      bg: 'rgba(244, 63, 94, 0.12)',
+      border: 'rgba(251, 113, 133, 0.35)',
+      color: '#FECDD3',
     });
   }
 
   if (sharpConfirms && !signal.injury_shock && sharpTeam) {
     badges.push({
-      text: `SHARP · ${sharpTeam}`,
+      text: `Sharp · ${sharpTeam}`,
       bg: 'rgba(139, 92, 246, 0.20)',
       border: 'rgba(139, 92, 246, 0.50)',
       color: '#C4B5FD',
     });
   } else if (sharpOpposes && !signal.injury_shock && sharpTeam) {
     badges.push({
-      text: `SHARP EN CONTRA · ${sharpTeam}`,
-      bg: 'rgba(251, 191, 36, 0.10)',
-      border: 'rgba(251, 191, 36, 0.35)',
-      color: '#FDE68A',
+      text: `Sharp en contra · ${sharpTeam}`,
+      bg: 'rgba(244, 63, 94, 0.12)',
+      border: 'rgba(251, 113, 133, 0.35)',
+      color: '#FECDD3',
     });
   }
 
   if (signal.sport === 'NBA' && (signal.home_rest_days === 0 || signal.away_rest_days === 0)) {
     badges.push({
-      text: `B2B ${signal.away_rest_days === 0 ? 'Visita' : 'Local'}${signal.travel_adjustment > 0 ? ' + Viaje' : ''}`,
+      text: `B2B ${signal.away_rest_days === 0 ? 'visita' : 'local'}${signal.travel_adjustment > 0 ? ' + viaje' : ''}`,
       bg: 'rgba(255, 255, 255, 0.06)',
       border: 'rgba(255, 255, 255, 0.12)',
       color: '#E5E7EB',
@@ -548,7 +534,7 @@ function drawSignalCardLayout(
 
   if (signal.weather_total_adjustment < 0) {
     badges.push({
-      text: `CLIMA ${signal.weather_total_adjustment.toFixed(1)} pts`,
+      text: `Clima ${signal.weather_total_adjustment.toFixed(1)} pts`,
       bg: 'rgba(34, 211, 238, 0.12)',
       border: 'rgba(34, 211, 238, 0.35)',
       color: '#A5F3FC',
@@ -699,8 +685,20 @@ function drawSignalCardLayout(
   }
   y += strip1H + 10;
 
-  // --- 5. Strip 2: Prob. (10k) / EV Est. / 0.25x Kelly ---
-  const strip2H = 72;
+  // --- 5. Primary Edge + Single Stake + Secondary Model Estimates ---
+  const stakeLabel =
+    signal.verdict !== 'SKIP' && signal.stake_units > 0
+      ? `Stake ${formatStakeUnits(signal.stake_units)}`
+      : 'Sin apuesta';
+  const kellyNoteText =
+    signal.verdict === 'SKIP' || signal.stake_units <= 0
+      ? ''
+      : signal.kelly_units > signal.stake_units + 0.005
+        ? `¼ Kelly = ${signal.kelly_units.toFixed(2)}u, tope aplicado ${formatStakeUnits(signal.stake_units)}`
+        : signal.kelly_units > 0
+          ? `¼ Kelly = ${signal.kelly_units.toFixed(2)}u`
+          : '';
+  const strip2H = kellyNoteText ? 92 : 76;
   if (!dryRun) {
     fillStrokeRounded(
       ctx,
@@ -710,50 +708,47 @@ function drawSignalCardLayout(
       strip2H,
       14,
       'rgba(9, 10, 13, 0.65)',
-      'rgba(255, 255, 255, 0.07)',
+      'rgba(255, 255, 255, 0.08)',
       1
     );
-    const colW = (contentW - 28) / 3;
     const evPositive = signal.ev_pct > 0 && signal.verdict !== 'SKIP';
-    const items = [
-      {
-        label: 'PROB. (10K)',
-        value: `${signal.cover_prob_pct.toFixed(1)}%`,
-        sub: `Impl. ${signal.implied_prob_pct.toFixed(1)}%`,
-        color: '#F3F4F6',
-      },
-      {
-        label: 'EV ESTIMADO',
-        value: `${signal.ev_pct >= 0 ? '+' : ''}${signal.ev_pct.toFixed(1)}%`,
-        sub: `Momio ${formatOdds(signal.side_odds)}`,
-        color: evPositive ? '#C8F135' : '#9CA3AF',
-      },
-      {
-        label: '0.25X KELLY',
-        value: signal.kelly_units > 0 ? `${signal.kelly_units.toFixed(2)}u` : '0.00u',
-        sub:
-          signal.verdict === 'PICK'
-            ? 'Entrar'
-            : signal.verdict === 'MAYBE'
-              ? 'Media unidad'
-              : 'Pasar',
-        color: '#F3F4F6',
-      },
-    ];
-    items.forEach((item, i) => {
-      const cx = contentX + 14 + i * colW;
+
+    // Left: Single Stake
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'top';
+    ctx.font = `500 10.5px ${DISPLAY_FONT}`;
+    ctx.fillStyle = '#9CA3AF';
+    ctx.fillText('Stake recomendado', contentX + 14, y + 11);
+    ctx.font = `700 18px ${MONO_FONT}`;
+    ctx.fillStyle = '#F3F4F6';
+    ctx.fillText(stakeLabel, contentX + 14, y + 27);
+
+    // Right: Prob & EV (estimado por el modelo)
+    ctx.textAlign = 'right';
+    ctx.font = `500 10.5px ${DISPLAY_FONT}`;
+    ctx.fillStyle = '#9CA3AF';
+    ctx.fillText('Estimado por el modelo', contentX + contentW - 14, y + 11);
+    ctx.font = `600 12.5px ${MONO_FONT}`;
+    ctx.fillStyle = evPositive ? '#34D399' : '#D1D5DB';
+    ctx.fillText(
+      `Prob. ${signal.cover_prob_pct.toFixed(1)}% · EV ${signal.ev_pct >= 0 ? '+' : ''}${signal.ev_pct.toFixed(1)}%`,
+      contentX + contentW - 14,
+      y + 29
+    );
+    ctx.font = `500 10.5px ${MONO_FONT}`;
+    ctx.fillStyle = '#9CA3AF';
+    ctx.fillText(
+      `Impl. ${signal.implied_prob_pct.toFixed(1)}% · Momio ${formatOdds(signal.side_odds)}`,
+      contentX + contentW - 14,
+      y + 49
+    );
+
+    if (kellyNoteText) {
       ctx.textAlign = 'left';
-      ctx.textBaseline = 'top';
-      ctx.font = `600 9.5px ${MONO_FONT}`;
+      ctx.font = `500 10.5px ${MONO_FONT}`;
       ctx.fillStyle = '#9CA3AF';
-      ctx.fillText(item.label, cx, y + 11);
-      ctx.font = `700 15.5px ${MONO_FONT}`;
-      ctx.fillStyle = item.color;
-      ctx.fillText(item.value, cx, y + 27);
-      ctx.font = `500 10px ${MONO_FONT}`;
-      ctx.fillStyle = '#6B7280';
-      ctx.fillText(item.sub, cx, y + 49);
-    });
+      ctx.fillText(kellyNoteText, contentX + 14, y + 68);
+    }
   }
   y += strip2H + 12;
 
