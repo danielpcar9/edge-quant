@@ -104,13 +104,14 @@ async function readCurrentExportedAt(env: WorkerEnv): Promise<string | null> {
  */
 async function wakeRenderService(
   renderSyncUrl: string,
-  source: 'cron' | 'manual'
+  source: 'cron' | 'manual' | 'keepalive'
 ): Promise<{ ok: boolean; status: number }> {
   const healthUrl = new URL('/api/health', renderSyncUrl).toString();
   const startedAt = Date.now();
+  const maxAttempts = source === 'manual' ? 2 : source === 'keepalive' ? 1 : 3;
   let lastStatus = 502;
 
-  for (let attempt = 1; attempt <= 3; attempt += 1) {
+  for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
     try {
       const resp = await fetch(healthUrl, {
         method: 'GET',
@@ -118,11 +119,11 @@ async function wakeRenderService(
         signal: AbortSignal.timeout(35_000),
       });
       lastStatus = resp.status;
-      await resp.body?.cancel();
       if (resp.ok) {
+        await resp.body?.cancel();
         console.log(
           JSON.stringify({
-            event: 'render_awake',
+            event: source === 'keepalive' ? 'render_keepalive_ok' : 'render_awake',
             source,
             attempt,
             elapsed_ms: Date.now() - startedAt,
@@ -130,6 +131,7 @@ async function wakeRenderService(
         );
         return { ok: true, status: resp.status };
       }
+      const errSnippet = (await resp.text()).slice(0, 160);
       console.log(
         JSON.stringify({
           event: 'render_wakeup_retry',
@@ -137,6 +139,7 @@ async function wakeRenderService(
           attempt,
           status: resp.status,
           elapsed_ms: Date.now() - startedAt,
+          snippet: errSnippet,
         })
       );
     } catch (err) {
@@ -151,12 +154,18 @@ async function wakeRenderService(
         })
       );
     }
-    if (attempt < 3) {
-      await sleep(2500);
+    if (attempt < maxAttempts) {
+      await sleep(source === 'manual' ? 1500 : 2500);
     }
   }
 
   return { ok: false, status: lastStatus };
+}
+
+async function keepRenderWarm(env: WorkerEnv): Promise<void> {
+  const renderUrl = env.RENDER_SYNC_URL?.trim();
+  if (!renderUrl) return;
+  await wakeRenderService(renderUrl, 'keepalive');
 }
 
 async function triggerRenderSync(
@@ -316,11 +325,13 @@ export default {
       const result = await triggerRenderSync(env, 'manual');
       if (!result.ok) {
         await env.EDGE_DATA.delete(COOLDOWN_KV_KEY);
+        const wakeUrl = new URL('/api/health', env.RENDER_SYNC_URL).toString();
         return jsonResponse(
           {
-            status: 'upstream_error',
+            status: result.stage === 'wakeup' || result.status === 502 ? 'needs_wakeup' : 'upstream_error',
             upstream_status: result.status,
             stage: result.stage ?? 'sync',
+            wake_url: wakeUrl,
           },
           502
         );
@@ -399,13 +410,16 @@ export default {
     env: WorkerEnv,
     ctx: WorkerExecutionContext
   ): Promise<void> {
+    const minute = new Date(controller.scheduledTime).getUTCMinutes();
+    const isSyncTick = minute === 10;
     console.log(
       JSON.stringify({
-        event: 'cron_triggered',
+        event: isSyncTick ? 'cron_triggered' : 'cron_keepalive',
         cron: controller.cron,
+        minute,
         scheduled_time: controller.scheduledTime,
       })
     );
-    ctx.waitUntil(triggerRenderSync(env, 'cron'));
+    ctx.waitUntil(isSyncTick ? triggerRenderSync(env, 'cron') : keepRenderWarm(env));
   },
 };

@@ -166,16 +166,54 @@ export default function App() {
 
     if (staticMode) {
       clearStaticHistoryCache();
-      setSyncStatusText('Despertando servidor...');
+      setSyncStatusText('Conectando con servidor...');
       try {
-        const refreshResp = await fetch('/api/live-refresh', { method: 'POST' });
-        const isJson = (refreshResp.headers.get('content-type') ?? '').includes('application/json');
-        const payload = isJson
-          ? ((await refreshResp.json()) as {
-              status?: string;
-              previous_exported_at?: string | null;
-            })
-          : null;
+        type RefreshPayload = {
+          status?: string;
+          previous_exported_at?: string | null;
+          wake_url?: string;
+        };
+
+        const callLiveRefresh = async (): Promise<{
+          resp: Response;
+          payload: RefreshPayload | null;
+        }> => {
+          const resp = await fetch('/api/live-refresh', { method: 'POST' });
+          const isJson = (resp.headers.get('content-type') ?? '').includes('application/json');
+          const payload = isJson ? ((await resp.json()) as RefreshPayload) : null;
+          return { resp, payload };
+        };
+
+        let { resp: refreshResp, payload } = await callLiveRefresh();
+
+        // Fallback if Render Free ever spun down: Cloudflare Workers subrequests get 502 from
+        // sleeping *.onrender.com services, whereas a direct browser GET /api/health wakes it up.
+        if (
+          !refreshResp.ok &&
+          refreshResp.status !== 202 &&
+          payload?.wake_url
+        ) {
+          setSyncStatusText('Despertando servidor (~35 s)...');
+          try {
+            await fetch(payload.wake_url, {
+              method: 'GET',
+              mode: 'no-cors',
+              cache: 'no-store',
+            });
+          } catch {
+            // Even if network/abort happens mid-spinup, Render is already booting
+          }
+
+          for (let wakeRetry = 0; wakeRetry < 5; wakeRetry += 1) {
+            ({ resp: refreshResp, payload } = await callLiveRefresh());
+            if (refreshResp.ok || refreshResp.status === 202) {
+              break;
+            }
+            if (wakeRetry < 4) {
+              await new Promise((resolve) => setTimeout(resolve, 6000));
+            }
+          }
+        }
 
         if (!refreshResp.ok && refreshResp.status !== 202) {
           setSyncFailed(true);
