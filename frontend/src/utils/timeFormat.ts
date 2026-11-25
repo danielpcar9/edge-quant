@@ -94,6 +94,43 @@ export function formatGameSchedule(iso: string, nowMs: number): {
 }
 
 /**
+ * Compute freshness state for the top bar status chip:
+ * - fresh (green): <= 10 min
+ * - stale (amber): 11..30 min
+ * - expired (red): > 30 min or sync failed
+ */
+export function getFreshnessStatus(
+  iso: string | null,
+  nowMs: number,
+  hasSyncError = false
+): {
+  label: string;
+  tone: 'fresh' | 'stale' | 'expired';
+} {
+  if (hasSyncError) {
+    return { label: 'Error al actualizar', tone: 'expired' };
+  }
+  if (!iso) {
+    return { label: 'Sin sincronizar', tone: 'stale' };
+  }
+  const dt = new Date(iso);
+  if (Number.isNaN(dt.getTime())) {
+    return { label: 'Actualizado recientemente', tone: 'stale' };
+  }
+  const diffMin = Math.max(0, Math.floor((nowMs - dt.getTime()) / 60_000));
+  const label =
+    diffMin < 1
+      ? 'Actualizado hace <1 min'
+      : diffMin < 60
+        ? `Actualizado hace ${diffMin} min`
+        : `Actualizado hace ${Math.floor(diffMin / 60)} h ${diffMin % 60} min`;
+
+  if (diffMin <= 10) return { label, tone: 'fresh' };
+  if (diffMin <= 30) return { label, tone: 'stale' };
+  return { label, tone: 'expired' };
+}
+
+/**
  * Format relative verification age from a real snapshot/sync timestamp:
  * e.g. "verificado hace 12 min" or "verificado hace 1 h 15 min".
  */

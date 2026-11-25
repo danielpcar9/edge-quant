@@ -14,7 +14,7 @@ import type {
   SportFilter,
 } from './types';
 import { clearStaticHistoryCache, fetchStaticDashboard } from './utils/staticFallback';
-import { useMinuteClock } from './utils/timeFormat';
+import { getFreshnessStatus, useMinuteClock } from './utils/timeFormat';
 import {
   loadBankrollConfig,
   loadTrackedPicks,
@@ -29,21 +29,6 @@ import {
 const API_BASE = import.meta.env.VITE_API_URL ?? '';
 const FORCE_STATIC = import.meta.env.VITE_STATIC_MODE === 'true';
 const SPRING = { type: 'spring' as const, stiffness: 300, damping: 30 };
-
-function formatSnapshotTime(iso: string | null): string {
-  if (!iso) return 'reciente';
-  try {
-    return new Date(iso).toLocaleString('es-MX', {
-      day: '2-digit',
-      month: 'short',
-      hour: '2-digit',
-      minute: '2-digit',
-      hour12: false,
-    });
-  } catch {
-    return iso;
-  }
-}
 
 const SPORT_TABS: { id: SportFilter; label: string; shortLabel: string }[] = [
   { id: 'ALL', label: 'Todos', shortLabel: 'Todo' },
@@ -64,7 +49,7 @@ export default function App() {
   const [staticMode, setStaticMode] = useState<boolean>(FORCE_STATIC);
   const [loading, setLoading] = useState(true);
   const [syncing, setSyncing] = useState(false);
-  const [syncNotice, setSyncNotice] = useState<string | null>(null);
+  const [syncFailed, setSyncFailed] = useState(false);
   const [lastUpdatedAt, setLastUpdatedAt] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [bgPaused, setBgPaused] = useState<boolean>(() => {
@@ -127,9 +112,6 @@ export default function App() {
         setClvData(res.clv);
         setStaticMode(true);
         setLastUpdatedAt(res.exportedAt);
-        setSyncNotice(
-          `Actualización automática cada hora · Última sincronización: ${formatSnapshotTime(res.exportedAt)}`
-        );
       };
 
       try {
@@ -161,6 +143,7 @@ export default function App() {
         try {
           await loadStatic();
         } catch {
+          setSyncFailed(true);
           setError(
             err instanceof Error
               ? err.message
@@ -177,56 +160,43 @@ export default function App() {
   const handleLiveSync = useCallback(async () => {
     if (syncing) return;
     setSyncing(true);
+    setSyncFailed(false);
     setError(null);
 
     if (staticMode) {
       clearStaticHistoryCache();
-      setSyncNotice('Actualizando cuotas, splits y lesiones en la nube...');
       try {
-        try {
-          const refreshResp = await fetch('/api/live-refresh', { method: 'POST' });
-          const isJson = (refreshResp.headers.get('content-type') ?? '').includes('application/json');
-          if (refreshResp.ok && isJson) {
-            const payload = (await refreshResp.json()) as { status?: string };
-            if (payload.status === 'cooldown') {
-              await fetchDashboard(sportFilter, marketFilter, true);
-              setSyncNotice((prev) =>
-                prev ? `${prev} (ya actualizado recientemente)` : 'Datos actualizados recientemente'
-              );
-              return;
-            }
-          }
-        } catch {
-          // Graceful fallback to reloading latest KV / static snapshot
+        const refreshResp = await fetch('/api/live-refresh', { method: 'POST' });
+        const isJson = (refreshResp.headers.get('content-type') ?? '').includes('application/json');
+        if (refreshResp.status === 502) {
+          setSyncFailed(true);
+        } else if (refreshResp.ok && isJson) {
+          setSyncFailed(false);
         }
         await fetchDashboard(sportFilter, marketFilter, true);
+      } catch {
+        setSyncFailed(true);
+        try {
+          await fetchDashboard(sportFilter, marketFilter, true);
+        } catch {
+          // Handled in fetchDashboard
+        }
       } finally {
         setSyncing(false);
       }
       return;
     }
 
-    setSyncNotice('Descargando cuotas, splits y bajas en vivo...');
     try {
       const resp = await fetch(`${API_BASE}/api/sync`, { method: 'POST' });
       if (!resp.ok) {
         throw new Error('Error al ejecutar sincronización en vivo (/api/sync)');
       }
-      const res = await resp.json();
+      await resp.json();
+      setSyncFailed(false);
       await fetchDashboard(sportFilter, marketFilter);
-      const timeLabel = new Date().toLocaleTimeString('es-MX', {
-        hour: '2-digit',
-        minute: '2-digit',
-        second: '2-digit',
-        hour12: false,
-      });
-      const injTotal = (res.injuries?.NFL ?? 0) + (res.injuries?.NBA ?? 0);
-      const splitsTotal = (res.splits?.NFL ?? 0) + (res.splits?.NBA ?? 0);
-      setSyncNotice(
-        `Sincronizado ${timeLabel} · ${splitsTotal} splits · ${injTotal} reportes de bajas`
-      );
     } catch (err) {
-      setSyncNotice(null);
+      setSyncFailed(true);
       setError(
         err instanceof Error ? err.message : 'No se pudo sincronizar en vivo'
       );
@@ -241,6 +211,19 @@ export default function App() {
 
   const refreshButtonLabel = syncing ? 'Actualizando...' : 'Actualizar datos';
   const refreshButtonShortLabel = syncing ? 'Cargando...' : 'Actualizar';
+  const freshness = getFreshnessStatus(lastUpdatedAt, nowMs, syncFailed || Boolean(error));
+  const freshnessChipClass =
+    freshness.tone === 'fresh'
+      ? 'border-emerald-400/40 bg-emerald-500/12 text-emerald-300'
+      : freshness.tone === 'stale'
+        ? 'border-amber-300/40 bg-amber-400/12 text-amber-200'
+        : 'border-rose-400/45 bg-rose-500/14 text-rose-200';
+  const freshnessDotClass =
+    freshness.tone === 'fresh'
+      ? 'bg-emerald-400'
+      : freshness.tone === 'stale'
+        ? 'bg-amber-300'
+        : 'bg-rose-400';
 
   return (
     <MotionConfig reducedMotion="user">
@@ -254,9 +237,9 @@ export default function App() {
 
         <AmbientGrid paused={bgPaused} />
 
-        {/* Slim Non-Sticky Top Bar: Brand + Live Refresh + My Picks shortcut */}
+        {/* Slim Non-Sticky Top Bar (on mobile ONLY the filter bar below is sticky) */}
         <header className="border-b border-white/[0.08] bg-[#090A0D]/85 pt-[env(safe-area-inset-top,0px)]">
-          <div className="mx-auto flex max-w-7xl items-center justify-between gap-2 px-3.5 py-2.5 sm:px-8 sm:py-3">
+          <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 sm:px-8 sm:py-3">
             <div className="flex items-center gap-2.5">
               <div
                 aria-hidden="true"
@@ -274,7 +257,17 @@ export default function App() {
               </div>
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              {/* Freshness status chip: green <= 10 min, amber <= 30 min, red > 30 min or sync error */}
+              <span
+                role="status"
+                aria-live="polite"
+                className={`mono-nums inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium ${freshnessChipClass}`}
+              >
+                <span className={`h-2 w-2 shrink-0 rounded-full ${freshnessDotClass}`} aria-hidden="true" />
+                <span>{syncing ? 'Actualizando...' : freshness.label}</span>
+              </span>
+
               {trackedPicks.length > 0 && (
                 <a
                   href="#mis-picks-section"
@@ -301,16 +294,6 @@ export default function App() {
               </button>
             </div>
           </div>
-
-          {syncNotice && (
-            <div
-              role="status"
-              aria-live="polite"
-              className="border-t border-white/[0.06] bg-[#12141A]/75 px-3.5 py-1 text-center text-xs text-[#9CA3AF] sm:px-8"
-            >
-              <span className="mono-nums">{syncNotice}</span>
-            </div>
-          )}
         </header>
 
         {/* Main Dashboard (Mobile & Desktop unified scannable order) */}
@@ -334,10 +317,10 @@ export default function App() {
             onToggleTrack={handleToggleTrack}
           />
 
-          {/* 2. Sticky Filter Bar (stays pinned while scrolling active picks) */}
+          {/* 2. Sticky Filter Bar (ONLY sticky element on mobile) */}
           <div
             ref={stickyBarRef}
-            className="sticky top-0 z-30 -mx-3.5 border-y border-white/[0.08] bg-[#090A0D]/90 px-3.5 py-2.5 backdrop-blur-md sm:-mx-8 sm:px-8"
+            className="sticky top-0 z-30 -mx-3.5 border-y border-white/[0.08] bg-[#090A0D]/92 px-3.5 pt-[max(0.625rem,env(safe-area-inset-top,0px))] pb-2.5 backdrop-blur-md sm:-mx-8 sm:px-8"
           >
             <nav
               aria-label="Filtros de mercado y liga"

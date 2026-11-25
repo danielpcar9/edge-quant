@@ -208,7 +208,9 @@ export function SignalDetailsPanel({
 
         <div className="space-y-1.5 border-t border-white/[0.08] pt-3 lg:border-t-0 lg:border-l lg:border-white/[0.08] lg:pt-0 lg:pl-4">
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-            <span className="font-semibold text-[#D1D5DB]">Probabilidad y EV</span>
+            <span className="font-semibold text-[#D1D5DB]">
+              {isTotals ? 'EV del total (el que decide)' : 'EV del spread (el que decide)'}
+            </span>
             <span className="text-[#9CA3AF]">estimado por el modelo</span>
           </div>
           <div className="flex flex-wrap items-baseline justify-between gap-3">
@@ -376,10 +378,10 @@ export function SignalDetailsPanel({
         {/* Right: Moneyline + Public/Money Splits */}
         <div className="space-y-4 lg:border-l lg:border-white/[0.08] lg:pl-4">
           {signal.moneyline && (
-            <div>
+            <div className="opacity-85">
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                <span className="font-semibold text-[#D1D5DB]">
-                  Moneyline · Simulado 10,000 veces
+                <span className="font-medium text-[#9CA3AF]">
+                  EV del moneyline (informativo) · Simulado 10,000 veces
                 </span>
                 <span className="mono-nums text-[#9CA3AF]">
                   Marcador est. {signal.moneyline.projected_away_pts.toFixed(0)}–
@@ -391,10 +393,10 @@ export function SignalDetailsPanel({
                 <div className="min-w-0">
                   <div className="flex items-center gap-1.5">
                     <TeamLogo sport={signal.sport} team={signal.away_team} size={18} />
-                    <span className="truncate font-semibold text-[#F3F4F6]">
+                    <span className="truncate font-medium text-[#D1D5DB]">
                       {signal.away_team.split(' ').slice(-1)[0]}
                     </span>
-                    <span className="mono-nums shrink-0 font-bold text-[#F3F4F6]">
+                    <span className="mono-nums shrink-0 font-semibold text-[#D1D5DB]">
                       {signal.moneyline.away_win_prob_pct.toFixed(0)}%
                     </span>
                   </div>
@@ -407,9 +409,9 @@ export function SignalDetailsPanel({
                           : Math.round(signal.moneyline.away_market_odds)}
                       </span>
                       {signal.moneyline.away_ev_pct !== null && signal.moneyline.away_ev_pct > 2 ? (
-                        <strong className={isSkip ? 'text-[#9CA3AF]' : 'text-emerald-400'}>
+                        <span className={isSkip ? 'text-[#9CA3AF]' : 'font-medium text-[#D1D5DB]'}>
                           +{signal.moneyline.away_ev_pct.toFixed(1)}% EV
-                        </strong>
+                        </span>
                       ) : null}
                     </p>
                   )}
@@ -417,10 +419,10 @@ export function SignalDetailsPanel({
 
                 <div className="min-w-0 text-right">
                   <div className="flex items-center justify-end gap-1.5">
-                    <span className="mono-nums shrink-0 font-bold text-[#F3F4F6]">
+                    <span className="mono-nums shrink-0 font-semibold text-[#D1D5DB]">
                       {signal.moneyline.home_win_prob_pct.toFixed(0)}%
                     </span>
-                    <span className="truncate font-semibold text-[#F3F4F6]">
+                    <span className="truncate font-medium text-[#D1D5DB]">
                       {signal.home_team.split(' ').slice(-1)[0]}
                     </span>
                     <TeamLogo sport={signal.sport} team={signal.home_team} size={18} />
@@ -428,9 +430,9 @@ export function SignalDetailsPanel({
                   {signal.moneyline.home_market_odds !== null && (
                     <p className="mono-nums mt-0.5 flex flex-wrap items-center justify-end gap-x-1.5 text-xs text-[#9CA3AF]">
                       {signal.moneyline.home_ev_pct !== null && signal.moneyline.home_ev_pct > 2 ? (
-                        <strong className={isSkip ? 'text-[#9CA3AF]' : 'text-emerald-400'}>
+                        <span className={isSkip ? 'text-[#9CA3AF]' : 'font-medium text-[#D1D5DB]'}>
                           +{signal.moneyline.home_ev_pct.toFixed(1)}% EV
-                        </strong>
+                        </span>
                       ) : null}
                       <span>
                         ML{' '}
@@ -445,11 +447,11 @@ export function SignalDetailsPanel({
 
               <div className="mt-2 flex h-1.5 w-full overflow-hidden rounded-full bg-white/[0.10]">
                 <div
-                  className="h-full bg-[#A78BFA]/85"
+                  className="h-full bg-[#9CA3AF]/70"
                   style={{ width: `${signal.moneyline.away_win_prob_pct}%` }}
                 />
                 <div
-                  className="h-full bg-emerald-400/85"
+                  className="h-full bg-[#D1D5DB]/60"
                   style={{ width: `${signal.moneyline.home_win_prob_pct}%` }}
                 />
               </div>
