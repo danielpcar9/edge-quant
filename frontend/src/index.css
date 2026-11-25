@@ -295,7 +295,7 @@ th[aria-sort="descending"] .sort-indicator {
   border-collapse: separate;
   border-spacing: 0;
   --label-2: "Confirmación";
-  --label-3: "Línea Real";
+  --label-3: "Modelo";
   --label-4: "Tomada → Cierre";
   --label-5: "CLV (Ventaja)";
   --label-6: "Resultado ATS";

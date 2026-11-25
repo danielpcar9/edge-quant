@@ -659,8 +659,8 @@ function drawSignalCardLayout(
     );
     const colW = (contentW - 28) / 3;
     const items = [
-      { label: 'LÍNEA REAL', value: formatLine(signal.side_fair_line), color: '#C8F135' },
-      { label: signal.bookmaker.toUpperCase(), value: formatLine(signal.side_market_line), color: '#F3F4F6' },
+      { label: 'MODELO', value: formatLine(signal.side_fair_line), color: '#C8F135' },
+      { label: 'MOMIO ACTUAL', value: formatLine(signal.side_market_line), color: '#F3F4F6' },
       {
         label: 'MOV. LÍNEA',
         value: `${signal.line_move > 0 ? '+' : ''}${signal.line_move.toFixed(1)} pts`,
@@ -822,7 +822,7 @@ function drawSignalCardLayout(
 
         ctx.font = `500 10.5px ${MONO_FONT}`;
         ctx.fillStyle = '#9CA3AF';
-        ctx.fillText(`Línea Real ${formatLine(side.fair_line)}`, sx, sy + 16);
+        ctx.fillText(`Modelo ${formatLine(side.fair_line)}`, sx, sy + 16);
 
         // Score pill
         const scoreStr = `${side.score}/3`;
@@ -856,30 +856,30 @@ function drawSignalCardLayout(
         const edgeVal = side.edge_pts;
         const fairChip: BadgeSpec = side.pillars.fair_line
           ? {
-              text: `✓ Línea Real (+${edgeVal.toFixed(1)})`,
-              bg: 'rgba(200, 241, 53, 0.13)',
-              border: 'rgba(200, 241, 53, 0.42)',
-              color: '#C8F135',
+              text: `✓ Edge (+${edgeVal.toFixed(1)} pts)`,
+              bg: 'rgba(16, 185, 129, 0.14)',
+              border: 'rgba(52, 211, 153, 0.42)',
+              color: '#6EE7B7',
             }
           : edgeVal > 0.05
             ? {
-                text: `~ Leve (+${edgeVal.toFixed(1)})`,
+                text: `~ Edge leve (+${edgeVal.toFixed(1)} pts)`,
                 bg: 'rgba(255, 255, 255, 0.05)',
                 border: 'rgba(255, 255, 255, 0.14)',
                 color: '#D1D5DB',
               }
             : edgeVal < -0.05
               ? {
-                  text: `✗ En contra (${edgeVal.toFixed(1)})`,
+                  text: `✗ En contra (${edgeVal.toFixed(1)} pts)`,
                   bg: 'rgba(244, 63, 94, 0.10)',
                   border: 'rgba(251, 113, 133, 0.30)',
                   color: '#FDA4AF',
                 }
               : {
-                  text: '○ Neutro',
+                  text: '○ Sin edge',
                   bg: 'transparent',
                   border: 'rgba(255, 255, 255, 0.08)',
-                  color: '#6B7280',
+                  color: '#9CA3AF',
                 };
 
         const miniChips: BadgeSpec[] = [

@@ -431,10 +431,10 @@ export function ClvAuditSection({ clvData, sportFilter }: ClvAuditSectionProps) 
             </p>
           </div>
           <div className="border-t border-white/[0.08] pt-3 md:border-t-0 md:border-l md:pt-0 md:pl-4">
-            <p className="font-semibold text-[#F3F4F6]">2. Línea real vs tomada y cierre</p>
+            <p className="font-semibold text-[#F3F4F6]">2. Modelo vs tomada y cierre</p>
             <p className="mt-1">
-              Cuando la línea se mueve desde la entrada hacia la{' '}
-              <strong className="text-[#F3F4F6]">línea real</strong> del modelo, indica que el precio inicial estaba mal ajustado.
+              Cuando la línea se mueve desde la entrada hacia el{' '}
+              <strong className="text-[#F3F4F6]">modelo</strong>, indica que el precio inicial estaba mal ajustado.
             </p>
           </div>
           <div className="border-t border-white/[0.08] pt-3 md:border-t-0 md:border-l md:pt-0 md:pl-4">
@@ -568,7 +568,7 @@ export function ClvAuditSection({ clvData, sportFilter }: ClvAuditSectionProps) 
         >
           <table className="clv-table text-left text-sm">
             <caption id="clv-audit-table-caption" className="visually-hidden">
-              Historial de señales auditadas comparando Línea Real, línea tomada, cierre sin vig, ventaja CLV y resultado
+              Historial de señales auditadas comparando modelo, línea tomada, cierre sin vig, ventaja CLV y resultado
               real contra el spread
             </caption>
             <thead>
@@ -580,7 +580,7 @@ export function ClvAuditSection({ clvData, sportFilter }: ClvAuditSectionProps) 
                   Confirmación
                 </th>
                 <th scope="col" className="px-4 py-3.5 text-right">
-                  Línea real
+                  Modelo
                 </th>
                 <th scope="col" className="px-4 py-3.5 text-right">
                   Tomada → cierre

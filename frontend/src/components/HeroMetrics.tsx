@@ -293,7 +293,7 @@ export function HowItWorksSection({ clv, sportFilter }: HowItWorksSectionProps) 
             <li className="flex items-start gap-2">
               <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-400" aria-hidden="true" />
               <span>
-                <strong className="text-[#F3F4F6]">1. Línea real:</strong> estima el spread y total justos con métricas ajustadas por rival, descanso y bajas.
+                <strong className="text-[#F3F4F6]">1. Modelo y edge (pts):</strong> estima el spread y total justos con métricas ajustadas por rival, descanso y bajas, y mide la ventaja en puntos frente al momio actual.
               </span>
             </li>
             <li className="flex items-start gap-2">

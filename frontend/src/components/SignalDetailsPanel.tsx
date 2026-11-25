@@ -276,7 +276,7 @@ export function SignalDetailsPanel({
               className="space-y-1 border-l-2 border-white/[0.15] pl-3 text-xs leading-snug text-[#D1D5DB]"
             >
               <li>
-                <strong className="text-emerald-400">Línea real:</strong> ventaja del modelo sobre la casa (✓ supera umbral, ~ leve, ✗ en contra).
+                <strong className="text-emerald-400">Edge (pts):</strong> ventaja en puntos del modelo sobre el momio actual (✓ supera mínimo, ~ leve, ✗ en contra).
               </li>
               <li>
                 <strong className="text-[#C4B5FD]">Sharp:</strong> dinero profesional (≥55% dinero, ≤50% tickets y +10% diferencia).
@@ -294,24 +294,24 @@ export function SignalDetailsPanel({
               const fairBadge = side.pillars.fair_line
                 ? {
                     icon: '✓',
-                    label: `Línea real (+${edgeVal.toFixed(1)})`,
+                    label: `Edge (+${edgeVal.toFixed(1)} pts)`,
                     cls: 'border-emerald-400/40 bg-emerald-500/12 text-emerald-300',
                   }
                 : edgeVal > 0.05
                   ? {
                       icon: '~',
-                      label: `Línea leve (+${edgeVal.toFixed(1)})`,
+                      label: `Edge leve (+${edgeVal.toFixed(1)} pts)`,
                       cls: 'border-white/15 bg-white/[0.04] text-[#D1D5DB]',
                     }
                   : edgeVal < -0.05
                     ? {
                         icon: '✗',
-                        label: `En contra (${edgeVal.toFixed(1)})`,
+                        label: `En contra (${edgeVal.toFixed(1)} pts)`,
                         cls: 'border-rose-400/35 bg-rose-500/12 text-rose-200',
                       }
                     : {
                         icon: '○',
-                        label: 'Línea neutra',
+                        label: 'Sin edge',
                         cls: 'border-white/10 text-[#9CA3AF]',
                       };
 

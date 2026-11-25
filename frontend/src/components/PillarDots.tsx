@@ -9,14 +9,14 @@ interface PillarDotsProps {
 }
 
 /**
- * Accessible 3-dot pillar indicator (Línea real, Sharp, RLM) with descriptive tooltip
+ * Accessible 3-dot pillar indicator (Edge en pts, Sharp, RLM) with descriptive tooltip
  * replacing raw confidence percentage badges.
  */
 export function PillarDots({ pillars, score, compact = false }: PillarDotsProps) {
   const items = [
     {
       key: 'fair_line',
-      label: 'Línea real',
+      label: 'Edge (pts)',
       active: pillars.fair_line,
       activeClass: 'bg-emerald-400 ring-1 ring-emerald-300/60',
     },
