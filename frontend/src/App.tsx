@@ -67,7 +67,13 @@ export default function App() {
   const [syncNotice, setSyncNotice] = useState<string | null>(null);
   const [lastUpdatedAt, setLastUpdatedAt] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [bgPaused, setBgPaused] = useState(false);
+  const [bgPaused, setBgPaused] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return true;
+    return (
+      window.matchMedia('(max-width: 767px)').matches ||
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    );
+  });
   const [trackedPicks, setTrackedPicks] = useState<TrackedPick[]>(() => loadTrackedPicks());
   const [bankroll, setBankroll] = useState<BankrollConfig>(() => loadBankrollConfig());
 

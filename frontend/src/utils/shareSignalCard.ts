@@ -315,10 +315,6 @@ function drawSignalCardLayout(
     signal.sharp_side !== null &&
     signal.sharp_side !== signal.side_key;
   const hasInjuryFlag = signal.home_injury_flag || signal.away_injury_flag;
-  const keyInjuries = [
-    ...signal.away_injuries.filter((i) => i.impact_points >= 0.55).slice(0, 2),
-    ...signal.home_injuries.filter((i) => i.impact_points >= 0.55).slice(0, 2),
-  ];
 
   const cardX = OUTER_PAD;
   const cardY = OUTER_PAD;
@@ -1163,13 +1159,29 @@ function drawSignalCardLayout(
     y += splitH + 12;
   }
 
-  // --- 9. Key Injuries Strip ---
-  if (hasInjuryFlag && keyInjuries.length > 0) {
-    const injText = `Bajas clave: ${keyInjuries
-      .map((inj) => `${inj.player_name} (${inj.position || inj.status})`)
-      .join(', ')}`;
-    const adjText = `Adj ${signal.injury_adjustment >= 0 ? '+' : ''}${signal.injury_adjustment.toFixed(1)} pts`;
-    const injH = 34;
+  // --- 9. Key Injuries Grouped by Team (zero truncation) ---
+  const awayKey = signal.away_injuries.filter((i) => i.impact_points >= 0.55).slice(0, 3);
+  const homeKey = signal.home_injuries.filter((i) => i.impact_points >= 0.55).slice(0, 3);
+  if (hasInjuryFlag && (awayKey.length > 0 || homeKey.length > 0)) {
+    const awayAbbr =
+      getTeamBranding(signal.sport, signal.away_team)?.abbr ?? signal.away_team.slice(0, 3).toUpperCase();
+    const homeAbbr =
+      getTeamBranding(signal.sport, signal.home_team)?.abbr ?? signal.home_team.slice(0, 3).toUpperCase();
+    const injLines: string[] = [];
+    ctx.font = `500 11px ${DISPLAY_FONT}`;
+    if (awayKey.length > 0) {
+      const txt = `${awayAbbr}: ${awayKey
+        .map((inj) => `${inj.player_name} (${inj.position ? `${inj.position} · ` : ''}${inj.status})`)
+        .join(', ')}`;
+      injLines.push(...wrapLines(ctx, txt, contentW - 24, 2));
+    }
+    if (homeKey.length > 0) {
+      const txt = `${homeAbbr}: ${homeKey
+        .map((inj) => `${inj.player_name} (${inj.position ? `${inj.position} · ` : ''}${inj.status})`)
+        .join(', ')}`;
+      injLines.push(...wrapLines(ctx, txt, contentW - 24, 2));
+    }
+    const injH = 28 + injLines.length * 16 + 8;
 
     if (!dryRun) {
       fillStrokeRounded(
@@ -1178,26 +1190,31 @@ function drawSignalCardLayout(
         y,
         contentW,
         injH,
-        11,
+        12,
         'rgba(244, 63, 94, 0.08)',
-        'rgba(251, 113, 133, 0.25)',
+        'rgba(251, 113, 133, 0.28)',
         1
       );
-      ctx.textBaseline = 'middle';
-      ctx.font = `700 10.5px ${MONO_FONT}`;
-      const adjW = ctx.measureText(adjText).width;
-      ctx.fillStyle = '#FECDD3';
-      ctx.textAlign = 'right';
-      ctx.fillText(adjText, contentX + contentW - 12, y + injH / 2);
-
-      ctx.font = `500 11px ${DISPLAY_FONT}`;
-      ctx.fillStyle = '#FDA4AF';
+      ctx.textBaseline = 'top';
       ctx.textAlign = 'left';
+      ctx.font = `600 10.5px ${DISPLAY_FONT}`;
+      ctx.fillStyle = '#FECDD3';
+      ctx.fillText('Bajas clave por equipo', contentX + 12, y + 9);
+
+      ctx.textAlign = 'right';
+      ctx.font = `600 10.5px ${MONO_FONT}`;
       ctx.fillText(
-        truncateText(ctx, injText, contentW - adjW - 34),
-        contentX + 12,
-        y + injH / 2
+        `Ajuste ${signal.injury_adjustment >= 0 ? '+' : ''}${signal.injury_adjustment.toFixed(1)} pts`,
+        contentX + contentW - 12,
+        y + 9
       );
+
+      ctx.textAlign = 'left';
+      ctx.font = `500 11px ${DISPLAY_FONT}`;
+      ctx.fillStyle = '#E5E7EB';
+      injLines.forEach((line, idx) => {
+        ctx.fillText(line, contentX + 12, y + 28 + idx * 16);
+      });
     }
     y += injH + 12;
   }

@@ -131,13 +131,13 @@ function OutcomeBadge({ row }: { row: AuditedSignalRow }) {
   if (row.outcome === 'win') {
     return (
       <div className="flex flex-col items-end">
-        <span className="mono-nums inline-flex items-center gap-1 rounded-full border border-[#C8F135]/40 bg-[#C8F135]/14 px-2 py-0.5 text-[11px] font-bold text-[#C8F135]">
-          <CheckCircle2 className="h-3 w-3" aria-hidden="true" />
-          GANADA · {unitsLabel}
+        <span className="mono-nums inline-flex items-center gap-1 rounded-full border border-emerald-400/40 bg-emerald-500/12 px-2.5 py-0.5 text-xs font-semibold text-emerald-300">
+          <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+          Ganada · {unitsLabel}
         </span>
         {scoreLabel && (
           <span
-            className="mono-nums mt-0.5 text-[11px] text-[#9CA3AF]"
+            className="mono-nums mt-0.5 text-xs text-[#9CA3AF]"
             title={`Marcador final (${row.matchup}): ${scoreLabel}`}
           >
             Final {scoreLabel}
@@ -150,13 +150,13 @@ function OutcomeBadge({ row }: { row: AuditedSignalRow }) {
   if (row.outcome === 'loss') {
     return (
       <div className="flex flex-col items-end">
-        <span className="mono-nums inline-flex items-center gap-1 rounded-full border border-rose-400/35 bg-rose-500/12 px-2 py-0.5 text-[11px] font-bold text-rose-300">
-          <XCircle className="h-3 w-3" aria-hidden="true" />
-          PERDIDA · {unitsLabel}
+        <span className="mono-nums inline-flex items-center gap-1 rounded-full border border-rose-400/40 bg-rose-500/12 px-2.5 py-0.5 text-xs font-semibold text-rose-200">
+          <XCircle className="h-3.5 w-3.5" aria-hidden="true" />
+          Perdida · {unitsLabel}
         </span>
         {scoreLabel && (
           <span
-            className="mono-nums mt-0.5 text-[11px] text-[#9CA3AF]"
+            className="mono-nums mt-0.5 text-xs text-[#9CA3AF]"
             title={`Marcador final (${row.matchup}): ${scoreLabel}`}
           >
             Final {scoreLabel}
@@ -169,12 +169,12 @@ function OutcomeBadge({ row }: { row: AuditedSignalRow }) {
   if (row.outcome === 'push') {
     return (
       <div className="flex flex-col items-end">
-        <span className="mono-nums inline-flex items-center gap-1 rounded-full border border-white/15 bg-white/[0.06] px-2 py-0.5 text-[11px] font-semibold text-[#D1D5DB]">
-          <MinusCircle className="h-3 w-3" aria-hidden="true" />
-          EMPATE · 0.00u
+        <span className="mono-nums inline-flex items-center gap-1 rounded-full border border-white/15 bg-white/[0.06] px-2.5 py-0.5 text-xs font-semibold text-[#D1D5DB]">
+          <MinusCircle className="h-3.5 w-3.5" aria-hidden="true" />
+          Empate · 0.00u
         </span>
         {scoreLabel && (
-          <span className="mono-nums mt-0.5 text-[11px] text-[#9CA3AF]">
+          <span className="mono-nums mt-0.5 text-xs text-[#9CA3AF]">
             Final {scoreLabel}
           </span>
         )}
@@ -183,7 +183,7 @@ function OutcomeBadge({ row }: { row: AuditedSignalRow }) {
   }
 
   return (
-    <span className="mono-nums text-[11px] text-[#6B7280]">
+    <span className="mono-nums text-xs text-[#9CA3AF]">
       Sin marcador final
     </span>
   );
@@ -276,16 +276,17 @@ export function ClvAuditSection({ clvData, sportFilter }: ClvAuditSectionProps) 
             </div>
           </div>
 
-          <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          {/* Flat KPI strip separated by hairline borders (max 2 card nesting levels) */}
+          <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
             {/* 1. Sample size */}
-            <div className="rounded-2xl border border-white/[0.08] bg-[#090A0D]/55 p-3.5">
+            <div className="border-l-2 border-white/[0.12] pl-3">
               <p className="text-xs font-medium text-[#D1D5DB]">
                 Muestra auditada <span className="mono-nums text-[#9CA3AF]">· n={health.bucket.count}</span>
               </p>
               <p className="mono-nums mt-1 text-lg font-bold text-[#F3F4F6]">
                 {health.bucket.count} / {health.minSample}
               </p>
-              <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-white/[0.08]">
+              <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-white/[0.10]">
                 <div
                   className="h-full rounded-full bg-[#C8F135]"
                   style={{ width: `${Math.max(4, health.samplePct)}%` }}
@@ -299,7 +300,7 @@ export function ClvAuditSection({ clvData, sportFilter }: ClvAuditSectionProps) 
             </div>
 
             {/* 2. Beating the closing line */}
-            <div className="rounded-2xl border border-white/[0.08] bg-[#090A0D]/55 p-3.5">
+            <div className="border-l-2 border-white/[0.12] pl-3">
               <p className="text-xs font-medium text-[#D1D5DB]">
                 CLV positivo <span className="mono-nums text-[#9CA3AF]">· n={health.bucket.count}</span>
               </p>
@@ -320,7 +321,7 @@ export function ClvAuditSection({ clvData, sportFilter }: ClvAuditSectionProps) 
             </div>
 
             {/* 3. Market convergence (MAE) */}
-            <div className="rounded-2xl border border-white/[0.08] bg-[#090A0D]/55 p-3.5">
+            <div className="border-l-2 border-white/[0.12] pl-3">
               <p className="text-xs font-medium text-[#D1D5DB]">
                 Dirección del mercado <span className="mono-nums text-[#9CA3AF]">· n={health.bucket.count}</span>
               </p>
@@ -339,7 +340,7 @@ export function ClvAuditSection({ clvData, sportFilter }: ClvAuditSectionProps) 
             </div>
 
             {/* 4. Real ATS outcome */}
-            <div className="rounded-2xl border border-white/[0.08] bg-[#090A0D]/55 p-3.5">
+            <div className="border-l-2 border-white/[0.12] pl-3">
               <p className="text-xs font-medium text-[#D1D5DB]">
                 Acierto y retorno <span className="mono-nums text-[#9CA3AF]">· n={health.bucket.count}</span>
               </p>
@@ -358,7 +359,7 @@ export function ClvAuditSection({ clvData, sportFilter }: ClvAuditSectionProps) 
             </div>
           </div>
 
-          {/* CLV breakdown by league (NFL vs NBA) with honest empty states */}
+          {/* CLV breakdown by league (NFL vs NBA) with honest empty states, separated by hairline */}
           <div className="mt-4 grid grid-cols-1 gap-3 border-t border-white/[0.08] pt-4 sm:grid-cols-2">
             {(
               [
@@ -368,10 +369,10 @@ export function ClvAuditSection({ clvData, sportFilter }: ClvAuditSectionProps) 
             ).map(({ sport, bucket }) => (
               <div
                 key={sport}
-                className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/[0.08] bg-[#090A0D]/45 px-3.5 py-2.5"
+                className="flex flex-wrap items-center justify-between gap-2 border-l-2 border-white/[0.12] pl-3 py-0.5"
               >
                 <div className="flex items-center gap-2">
-                  <span className="mono-nums rounded-md border border-white/15 bg-white/[0.05] px-2 py-0.5 text-xs font-bold text-[#F3F4F6]">
+                  <span className="mono-nums text-xs font-bold text-[#F3F4F6]">
                     {sport}
                   </span>
                   <span className="text-xs text-[#9CA3AF]">
@@ -414,13 +415,13 @@ export function ClvAuditSection({ clvData, sportFilter }: ClvAuditSectionProps) 
         </div>
       )}
 
-      {/* Collapsible Plain-Language Guide using native <details> */}
+      {/* Collapsible Plain-Language Guide using native <details> (flat dividers, no nested boxes) */}
       <details className="clv-guide-details elevated-card mb-5 rounded-2xl px-4 py-2.5 sm:px-5 sm:py-3.5">
         <summary className="text-xs font-semibold text-[#F3F4F6] select-none hover:text-[#C8F135]">
-          ¿Cómo leer esta tabla y saber si el modelo funciona?
+          ¿Cómo leer esta tabla?
         </summary>
-        <div className="mt-3.5 grid grid-cols-1 gap-3 border-t border-white/[0.08] pt-3.5 text-xs leading-relaxed text-[#D1D5DB] md:grid-cols-3">
-          <div className="rounded-xl border border-white/[0.08] bg-[#090A0D]/55 p-3">
+        <div className="mt-3.5 grid grid-cols-1 gap-4 border-t border-white/[0.08] pt-3.5 text-xs leading-relaxed text-[#D1D5DB] md:grid-cols-3">
+          <div>
             <p className="font-semibold text-[#F3F4F6]">1. Qué mide el CLV</p>
             <p className="mt-1">
               Compara la línea tomada contra la línea final justo antes del inicio (sin vig). Si la entrada fue{' '}
@@ -429,14 +430,14 @@ export function ClvAuditSection({ clvData, sportFilter }: ClvAuditSectionProps) 
               <strong className="text-emerald-400">+4.4 pts</strong>.
             </p>
           </div>
-          <div className="rounded-xl border border-white/[0.08] bg-[#090A0D]/55 p-3">
+          <div className="border-t border-white/[0.08] pt-3 md:border-t-0 md:border-l md:pt-0 md:pl-4">
             <p className="font-semibold text-[#F3F4F6]">2. Línea real vs tomada y cierre</p>
             <p className="mt-1">
               Cuando la línea se mueve desde la entrada hacia la{' '}
               <strong className="text-[#F3F4F6]">línea real</strong> del modelo, indica que el precio inicial estaba mal ajustado.
             </p>
           </div>
-          <div className="rounded-xl border border-white/[0.08] bg-[#090A0D]/55 p-3">
+          <div className="border-t border-white/[0.08] pt-3 md:border-t-0 md:border-l md:pt-0 md:pl-4">
             <p className="font-semibold text-[#F3F4F6]">3. CLV frente a resultado</p>
             <p className="mt-1">
               En un partido individual influye la varianza. El modelo muestra ventaja sostenible si supera{' '}
@@ -571,21 +572,21 @@ export function ClvAuditSection({ clvData, sportFilter }: ClvAuditSectionProps) 
               real contra el spread
             </caption>
             <thead>
-              <tr className="text-[11px] font-semibold tracking-wider text-[#9CA3AF] uppercase">
+              <tr className="text-xs font-semibold text-[#D1D5DB]">
                 <th scope="col" className="px-5 py-3.5">
-                  Pick / Partido
+                  Pick y partido
                 </th>
                 <th scope="col" className="px-4 py-3.5">
                   Confirmación
                 </th>
                 <th scope="col" className="px-4 py-3.5 text-right">
-                  Línea Real
+                  Línea real
                 </th>
                 <th scope="col" className="px-4 py-3.5 text-right">
-                  Tomada → Cierre
+                  Tomada → cierre
                 </th>
                 <th scope="col" className="px-4 py-3.5 text-right">
-                  CLV (Ventaja)
+                  CLV (ventaja)
                 </th>
                 <th scope="col" className="px-5 py-3.5 text-right">
                   Resultado ATS
@@ -612,10 +613,10 @@ export function ClvAuditSection({ clvData, sportFilter }: ClvAuditSectionProps) 
                         <div className="min-w-0">
                           <div className="flex flex-wrap items-center gap-1.5">
                             <span className="font-semibold text-[#F3F4F6]">{row.recommended_side}</span>
-                            <span className="mono-nums rounded border border-white/10 bg-white/[0.05] px-1.5 py-0.5 text-[10px] font-semibold text-[#9CA3AF]">
+                            <span className="mono-nums rounded border border-white/15 bg-white/[0.05] px-1.5 py-0.5 text-xs font-semibold text-[#D1D5DB]">
                               {row.sport}
                             </span>
-                            <span className="mono-nums rounded bg-white/[0.04] px-1.5 py-0.5 text-[10px] text-[#9CA3AF]">
+                            <span className="mono-nums text-xs text-[#9CA3AF]">
                               {row.stake_units.toFixed(1)}u
                             </span>
                           </div>
@@ -630,24 +631,25 @@ export function ClvAuditSection({ clvData, sportFilter }: ClvAuditSectionProps) 
                     <td className="px-4 py-3.5">
                       <div className="flex flex-wrap items-center justify-end gap-1.5 md:justify-start">
                         {row.rlm_detected && (
-                          <span className="mono-nums inline-flex items-center gap-1 rounded-md bg-[#C8F135]/12 px-2 py-0.5 text-[10px] font-semibold text-[#C8F135]">
-                            <TrendingUp className="h-2.5 w-2.5" aria-hidden="true" />
+                          <span className="mono-nums inline-flex items-center gap-1 rounded-md bg-emerald-500/12 px-2 py-0.5 text-xs font-semibold text-emerald-300">
+                            <TrendingUp className="h-3 w-3" aria-hidden="true" />
                             RLM
                           </span>
                         )}
                         {row.sharp_money_detected && (
-                          <span className="mono-nums inline-flex items-center gap-1 rounded-md bg-[#8B5CF6]/20 px-2 py-0.5 text-[10px] font-semibold text-[#C4B5FD]">
-                            <Flame className="h-2.5 w-2.5 text-[#8B5CF6]" aria-hidden="true" />
-                            SHARP
+                          <span className="mono-nums inline-flex items-center gap-1 rounded-md bg-[#8B5CF6]/20 px-2 py-0.5 text-xs font-semibold text-[#C4B5FD]">
+                            <Flame className="h-3 w-3 text-[#A78BFA]" aria-hidden="true" />
+                            Sharp
                           </span>
                         )}
                         {!row.rlm_detected && !row.sharp_money_detected && (
-                          <span className="mono-nums text-[11px] text-[#6B7280]">Solo Stats</span>
+                          <span className="text-xs text-[#9CA3AF]">Solo stats</span>
                         )}
                       </div>
                     </td>
 
-                    <td className="mono-nums px-4 py-3.5 text-right text-xs font-semibold text-[#C8F135]">
+                    {/* Neutral color for Línea real column per single-meaning color rule */}
+                    <td className="mono-nums px-4 py-3.5 text-right text-xs font-semibold text-[#E5E7EB]">
                       {formatSpread(row.fair_line, 1)}
                     </td>
 
@@ -657,10 +659,10 @@ export function ClvAuditSection({ clvData, sportFilter }: ClvAuditSectionProps) 
                           <span className="font-semibold text-[#F3F4F6]">
                             {formatSpread(row.market_line_at_signal, 1)}
                           </span>
-                          <ArrowRight className="h-3 w-3 text-[#6B7280]" aria-hidden="true" />
-                          <span className="text-[#9CA3AF]">{formatSpread(row.closing_line, 2)}</span>
+                          <ArrowRight className="h-3 w-3 text-[#9CA3AF]" aria-hidden="true" />
+                          <span className="text-[#D1D5DB]">{formatSpread(row.closing_line, 2)}</span>
                         </div>
-                        <span className="mt-0.5 text-[10px] text-[#6B7280] uppercase">
+                        <span className="mt-0.5 text-xs text-[#9CA3AF]">
                           {row.bookmaker}
                         </span>
                       </div>
@@ -670,22 +672,24 @@ export function ClvAuditSection({ clvData, sportFilter }: ClvAuditSectionProps) 
                       <div className="flex flex-col items-end">
                         <span
                           className={`inline-flex items-center gap-1 text-xs font-bold ${
-                            clvPos ? 'text-[#C8F135]' : clvFlat ? 'text-[#9CA3AF]' : 'text-amber-200/80'
+                            clvPos ? 'text-emerald-400' : clvFlat ? 'text-[#9CA3AF]' : 'text-rose-400'
                           }`}
                         >
                           {clvPos ? (
-                            <TrendingUp className="h-3 w-3" aria-hidden="true" />
+                            <TrendingUp className="h-3.5 w-3.5" aria-hidden="true" />
                           ) : !clvFlat ? (
-                            <TrendingDown className="h-3 w-3" aria-hidden="true" />
+                            <TrendingDown className="h-3.5 w-3.5" aria-hidden="true" />
                           ) : null}
                           {row.clv_points > 0
                             ? `+${row.clv_points.toFixed(2)}`
-                            : row.clv_points.toFixed(2)}{' '}
+                            : row.clv_points < 0
+                              ? `−${Math.abs(row.clv_points).toFixed(2)}`
+                              : '0.00'}{' '}
                           pts
                         </span>
                         <span
-                          className={`mt-0.5 text-[10px] ${
-                            clvPos ? 'text-[#C8F135]/80' : 'text-[#6B7280]'
+                          className={`mt-0.5 text-xs ${
+                            clvPos ? 'text-emerald-300/90' : clvFlat ? 'text-[#9CA3AF]' : 'text-rose-300/90'
                           }`}
                         >
                           {clvPos ? 'Ganó al cierre' : clvFlat ? 'Igual al cierre' : 'Peor que cierre'}

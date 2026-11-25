@@ -384,9 +384,7 @@ th[aria-sort="descending"] .sort-indicator {
 
   .clv-table tbody td::before {
     font-family: var(--font-mono);
-    font-size: 0.6875rem;
-    text-transform: uppercase;
-    letter-spacing: 0.06em;
+    font-size: 0.75rem;
     color: #9CA3AF;
     text-align: left;
     flex-shrink: 0;

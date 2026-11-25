@@ -4,6 +4,7 @@ import type { ActiveSignal, OddsHistoryResponse } from '../types';
 import { fetchStaticGameHistory } from '../utils/staticFallback';
 import { getTeamBranding } from '../utils/teamLogos';
 import { formatVerifiedAgo } from '../utils/timeFormat';
+import { LineAxis } from './LineAxis';
 import { MoneySplitBar } from './MoneySplitBar';
 import { TeamLogo } from './TeamLogo';
 
@@ -187,32 +188,19 @@ export function SignalDetailsPanel({
 
   return (
     <div className="space-y-4 pt-3 text-left">
-      {/* Row 1: Line comparison + Secondary model estimates (Prob / EV + Kelly note) */}
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-        <div className="space-y-2 border-t border-white/[0.08] pt-3 lg:border-t-0 lg:pt-0">
-          <p className="text-xs font-semibold text-[#D1D5DB]">
-            Líneas del partido ({signal.bookmaker})
-          </p>
-          <div className="grid grid-cols-3 gap-3 text-xs">
-            <div>
-              <p className="text-[#9CA3AF]">Apertura</p>
-              <p className="mono-nums mt-0.5 text-sm font-semibold text-[#D1D5DB]">
-                {formatLine(sideOpeningLine)}
-              </p>
-            </div>
-            <div>
-              <p className="text-[#9CA3AF]">Casa ahora</p>
-              <p className="mono-nums mt-0.5 text-sm font-semibold text-[#F3F4F6]">
-                {formatLine(signal.side_market_line)}
-              </p>
-            </div>
-            <div>
-              <p className="text-[#9CA3AF]">Modelo</p>
-              <p className="mono-nums mt-0.5 text-sm font-semibold text-[#F3F4F6]">
-                {formatLine(signal.side_fair_line)}
-              </p>
-            </div>
-          </div>
+      {/* Row 1: 3-marker Horizontal Line Axis + Secondary model estimates (Prob / EV + Kelly note) */}
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2 lg:items-start">
+        <div className="space-y-2">
+          <LineAxis
+            openingLine={sideOpeningLine}
+            currentLine={signal.side_market_line}
+            modelLine={signal.side_fair_line}
+            edgePts={signal.stat_edge}
+            bookmaker={signal.bookmaker}
+            market={signal.market}
+            sideLabel={signal.recommended_side}
+            isSkip={isSkip}
+          />
           {kellyNote && (
             <p className="mono-nums text-xs text-[#9CA3AF]">{kellyNote}</p>
           )}

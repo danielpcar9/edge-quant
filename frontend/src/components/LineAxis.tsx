@@ -1,0 +1,172 @@
+import type { MarketFilter } from '../types';
+
+interface LineAxisProps {
+  openingLine: number;
+  currentLine: number;
+  modelLine: number;
+  edgePts: number;
+  bookmaker: string;
+  market: MarketFilter;
+  sideLabel: string;
+  isSkip?: boolean;
+}
+
+function formatAxisVal(val: number, isTotals: boolean): string {
+  if (isTotals) return val.toFixed(1);
+  return val > 0 ? `+${val.toFixed(1)}` : val.toFixed(1);
+}
+
+/**
+ * Horizontal 3-marker line comparison axis (Apertura, Casa ahora, Modelo)
+ * shading the gap between current market line and model fair line.
+ * Works identically for Spreads and Over/Under with a full screen-reader text alternative.
+ */
+export function LineAxis({
+  openingLine,
+  currentLine,
+  modelLine,
+  edgePts,
+  bookmaker,
+  market,
+  sideLabel,
+  isSkip = false,
+}: LineAxisProps) {
+  const isTotals = market === 'totals';
+  const fmt = (v: number) => formatAxisVal(v, isTotals);
+
+  const values = [openingLine, currentLine, modelLine];
+  const rawMin = Math.min(...values);
+  const rawMax = Math.max(...values);
+  const rawSpan = Math.max(2.0, rawMax - rawMin);
+  const pad = rawSpan * 0.16;
+  const minVal = rawMin - pad;
+  const maxVal = rawMax + pad;
+  const totalSpan = Math.max(0.1, maxVal - minVal);
+
+  const toPct = (val: number) =>
+    Math.min(96, Math.max(4, ((val - minVal) / totalSpan) * 100));
+
+  const openPct = toPct(openingLine);
+  const currPct = toPct(currentLine);
+  const modelPct = toPct(modelLine);
+
+  const gapLeft = Math.min(currPct, modelPct);
+  const gapWidth = Math.max(1.5, Math.abs(modelPct - currPct));
+  const gapCenter = gapLeft + gapWidth / 2;
+
+  const isPositive = edgePts > 0.05 && !isSkip;
+  const isNegative = edgePts < -0.05 && !isSkip;
+
+  const gapBarClass = isPositive
+    ? 'bg-emerald-400/55'
+    : isNegative
+      ? 'bg-rose-400/55'
+      : 'bg-white/25';
+
+  const gapBadgeClass = isPositive
+    ? 'border-emerald-400/45 bg-emerald-500/15 text-emerald-300'
+    : isNegative
+      ? 'border-rose-400/45 bg-rose-500/15 text-rose-200'
+      : 'border-white/15 bg-white/[0.06] text-[#D1D5DB]';
+
+  const modelDotClass = isPositive
+    ? 'bg-emerald-400 ring-2 ring-emerald-400/35'
+    : isNegative
+      ? 'bg-rose-400 ring-2 ring-rose-400/35'
+      : 'bg-[#D1D5DB] ring-2 ring-white/20';
+
+  const edgeLabel = `${edgePts >= 0 ? '+' : '−'}${Math.abs(edgePts).toFixed(1)} pts`;
+  const srSummary = `Eje de línea para ${sideLabel}: apertura ${fmt(openingLine)}, casa ahora (${bookmaker}) ${fmt(currentLine)}, modelo ${fmt(modelLine)}. Brecha entre casa y modelo: ${edgeLabel}.`;
+
+  return (
+    <div className="space-y-2.5">
+      <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+        <span className="font-semibold text-[#D1D5DB]">
+          Línea: apertura, casa ahora y modelo
+        </span>
+        <span className={`mono-nums rounded-full border px-2 py-0.5 text-xs font-bold ${gapBadgeClass}`}>
+          {edgeLabel}
+        </span>
+      </div>
+
+      {/* Screen-reader accessible text alternative */}
+      <p className="visually-hidden">{srSummary}</p>
+
+      {/* Visual horizontal 3-marker axis */}
+      <div aria-hidden="true" className="relative pt-3 pb-2">
+        {/* Base track */}
+        <div className="relative h-2 w-full rounded-full bg-white/[0.10]">
+          {/* Shaded gap between Casa ahora and Modelo */}
+          <div
+            className={`absolute top-0 h-full rounded-full ${gapBarClass}`}
+            style={{ left: `${gapLeft}%`, width: `${gapWidth}%` }}
+          />
+
+          {/* Marker 1: Apertura */}
+          <span
+            className="absolute top-1/2 h-3 w-3 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-[#9CA3AF] bg-[#090A0D]"
+            style={{ left: `${openPct}%` }}
+          />
+
+          {/* Marker 2: Casa ahora */}
+          <span
+            className="absolute top-1/2 h-3.5 w-3.5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-[#090A0D] bg-[#F3F4F6]"
+            style={{ left: `${currPct}%` }}
+          />
+
+          {/* Marker 3: Modelo */}
+          <span
+            className={`absolute top-1/2 h-3.5 w-3.5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-[#090A0D] ${modelDotClass}`}
+            style={{ left: `${modelPct}%` }}
+          />
+        </div>
+
+        {/* Floating gap callout centered above the shaded gap */}
+        <span
+          className="mono-nums pointer-events-none absolute -top-1.5 -translate-x-1/2 text-xs font-semibold text-[#D1D5DB]"
+          style={{ left: `${Math.min(84, Math.max(16, gapCenter))}%` }}
+        >
+          {edgePts >= 0 ? `+${edgePts.toFixed(1)}` : `−${Math.abs(edgePts).toFixed(1)}`}
+        </span>
+      </div>
+
+      {/* Clean non-overlapping marker legend underneath (safe at 360px) */}
+      <dl className="mono-nums grid grid-cols-3 gap-2 text-xs">
+        <div className="min-w-0">
+          <dt className="flex items-center gap-1.5 text-[#9CA3AF]">
+            <span className="h-2 w-2 shrink-0 rounded-full border border-[#9CA3AF] bg-[#090A0D]" aria-hidden="true" />
+            <span>Apertura</span>
+          </dt>
+          <dd className="mt-0.5 font-semibold text-[#D1D5DB]">{fmt(openingLine)}</dd>
+        </div>
+
+        <div className="min-w-0">
+          <dt className="flex items-center gap-1.5 text-[#9CA3AF]">
+            <span className="h-2 w-2 shrink-0 rounded-full bg-[#F3F4F6]" aria-hidden="true" />
+            <span className="truncate">Casa ({bookmaker})</span>
+          </dt>
+          <dd className="mt-0.5 font-semibold text-[#F3F4F6]">{fmt(currentLine)}</dd>
+        </div>
+
+        <div className="min-w-0 text-right">
+          <dt className="flex items-center justify-end gap-1.5 text-[#9CA3AF]">
+            <span
+              className={`h-2 w-2 shrink-0 rounded-full ${
+                isPositive ? 'bg-emerald-400' : isNegative ? 'bg-rose-400' : 'bg-[#D1D5DB]'
+              }`}
+              aria-hidden="true"
+            />
+            <span>Modelo</span>
+          </dt>
+          <dd
+            className={`mt-0.5 font-semibold ${
+              isPositive ? 'text-emerald-400' : isNegative ? 'text-rose-400' : 'text-[#F3F4F6]'
+            }`}
+          >
+            {fmt(modelLine)}
+          </dd>
+        </div>
+      </dl>
+    </div>
+  );
+}
