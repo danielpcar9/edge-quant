@@ -20,6 +20,9 @@ data/*.db-shm
 # Frontend dependencies & build output
 frontend/node_modules/
 frontend/dist/
+.wrangler/
+frontend/.wrangler/
+.dev.vars*
 
 # OS files
 .DS_Store
