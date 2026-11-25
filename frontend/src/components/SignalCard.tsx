@@ -8,6 +8,7 @@ import {
   ChevronDown,
   Clock,
   Flame,
+  Info,
   Shield,
   ShieldAlert,
   Stethoscope,
@@ -84,6 +85,7 @@ function parseOddsToProfitMultiplier(raw: string): { b: number; impliedPct: numb
 
 export function SignalCard({ signal, apiBaseUrl, staticMode = false }: SignalCardProps) {
   const [expanded, setExpanded] = useState(false);
+  const [showPillarInfo, setShowPillarInfo] = useState(false);
   const [historyData, setHistoryData] = useState<OddsHistoryResponse | null>(null);
   const [loadingHistory, setLoadingHistory] = useState(false);
   const isTotals = signal.market === 'totals';
@@ -113,10 +115,21 @@ export function SignalCard({ signal, apiBaseUrl, staticMode = false }: SignalCar
       setMyOddsInput(s.odds > 0 ? `+${Math.round(s.odds)}` : `${Math.round(s.odds || -110)}`);
     }
   };
+  const toggleNumericSign = (raw: string): string => {
+    const trimmed = raw.trim();
+    if (!trimmed) return '-';
+    if (trimmed.startsWith('-')) return `+${trimmed.slice(1)}`;
+    if (trimmed.startsWith('+')) return `-${trimmed.slice(1)}`;
+    return `-${trimmed}`;
+  };
+
   const panelId = useId();
+  const pillarInfoId = useId();
+  const calcHeadingId = useId();
   const bookSelectId = useId();
   const lineInputId = useId();
   const oddsInputId = useId();
+  const oddsHelpId = useId();
   const prefersReducedMotion = useReducedMotion();
 
   const isTier1 = signal.tier === 1 && !signal.injury_shock;
@@ -193,7 +206,7 @@ export function SignalCard({ signal, apiBaseUrl, staticMode = false }: SignalCar
         hidden: { opacity: 0, y: prefersReducedMotion ? 0 : 18 },
         visible: { opacity: 1, y: 0, transition: SPRING },
       }}
-      className={`signal-card elevated-card elevated-card-interactive relative flex flex-col justify-between rounded-3xl p-6 ${
+      className={`signal-card elevated-card elevated-card-interactive relative flex flex-col justify-between rounded-2xl p-4 sm:rounded-3xl sm:p-6 ${
         isTier1 ? 'ring-1 ring-[#C8F135]/28' : ''
       } ${signal.injury_shock ? 'opacity-85' : ''}`}
     >
@@ -207,7 +220,7 @@ export function SignalCard({ signal, apiBaseUrl, staticMode = false }: SignalCar
 
       {/* Header row: Sport + Kickoff + Signal Badges */}
       <header className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
             <span className="mono-nums rounded-lg border border-white/10 bg-white/[0.04] px-2.5 py-1 text-[11px] font-semibold tracking-wider text-[#F3F4F6]">
               {signal.sport}
             </span>
@@ -385,8 +398,8 @@ export function SignalCard({ signal, apiBaseUrl, staticMode = false }: SignalCar
           </div>
 
           {/* Key Quantitative Lines Strip */}
-          <div className="grid grid-cols-3 gap-2.5 rounded-2xl border border-white/[0.06] bg-white/[0.02] p-3">
-            <div>
+          <div className="grid grid-cols-3 gap-2 rounded-2xl border border-white/[0.06] bg-white/[0.02] p-2.5 sm:gap-2.5 sm:p-3">
+            <div className="min-w-0">
               <p className="text-[10px] font-medium tracking-wider text-[#9CA3AF] uppercase">
                 Línea Real
               </p>
@@ -394,15 +407,15 @@ export function SignalCard({ signal, apiBaseUrl, staticMode = false }: SignalCar
                 {formatLine(signal.side_fair_line)}
               </p>
             </div>
-            <div>
-              <p className="text-[10px] font-medium tracking-wider text-[#9CA3AF] uppercase">
+            <div className="min-w-0">
+              <p className="truncate text-[10px] font-medium tracking-wider text-[#9CA3AF] uppercase">
                 {signal.bookmaker}
               </p>
               <p className="mono-nums mt-0.5 text-sm font-semibold text-[#F3F4F6]">
                 {formatLine(signal.side_market_line)}
               </p>
             </div>
-            <div>
+            <div className="min-w-0">
               <p className="text-[10px] font-medium tracking-wider text-[#9CA3AF] uppercase">
                 Mov. Línea
               </p>
@@ -413,10 +426,10 @@ export function SignalCard({ signal, apiBaseUrl, staticMode = false }: SignalCar
           </div>
 
           {/* 10,000-Sim Probability, EV% & 0.25x Kelly Strip */}
-          <div className="grid grid-cols-3 gap-2.5 rounded-2xl border border-white/[0.06] bg-[#090A0D]/55 p-3">
-            <div>
+          <div className="grid grid-cols-3 gap-2 rounded-2xl border border-white/[0.06] bg-[#090A0D]/55 p-2.5 sm:gap-2.5 sm:p-3">
+            <div className="min-w-0">
               <p className="text-[10px] font-medium tracking-wider text-[#9CA3AF] uppercase">
-                Prob. Cubrir (10k)
+                Prob. (10k)
               </p>
               <p className="mono-nums mt-0.5 text-sm font-semibold text-[#F3F4F6]">
                 {signal.cover_prob_pct.toFixed(1)}%
@@ -425,9 +438,9 @@ export function SignalCard({ signal, apiBaseUrl, staticMode = false }: SignalCar
                 Impl. {signal.implied_prob_pct.toFixed(1)}%
               </p>
             </div>
-            <div>
+            <div className="min-w-0">
               <p className="text-[10px] font-medium tracking-wider text-[#9CA3AF] uppercase">
-                EV Estimado
+                EV Est.
               </p>
               <p
                 className={`mono-nums mt-0.5 text-sm font-bold ${
@@ -440,7 +453,7 @@ export function SignalCard({ signal, apiBaseUrl, staticMode = false }: SignalCar
                 Momio {signal.side_odds > 0 ? `+${Math.round(signal.side_odds)}` : Math.round(signal.side_odds)}
               </p>
             </div>
-            <div>
+            <div className="min-w-0">
               <p className="text-[10px] font-medium tracking-wider text-[#9CA3AF] uppercase">
                 0.25x Kelly
               </p>
@@ -462,9 +475,21 @@ export function SignalCard({ signal, apiBaseUrl, staticMode = false }: SignalCar
         <div className="signal-card-col">
           <div className="rounded-2xl border border-white/[0.06] bg-[#090A0D]/60 p-3">
             <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
-              <span className="mono-nums text-[10px] font-semibold tracking-wider text-[#9CA3AF] uppercase">
-                Comparativa 3 Pilares (Ambos lados)
-              </span>
+              <div className="flex items-center gap-1.5">
+                <span className="mono-nums text-[10px] font-semibold tracking-wider text-[#9CA3AF] uppercase">
+                  Comparativa 3 Pilares (Ambos lados)
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setShowPillarInfo((prev) => !prev)}
+                  aria-expanded={showPillarInfo}
+                  aria-controls={pillarInfoId}
+                  aria-label="Explicar los 3 pilares"
+                  className="icon-button inline-flex h-5 w-5 items-center justify-center rounded-full border border-white/10 bg-white/[0.04] text-[#9CA3AF] transition-colors hover:border-[#C8F135]/40 hover:text-[#C8F135]"
+                >
+                  <Info className="h-3 w-3" aria-hidden="true" />
+                </button>
+              </div>
               <span
                 className={`mono-nums text-[11px] font-semibold ${
                   signal.verdict === 'PICK'
@@ -477,6 +502,23 @@ export function SignalCard({ signal, apiBaseUrl, staticMode = false }: SignalCar
                 {signal.confluence_label}
               </span>
             </div>
+
+            {showPillarInfo && (
+              <ul
+                id={pillarInfoId}
+                className="mb-2.5 space-y-1 rounded-xl border border-white/[0.08] bg-[#12141A] px-2.5 py-2 text-[11px] leading-snug text-[#9CA3AF]"
+              >
+                <li>
+                  <strong className="text-[#C8F135]">Línea Real:</strong> ventaja del modelo sobre la casa (✓ supera umbral, ~ leve, ✗ en contra).
+                </li>
+                <li>
+                  <strong className="text-[#C4B5FD]">Sharp:</strong> dinero profesional (≥55% dinero, ≤50% tickets y +10% diferencia).
+                </li>
+                <li>
+                  <strong className="text-[#C8F135]">RLM:</strong> la línea se mueve a favor del lado con ≤45% de los tickets públicos.
+                </li>
+              </ul>
+            )}
 
             <div className="space-y-2">
               {(signal.sides ?? []).map((side, idx) => {
@@ -607,10 +649,10 @@ export function SignalCard({ signal, apiBaseUrl, staticMode = false }: SignalCar
 
           {/* Joint Student-t Moneyline & Projected Score Bar (derived from unified 10k score simulation) */}
           {signal.moneyline && (
-            <div className="rounded-2xl border border-white/[0.06] bg-[#090A0D]/55 px-3.5 py-2.5">
-              <div className="flex items-center justify-between gap-2 text-[10px]">
+            <div className="rounded-2xl border border-white/[0.06] bg-[#090A0D]/55 px-3 py-2.5 sm:px-3.5">
+              <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 text-[10px]">
                 <span className="mono-nums font-semibold tracking-wider text-[#9CA3AF] uppercase">
-                  Moneyline · Sim. Conjunta 10k (Student-t)
+                  Moneyline · Sim. 10k (Student-t)
                 </span>
                 <span className="mono-nums text-[#9CA3AF]">
                   Marcador est. {signal.moneyline.projected_away_pts.toFixed(0)}–
@@ -618,45 +660,53 @@ export function SignalCard({ signal, apiBaseUrl, staticMode = false }: SignalCar
                 </span>
               </div>
 
-              <div className="mt-2 flex items-center justify-between gap-2 text-xs">
-                <div className="flex min-w-0 items-center gap-1.5">
-                  <TeamLogo sport={signal.sport} team={signal.away_team} size={18} />
-                  <span className="font-semibold text-[#F3F4F6]">
-                    {signal.away_team.split(' ').slice(-1)[0]}
-                  </span>
-                  <span className="mono-nums font-bold text-[#F3F4F6]">
-                    {signal.moneyline.away_win_prob_pct.toFixed(0)}%
-                  </span>
-                  {signal.moneyline.away_market_odds !== null && (
-                    <span className="mono-nums text-[10px] text-[#9CA3AF]">
-                      ML {signal.moneyline.away_market_odds > 0 ? `+${Math.round(signal.moneyline.away_market_odds)}` : Math.round(signal.moneyline.away_market_odds)}
-                      {signal.moneyline.away_ev_pct !== null && signal.moneyline.away_ev_pct > 2 ? (
-                        <strong className="ml-1 text-[#C8F135]">+{signal.moneyline.away_ev_pct.toFixed(1)}% EV</strong>
-                      ) : null}
+              <div className="mt-2 grid grid-cols-2 gap-2 text-xs">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5">
+                    <TeamLogo sport={signal.sport} team={signal.away_team} size={18} />
+                    <span className="truncate font-semibold text-[#F3F4F6]">
+                      {signal.away_team.split(' ').slice(-1)[0]}
                     </span>
+                    <span className="mono-nums shrink-0 font-bold text-[#F3F4F6]">
+                      {signal.moneyline.away_win_prob_pct.toFixed(0)}%
+                    </span>
+                  </div>
+                  {signal.moneyline.away_market_odds !== null && (
+                    <p className="mono-nums mt-0.5 flex flex-wrap items-center gap-x-1.5 text-[10px] text-[#9CA3AF]">
+                      <span>
+                        ML {signal.moneyline.away_market_odds > 0 ? `+${Math.round(signal.moneyline.away_market_odds)}` : Math.round(signal.moneyline.away_market_odds)}
+                      </span>
+                      {signal.moneyline.away_ev_pct !== null && signal.moneyline.away_ev_pct > 2 ? (
+                        <strong className="text-[#C8F135]">+{signal.moneyline.away_ev_pct.toFixed(1)}% EV</strong>
+                      ) : null}
+                    </p>
                   )}
                 </div>
 
-                <div className="flex min-w-0 items-center justify-end gap-1.5 text-right">
-                  {signal.moneyline.home_market_odds !== null && (
-                    <span className="mono-nums text-[10px] text-[#9CA3AF]">
-                      {signal.moneyline.home_ev_pct !== null && signal.moneyline.home_ev_pct > 2 ? (
-                        <strong className="mr-1 text-[#C8F135]">+{signal.moneyline.home_ev_pct.toFixed(1)}% EV</strong>
-                      ) : null}
-                      ML {signal.moneyline.home_market_odds > 0 ? `+${Math.round(signal.moneyline.home_market_odds)}` : Math.round(signal.moneyline.home_market_odds)}
+                <div className="min-w-0 text-right">
+                  <div className="flex items-center justify-end gap-1.5">
+                    <span className="mono-nums shrink-0 font-bold text-[#F3F4F6]">
+                      {signal.moneyline.home_win_prob_pct.toFixed(0)}%
                     </span>
+                    <span className="truncate font-semibold text-[#F3F4F6]">
+                      {signal.home_team.split(' ').slice(-1)[0]}
+                    </span>
+                    <TeamLogo sport={signal.sport} team={signal.home_team} size={18} />
+                  </div>
+                  {signal.moneyline.home_market_odds !== null && (
+                    <p className="mono-nums mt-0.5 flex flex-wrap items-center justify-end gap-x-1.5 text-[10px] text-[#9CA3AF]">
+                      {signal.moneyline.home_ev_pct !== null && signal.moneyline.home_ev_pct > 2 ? (
+                        <strong className="text-[#C8F135]">+{signal.moneyline.home_ev_pct.toFixed(1)}% EV</strong>
+                      ) : null}
+                      <span>
+                        ML {signal.moneyline.home_market_odds > 0 ? `+${Math.round(signal.moneyline.home_market_odds)}` : Math.round(signal.moneyline.home_market_odds)}
+                      </span>
+                    </p>
                   )}
-                  <span className="mono-nums font-bold text-[#F3F4F6]">
-                    {signal.moneyline.home_win_prob_pct.toFixed(0)}%
-                  </span>
-                  <span className="font-semibold text-[#F3F4F6]">
-                    {signal.home_team.split(' ').slice(-1)[0]}
-                  </span>
-                  <TeamLogo sport={signal.sport} team={signal.home_team} size={18} />
                 </div>
               </div>
 
-              <div className="mt-1.5 flex h-1.5 w-full overflow-hidden rounded-full bg-white/[0.08]">
+              <div className="mt-2 flex h-1.5 w-full overflow-hidden rounded-full bg-white/[0.08]">
                 <div
                   className="h-full bg-[#8B5CF6]/80"
                   style={{ width: `${signal.moneyline.away_win_prob_pct}%` }}
@@ -797,7 +847,7 @@ export function SignalCard({ signal, apiBaseUrl, staticMode = false }: SignalCar
                 {/* Detailed Injury Report Breakdown */}
                 {(signal.away_injuries.length > 0 || signal.home_injuries.length > 0) && (
                   <div className="rounded-2xl border border-white/[0.07] bg-[#090A0D]/70 p-3.5">
-                    <div className="mb-2.5 flex items-center justify-between gap-2">
+                    <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
                       <span className="mono-nums inline-flex items-center gap-1.5 text-[11px] font-semibold tracking-wider text-[#9CA3AF] uppercase">
                         <Stethoscope className="h-3.5 w-3.5 text-rose-300" aria-hidden="true" />
                         Reporte de Lesiones (Impacto en Línea Real)
@@ -912,9 +962,16 @@ export function SignalCard({ signal, apiBaseUrl, staticMode = false }: SignalCar
                 )}
 
                 {/* Line-shopping & Real-Odds EV% calculator for MX books (Novibet / Playdoit / Draftea) */}
-                <div className="rounded-2xl border border-white/[0.07] bg-[#090A0D]/70 p-3.5">
+                <div
+                  role="group"
+                  aria-labelledby={calcHeadingId}
+                  className="rounded-2xl border border-white/[0.07] bg-[#090A0D]/70 p-3.5"
+                >
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <p className="mono-nums text-[11px] font-semibold tracking-wider text-[#9CA3AF] uppercase">
+                    <p
+                      id={calcHeadingId}
+                      className="mono-nums text-[11px] font-semibold tracking-wider text-[#9CA3AF] uppercase"
+                    >
                       Calculadora +EV en tu book (MX)
                     </p>
                     {signal.sides && signal.sides.length === 2 && (
@@ -924,7 +981,7 @@ export function SignalCard({ signal, apiBaseUrl, staticMode = false }: SignalCar
                             key={s.key}
                             type="button"
                             onClick={() => handleSelectCalcSide(idx)}
-                            className={`mono-nums rounded-md px-2 py-0.5 text-[10px] font-semibold transition-colors ${
+                            className={`mono-nums rounded-md px-2.5 py-1 text-[11px] font-semibold transition-colors ${
                               calcSideIdx === idx
                                 ? 'bg-[#C8F135] text-[#090A0D]'
                                 : 'text-[#9CA3AF] hover:text-[#F3F4F6]'
@@ -938,14 +995,15 @@ export function SignalCard({ signal, apiBaseUrl, staticMode = false }: SignalCar
                   </div>
                   <div className="mt-2.5 grid grid-cols-1 gap-2.5 sm:grid-cols-3">
                     <div>
-                      <label htmlFor={bookSelectId} className="block text-[10px] text-[#9CA3AF]">
+                      <label htmlFor={bookSelectId} className="block text-[11px] text-[#9CA3AF] sm:text-[10px]">
                         Casa
                       </label>
                       <select
                         id={bookSelectId}
+                        name="bookmaker"
                         value={myBook}
                         onChange={(e) => setMyBook(e.target.value as 'Novibet' | 'Playdoit' | 'Draftea')}
-                        className="mono-nums mt-1 w-full rounded-lg border border-white/10 bg-[#12141A] px-2.5 py-1.5 text-xs text-[#F3F4F6]"
+                        className="mono-nums mt-1 w-full rounded-lg border border-white/10 bg-[#12141A] px-2.5 py-2 text-base text-[#F3F4F6] sm:py-1.5 sm:text-xs"
                       >
                         <option value="Novibet">Novibet</option>
                         <option value="Playdoit">Playdoit</option>
@@ -953,33 +1011,65 @@ export function SignalCard({ signal, apiBaseUrl, staticMode = false }: SignalCar
                       </select>
                     </div>
                     <div>
-                      <label htmlFor={lineInputId} className="block text-[10px] text-[#9CA3AF]">
+                      <label htmlFor={lineInputId} className="block text-[11px] text-[#9CA3AF] sm:text-[10px]">
                         {isTotals
                           ? `Total (${activeCalcSide?.team ?? signal.recommended_team})`
                           : `Spread en ${(activeCalcSide?.team ?? signal.recommended_team).split(' ').slice(-1)[0]}`}
                       </label>
-                      <input
-                        id={lineInputId}
-                        type="number"
-                        step="0.5"
-                        value={myLineInput}
-                        onChange={(e) => setMyLineInput(e.target.value)}
-                        className="mono-nums mt-1 w-full rounded-lg border border-white/10 bg-[#12141A] px-2.5 py-1.5 text-xs text-[#F3F4F6]"
-                      />
+                      <div className="mt-1 flex items-center gap-1.5">
+                        <input
+                          id={lineInputId}
+                          name="line"
+                          type="number"
+                          step="0.5"
+                          enterKeyHint="next"
+                          value={myLineInput}
+                          onChange={(e) => setMyLineInput(e.target.value)}
+                          className="mono-nums min-w-0 flex-1 rounded-lg border border-white/10 bg-[#12141A] px-2.5 py-2 text-base text-[#F3F4F6] sm:py-1.5 sm:text-xs"
+                        />
+                        {!isTotals && (
+                          <button
+                            type="button"
+                            onClick={() => setMyLineInput((v) => toggleNumericSign(v))}
+                            aria-label="Cambiar signo del spread"
+                            className="mono-nums shrink-0 rounded-lg border border-white/10 bg-[#12141A] px-2.5 py-2 text-xs font-bold text-[#9CA3AF] transition-colors hover:border-[#C8F135]/40 hover:text-[#C8F135] sm:py-1.5"
+                          >
+                            ±
+                          </button>
+                        )}
+                      </div>
                     </div>
                     <div>
-                      <label htmlFor={oddsInputId} className="block text-[10px] text-[#9CA3AF]">
+                      <label htmlFor={oddsInputId} className="block text-[11px] text-[#9CA3AF] sm:text-[10px]">
                         Momio ({myBook})
                       </label>
-                      <input
-                        id={oddsInputId}
-                        type="text"
-                        inputMode="decimal"
-                        value={myOddsInput}
-                        onChange={(e) => setMyOddsInput(e.target.value)}
-                        placeholder="-110 o 1.91"
-                        className="mono-nums mt-1 w-full rounded-lg border border-white/10 bg-[#12141A] px-2.5 py-1.5 text-xs text-[#F3F4F6]"
-                      />
+                      <div className="mt-1 flex items-center gap-1.5">
+                        <input
+                          id={oddsInputId}
+                          name="odds"
+                          type="text"
+                          autoCorrect="off"
+                          autoCapitalize="none"
+                          spellCheck={false}
+                          enterKeyHint="done"
+                          aria-describedby={oddsHelpId}
+                          value={myOddsInput}
+                          onChange={(e) => setMyOddsInput(e.target.value)}
+                          placeholder="-110 o 1.91"
+                          className="mono-nums min-w-0 flex-1 rounded-lg border border-white/10 bg-[#12141A] px-2.5 py-2 text-base text-[#F3F4F6] sm:py-1.5 sm:text-xs"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setMyOddsInput((v) => toggleNumericSign(v))}
+                          aria-label="Cambiar signo del momio"
+                          className="mono-nums shrink-0 rounded-lg border border-white/10 bg-[#12141A] px-2.5 py-2 text-xs font-bold text-[#9CA3AF] transition-colors hover:border-[#C8F135]/40 hover:text-[#C8F135] sm:py-1.5"
+                        >
+                          ±
+                        </button>
+                      </div>
+                      <p id={oddsHelpId} className="mt-1 text-[10px] text-[#6B7280]">
+                        Americano (-110, +105) o decimal (1.91)
+                      </p>
                     </div>
                   </div>
 
@@ -1056,14 +1146,14 @@ export function SignalCard({ signal, apiBaseUrl, staticMode = false }: SignalCar
                               : 'SKIP';
 
                     return (
-                      <div className="mt-3 grid grid-cols-3 gap-2 rounded-xl border border-white/[0.07] bg-white/[0.025] px-3 py-2">
-                        <div>
+                      <div className="mt-3 grid grid-cols-2 gap-2.5 rounded-xl border border-white/[0.07] bg-white/[0.025] px-3 py-2.5 sm:grid-cols-3">
+                        <div className="min-w-0">
                           <p className="text-[10px] text-[#9CA3AF]">Prob. vs Impl.</p>
                           <p className="mono-nums text-xs font-semibold text-[#F3F4F6]">
                             {(pWin * 100).toFixed(1)}% / {oddsInfo.impliedPct.toFixed(1)}%
                           </p>
                         </div>
-                        <div>
+                        <div className="min-w-0 text-right sm:text-left">
                           <p className="text-[10px] text-[#9CA3AF]">EV% ({myBook})</p>
                           <p
                             className={`mono-nums text-xs font-bold ${
@@ -1073,7 +1163,7 @@ export function SignalCard({ signal, apiBaseUrl, staticMode = false }: SignalCar
                             {evPct >= 0 ? `+${evPct.toFixed(1)}%` : `${evPct.toFixed(1)}%`} ({customEdge >= 0 ? `+${customEdge.toFixed(1)}` : customEdge.toFixed(1)} pts)
                           </p>
                         </div>
-                        <div className="text-right">
+                        <div className="col-span-2 flex items-center justify-between border-t border-white/[0.06] pt-2 sm:col-span-1 sm:block sm:border-t-0 sm:pt-0 sm:text-right">
                           <p className="text-[10px] text-[#9CA3AF]">Veredicto · Kelly</p>
                           <p
                             className={`mono-nums text-xs font-bold ${

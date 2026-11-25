@@ -18,16 +18,102 @@
   color-scheme: dark;
   --surface-border: rgba(255, 255, 255, 0.07);
   --surface-border-strong: rgba(255, 255, 255, 0.14);
+  --target-size: 24px;
 }
 
-html,
-body {
-  background-color: #090A0D;
-  color: #F3F4F6;
-  font-family: var(--font-display);
-  min-height: 100%;
-  overflow-x: clip;
-  scroll-behavior: smooth;
+@media (pointer: coarse) {
+  :root {
+    --target-size: 44px;
+  }
+}
+
+@layer base {
+  html {
+    container-type: scroll-state;
+    scroll-padding-top: calc(7.5rem + env(safe-area-inset-top, 0px));
+  }
+
+  @media (min-width: 1024px) {
+    html {
+      scroll-padding-top: calc(5rem + env(safe-area-inset-top, 0px));
+    }
+  }
+
+  html,
+  body {
+    background-color: #090A0D;
+    color: #F3F4F6;
+    font-family: var(--font-display);
+    min-height: 100%;
+    scroll-behavior: smooth;
+  }
+
+  body {
+    overflow-wrap: break-word;
+  }
+
+  :where(a, code) {
+    overflow-wrap: anywhere;
+  }
+
+  img,
+  video {
+    max-inline-size: 100%;
+    block-size: auto;
+  }
+
+  h1,
+  h2,
+  h3 {
+    text-wrap: balance;
+  }
+
+  p,
+  li {
+    text-wrap: pretty;
+  }
+
+  /* Touch-friendly target sizing (WCAG 2.5.5 / 2.5.8) */
+  :where(
+      button:not(.icon-button),
+      select,
+      textarea,
+      input:not([type="checkbox"], [type="radio"]),
+      [role="button"],
+      nav a,
+      summary
+    ) {
+    min-block-size: var(--target-size);
+  }
+}
+
+/* Enforce 44px touch targets & >= 16px form inputs on coarse-pointer (touch) devices to prevent iOS zoom */
+@media (pointer: coarse) {
+  :where(
+      button:not(.icon-button),
+      select,
+      textarea,
+      input:not([type="checkbox"], [type="radio"]),
+      [role="button"],
+      nav a,
+      summary
+    ) {
+    min-block-size: 44px;
+  }
+
+  :where(input, select, textarea) {
+    font-size: max(1rem, 1em);
+  }
+}
+
+.icon-button {
+  position: relative;
+}
+
+.icon-button::after {
+  content: "";
+  position: absolute;
+  inset: -10px;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -37,15 +123,52 @@ body {
   }
 }
 
+/* Compact sticky header that hides on scroll down and returns on scroll up */
+.top-bar {
+  position: sticky;
+  top: 0;
+  z-index: 30;
+  padding-top: env(safe-area-inset-top, 0px);
+  padding-left: env(safe-area-inset-left, 0px);
+  padding-right: env(safe-area-inset-right, 0px);
+  will-change: transform;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .top-bar {
+    transition: transform 220ms ease;
+  }
+}
+
+@container scroll-state((scrolled: bottom) and (scrollable: top)) {
+  .top-bar {
+    transform: translateY(-100%);
+  }
+}
+
+.top-bar.is-hidden:not(:focus-within) {
+  transform: translateY(-100%);
+}
+
+.top-bar:focus-within {
+  transform: none;
+}
+
 /* Offset in-page anchor targets below the sticky header */
 :target {
-  scroll-margin-top: 5.5rem;
+  scroll-margin-top: calc(7.5rem + env(safe-area-inset-top, 0px));
+}
+
+@media (min-width: 1024px) {
+  :target {
+    scroll-margin-top: calc(5.5rem + env(safe-area-inset-top, 0px));
+  }
 }
 
 /* Expressive Giant Hero Metric Typography */
 .hero-kpi-value {
   font-family: var(--font-display);
-  font-size: clamp(3rem, 6vw, 5.5rem);
+  font-size: clamp(2.25rem, 1.5rem + 3vw, 4.75rem);
   font-weight: 700;
   letter-spacing: -0.04em;
   line-height: 0.95;
@@ -142,6 +265,7 @@ body {
   overflow: auto;
   max-inline-size: 100%;
   max-block-size: min(560px, 75vh);
+  max-block-size: min(560px, 75dvh);
   container-type: inline-size;
   container-name: clv-table;
 }
@@ -224,6 +348,8 @@ body {
     z-index: 2;
     background-color: #171A22;
     border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+    padding-inline: 0.875rem;
+    padding-block: 0.75rem;
   }
 
   .clv-table tbody td {
@@ -232,6 +358,8 @@ body {
     justify-content: space-between;
     gap: 0.75rem;
     text-align: right;
+    padding-inline: 0.875rem;
+    padding-block: 0.625rem;
   }
 
   .clv-table tbody td::before {

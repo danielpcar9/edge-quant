@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { MotionConfig, motion, useReducedMotion } from 'framer-motion';
 import {
   Flame,
@@ -40,15 +40,15 @@ function formatSnapshotTime(iso: string | null): string {
   }
 }
 
-const SPORT_TABS: { id: SportFilter; label: string }[] = [
-  { id: 'ALL', label: 'Todos' },
-  { id: 'NFL', label: 'NFL' },
-  { id: 'NBA', label: 'NBA' },
+const SPORT_TABS: { id: SportFilter; label: string; shortLabel: string }[] = [
+  { id: 'ALL', label: 'Todos', shortLabel: 'Todo' },
+  { id: 'NFL', label: 'NFL', shortLabel: 'NFL' },
+  { id: 'NBA', label: 'NBA', shortLabel: 'NBA' },
 ];
 
-const MARKET_TABS: { id: MarketFilter; label: string }[] = [
-  { id: 'spreads', label: 'Spreads' },
-  { id: 'totals', label: 'Over / Under' },
+const MARKET_TABS: { id: MarketFilter; label: string; shortLabel: string }[] = [
+  { id: 'spreads', label: 'Spreads', shortLabel: 'Spreads' },
+  { id: 'totals', label: 'Over / Under', shortLabel: 'O/U' },
 ];
 
 export default function App() {
@@ -68,6 +68,30 @@ export default function App() {
   const [error, setError] = useState<string | null>(null);
   const [bgPaused, setBgPaused] = useState(false);
   const prefersReducedMotion = useReducedMotion();
+  const headerRef = useRef<HTMLElement>(null);
+
+  // Fallback for hiding the sticky header on scroll-down where CSS scroll-state queries aren't supported (Safari/Firefox)
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof CSS === 'undefined') return;
+    if (CSS.supports('container-type', 'scroll-state')) return;
+    const bar = headerRef.current;
+    if (!bar) return;
+
+    let lastY = window.scrollY;
+    const onScroll = () => {
+      const maxScroll = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
+      const y = Math.max(0, Math.min(window.scrollY, maxScroll));
+      if (y === lastY) return;
+      bar.classList.toggle('is-hidden', y > lastY && y > bar.offsetHeight);
+      lastY = y;
+    };
+
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => {
+      window.removeEventListener('scroll', onScroll);
+      bar.classList.remove('is-hidden');
+    };
+  }, []);
 
   const fetchDashboard = useCallback(
     async (sport: SportFilter, market: MarketFilter, bustStaticCache = false) => {
@@ -183,9 +207,23 @@ export default function App() {
     }
   };
 
+  const refreshButtonLabel = syncing
+    ? staticMode
+      ? 'Recargando...'
+      : 'Sincronizando...'
+    : staticMode
+      ? 'Recargar datos'
+      : 'Actualizar en vivo';
+
+  const refreshButtonShortLabel = syncing
+    ? 'Cargando...'
+    : staticMode
+      ? 'Recargar'
+      : 'En vivo';
+
   return (
     <MotionConfig reducedMotion="user">
-      <div className="relative min-h-screen text-[#F3F4F6]">
+      <div className="relative min-h-dvh text-[#F3F4F6]">
         <a
           href="#main-content"
           className="visually-hidden fixed top-4 left-4 z-50 rounded-xl bg-[#C8F135] px-4 py-2 text-sm font-bold text-[#090A0D]"
@@ -195,32 +233,55 @@ export default function App() {
 
         <AmbientGrid paused={bgPaused} />
 
-        {/* Elevated Glass Header */}
-        <header className="sticky top-0 z-30 border-b border-white/[0.07] bg-[#090A0D]/75 backdrop-blur-md">
-          <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4 px-5 py-4 sm:px-8">
-            <div className="flex items-center gap-3">
-              <div
-                aria-hidden="true"
-                className="flex h-9 w-9 items-center justify-center rounded-xl border border-[#C8F135]/35 bg-[#C8F135]/10"
+        {/* Compact Glass Header: hides while scrolling down and returns on scroll up */}
+        <header
+          ref={headerRef}
+          className="top-bar border-b border-white/[0.07] bg-[#090A0D]/80 backdrop-blur-md"
+        >
+          <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-x-3 gap-y-2 px-3.5 py-2 sm:px-8 sm:py-3.5">
+            <div className="flex w-full items-center justify-between gap-2 lg:w-auto">
+              <div className="flex items-center gap-2.5 sm:gap-3">
+                <div
+                  aria-hidden="true"
+                  className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-[#C8F135]/35 bg-[#C8F135]/10 sm:h-9 sm:w-9"
+                >
+                  <Zap className="h-4 w-4 text-[#C8F135]" />
+                </div>
+                <div>
+                  <h1 className="text-base font-bold tracking-tight text-[#F3F4F6] sm:text-lg">
+                    EDGE<span className="text-[#C8F135]">.</span>QUANT
+                  </h1>
+                  <p className="mono-nums hidden text-[11px] text-[#9CA3AF] sm:block">
+                    NFL &amp; NBA · LÍNEA REAL + RLM + CLV
+                  </p>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={handleLiveSync}
+                disabled={syncing}
+                aria-label={refreshButtonLabel}
+                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full border border-white/[0.10] bg-[#12141A] px-3 text-xs font-medium text-[#F3F4F6] transition-colors hover:border-[#C8F135]/40 hover:text-[#C8F135] disabled:cursor-wait disabled:opacity-70 lg:hidden"
               >
-                <Zap className="h-4 w-4 text-[#C8F135]" />
-              </div>
-              <div>
-                <h1 className="text-base font-bold tracking-tight text-[#F3F4F6] sm:text-lg">
-                  EDGE<span className="text-[#C8F135]">.</span>QUANT
-                </h1>
-                <p className="mono-nums text-[11px] text-[#9CA3AF]">
-                  NFL &amp; NBA · LÍNEA REAL + RLM + CLV
-                </p>
-              </div>
+                <RefreshCw
+                  className={`h-3.5 w-3.5 shrink-0 ${syncing || loading ? 'animate-spin text-[#C8F135]' : ''}`}
+                  aria-hidden="true"
+                />
+                <span className="sm:hidden">{refreshButtonShortLabel}</span>
+                <span className="hidden sm:inline">{refreshButtonLabel}</span>
+              </button>
             </div>
 
             {/* Spring Segmented Filters: Market (Spreads / Over-Under) + Sport (ALL / NFL / NBA) */}
-            <nav aria-label="Filtros de mercado y deporte" className="flex flex-wrap items-center gap-2">
+            <nav
+              aria-label="Filtros de mercado y deporte"
+              className="flex w-full flex-wrap items-center justify-between gap-1.5 sm:justify-start sm:gap-2 lg:w-auto"
+            >
               <div
                 role="tablist"
                 aria-label="Seleccionar mercado"
-                className="relative inline-flex rounded-full border border-white/[0.08] bg-[#12141A] p-1"
+                className="relative inline-flex rounded-full border border-white/[0.08] bg-[#12141A] p-0.5 sm:p-1"
               >
                 {MARKET_TABS.map((tab) => {
                   const isActive = marketFilter === tab.id;
@@ -231,7 +292,7 @@ export default function App() {
                       role="tab"
                       aria-selected={isActive}
                       onClick={() => setMarketFilter(tab.id)}
-                      className={`relative z-10 min-h-[34px] rounded-full px-3.5 py-1.5 text-xs font-semibold tracking-wide transition-colors ${
+                      className={`relative z-10 min-h-[34px] rounded-full px-2.5 py-1 text-xs font-semibold tracking-wide transition-colors sm:px-3.5 sm:py-1.5 ${
                         isActive ? 'text-[#F3F4F6]' : 'text-[#9CA3AF] hover:text-[#F3F4F6]'
                       }`}
                     >
@@ -242,7 +303,8 @@ export default function App() {
                           className="absolute inset-0 -z-10 rounded-full border border-[#8B5CF6]/50 bg-[#8B5CF6]/25"
                         />
                       )}
-                      {tab.label}
+                      <span className="sm:hidden">{tab.shortLabel}</span>
+                      <span className="hidden sm:inline">{tab.label}</span>
                     </button>
                   );
                 })}
@@ -251,7 +313,7 @@ export default function App() {
               <div
                 role="tablist"
                 aria-label="Seleccionar liga"
-                className="relative inline-flex rounded-full border border-white/[0.08] bg-[#12141A] p-1"
+                className="relative inline-flex rounded-full border border-white/[0.08] bg-[#12141A] p-0.5 sm:p-1"
               >
                 {SPORT_TABS.map((tab) => {
                   const isActive = sportFilter === tab.id;
@@ -262,7 +324,7 @@ export default function App() {
                       role="tab"
                       aria-selected={isActive}
                       onClick={() => setSportFilter(tab.id)}
-                      className={`relative z-10 min-h-[34px] rounded-full px-4 py-1.5 text-xs font-semibold tracking-wide transition-colors ${
+                      className={`relative z-10 min-h-[34px] rounded-full px-2.5 py-1 text-xs font-semibold tracking-wide transition-colors sm:px-4 sm:py-1.5 ${
                         isActive ? 'text-[#090A0D]' : 'text-[#9CA3AF] hover:text-[#F3F4F6]'
                       }`}
                     >
@@ -273,7 +335,8 @@ export default function App() {
                           className="absolute inset-0 -z-10 rounded-full bg-[#C8F135]"
                         />
                       )}
-                      {tab.label}
+                      <span className="sm:hidden">{tab.shortLabel}</span>
+                      <span className="hidden sm:inline">{tab.label}</span>
                     </button>
                   );
                 })}
@@ -283,37 +346,31 @@ export default function App() {
                 type="button"
                 onClick={handleLiveSync}
                 disabled={syncing}
-                className="inline-flex min-h-[38px] items-center gap-2 rounded-full border border-white/[0.10] bg-[#12141A] px-4 text-xs font-medium text-[#F3F4F6] transition-colors hover:border-[#C8F135]/40 hover:text-[#C8F135] disabled:cursor-wait disabled:opacity-70"
+                className="hidden min-h-[38px] items-center gap-2 rounded-full border border-white/[0.10] bg-[#12141A] px-4 text-xs font-medium text-[#F3F4F6] transition-colors hover:border-[#C8F135]/40 hover:text-[#C8F135] disabled:cursor-wait disabled:opacity-70 lg:inline-flex"
               >
                 <RefreshCw
                   className={`h-3.5 w-3.5 ${syncing || loading ? 'animate-spin text-[#C8F135]' : ''}`}
                   aria-hidden="true"
                 />
-                <span>
-                  {syncing
-                    ? staticMode
-                      ? 'Recargando...'
-                      : 'Sincronizando...'
-                    : staticMode
-                      ? 'Recargar datos'
-                      : 'Actualizar en vivo'}
-                </span>
+                <span>{refreshButtonLabel}</span>
               </button>
             </nav>
           </div>
-          {syncNotice && (
-            <div
-              role="status"
-              aria-live="polite"
-              className="border-t border-white/[0.05] bg-[#12141A]/80 px-5 py-1.5 text-center text-[11px] text-[#9CA3AF]"
-            >
-              <span className="mono-nums">{syncNotice}</span>
-            </div>
-          )}
         </header>
 
+        {/* Non-sticky status strip so persistent top chrome stays compact on mobile */}
+        {syncNotice && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="border-b border-white/[0.05] bg-[#12141A]/75 px-3.5 py-1.5 text-center text-[11px] text-[#9CA3AF] sm:px-8"
+          >
+            <span className="mono-nums">{syncNotice}</span>
+          </div>
+        )}
+
         {/* Main Dashboard */}
-        <main id="main-content" tabIndex={-1} className="mx-auto max-w-7xl px-5 pb-20 sm:px-8">
+        <main id="main-content" tabIndex={-1} className="mx-auto max-w-7xl px-3.5 pb-16 sm:px-8 sm:pb-20">
           {error && (
             <div
               role="alert"
@@ -363,7 +420,7 @@ export default function App() {
                 <div
                   role="group"
                   aria-label="Diseño de tarjetas"
-                  className="inline-flex rounded-full border border-white/[0.08] bg-[#12141A] p-0.5"
+                  className="hidden rounded-full border border-white/[0.08] bg-[#12141A] p-0.5 md:inline-flex"
                 >
                   {(
                     [
@@ -454,10 +511,10 @@ export default function App() {
           <ClvAuditSection clvData={clvData} sportFilter={sportFilter} />
         </main>
 
-        <footer className="border-t border-white/[0.06] py-8 text-center text-xs text-[#6B7280]">
-          <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-center gap-4 px-5 sm:justify-between sm:px-8">
+        <footer className="border-t border-white/[0.06] pt-8 pb-[max(2rem,env(safe-area-inset-bottom,0px))] text-center text-xs text-[#6B7280]">
+          <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-center gap-4 px-3.5 sm:justify-between sm:px-8">
             <p className="mono-nums">
-              SPORTS_MVP · SQLITE WAL + FASTAPI + REACT 19 + TAILWIND V4 + FRAMER MOTION
+              EDGE.QUANT · LÍNEA REAL + SHARP MONEY + RLM + AUDITORÍA CLV
             </p>
             {!prefersReducedMotion && (
               <button

@@ -234,7 +234,7 @@ export function ClvAuditSection({ clvData, sportFilter }: ClvAuditSectionProps) 
 
       {/* Model Health Diagnostic Strip */}
       {health && (
-        <div className="elevated-card mb-5 rounded-3xl p-5 sm:p-6">
+        <div className="elevated-card mb-5 rounded-2xl p-4 sm:rounded-3xl sm:p-6">
           <div className="flex flex-wrap items-start justify-between gap-3 border-b border-white/[0.06] pb-4">
             <div>
               <span
@@ -337,7 +337,7 @@ export function ClvAuditSection({ clvData, sportFilter }: ClvAuditSectionProps) 
       )}
 
       {/* Collapsible Plain-Language Guide using native <details> */}
-      <details className="clv-guide-details elevated-card mb-5 rounded-2xl px-5 py-3.5">
+      <details className="clv-guide-details elevated-card mb-5 rounded-2xl px-4 py-2.5 sm:px-5 sm:py-3.5">
         <summary className="text-xs font-semibold text-[#F3F4F6] select-none hover:text-[#C8F135]">
           ¿Cómo leer esta tabla y saber si el modelo funciona?
         </summary>
@@ -371,11 +371,11 @@ export function ClvAuditSection({ clvData, sportFilter }: ClvAuditSectionProps) 
       </details>
 
       {/* Quick Filter Bar */}
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2.5 sm:gap-3">
         <div
           role="group"
           aria-label="Filtrar historial auditado"
-          className="inline-flex flex-wrap items-center gap-1.5 rounded-full border border-white/[0.08] bg-[#12141A] p-1"
+          className="inline-flex w-full flex-wrap items-center gap-1.5 rounded-2xl border border-white/[0.08] bg-[#12141A] p-1 sm:w-auto sm:rounded-full"
         >
           {(
             [
@@ -415,7 +415,7 @@ export function ClvAuditSection({ clvData, sportFilter }: ClvAuditSectionProps) 
           tabIndex={0}
           role="region"
           aria-labelledby="clv-audit-table-caption"
-          className="clv-table-wrapper elevated-card rounded-3xl"
+          className="clv-table-wrapper elevated-card rounded-2xl sm:rounded-3xl"
         >
           <table className="clv-table text-left text-sm">
             <caption id="clv-audit-table-caption" className="visually-hidden">
@@ -480,7 +480,7 @@ export function ClvAuditSection({ clvData, sportFilter }: ClvAuditSectionProps) 
                     </th>
 
                     <td className="px-4 py-3.5">
-                      <div className="flex flex-wrap items-center gap-1.5">
+                      <div className="flex flex-wrap items-center justify-end gap-1.5 md:justify-start">
                         {row.rlm_detected && (
                           <span className="mono-nums inline-flex items-center gap-1 rounded-md bg-[#C8F135]/12 px-2 py-0.5 text-[10px] font-semibold text-[#C8F135]">
                             <TrendingUp className="h-2.5 w-2.5" aria-hidden="true" />
@@ -565,7 +565,7 @@ export function ClvAuditSection({ clvData, sportFilter }: ClvAuditSectionProps) 
           <button
             type="button"
             onClick={() => setShowAll((prev) => !prev)}
-            className="mono-nums inline-flex min-h-[34px] items-center rounded-full border border-white/[0.10] bg-[#12141A] px-4 py-1.5 text-xs font-medium text-[#D1D5DB] transition-colors hover:border-[#C8F135]/40 hover:text-[#C8F135]"
+            className="mono-nums inline-flex min-h-[40px] items-center rounded-full border border-white/[0.10] bg-[#12141A] px-4 py-2 text-xs font-medium text-[#D1D5DB] transition-colors hover:border-[#C8F135]/40 hover:text-[#C8F135]"
           >
             {showAll
               ? 'Mostrar solo las 12 más recientes'
