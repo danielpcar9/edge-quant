@@ -691,7 +691,7 @@ export function SignalCard({ signal, apiBaseUrl, staticMode = false }: SignalCar
             <div className="rounded-2xl border border-white/[0.06] bg-[#090A0D]/55 px-3 py-2.5 sm:px-3.5">
               <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 text-[10px]">
                 <span className="mono-nums font-semibold tracking-wider text-[#9CA3AF] uppercase">
-                  Moneyline · Sim. 10k (Student-t)
+                  Moneyline · Simulado 10,000 veces
                 </span>
                 <span className="mono-nums text-[#9CA3AF]">
                   Marcador est. {signal.moneyline.projected_away_pts.toFixed(0)}–

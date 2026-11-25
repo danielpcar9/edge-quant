@@ -961,7 +961,7 @@ function drawSignalCardLayout(
       ctx.textAlign = 'left';
       ctx.font = `600 10px ${MONO_FONT}`;
       ctx.fillStyle = '#9CA3AF';
-      ctx.fillText('MONEYLINE · SIM. 10K (STUDENT-T)', contentX + 14, y + 11);
+      ctx.fillText('MONEYLINE · SIMULADO 10,000 VECES', contentX + 14, y + 11);
 
       ctx.textAlign = 'right';
       ctx.fillText(
