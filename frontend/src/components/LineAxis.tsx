@@ -76,13 +76,13 @@ export function LineAxis({
       : 'bg-[#D1D5DB] ring-2 ring-white/20';
 
   const edgeLabel = `${edgePts >= 0 ? '+' : '−'}${Math.abs(edgePts).toFixed(1)} pts`;
-  const srSummary = `Eje de línea para ${sideLabel}: apertura ${fmt(openingLine)}, casa ahora (${bookmaker}) ${fmt(currentLine)}, modelo ${fmt(modelLine)}. Brecha entre casa y modelo: ${edgeLabel}.`;
+  const srSummary = `Eje de línea para ${sideLabel}: apertura ${fmt(openingLine)}, momio actual (${bookmaker}) ${fmt(currentLine)}, modelo ${fmt(modelLine)}. Brecha entre momio actual y modelo: ${edgeLabel}.`;
 
   return (
     <div className="space-y-2.5">
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
         <span className="font-semibold text-[#D1D5DB]">
-          Línea: apertura, casa ahora y modelo
+          Línea: apertura, momio actual y modelo
         </span>
         <span className={`mono-nums rounded-full border px-2 py-0.5 text-xs font-bold ${gapBadgeClass}`}>
           {edgeLabel}
@@ -96,7 +96,7 @@ export function LineAxis({
       <div aria-hidden="true" className="relative pt-3 pb-2">
         {/* Base track */}
         <div className="relative h-2 w-full rounded-full bg-white/[0.10]">
-          {/* Shaded gap between Casa ahora and Modelo */}
+          {/* Shaded gap between Momio actual and Modelo */}
           <div
             className={`absolute top-0 h-full rounded-full ${gapBarClass}`}
             style={{ left: `${gapLeft}%`, width: `${gapWidth}%` }}
@@ -108,7 +108,7 @@ export function LineAxis({
             style={{ left: `${openPct}%` }}
           />
 
-          {/* Marker 2: Casa ahora */}
+          {/* Marker 2: Momio actual */}
           <span
             className="absolute top-1/2 h-3.5 w-3.5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-[#090A0D] bg-[#F3F4F6]"
             style={{ left: `${currPct}%` }}
@@ -143,9 +143,12 @@ export function LineAxis({
         <div className="min-w-0">
           <dt className="flex items-center gap-1.5 text-[#9CA3AF]">
             <span className="h-2 w-2 shrink-0 rounded-full bg-[#F3F4F6]" aria-hidden="true" />
-            <span className="truncate">Casa ({bookmaker})</span>
+            <span>Momio actual</span>
           </dt>
-          <dd className="mt-0.5 font-semibold text-[#F3F4F6]">{fmt(currentLine)}</dd>
+          <dd className="mt-0.5 font-semibold text-[#F3F4F6]">
+            {fmt(currentLine)}
+            <span className="hidden font-normal text-[#9CA3AF] sm:inline"> ({bookmaker})</span>
+          </dd>
         </div>
 
         <div className="min-w-0 text-right">

@@ -378,7 +378,7 @@ export function SignalDetailsPanel({
         {/* Right: Moneyline + Public/Money Splits */}
         <div className="space-y-4 lg:border-l lg:border-white/[0.08] lg:pl-4">
           {signal.moneyline && (
-            <div className="opacity-85">
+            <div>
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                 <span className="font-medium text-[#9CA3AF]">
                   EV del moneyline (informativo) · Simulado 10,000 veces
@@ -396,7 +396,7 @@ export function SignalDetailsPanel({
                     <span className="truncate font-medium text-[#D1D5DB]">
                       {signal.away_team.split(' ').slice(-1)[0]}
                     </span>
-                    <span className="mono-nums shrink-0 font-semibold text-[#D1D5DB]">
+                    <span className="mono-nums shrink-0 font-bold text-[#38BDF8]">
                       {signal.moneyline.away_win_prob_pct.toFixed(0)}%
                     </span>
                   </div>
@@ -419,7 +419,7 @@ export function SignalDetailsPanel({
 
                 <div className="min-w-0 text-right">
                   <div className="flex items-center justify-end gap-1.5">
-                    <span className="mono-nums shrink-0 font-semibold text-[#D1D5DB]">
+                    <span className="mono-nums shrink-0 font-bold text-[#FB923C]">
                       {signal.moneyline.home_win_prob_pct.toFixed(0)}%
                     </span>
                     <span className="truncate font-medium text-[#D1D5DB]">
@@ -445,13 +445,25 @@ export function SignalDetailsPanel({
                 </div>
               </div>
 
-              <div className="mt-2 flex h-1.5 w-full overflow-hidden rounded-full bg-white/[0.10]">
+              <div
+                role="img"
+                aria-label={`Probabilidad de victoria: ${signal.away_team} ${signal.moneyline.away_win_prob_pct.toFixed(0)}%, ${signal.home_team} ${signal.moneyline.home_win_prob_pct.toFixed(0)}%`}
+                className="mt-2 flex h-2 w-full gap-[2px] overflow-hidden rounded-full bg-[#090A0D]"
+              >
                 <div
-                  className="h-full bg-[#9CA3AF]/70"
+                  className={`h-full rounded-l-full transition-[width] duration-300 ${
+                    signal.moneyline.away_win_prob_pct >= signal.moneyline.home_win_prob_pct
+                      ? 'bg-[#38BDF8]'
+                      : 'bg-[#38BDF8]/75'
+                  }`}
                   style={{ width: `${signal.moneyline.away_win_prob_pct}%` }}
                 />
                 <div
-                  className="h-full bg-[#D1D5DB]/60"
+                  className={`h-full rounded-r-full transition-[width] duration-300 ${
+                    signal.moneyline.home_win_prob_pct >= signal.moneyline.away_win_prob_pct
+                      ? 'bg-[#FB923C]'
+                      : 'bg-[#FB923C]/75'
+                  }`}
                   style={{ width: `${signal.moneyline.home_win_prob_pct}%` }}
                 />
               </div>

@@ -979,6 +979,7 @@ function drawSignalCardLayout(
       ctx.fillText(awayShort, contentX + 38, y + 39);
       const awayShortW = ctx.measureText(awayShort).width;
       ctx.font = `700 12.5px ${MONO_FONT}`;
+      ctx.fillStyle = '#38BDF8';
       ctx.fillText(`${ml.away_win_prob_pct.toFixed(0)}%`, contentX + 44 + awayShortW, y + 39);
 
       if (ml.away_market_odds !== null) {
@@ -988,8 +989,8 @@ function drawSignalCardLayout(
         ctx.fillText(mlTxt, contentX + 14, y + 58);
         if (ml.away_ev_pct !== null && ml.away_ev_pct > 2) {
           const mlTxtW = ctx.measureText(mlTxt).width;
-          ctx.font = `700 10.5px ${MONO_FONT}`;
-          ctx.fillStyle = '#C8F135';
+          ctx.font = `600 10.5px ${MONO_FONT}`;
+          ctx.fillStyle = '#D1D5DB';
           ctx.fillText(`+${ml.away_ev_pct.toFixed(1)}% EV`, contentX + 20 + mlTxtW, y + 58);
         }
       }
@@ -1011,6 +1012,7 @@ function drawSignalCardLayout(
       ctx.fillText(homeShort, contentX + contentW - 38, y + 39);
       const homeShortW = ctx.measureText(homeShort).width;
       ctx.font = `700 12.5px ${MONO_FONT}`;
+      ctx.fillStyle = '#FB923C';
       ctx.fillText(
         `${ml.home_win_prob_pct.toFixed(0)}%`,
         contentX + contentW - 44 - homeShortW,
@@ -1024,8 +1026,8 @@ function drawSignalCardLayout(
         ctx.fillText(mlTxt, contentX + contentW - 14, y + 58);
         if (ml.home_ev_pct !== null && ml.home_ev_pct > 2) {
           const mlTxtW = ctx.measureText(mlTxt).width;
-          ctx.font = `700 10.5px ${MONO_FONT}`;
-          ctx.fillStyle = '#C8F135';
+          ctx.font = `600 10.5px ${MONO_FONT}`;
+          ctx.fillStyle = '#D1D5DB';
           ctx.fillText(
             `+${ml.home_ev_pct.toFixed(1)}% EV`,
             contentX + contentW - 20 - mlTxtW,
@@ -1034,20 +1036,21 @@ function drawSignalCardLayout(
         }
       }
 
-      // Split bar
+      // Split bar (sky blue away vs coral orange home)
       const barX = contentX + 14;
       const barY = y + 74;
       const barW = contentW - 28;
-      const barH = 7;
-      fillStrokeRounded(ctx, barX, barY, barW, barH, 4, 'rgba(255, 255, 255, 0.08)');
+      const barH = 8;
+      fillStrokeRounded(ctx, barX, barY, barW, barH, 4, '#090A0D');
       const awayW = Math.max(0, Math.min(barW, (barW * ml.away_win_prob_pct) / 100));
+      const awayLeads = ml.away_win_prob_pct >= ml.home_win_prob_pct;
       ctx.save();
       roundRectPath(ctx, barX, barY, barW, barH, 4);
       ctx.clip();
-      ctx.fillStyle = 'rgba(139, 92, 246, 0.85)';
-      ctx.fillRect(barX, barY, awayW, barH);
-      ctx.fillStyle = 'rgba(200, 241, 53, 0.88)';
-      ctx.fillRect(barX + awayW, barY, barW - awayW, barH);
+      ctx.fillStyle = awayLeads ? '#38BDF8' : 'rgba(56, 189, 248, 0.75)';
+      ctx.fillRect(barX, barY, Math.max(0, awayW - 1), barH);
+      ctx.fillStyle = !awayLeads ? '#FB923C' : 'rgba(251, 146, 60, 0.75)';
+      ctx.fillRect(barX + awayW + 1, barY, Math.max(0, barW - awayW - 1), barH);
       ctx.restore();
     }
     y += mlH + 12;
