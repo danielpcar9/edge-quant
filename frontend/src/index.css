@@ -14,8 +14,21 @@
   --color-text-secondary: #9CA3AF;
 }
 
+@property --spot-inner {
+  syntax: "<length-percentage>";
+  inherits: true;
+  initial-value: 0px;
+}
+
+@property --spot-outer {
+  syntax: "<length-percentage>";
+  inherits: true;
+  initial-value: 0px;
+}
+
 :root {
   color-scheme: dark;
+  interpolate-size: allow-keywords;
   --surface-border: rgba(255, 255, 255, 0.07);
   --surface-border-strong: rgba(255, 255, 255, 0.14);
   --target-size: 24px;
@@ -258,6 +271,73 @@
 :where(a:any-link, button, summary, [tabindex="0"]):focus-visible {
   outline: 2px solid #C8F135;
   outline-offset: 3px;
+}
+
+/* Tactile press feedback on buttons without altering hover or focus states */
+@media (prefers-reduced-motion: no-preference) {
+  :where(button:not(:disabled)) {
+    transition-property: color, background-color, border-color, box-shadow, opacity, scale;
+    transition-duration: 150ms;
+    transition-timing-function: ease-out;
+  }
+
+  :where(button:not(:disabled)):active {
+    scale: 0.97;
+  }
+}
+
+/* Subtle pointer-following spotlight border on Hero Pick destacado (desktop pointer-fine only) */
+.hero-spotlight-card {
+  position: relative;
+  --mouse-x: 50%;
+  --mouse-y: 50%;
+  --spot-inner: 0px;
+  --spot-outer: 0px;
+}
+
+.hero-spotlight-ring {
+  pointer-events: none;
+  position: absolute;
+  inset: -1px;
+  border-radius: inherit;
+  border: 1.5px solid rgba(200, 241, 53, 0.65);
+  background: radial-gradient(
+    circle at var(--mouse-x, 50%) var(--mouse-y, 50%),
+    rgba(200, 241, 53, 0.08),
+    rgba(45, 212, 191, 0.04) 45%,
+    transparent 75%
+  );
+  transition: --spot-inner 0.22s ease-out, --spot-outer 0.22s ease-out;
+  -webkit-mask-image: radial-gradient(
+    circle at var(--mouse-x, 50%) var(--mouse-y, 50%),
+    black var(--spot-inner, 0%),
+    transparent var(--spot-outer, 0%)
+  );
+  mask-image: radial-gradient(
+    circle at var(--mouse-x, 50%) var(--mouse-y, 50%),
+    black var(--spot-inner, 0%),
+    transparent var(--spot-outer, 0%)
+  );
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+  opacity: 0;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .hero-spotlight-ring {
+    opacity: 1;
+  }
+
+  .hero-spotlight-card:hover {
+    --spot-inner: 90px;
+    --spot-outer: 240px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hero-spotlight-ring {
+    transition: none !important;
+  }
 }
 
 /* Sortable table header indicator driven directly by th[aria-sort] */

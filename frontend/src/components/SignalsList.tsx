@@ -1,4 +1,5 @@
 import { Fragment, useId, useState } from 'react';
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import {
   ArrowDown,
   Bookmark,
@@ -151,6 +152,14 @@ function SignalsGroupView({
   nowMs,
   lastUpdatedAt,
 }: SignalsGroupViewProps) {
+  const prefersReducedMotion = useReducedMotion();
+  const detailsTransition = prefersReducedMotion
+    ? { duration: 0 }
+    : { duration: 0.22, ease: [0.22, 1, 0.36, 1] as const };
+  const iconSpring = prefersReducedMotion
+    ? { duration: 0 }
+    : { type: 'spring' as const, stiffness: 460, damping: 22 };
+
   const renderSortIcon = () => (
     <span className="sort-indicator" aria-hidden="true">
       <ArrowDown className="h-3.5 w-3.5" />
@@ -385,11 +394,19 @@ function SignalsGroupView({
                                 : 'border-white/[0.14] bg-white/[0.04] text-[#E5E7EB] hover:border-[#C8F135]/50 hover:text-[#C8F135]'
                             }`}
                           >
-                            {isTracked ? (
-                              <BookmarkCheck className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                            ) : (
-                              <Bookmark className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                            )}
+                            <motion.span
+                              key={isTracked ? 'tracked' : 'untracked'}
+                              initial={prefersReducedMotion ? false : { scale: 0.75 }}
+                              animate={{ scale: 1 }}
+                              transition={iconSpring}
+                              className="inline-flex items-center"
+                            >
+                              {isTracked ? (
+                                <BookmarkCheck className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                              ) : (
+                                <Bookmark className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                              )}
+                            </motion.span>
                             <span>{isTracked ? 'Siguiendo' : 'Seguir'}</span>
                           </button>
                         )}
@@ -410,19 +427,31 @@ function SignalsGroupView({
                     </td>
                   </tr>
 
-                  {isExpanded && (
-                    <tr className="bg-[#090A0D]/55">
-                      <td colSpan={7} className="px-5 pb-5">
-                        <SignalDetailsPanel
-                          signal={signal}
-                          apiBaseUrl={apiBaseUrl}
-                          staticMode={staticMode}
-                          nowMs={nowMs}
-                          lastUpdatedAt={lastUpdatedAt}
-                        />
-                      </td>
-                    </tr>
-                  )}
+                  <AnimatePresence initial={false}>
+                    {isExpanded && (
+                      <tr className="bg-[#090A0D]/55">
+                        <td colSpan={7} className="p-0">
+                          <motion.div
+                            initial={{ opacity: 0, height: 0 }}
+                            animate={{ opacity: 1, height: 'auto' }}
+                            exit={{ opacity: 0, height: 0 }}
+                            transition={detailsTransition}
+                            className="overflow-hidden"
+                          >
+                            <div className="px-5 pb-5">
+                              <SignalDetailsPanel
+                                signal={signal}
+                                apiBaseUrl={apiBaseUrl}
+                                staticMode={staticMode}
+                                nowMs={nowMs}
+                                lastUpdatedAt={lastUpdatedAt}
+                              />
+                            </div>
+                          </motion.div>
+                        </td>
+                      </tr>
+                    )}
+                  </AnimatePresence>
                 </Fragment>
               );
             })}
@@ -566,11 +595,19 @@ function SignalsGroupView({
                           : 'border-white/[0.14] bg-white/[0.04] text-[#E5E7EB]'
                       }`}
                     >
-                      {isTracked ? (
-                        <BookmarkCheck className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                      ) : (
-                        <Bookmark className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                      )}
+                      <motion.span
+                        key={isTracked ? 'tracked' : 'untracked'}
+                        initial={prefersReducedMotion ? false : { scale: 0.75 }}
+                        animate={{ scale: 1 }}
+                        transition={iconSpring}
+                        className="inline-flex items-center"
+                      >
+                        {isTracked ? (
+                          <BookmarkCheck className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                        ) : (
+                          <Bookmark className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                        )}
+                      </motion.span>
                       <span>{isTracked ? 'Siguiendo' : 'Seguir pick'}</span>
                     </button>
                     <ShareSignalButton signal={signal} compact />
@@ -578,18 +615,28 @@ function SignalsGroupView({
                 )}
               </div>
 
-              {/* Expanded Details Panel */}
-              {isExpanded && (
-                <div className="mt-3 border-t border-white/[0.08]">
-                  <SignalDetailsPanel
-                    signal={signal}
-                    apiBaseUrl={apiBaseUrl}
-                    staticMode={staticMode}
-                    nowMs={nowMs}
-                    lastUpdatedAt={lastUpdatedAt}
-                  />
-                </div>
-              )}
+              {/* Expanded Details Panel with smooth height/opacity reveal */}
+              <AnimatePresence initial={false}>
+                {isExpanded && (
+                  <motion.div
+                    initial={{ opacity: 0, height: 0 }}
+                    animate={{ opacity: 1, height: 'auto' }}
+                    exit={{ opacity: 0, height: 0 }}
+                    transition={detailsTransition}
+                    className="overflow-hidden"
+                  >
+                    <div className="mt-3 border-t border-white/[0.08]">
+                      <SignalDetailsPanel
+                        signal={signal}
+                        apiBaseUrl={apiBaseUrl}
+                        staticMode={staticMode}
+                        nowMs={nowMs}
+                        lastUpdatedAt={lastUpdatedAt}
+                      />
+                    </div>
+                  </motion.div>
+                )}
+              </AnimatePresence>
             </article>
           );
         })}

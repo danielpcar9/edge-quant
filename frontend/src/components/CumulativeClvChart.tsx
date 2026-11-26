@@ -1,4 +1,5 @@
-import { useId } from 'react';
+import { useId, useRef, useState } from 'react';
+import { CheckCircle2, MinusCircle, XCircle } from 'lucide-react';
 import type { AuditedSignalRow } from '../types';
 
 interface CumulativeClvChartProps {
@@ -12,12 +13,26 @@ function computeMedian(values: number[]): number {
   return sorted.length % 2 === 1 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
 }
 
+function formatPickDate(iso: string | null | undefined): string {
+  if (!iso) return '';
+  try {
+    const dt = new Date(iso);
+    if (Number.isNaN(dt.getTime())) return '';
+    return dt.toLocaleDateString('es-MX', { day: 'numeric', month: 'short' }).replace(/\.$/, '');
+  } catch {
+    return '';
+  }
+}
+
 /**
- * Pure SVG cumulative CLV chart (zero dependencies) with median and % positive CLV summary.
+ * Pure SVG interactive cumulative CLV chart (zero chart dependencies)
+ * supporting mouse hover, touch tap/scrub, and keyboard ArrowLeft/ArrowRight navigation.
  */
 export function CumulativeClvChart({ rows }: CumulativeClvChartProps) {
   const titleId = useId();
   const descId = useId();
+  const svgRef = useRef<SVGSVGElement>(null);
+  const [activeIdx, setActiveIdx] = useState<number | null>(null);
 
   if (rows.length === 0) {
     return null;
@@ -44,7 +59,7 @@ export function CumulativeClvChart({ rows }: CumulativeClvChartProps) {
   const finalCumulative = series[series.length - 1];
 
   const width = 480;
-  const height = 148;
+  const height = 152;
   const padLeft = 36;
   const padRight = 14;
   const padTop = 14;
@@ -73,27 +88,154 @@ export function CumulativeClvChart({ rows }: CumulativeClvChartProps) {
   const strokeColor = isPositiveTotal ? '#2DD4BF' : '#FB7185';
   const fillColor = isPositiveTotal ? 'rgba(45, 212, 191, 0.14)' : 'rgba(251, 113, 133, 0.14)';
 
+  // Clamp active index cleanly if filters change row count
+  const safeIdx =
+    activeIdx !== null && activeIdx >= 0 && activeIdx < chronological.length ? activeIdx : null;
+  const activeRow = safeIdx !== null ? chronological[safeIdx] : null;
+  const activeSeriesIdx = safeIdx !== null ? safeIdx + 1 : null;
+  const activeCumVal = activeSeriesIdx !== null ? series[activeSeriesIdx] : null;
+
+  const pickIndexFromPointer = (clientX: number) => {
+    const svg = svgRef.current;
+    if (!svg || chronological.length === 0) return;
+    const rect = svg.getBoundingClientRect();
+    if (rect.width <= 0) return;
+    const relX = ((clientX - rect.left) / rect.width) * width;
+    const norm = Math.max(0, Math.min(1, (relX - padLeft) / plotW));
+    const seriesIndex = Math.round(norm * (series.length - 1));
+    const pickIdx = Math.max(0, Math.min(chronological.length - 1, seriesIndex - 1));
+    setActiveIdx(pickIdx);
+  };
+
+  const handleKeyDown = (e: React.KeyboardEvent<SVGSVGElement>) => {
+    if (chronological.length === 0) return;
+    if (e.key === 'ArrowRight') {
+      e.preventDefault();
+      setActiveIdx((prev) =>
+        prev === null ? 0 : Math.min(chronological.length - 1, prev + 1)
+      );
+    } else if (e.key === 'ArrowLeft') {
+      e.preventDefault();
+      setActiveIdx((prev) =>
+        prev === null ? chronological.length - 1 : Math.max(0, prev - 1)
+      );
+    } else if (e.key === 'Home') {
+      e.preventDefault();
+      setActiveIdx(0);
+    } else if (e.key === 'End') {
+      e.preventDefault();
+      setActiveIdx(chronological.length - 1);
+    } else if (e.key === 'Escape') {
+      setActiveIdx(null);
+    }
+  };
+
+  const activeDotColor =
+    activeRow && activeRow.clv_points > 0
+      ? '#2DD4BF'
+      : activeRow && activeRow.clv_points < 0
+        ? '#FB7185'
+        : '#D1D5DB';
+
   return (
     <div className="mt-4 grid grid-cols-1 gap-4 border-t border-white/[0.08] pt-4 lg:grid-cols-12 lg:items-center">
       <div className="lg:col-span-8">
-        <div className="mb-1.5 flex items-center justify-between text-xs text-[#9CA3AF]">
-          <span className="font-medium text-[#D1D5DB]">CLV acumulado (pts) · n={rows.length}</span>
+        <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-xs text-[#9CA3AF]">
+          <span className="font-medium text-[#D1D5DB]">
+            CLV acumulado (pts) · n={rows.length}
+            <span className="ml-1.5 hidden font-normal text-[#9CA3AF] sm:inline">
+              · toca o mueve el cursor sobre la curva
+            </span>
+          </span>
           <span className={`mono-nums font-bold ${isPositiveTotal ? 'text-teal-300' : 'text-rose-400'}`}>
             {finalCumulative >= 0 ? `+${finalCumulative.toFixed(1)}` : `−${Math.abs(finalCumulative).toFixed(1)}`} pts
           </span>
         </div>
 
+        {/* Interactive inspection readout (never clips on 360px mobile; live for screen readers) */}
+        <div
+          role="status"
+          aria-live="polite"
+          className="mb-2 flex min-h-[42px] flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-xl border border-white/[0.08] bg-[#090A0D]/70 px-3 py-1.5 text-xs"
+        >
+          {activeRow && activeCumVal !== null && safeIdx !== null ? (
+            <>
+              <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
+                <span className="mono-nums font-bold text-[#9CA3AF]">#{safeIdx + 1}</span>
+                <span className="font-semibold text-[#F3F4F6]">{activeRow.recommended_side}</span>
+                <span className="mono-nums text-[#9CA3AF]">
+                  {activeRow.sport}
+                  {formatPickDate(activeRow.commence_time ?? activeRow.timestamp)
+                    ? ` · ${formatPickDate(activeRow.commence_time ?? activeRow.timestamp)}`
+                    : ''}
+                </span>
+              </div>
+              <div className="mono-nums flex flex-wrap items-center gap-x-2.5 gap-y-0.5">
+                <span
+                  className={`font-bold ${
+                    activeRow.clv_points > 0
+                      ? 'text-teal-300'
+                      : activeRow.clv_points < 0
+                        ? 'text-rose-400'
+                        : 'text-[#D1D5DB]'
+                  }`}
+                >
+                  CLV {activeRow.clv_points >= 0 ? `+${activeRow.clv_points.toFixed(2)}` : `−${Math.abs(activeRow.clv_points).toFixed(2)}`} pts
+                </span>
+                <span className="text-[#9CA3AF]">
+                  Acum. {activeCumVal >= 0 ? `+${activeCumVal.toFixed(1)}` : `−${Math.abs(activeCumVal).toFixed(1)}`}
+                </span>
+                {activeRow.outcome === 'win' ? (
+                  <span className="inline-flex items-center gap-1 font-semibold text-teal-300">
+                    <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+                    Ganada
+                  </span>
+                ) : activeRow.outcome === 'loss' ? (
+                  <span className="inline-flex items-center gap-1 font-semibold text-rose-300">
+                    <XCircle className="h-3.5 w-3.5" aria-hidden="true" />
+                    Perdida
+                  </span>
+                ) : activeRow.outcome === 'push' ? (
+                  <span className="inline-flex items-center gap-1 font-semibold text-[#D1D5DB]">
+                    <MinusCircle className="h-3.5 w-3.5" aria-hidden="true" />
+                    Empate
+                  </span>
+                ) : null}
+              </div>
+            </>
+          ) : (
+            <span className="text-[#9CA3AF]">
+              Toca cualquier punto del gráfico (o usa las flechas ← →) para ver partido, CLV y resultado.
+            </span>
+          )}
+        </div>
+
         <svg
+          ref={svgRef}
           viewBox={`0 0 ${width} ${height}`}
           role="img"
+          tabIndex={0}
           aria-labelledby={`${titleId} ${descId}`}
-          className="h-36 w-full overflow-visible"
+          onPointerMove={(e) => {
+            if (e.pointerType === 'mouse' || e.buttons > 0) {
+              pickIndexFromPointer(e.clientX);
+            }
+          }}
+          onPointerDown={(e) => pickIndexFromPointer(e.clientX)}
+          onPointerLeave={(e) => {
+            if (e.pointerType === 'mouse') {
+              setActiveIdx(null);
+            }
+          }}
+          onKeyDown={handleKeyDown}
+          onBlur={() => setActiveIdx(null)}
+          className="h-36 w-full cursor-crosshair touch-pan-y overflow-visible rounded-lg select-none"
         >
-          <title id={titleId}>Gráfico de CLV acumulado</title>
+          <title id={titleId}>Gráfico interactivo de CLV acumulado</title>
           <desc id={descId}>
             Evolución acumulada del CLV en {rows.length} picks auditados. Total acumulado:{' '}
-            {finalCumulative >= 0 ? `+${finalCumulative.toFixed(1)}` : finalCumulative.toFixed(1)} puntos.
-            Mediana por pick: {medianClv >= 0 ? `+${medianClv.toFixed(2)}` : medianClv.toFixed(2)} puntos.
+            {finalCumulative >= 0 ? `+${finalCumulative.toFixed(1)}` : `−${Math.abs(finalCumulative).toFixed(1)}`} puntos.
+            Mediana por pick: {medianClv >= 0 ? `+${medianClv.toFixed(2)}` : `−${Math.abs(medianClv).toFixed(2)}`} puntos.
             {positiveCount} de {rows.length} picks ({positivePct.toFixed(1)}%) con CLV positivo.
           </desc>
 
@@ -141,13 +283,42 @@ export function CumulativeClvChart({ rows }: CumulativeClvChartProps) {
             points={points}
           />
 
-          {/* End point dot */}
-          <circle
-            cx={toX(series.length - 1)}
-            cy={toY(finalCumulative)}
-            r="3.8"
-            fill={strokeColor}
-          />
+          {/* Interactive crosshair & active pick marker */}
+          {activeSeriesIdx !== null && activeCumVal !== null ? (
+            <g aria-hidden="true">
+              <line
+                x1={toX(activeSeriesIdx)}
+                x2={toX(activeSeriesIdx)}
+                y1={padTop}
+                y2={height - padBottom}
+                stroke="rgba(255, 255, 255, 0.28)"
+                strokeDasharray="3 3"
+                strokeWidth="1"
+              />
+              <circle
+                cx={toX(activeSeriesIdx)}
+                cy={toY(activeCumVal)}
+                r="7"
+                fill={activeDotColor}
+                fillOpacity="0.22"
+              />
+              <circle
+                cx={toX(activeSeriesIdx)}
+                cy={toY(activeCumVal)}
+                r="4"
+                fill={activeDotColor}
+                stroke="#090A0D"
+                strokeWidth="1.5"
+              />
+            </g>
+          ) : (
+            <circle
+              cx={toX(series.length - 1)}
+              cy={toY(finalCumulative)}
+              r="3.8"
+              fill={strokeColor}
+            />
+          )}
 
           {/* X-axis start / end labels */}
           <text

@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { motion, useReducedMotion } from 'framer-motion';
 import { Bookmark, BookmarkCheck, CheckCircle2, X } from 'lucide-react';
 import type { ActiveSignal, ActiveSignalsResponse, ClvValidationResponse, SportFilter } from '../types';
 import { formatGameSchedule } from '../utils/timeFormat';
@@ -39,6 +40,38 @@ export function HeroMetrics({
       return false;
     }
   });
+
+  const prefersReducedMotion = useReducedMotion();
+  const heroCardRef = useRef<HTMLElement>(null);
+  const heroRectRef = useRef<DOMRect | null>(null);
+
+  useEffect(() => {
+    const el = heroCardRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const updateRect = () => {
+      heroRectRef.current = el.getBoundingClientRect();
+    };
+    updateRect();
+    const ro = new ResizeObserver(updateRect);
+    ro.observe(el);
+    window.addEventListener('scroll', updateRect, { passive: true });
+    return () => {
+      ro.disconnect();
+      window.removeEventListener('scroll', updateRect);
+    };
+  }, [active]);
+
+  const handleHeroPointerMove = (e: React.PointerEvent<HTMLElement>) => {
+    if (e.pointerType !== 'mouse') return;
+    const el = heroCardRef.current;
+    if (!el) return;
+    const rect = heroRectRef.current ?? el.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return;
+    const x = ((e.clientX - rect.left) / rect.width) * 100;
+    const y = ((e.clientY - rect.top) / rect.height) * 100;
+    el.style.setProperty('--mouse-x', `${x.toFixed(1)}%`);
+    el.style.setProperty('--mouse-y', `${y.toFixed(1)}%`);
+  };
 
   const handleDismissWelcome = () => {
     setWelcomeDismissed(true);
@@ -140,7 +173,12 @@ export function HeroMetrics({
           topPick.sides?.find((s) => s.key === topPick.side_key)?.opening_line ??
           (topPick.side_key === 'away' ? -topPick.opening_line : topPick.opening_line);
         return (
-          <article className="elevated-card rounded-2xl p-3.5 ring-1 ring-[#C8F135]/30 sm:p-5">
+          <article
+            ref={heroCardRef}
+            onPointerMove={handleHeroPointerMove}
+            className="hero-spotlight-card elevated-card rounded-2xl p-3.5 ring-1 ring-[#C8F135]/30 sm:p-5"
+          >
+            <div className="hero-spotlight-ring" aria-hidden="true" />
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap items-center gap-2">
                 <span className="rounded-full bg-[#C8F135] px-2.5 py-0.5 text-xs font-bold text-[#090A0D]">
@@ -211,11 +249,23 @@ export function HeroMetrics({
                         : 'bg-[#C8F135] text-[#090A0D] hover:opacity-90'
                     }`}
                   >
-                    {isTracked ? (
-                      <BookmarkCheck className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                    ) : (
-                      <Bookmark className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                    )}
+                    <motion.span
+                      key={isTracked ? 'tracked' : 'untracked'}
+                      initial={prefersReducedMotion ? false : { scale: 0.75 }}
+                      animate={{ scale: 1 }}
+                      transition={
+                        prefersReducedMotion
+                          ? { duration: 0 }
+                          : { type: 'spring', stiffness: 460, damping: 22 }
+                      }
+                      className="inline-flex items-center"
+                    >
+                      {isTracked ? (
+                        <BookmarkCheck className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                      ) : (
+                        <Bookmark className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                      )}
+                    </motion.span>
                     <span>{isTracked ? 'Siguiendo' : 'Seguir pick'}</span>
                   </button>
                   <ShareSignalButton signal={topPick} compact />
