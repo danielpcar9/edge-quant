@@ -340,6 +340,38 @@
   }
 }
 
+/* Single-row horizontally scrollable accessible sub-tabs inside SignalDetailsPanel */
+.details-tablist {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 0.25rem;
+  overflow-x: auto;
+  scroll-snap-type: inline proximity;
+  scrollbar-width: none;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.details-tablist::-webkit-scrollbar {
+  display: none;
+}
+
+.details-tab {
+  position: relative;
+  flex: none;
+  scroll-snap-align: start;
+}
+
+.details-tab[aria-selected="true"] {
+  color: #F3F4F6;
+}
+
+.details-tab[aria-selected="true"]::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 0;
+  border-block-end: 2.5px solid #C8F135;
+}
+
 /* Sortable table header indicator driven directly by th[aria-sort] */
 th .sort-indicator {
   display: inline-flex;

@@ -3,6 +3,7 @@ import { motion, useReducedMotion } from 'framer-motion';
 import { Bookmark, BookmarkCheck, CheckCircle2, X } from 'lucide-react';
 import type { ActiveSignal, ActiveSignalsResponse, ClvValidationResponse, SportFilter } from '../types';
 import { formatGameSchedule } from '../utils/timeFormat';
+import { getTeamBranding } from '../utils/teamLogos';
 import { pickStorageId } from '../utils/trackedPicks';
 import { LineAxis } from './LineAxis';
 import { PillarDots } from './PillarDots';
@@ -172,12 +173,22 @@ export function HeroMetrics({
         const openingLine =
           topPick.sides?.find((s) => s.key === topPick.side_key)?.opening_line ??
           (topPick.side_key === 'away' ? -topPick.opening_line : topPick.opening_line);
+        const awayColor = getTeamBranding(topPick.sport, topPick.away_team)?.color ?? '#38BDF8';
+        const homeColor = getTeamBranding(topPick.sport, topPick.home_team)?.color ?? '#C8F135';
         return (
           <article
             ref={heroCardRef}
             onPointerMove={handleHeroPointerMove}
-            className="hero-spotlight-card elevated-card rounded-2xl p-3.5 ring-1 ring-[#C8F135]/30 sm:p-5"
+            className="hero-spotlight-card elevated-card overflow-hidden rounded-2xl p-3.5 ring-1 ring-[#C8F135]/30 sm:p-5"
           >
+            {/* Subtle dual-team ambient glow (away left, home right — non-interactive) */}
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 -z-10 opacity-90"
+              style={{
+                backgroundImage: `radial-gradient(ellipse 52% 65% at 6% 0%, ${awayColor}26, transparent 70%), radial-gradient(ellipse 52% 65% at 94% 0%, ${homeColor}26, transparent 70%)`,
+              }}
+            />
             <div className="hero-spotlight-ring" aria-hidden="true" />
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap items-center gap-2">
