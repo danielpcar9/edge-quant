@@ -94,10 +94,10 @@ export function formatGameSchedule(iso: string, nowMs: number): {
 }
 
 /**
- * Compute freshness state for the top bar status chip:
- * - fresh (green): <= 10 min
- * - stale (amber): 11..30 min
- * - expired (red): > 30 min or sync failed
+ * Compute freshness state for the top bar status chip based on the 60-min auto-sync interval:
+ * - fresh (green): <= 75 min (1.25x interval)
+ * - stale (amber): 76..120 min (2x interval)
+ * - expired (red): > 120 min or sync failed
  */
 export function getFreshnessStatus(
   iso: string | null,
@@ -125,8 +125,8 @@ export function getFreshnessStatus(
         ? `Actualizado hace ${diffMin} min`
         : `Actualizado hace ${Math.floor(diffMin / 60)} h ${diffMin % 60} min`;
 
-  if (diffMin <= 10) return { label, tone: 'fresh' };
-  if (diffMin <= 30) return { label, tone: 'stale' };
+  if (diffMin <= 75) return { label, tone: 'fresh' };
+  if (diffMin <= 120) return { label, tone: 'stale' };
   return { label, tone: 'expired' };
 }
 

@@ -70,16 +70,16 @@ export function CumulativeClvChart({ rows }: CumulativeClvChartProps) {
   ].join(' ');
 
   const isPositiveTotal = finalCumulative >= 0;
-  const strokeColor = isPositiveTotal ? '#34D399' : '#FB7185';
-  const fillColor = isPositiveTotal ? 'rgba(52, 211, 153, 0.14)' : 'rgba(251, 113, 133, 0.14)';
+  const strokeColor = isPositiveTotal ? '#2DD4BF' : '#FB7185';
+  const fillColor = isPositiveTotal ? 'rgba(45, 212, 191, 0.14)' : 'rgba(251, 113, 133, 0.14)';
 
   return (
     <div className="mt-4 grid grid-cols-1 gap-4 border-t border-white/[0.08] pt-4 lg:grid-cols-12 lg:items-center">
       <div className="lg:col-span-8">
         <div className="mb-1.5 flex items-center justify-between text-xs text-[#9CA3AF]">
           <span className="font-medium text-[#D1D5DB]">CLV acumulado (pts) · n={rows.length}</span>
-          <span className={`mono-nums font-bold ${isPositiveTotal ? 'text-emerald-400' : 'text-rose-400'}`}>
-            {finalCumulative >= 0 ? `+${finalCumulative.toFixed(1)}` : finalCumulative.toFixed(1)} pts
+          <span className={`mono-nums font-bold ${isPositiveTotal ? 'text-teal-300' : 'text-rose-400'}`}>
+            {finalCumulative >= 0 ? `+${finalCumulative.toFixed(1)}` : `−${Math.abs(finalCumulative).toFixed(1)}`} pts
           </span>
         </div>
 
@@ -179,10 +179,10 @@ export function CumulativeClvChart({ rows }: CumulativeClvChartProps) {
           <p className="text-xs text-[#9CA3AF]">Mediana por pick · n={rows.length}</p>
           <p
             className={`mono-nums mt-0.5 text-xl font-bold ${
-              medianClv > 0 ? 'text-emerald-400' : medianClv < 0 ? 'text-rose-400' : 'text-[#F3F4F6]'
+              medianClv > 0 ? 'text-teal-300' : medianClv < 0 ? 'text-rose-400' : 'text-[#F3F4F6]'
             }`}
           >
-            {medianClv >= 0 ? `+${medianClv.toFixed(2)}` : medianClv.toFixed(2)} pts
+            {medianClv >= 0 ? `+${medianClv.toFixed(2)}` : `−${Math.abs(medianClv).toFixed(2)}`} pts
           </p>
         </div>
 
@@ -190,7 +190,7 @@ export function CumulativeClvChart({ rows }: CumulativeClvChartProps) {
           <p className="text-xs text-[#9CA3AF]">Picks con CLV positivo</p>
           <p
             className={`mono-nums mt-0.5 text-xl font-bold ${
-              positivePct >= 55 ? 'text-emerald-400' : 'text-[#F3F4F6]'
+              positivePct >= 55 ? 'text-teal-300' : 'text-[#F3F4F6]'
             }`}
           >
             {positivePct.toFixed(1)}%{' '}

@@ -1,23 +1,24 @@
-import { Fragment, useEffect, useRef, useState } from 'react';
+import { Fragment, useId, useState } from 'react';
 import {
   ArrowDown,
   Bookmark,
   BookmarkCheck,
-  Check,
   ChevronDown,
-  Loader2,
-  Share2,
+  HelpCircle,
 } from 'lucide-react';
 import type { ActiveSignal } from '../types';
-import { shareOrDownloadSignalCard } from '../utils/shareSignalCard';
 import { formatGameSchedule } from '../utils/timeFormat';
 import { pickStorageId } from '../utils/trackedPicks';
 import { PillarDots } from './PillarDots';
+import { ShareSignalButton } from './ShareSignalButton';
 import { SignalDetailsPanel } from './SignalDetailsPanel';
 import { TeamLogo } from './TeamLogo';
 
 export type SortField = 'edge' | 'time' | 'ev';
 export type SortDirection = 'asc' | 'desc';
+
+const GROUP_ORDER_TOOLTIP =
+  'El orden es primero por pilares confirmados y luego por edge. Más edge no siempre es más confianza.';
 
 interface SignalsListProps {
   signals: ActiveSignal[];
@@ -67,67 +68,53 @@ function sortSignals(
   });
 }
 
-function ShareButton({ signal }: { signal: ActiveSignal }) {
-  const [state, setState] = useState<'idle' | 'generating' | 'shared' | 'downloaded' | 'error'>('idle');
-  const timerRef = useRef<number | null>(null);
+interface GroupHeaderProps {
+  badgeText: string;
+  badgeClass: string;
+  description: string;
+  count: number;
+}
 
-  useEffect(() => {
-    return () => {
-      if (timerRef.current !== null) window.clearTimeout(timerRef.current);
-    };
-  }, []);
-
-  const handleClick = async () => {
-    if (state === 'generating') return;
-    if (timerRef.current !== null) window.clearTimeout(timerRef.current);
-    setState('generating');
-    try {
-      const outcome = await shareOrDownloadSignalCard(signal);
-      if (outcome === 'cancelled') {
-        setState('idle');
-        return;
-      }
-      setState(outcome === 'shared' ? 'shared' : 'downloaded');
-      timerRef.current = window.setTimeout(() => setState('idle'), 2200);
-    } catch {
-      setState('error');
-      timerRef.current = window.setTimeout(() => setState('idle'), 2200);
-    }
-  };
+function GroupHeader({ badgeText, badgeClass, description, count }: GroupHeaderProps) {
+  const [showTip, setShowTip] = useState(false);
+  const tipId = useId();
 
   return (
-    <button
-      type="button"
-      onClick={handleClick}
-      disabled={state === 'generating'}
-      aria-label={`Compartir imagen de ${signal.recommended_side}`}
-      className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition-colors disabled:cursor-wait disabled:opacity-70 ${
-        state === 'shared' || state === 'downloaded'
-          ? 'border-emerald-400/50 bg-emerald-500/15 text-emerald-300'
-          : state === 'error'
-            ? 'border-rose-400/40 bg-rose-500/12 text-rose-200'
-            : 'border-white/[0.12] bg-white/[0.04] text-[#E5E7EB] hover:border-[#C8F135]/50 hover:text-[#C8F135]'
-      }`}
-    >
-      {state === 'generating' ? (
-        <Loader2 className="h-3.5 w-3.5 animate-spin text-[#C8F135]" aria-hidden="true" />
-      ) : state === 'shared' || state === 'downloaded' ? (
-        <Check className="h-3.5 w-3.5" aria-hidden="true" />
-      ) : (
-        <Share2 className="h-3.5 w-3.5" aria-hidden="true" />
+    <div className="space-y-1.5">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className={`rounded-full px-2.5 py-0.5 text-xs font-bold ${badgeClass}`}>
+            {badgeText}
+          </span>
+          <p className="text-xs font-medium text-[#D1D5DB] sm:text-sm">
+            {description}
+            <span className="mono-nums ml-1.5 text-xs text-[#9CA3AF]">({count})</span>
+          </p>
+        </div>
+
+        <button
+          type="button"
+          onClick={() => setShowTip((v) => !v)}
+          title={GROUP_ORDER_TOOLTIP}
+          aria-expanded={showTip}
+          aria-controls={tipId}
+          aria-label={`Cómo se ordena el grupo ${badgeText}`}
+          className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1 rounded-full border border-white/[0.12] bg-white/[0.04] px-2.5 text-xs text-[#D1D5DB] transition-colors hover:border-[#C8F135]/50 hover:text-[#C8F135]"
+        >
+          <HelpCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
+          <span className="hidden sm:inline">Orden</span>
+        </button>
+      </div>
+
+      {showTip && (
+        <p
+          id={tipId}
+          className="rounded-xl border border-white/[0.10] bg-[#12141A] px-3 py-2 text-xs text-[#D1D5DB]"
+        >
+          {GROUP_ORDER_TOOLTIP}
+        </p>
       )}
-      <span>
-        {state === 'generating'
-          ? 'Creando...'
-          : state === 'shared'
-            ? 'Compartida'
-            : state === 'downloaded'
-              ? 'PNG guardado'
-              : state === 'error'
-                ? 'Reintentar'
-                : 'Compartir'}
-      </span>
-    </button>
+    </div>
   );
 }
 
@@ -172,13 +159,13 @@ function SignalsGroupView({
 
   return (
     <>
-      {/* Desktop: Sortable semantic table */}
+      {/* Desktop (>= 768px): Sortable semantic table — fits comfortably without clipping Compartir */}
       <div className="hidden overflow-x-auto rounded-2xl border border-white/[0.08] bg-[#12141A]/85 md:block">
-        <table className="w-full min-w-[780px] border-collapse text-left">
+        <table className="w-full border-collapse text-left">
           <caption className="visually-hidden">{caption}</caption>
           <thead>
             <tr className="border-b border-white/[0.08] text-xs font-semibold text-[#D1D5DB]">
-              <th scope="col" className="px-4 py-3">
+              <th scope="col" className="px-3.5 py-3">
                 Pick y partido
               </th>
               <th
@@ -189,13 +176,13 @@ function SignalsGroupView({
                 <button
                   type="button"
                   onClick={() => onSort('edge')}
-                  className="inline-flex w-full items-center justify-end gap-1.5 px-3 py-3 text-xs font-semibold text-[#D1D5DB] hover:text-[#F3F4F6]"
+                  className="inline-flex min-h-[44px] w-full items-center justify-end gap-1.5 px-2.5 py-2.5 text-xs font-semibold text-[#D1D5DB] hover:text-[#F3F4F6]"
                 >
                   <span>Edge</span>
                   {renderSortIcon()}
                 </button>
               </th>
-              <th scope="col" className="px-3 py-3 text-right">
+              <th scope="col" className="px-2.5 py-3 text-right">
                 Stake
               </th>
               <th
@@ -207,7 +194,7 @@ function SignalsGroupView({
                       : 'descending'
                     : undefined
                 }
-                className={isSkipGroup ? 'px-3 py-3 text-left' : 'p-0 text-right'}
+                className={isSkipGroup ? 'px-2.5 py-3 text-left' : 'p-0 text-right'}
               >
                 {isSkipGroup ? (
                   'Motivo'
@@ -215,7 +202,7 @@ function SignalsGroupView({
                   <button
                     type="button"
                     onClick={() => onSort('ev')}
-                    className="inline-flex w-full items-center justify-end gap-1.5 px-3 py-3 text-xs font-semibold text-[#D1D5DB] hover:text-[#F3F4F6]"
+                    className="inline-flex min-h-[44px] w-full items-center justify-end gap-1.5 px-2.5 py-2.5 text-xs font-semibold text-[#D1D5DB] hover:text-[#F3F4F6]"
                   >
                     <span>EV (est.)</span>
                     {renderSortIcon()}
@@ -230,16 +217,16 @@ function SignalsGroupView({
                 <button
                   type="button"
                   onClick={() => onSort('time')}
-                  className="inline-flex w-full items-center gap-1.5 px-3 py-3 text-xs font-semibold text-[#D1D5DB] hover:text-[#F3F4F6]"
+                  className="inline-flex min-h-[44px] w-full items-center gap-1.5 px-2.5 py-2.5 text-xs font-semibold text-[#D1D5DB] hover:text-[#F3F4F6]"
                 >
                   <span>Hora</span>
                   {renderSortIcon()}
                 </button>
               </th>
-              <th scope="col" className="px-3 py-3 text-center">
+              <th scope="col" className="px-2.5 py-3 text-center">
                 Pilares
               </th>
-              <th scope="col" className="px-4 py-3 text-right">
+              <th scope="col" className="px-3.5 py-3 text-right">
                 Acciones
               </th>
             </tr>
@@ -259,18 +246,18 @@ function SignalsGroupView({
                 <Fragment key={rowId}>
                   <tr className="transition-colors hover:bg-white/[0.03]">
                     {/* Pick + Matchup */}
-                    <td className="px-4 py-3.5">
+                    <td className="px-3.5 py-3">
                       <div className="flex items-center gap-2.5">
                         {!isTotals && (
                           <TeamLogo
                             sport={signal.sport}
                             team={signal.recommended_team}
-                            size={28}
+                            size={26}
                             framed
                           />
                         )}
                         <div className="min-w-0">
-                          <div className="flex flex-wrap items-center gap-2">
+                          <div className="flex flex-wrap items-center gap-1.5">
                             <span
                               className={`text-sm font-bold ${
                                 isSkip ? 'text-[#D1D5DB]' : 'text-[#F3F4F6]'
@@ -302,25 +289,25 @@ function SignalsGroupView({
                       </div>
                     </td>
 
-                    {/* Edge (Primary hero figure) */}
-                    <td className="mono-nums whitespace-nowrap px-3 py-3.5 text-right">
+                    {/* Edge (Primary hero figure in cool positive teal, distinct from brand lime) */}
+                    <td className="mono-nums whitespace-nowrap px-2.5 py-3 text-right">
                       <span
                         className={`text-base font-bold ${
                           isSkip
                             ? 'text-[#9CA3AF]'
                             : signal.stat_edge > 0
-                              ? 'text-emerald-400'
+                              ? 'text-teal-300'
                               : signal.stat_edge < 0
                                 ? 'text-rose-400'
                                 : 'text-[#F3F4F6]'
                         }`}
                       >
-                        {signal.stat_edge >= 0 ? `+${signal.stat_edge.toFixed(1)}` : signal.stat_edge.toFixed(1)} pts
+                        {signal.stat_edge >= 0 ? `+${signal.stat_edge.toFixed(1)}` : `−${Math.abs(signal.stat_edge).toFixed(1)}`} pts
                       </span>
                     </td>
 
                     {/* Single large Stake */}
-                    <td className="mono-nums whitespace-nowrap px-3 py-3.5 text-right">
+                    <td className="mono-nums whitespace-nowrap px-2.5 py-3 text-right">
                       {!isSkip && stakeStr ? (
                         <span className="text-base font-bold text-[#F3F4F6]">{stakeStr}</span>
                       ) : (
@@ -329,7 +316,7 @@ function SignalsGroupView({
                     </td>
 
                     {/* EV (or Skip reason) */}
-                    <td className={`px-3 py-3.5 ${isSkipGroup ? 'text-left' : 'mono-nums whitespace-nowrap text-right'}`}>
+                    <td className={`px-2.5 py-3 ${isSkipGroup ? 'text-left' : 'mono-nums whitespace-nowrap text-right'}`}>
                       {isSkip ? (
                         <span className="text-xs text-[#D1D5DB]">{getSkipReason(signal)}</span>
                       ) : (
@@ -337,13 +324,15 @@ function SignalsGroupView({
                           <span
                             className={`text-xs font-semibold ${
                               signal.ev_pct > 0
-                                ? 'text-emerald-400'
+                                ? 'text-teal-300'
                                 : signal.ev_pct < 0
                                   ? 'text-rose-400'
                                   : 'text-[#D1D5DB]'
                             }`}
                           >
-                            {signal.ev_pct >= 0 ? `+${signal.ev_pct.toFixed(1)}%` : `${signal.ev_pct.toFixed(1)}%`}
+                            {signal.ev_pct >= 0
+                              ? `+${signal.ev_pct.toFixed(1)}%`
+                              : `−${Math.abs(signal.ev_pct).toFixed(1)}%`}
                           </span>
                           <p className="text-xs text-[#9CA3AF]">
                             Prob. {signal.cover_prob_pct.toFixed(0)}%
@@ -352,18 +341,22 @@ function SignalsGroupView({
                       )}
                     </td>
 
-                    {/* Full date + live countdown */}
-                    <td className="mono-nums whitespace-nowrap px-3 py-3.5 text-xs">
-                      <time
-                        dateTime={signal.commence_time}
-                        className={sched.isLive ? 'font-semibold text-amber-200' : 'text-[#D1D5DB]'}
-                      >
-                        {sched.fullLabel}
+                    {/* Full date + live countdown (compact 2-line layout so table fits 1024px+ cleanly) */}
+                    <td className="mono-nums whitespace-nowrap px-2.5 py-3 text-xs">
+                      <time dateTime={signal.commence_time} className="block leading-snug">
+                        <span className="block text-[#D1D5DB]">{sched.dateLabel}</span>
+                        <span
+                          className={`block ${
+                            sched.isLive ? 'font-semibold text-amber-200' : 'text-[#9CA3AF]'
+                          }`}
+                        >
+                          {sched.countdownLabel}
+                        </span>
                       </time>
                     </td>
 
                     {/* 3 Pillar dots */}
-                    <td className="px-3 py-3.5 text-center">
+                    <td className="px-2.5 py-3 text-center">
                       <PillarDots
                         pillars={signal.confluence_pillars}
                         score={signal.confluence_score}
@@ -371,38 +364,38 @@ function SignalsGroupView({
                       />
                     </td>
 
-                    {/* Actions */}
-                    <td className="px-4 py-3.5 text-right">
+                    {/* Actions (always visible on desktop, >= 44px touch height) */}
+                    <td className="px-3.5 py-3 text-right">
                       <div className="inline-flex items-center justify-end gap-1.5 whitespace-nowrap">
                         {!isSkip && (
                           <button
                             type="button"
                             onClick={() => onToggleTrack(signal)}
                             aria-pressed={isTracked}
-                            className={`inline-flex items-center gap-1 rounded-full border px-3 py-1.5 text-xs font-medium transition-colors ${
+                            className={`inline-flex min-h-[44px] items-center gap-1 rounded-full border px-3 py-2 text-xs font-medium transition-colors ${
                               isTracked
                                 ? 'border-[#C8F135]/60 bg-[#C8F135]/15 text-[#C8F135]'
-                                : 'border-white/[0.12] bg-white/[0.04] text-[#E5E7EB] hover:border-[#C8F135]/50 hover:text-[#C8F135]'
+                                : 'border-white/[0.14] bg-white/[0.04] text-[#E5E7EB] hover:border-[#C8F135]/50 hover:text-[#C8F135]'
                             }`}
                           >
                             {isTracked ? (
-                              <BookmarkCheck className="h-3.5 w-3.5" aria-hidden="true" />
+                              <BookmarkCheck className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                             ) : (
-                              <Bookmark className="h-3.5 w-3.5" aria-hidden="true" />
+                              <Bookmark className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                             )}
-                            <span>{isTracked ? 'Siguiendo' : 'Seguir pick'}</span>
+                            <span>{isTracked ? 'Siguiendo' : 'Seguir'}</span>
                           </button>
                         )}
-                        {!isSkip && <ShareButton signal={signal} />}
+                        {!isSkip && <ShareSignalButton signal={signal} compact />}
                         <button
                           type="button"
                           onClick={() => onToggleExpand(rowId)}
                           aria-expanded={isExpanded}
-                          className="inline-flex items-center gap-1 rounded-full border border-white/[0.12] bg-white/[0.04] px-3 py-1.5 text-xs font-medium text-[#E5E7EB] transition-colors hover:border-white/30 hover:text-[#F3F4F6]"
+                          className="inline-flex min-h-[44px] items-center gap-1 rounded-full border border-white/[0.14] bg-white/[0.04] px-3 py-2 text-xs font-medium text-[#E5E7EB] transition-colors hover:border-white/30 hover:text-[#F3F4F6]"
                         >
                           <span>{isExpanded ? 'Ocultar' : 'Detalles'}</span>
                           <ChevronDown
-                            className={`h-3.5 w-3.5 transition-transform ${isExpanded ? 'rotate-180' : ''}`}
+                            className={`h-3.5 w-3.5 shrink-0 transition-transform ${isExpanded ? 'rotate-180' : ''}`}
                             aria-hidden="true"
                           />
                         </button>
@@ -430,7 +423,7 @@ function SignalsGroupView({
         </table>
       </div>
 
-      {/* Mobile (< 768px): Compact 2-line cards */}
+      {/* Mobile (< 768px): Compact 2-line cards with 44px touch targets */}
       <div className="space-y-3 md:hidden">
         {signals.map((signal) => {
           const rowId = pickStorageId(signal);
@@ -448,9 +441,9 @@ function SignalsGroupView({
                 signal.verdict === 'PICK' ? 'ring-1 ring-[#C8F135]/30' : ''
               }`}
             >
-              {/* Line 1: Pick + Edge (hero) + single Stake */}
+              {/* Line 1: Pick + Edge + Stake */}
               <div className="flex items-start justify-between gap-2.5">
-                <div className="flex min-w-0 items-center gap-2">
+                <div className="flex min-w-0 items-center gap-2.5">
                   {!isTotals && (
                     <TeamLogo
                       sport={signal.sport}
@@ -462,7 +455,7 @@ function SignalsGroupView({
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-1.5">
                       <span
-                        className={`rounded-full px-2 py-0.5 text-xs font-bold ${
+                        className={`rounded-full px-2 py-0.5 text-xs font-semibold ${
                           signal.verdict === 'PICK'
                             ? 'bg-[#C8F135] text-[#090A0D]'
                             : signal.verdict === 'MAYBE'
@@ -494,13 +487,13 @@ function SignalsGroupView({
                       isSkip
                         ? 'text-[#9CA3AF]'
                         : signal.stat_edge > 0
-                          ? 'text-emerald-400'
+                          ? 'text-teal-300'
                           : signal.stat_edge < 0
                             ? 'text-rose-400'
                             : 'text-[#F3F4F6]'
                     }`}
                   >
-                    {signal.stat_edge >= 0 ? `+${signal.stat_edge.toFixed(1)}` : signal.stat_edge.toFixed(1)} pts
+                    {signal.stat_edge >= 0 ? `+${signal.stat_edge.toFixed(1)}` : `−${Math.abs(signal.stat_edge).toFixed(1)}`} pts
                   </p>
                   {!isSkip && stakeStr ? (
                     <p className="mt-0.5 text-sm font-bold text-[#F3F4F6]">Stake {stakeStr}</p>
@@ -527,13 +520,13 @@ function SignalsGroupView({
                 />
               </div>
 
-              {/* Action row: Detalles + Seguir pick + Compartir (only PICK & VALOR) */}
+              {/* Action row: Detalles + Seguir pick + Compartir (all >= 44px touch targets) */}
               <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-white/[0.08] pt-2.5">
                 <button
                   type="button"
                   onClick={() => onToggleExpand(rowId)}
                   aria-expanded={isExpanded}
-                  className="inline-flex items-center gap-1 rounded-full border border-white/[0.12] bg-white/[0.04] px-3 py-1.5 text-xs font-medium text-[#E5E7EB]"
+                  className="inline-flex min-h-[44px] items-center gap-1 rounded-full border border-white/[0.14] bg-white/[0.04] px-3.5 py-2 text-xs font-medium text-[#E5E7EB]"
                 >
                   <span>{isExpanded ? 'Ocultar detalles' : 'Detalles'}</span>
                   <ChevronDown
@@ -548,20 +541,20 @@ function SignalsGroupView({
                       type="button"
                       onClick={() => onToggleTrack(signal)}
                       aria-pressed={isTracked}
-                      className={`inline-flex items-center gap-1 rounded-full border px-3 py-1.5 text-xs font-medium transition-colors ${
+                      className={`inline-flex min-h-[44px] items-center gap-1 rounded-full border px-3.5 py-2 text-xs font-medium transition-colors ${
                         isTracked
                           ? 'border-[#C8F135]/60 bg-[#C8F135]/15 text-[#C8F135]'
-                          : 'border-white/[0.12] bg-white/[0.04] text-[#E5E7EB]'
+                          : 'border-white/[0.14] bg-white/[0.04] text-[#E5E7EB]'
                       }`}
                     >
                       {isTracked ? (
-                        <BookmarkCheck className="h-3.5 w-3.5" aria-hidden="true" />
+                        <BookmarkCheck className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                       ) : (
-                        <Bookmark className="h-3.5 w-3.5" aria-hidden="true" />
+                        <Bookmark className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                       )}
                       <span>{isTracked ? 'Siguiendo' : 'Seguir pick'}</span>
                     </button>
-                    <ShareButton signal={signal} />
+                    <ShareSignalButton signal={signal} compact />
                   </div>
                 )}
               </div>
@@ -645,17 +638,17 @@ export function SignalsList({
     sortDirection
   );
 
-  const actionableSignals = [...pickSignals, ...valorSignals];
+  const actionableCount = pickSignals.length + valorSignals.length;
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-5">
       {/* Screen-reader announcement for sort changes (per sortable-table guide) */}
       <div role="status" aria-live="polite" className="visually-hidden">
         {sortAnnouncement}
       </div>
 
       {/* Mobile sort bar */}
-      {actionableSignals.length > 1 && (
+      {actionableCount > 1 && (
         <div className="flex flex-wrap items-center justify-between gap-2 md:hidden">
           <span className="text-xs font-medium text-[#9CA3AF]">Ordenar por:</span>
           <div
@@ -677,7 +670,7 @@ export function SignalsList({
                   type="button"
                   aria-pressed={active}
                   onClick={() => handleSort(opt.id)}
-                  className={`inline-flex items-center gap-1 rounded-full px-3 py-1 text-xs font-semibold transition-colors ${
+                  className={`inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1 rounded-full px-3.5 text-xs font-semibold transition-colors ${
                     active ? 'bg-[#C8F135] text-[#090A0D]' : 'text-[#D1D5DB]'
                   }`}
                 >
@@ -692,24 +685,61 @@ export function SignalsList({
         </div>
       )}
 
-      {/* Actionable PICK + VALOR list */}
-      {actionableSignals.length > 0 ? (
-        <SignalsGroupView
-          signals={actionableSignals}
-          caption="Señales con valor: primero Pick y luego Valor"
-          sortField={sortField}
-          sortDirection={sortDirection}
-          onSort={handleSort}
-          expandedIds={expandedIds}
-          onToggleExpand={handleToggleExpand}
-          trackedIds={trackedIds}
-          onToggleTrack={onToggleTrack}
-          apiBaseUrl={apiBaseUrl}
-          staticMode={staticMode}
-          nowMs={nowMs}
-          lastUpdatedAt={lastUpdatedAt}
-        />
-      ) : (
+      {/* Group 1: PICK (2 or 3 confirmed pillars) */}
+      {pickSignals.length > 0 && (
+        <div className="space-y-2.5">
+          <GroupHeader
+            badgeText="Pick"
+            badgeClass="bg-[#C8F135] text-[#090A0D]"
+            description="2 o 3 pilares confirmados"
+            count={pickSignals.length}
+          />
+          <SignalsGroupView
+            signals={pickSignals}
+            caption="Picks confirmados (2 o 3 pilares)"
+            sortField={sortField}
+            sortDirection={sortDirection}
+            onSort={handleSort}
+            expandedIds={expandedIds}
+            onToggleExpand={handleToggleExpand}
+            trackedIds={trackedIds}
+            onToggleTrack={onToggleTrack}
+            apiBaseUrl={apiBaseUrl}
+            staticMode={staticMode}
+            nowMs={nowMs}
+            lastUpdatedAt={lastUpdatedAt}
+          />
+        </div>
+      )}
+
+      {/* Group 2: VALOR (High edge, fewer confirmed pillars than a Pick) */}
+      {valorSignals.length > 0 && (
+        <div className="space-y-2.5">
+          <GroupHeader
+            badgeText="Valor"
+            badgeClass="border border-amber-300/45 bg-amber-400/14 text-amber-200"
+            description="Edge alto, pero con menos pilares confirmados que un Pick. Stake menor."
+            count={valorSignals.length}
+          />
+          <SignalsGroupView
+            signals={valorSignals}
+            caption="Señales de valor (edge alto con menos pilares confirmados)"
+            sortField={sortField}
+            sortDirection={sortDirection}
+            onSort={handleSort}
+            expandedIds={expandedIds}
+            onToggleExpand={handleToggleExpand}
+            trackedIds={trackedIds}
+            onToggleTrack={onToggleTrack}
+            apiBaseUrl={apiBaseUrl}
+            staticMode={staticMode}
+            nowMs={nowMs}
+            lastUpdatedAt={lastUpdatedAt}
+          />
+        </div>
+      )}
+
+      {actionableCount === 0 && (
         <div className="elevated-card rounded-2xl p-6 text-center text-sm text-[#D1D5DB]">
           No hay picks ni señales de valor para este filtro en este momento.
         </div>
@@ -717,11 +747,11 @@ export function SignalsList({
 
       {/* Collapsed SKIP section ("Ver N partidos sin valor") */}
       {skipSignals.length > 0 && (
-        <details className="clv-guide-details rounded-2xl border border-white/[0.08] bg-[#12141A]/60 px-4 py-3">
-          <summary className="text-sm font-semibold text-[#D1D5DB] select-none hover:text-[#F3F4F6]">
+        <details className="clv-guide-details rounded-2xl border border-white/[0.08] bg-[#12141A]/60 px-4 py-2">
+          <summary className="min-h-[44px] text-sm font-semibold text-[#D1D5DB] select-none hover:text-[#F3F4F6]">
             Ver {skipSignals.length} {skipSignals.length === 1 ? 'partido sin valor' : 'partidos sin valor'}
           </summary>
-          <div className="mt-3">
+          <div className="mt-2 pb-2">
             <SignalsGroupView
               signals={skipSignals}
               caption="Partidos sin valor (Skip)"

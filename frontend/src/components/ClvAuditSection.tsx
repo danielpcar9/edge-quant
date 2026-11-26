@@ -131,7 +131,7 @@ function OutcomeBadge({ row }: { row: AuditedSignalRow }) {
   if (row.outcome === 'win') {
     return (
       <div className="flex flex-col items-end">
-        <span className="mono-nums inline-flex items-center gap-1 rounded-full border border-emerald-400/40 bg-emerald-500/12 px-2.5 py-0.5 text-xs font-semibold text-emerald-300">
+        <span className="mono-nums inline-flex items-center gap-1 rounded-full border border-teal-400/45 bg-teal-500/15 px-2.5 py-0.5 text-xs font-semibold text-teal-300">
           <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
           Ganada · {unitsLabel}
         </span>
@@ -251,7 +251,7 @@ export function ClvAuditSection({ clvData, sportFilter }: ClvAuditSectionProps) 
           </h2>
         </div>
         <span className="mono-nums inline-flex items-center gap-1.5 text-xs text-[#9CA3AF]">
-          <Activity className="h-3.5 w-3.5 text-emerald-400" aria-hidden="true" />
+          <Activity className="h-3.5 w-3.5 text-teal-400" aria-hidden="true" />
           CLV = línea tomada − cierre sin vig (positivo indica mejor precio que el cierre)
         </span>
       </div>
@@ -264,7 +264,7 @@ export function ClvAuditSection({ clvData, sportFilter }: ClvAuditSectionProps) 
               <span
                 className={`mono-nums inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-bold ${
                   health.verdictTone === 'good'
-                    ? 'bg-[#C8F135] text-[#090A0D]'
+                    ? 'border border-teal-400/45 bg-teal-500/15 text-teal-300'
                     : health.verdictTone === 'early'
                       ? 'border border-amber-300/40 bg-amber-400/14 text-amber-200'
                       : 'border border-rose-400/35 bg-rose-500/12 text-rose-200'
@@ -288,7 +288,7 @@ export function ClvAuditSection({ clvData, sportFilter }: ClvAuditSectionProps) 
               </p>
               <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-white/[0.10]">
                 <div
-                  className="h-full rounded-full bg-[#C8F135]"
+                  className="h-full rounded-full bg-teal-400"
                   style={{ width: `${Math.max(4, health.samplePct)}%` }}
                 />
               </div>
@@ -307,7 +307,7 @@ export function ClvAuditSection({ clvData, sportFilter }: ClvAuditSectionProps) 
               <p
                 className={`mono-nums mt-1 text-lg font-bold ${
                   health.clvStatus === 'good'
-                    ? 'text-emerald-400'
+                    ? 'text-teal-300'
                     : health.clvStatus === 'mixed'
                       ? 'text-amber-200'
                       : 'text-rose-400'
@@ -327,7 +327,7 @@ export function ClvAuditSection({ clvData, sportFilter }: ClvAuditSectionProps) 
               </p>
               <p
                 className={`mono-nums mt-1 text-lg font-bold ${
-                  health.maeConverges ? 'text-emerald-400' : 'text-[#F3F4F6]'
+                  health.maeConverges ? 'text-teal-300' : 'text-[#F3F4F6]'
                 }`}
               >
                 {health.maeOpen.toFixed(2)} → {health.maeClose.toFixed(2)} pts
@@ -346,15 +346,15 @@ export function ClvAuditSection({ clvData, sportFilter }: ClvAuditSectionProps) 
               </p>
               <p
                 className={`mono-nums mt-1 text-lg font-bold ${
-                  health.atsProfitable ? 'text-emerald-400' : 'text-[#F3F4F6]'
+                  health.atsProfitable ? 'text-teal-300' : 'text-[#F3F4F6]'
                 }`}
               >
-                {health.bucket.win_rate_pct.toFixed(1)}% · {health.bucket.net_units >= 0 ? '+' : ''}
-                {health.bucket.net_units.toFixed(2)}u
+                {health.bucket.win_rate_pct.toFixed(1)}% · {health.bucket.net_units >= 0 ? '+' : '−'}
+                {Math.abs(health.bucket.net_units).toFixed(2)}u
               </p>
               <p className="mt-1.5 text-xs text-[#9CA3AF]">
-                ROI {health.bucket.roi_pct >= 0 ? '+' : ''}
-                {health.bucket.roi_pct.toFixed(1)}% (punto de equilibrio 52.4%)
+                ROI {health.bucket.roi_pct >= 0 ? '+' : '−'}
+                {Math.abs(health.bucket.roi_pct).toFixed(1)}% (punto de equilibrio 52.4%)
               </p>
             </div>
           </div>
@@ -383,7 +383,7 @@ export function ClvAuditSection({ clvData, sportFilter }: ClvAuditSectionProps) 
                   <div className="mono-nums flex flex-wrap items-center gap-2 text-xs">
                     <span
                       className={`font-bold ${
-                        bucket.avg_clv_points >= 0 ? 'text-emerald-400' : 'text-rose-400'
+                        bucket.avg_clv_points >= 0 ? 'text-teal-300' : 'text-rose-400'
                       }`}
                     >
                       {formatSpread(bucket.avg_clv_points, 2)} pts
@@ -416,18 +416,18 @@ export function ClvAuditSection({ clvData, sportFilter }: ClvAuditSectionProps) 
       )}
 
       {/* Collapsible Plain-Language Guide using native <details> (flat dividers, no nested boxes) */}
-      <details className="clv-guide-details elevated-card mb-5 rounded-2xl px-4 py-2.5 sm:px-5 sm:py-3.5">
-        <summary className="text-xs font-semibold text-[#F3F4F6] select-none hover:text-[#C8F135]">
+      <details className="clv-guide-details elevated-card mb-5 rounded-2xl px-4 py-1.5 sm:px-5 sm:py-2.5">
+        <summary className="min-h-[44px] text-xs font-semibold text-[#F3F4F6] select-none hover:text-[#C8F135]">
           ¿Cómo leer esta tabla?
         </summary>
-        <div className="mt-3.5 grid grid-cols-1 gap-4 border-t border-white/[0.08] pt-3.5 text-xs leading-relaxed text-[#D1D5DB] md:grid-cols-3">
+        <div className="mt-3 grid grid-cols-1 gap-4 border-t border-white/[0.08] pt-3.5 pb-2 text-xs leading-relaxed text-[#D1D5DB] md:grid-cols-3">
           <div>
             <p className="font-semibold text-[#F3F4F6]">1. Qué mide el CLV</p>
             <p className="mt-1">
               Compara la línea tomada contra la línea final justo antes del inicio (sin vig). Si la entrada fue{' '}
-              <strong className="text-emerald-400">+12.5</strong> y cerró en{' '}
+              <strong className="text-teal-300">+12.5</strong> y cerró en{' '}
               <strong className="text-[#F3F4F6]">+8.1</strong>, la ventaja al cierre es{' '}
-              <strong className="text-emerald-400">+4.4 pts</strong>.
+              <strong className="text-teal-300">+4.4 pts</strong>.
             </p>
           </div>
           <div className="border-t border-white/[0.08] pt-3 md:border-t-0 md:border-l md:pt-0 md:pl-4">
@@ -441,14 +441,14 @@ export function ClvAuditSection({ clvData, sportFilter }: ClvAuditSectionProps) 
             <p className="font-semibold text-[#F3F4F6]">3. CLV frente a resultado</p>
             <p className="mt-1">
               En un partido individual influye la varianza. El modelo muestra ventaja sostenible si supera{' '}
-              <strong className="text-emerald-400">55% de CLV positivo</strong> tras{' '}
+              <strong className="text-teal-300">55% de CLV positivo</strong> tras{' '}
               <strong className="text-[#F3F4F6]">150 picks</strong>.
             </p>
           </div>
         </div>
       </details>
 
-      {/* Audit Filters: League + Confirmation + Outcome */}
+      {/* Audit Filters: League + Confirmation + Outcome (all >= 44px touch targets) */}
       <div className="mb-3 space-y-2.5">
         <div className="flex flex-wrap items-center gap-2">
           {/* League filter */}
@@ -474,7 +474,7 @@ export function ClvAuditSection({ clvData, sportFilter }: ClvAuditSectionProps) 
                     setLeagueOverride(tab.id);
                     setShowAll(false);
                   }}
-                  className={`mono-nums rounded-full px-3 py-1 text-xs font-semibold transition-colors ${
+                  className={`mono-nums inline-flex min-h-[44px] items-center rounded-full px-3.5 text-xs font-semibold transition-colors ${
                     active ? 'bg-[#C8F135] text-[#090A0D]' : 'text-[#D1D5DB] hover:text-[#F3F4F6]'
                   }`}
                 >
@@ -508,7 +508,7 @@ export function ClvAuditSection({ clvData, sportFilter }: ClvAuditSectionProps) 
                     setConfirmFilter(tab.id);
                     setShowAll(false);
                   }}
-                  className={`mono-nums rounded-full px-3 py-1 text-xs font-semibold transition-colors ${
+                  className={`mono-nums inline-flex min-h-[44px] items-center rounded-full px-3.5 text-xs font-semibold transition-colors ${
                     active ? 'bg-[#C8F135] text-[#090A0D]' : 'text-[#D1D5DB] hover:text-[#F3F4F6]'
                   }`}
                 >
@@ -540,7 +540,7 @@ export function ClvAuditSection({ clvData, sportFilter }: ClvAuditSectionProps) 
                   type="button"
                   aria-pressed={active}
                   onClick={() => setRowFilter(tab.id)}
-                  className={`mono-nums rounded-full px-3 py-1 text-xs font-semibold transition-colors ${
+                  className={`mono-nums inline-flex min-h-[44px] items-center rounded-full px-3.5 text-xs font-semibold transition-colors ${
                     active
                       ? 'bg-[#C8F135] text-[#090A0D]'
                       : 'text-[#D1D5DB] hover:text-[#F3F4F6]'
@@ -631,7 +631,7 @@ export function ClvAuditSection({ clvData, sportFilter }: ClvAuditSectionProps) 
                     <td className="px-4 py-3.5">
                       <div className="flex flex-wrap items-center justify-end gap-1.5 md:justify-start">
                         {row.rlm_detected && (
-                          <span className="mono-nums inline-flex items-center gap-1 rounded-md bg-emerald-500/12 px-2 py-0.5 text-xs font-semibold text-emerald-300">
+                          <span className="mono-nums inline-flex items-center gap-1 rounded-md bg-teal-500/15 px-2 py-0.5 text-xs font-semibold text-teal-300">
                             <TrendingUp className="h-3 w-3" aria-hidden="true" />
                             RLM
                           </span>
@@ -672,7 +672,7 @@ export function ClvAuditSection({ clvData, sportFilter }: ClvAuditSectionProps) 
                       <div className="flex flex-col items-end">
                         <span
                           className={`inline-flex items-center gap-1 text-xs font-bold ${
-                            clvPos ? 'text-emerald-400' : clvFlat ? 'text-[#9CA3AF]' : 'text-rose-400'
+                            clvPos ? 'text-teal-300' : clvFlat ? 'text-[#9CA3AF]' : 'text-rose-400'
                           }`}
                         >
                           {clvPos ? (
@@ -689,7 +689,7 @@ export function ClvAuditSection({ clvData, sportFilter }: ClvAuditSectionProps) 
                         </span>
                         <span
                           className={`mt-0.5 text-xs ${
-                            clvPos ? 'text-emerald-300/90' : clvFlat ? 'text-[#9CA3AF]' : 'text-rose-300/90'
+                            clvPos ? 'text-teal-200/90' : clvFlat ? 'text-[#9CA3AF]' : 'text-rose-300/90'
                           }`}
                         >
                           {clvPos ? 'Ganó al cierre' : clvFlat ? 'Igual al cierre' : 'Peor que cierre'}
@@ -719,7 +719,7 @@ export function ClvAuditSection({ clvData, sportFilter }: ClvAuditSectionProps) 
           <button
             type="button"
             onClick={() => setShowAll((prev) => !prev)}
-            className="mono-nums inline-flex min-h-[40px] items-center rounded-full border border-white/[0.10] bg-[#12141A] px-4 py-2 text-xs font-medium text-[#D1D5DB] transition-colors hover:border-[#C8F135]/40 hover:text-[#C8F135]"
+            className="mono-nums inline-flex min-h-[44px] items-center rounded-full border border-white/[0.12] bg-[#12141A] px-4 py-2 text-xs font-medium text-[#D1D5DB] transition-colors hover:border-[#C8F135]/40 hover:text-[#C8F135]"
           >
             {showAll
               ? 'Mostrar solo las 12 más recientes'

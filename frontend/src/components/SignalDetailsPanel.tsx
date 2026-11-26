@@ -150,13 +150,18 @@ export function SignalDetailsPanel({
     getTeamBranding(signal.sport, signal.home_team)?.abbr ?? signal.home_team.slice(0, 3).toUpperCase();
 
   const stakeText = signal.stake_units > 0 ? formatStakeUnits(signal.stake_units) : null;
+  const kellyCappedAtMax = signal.kelly_units >= 1.495;
   const kellyNote =
     isSkip || signal.stake_units <= 0
       ? null
       : signal.kelly_units > signal.stake_units + 0.005
-        ? `¼ Kelly = ${signal.kelly_units.toFixed(2)}u, tope aplicado ${stakeText}`
+        ? kellyCappedAtMax
+          ? `Kelly con tope: ¼ Kelly topado en 1.50u · stake final limitado a ${stakeText}`
+          : `Kelly con tope: ¼ Kelly = ${signal.kelly_units.toFixed(2)}u · stake final limitado a ${stakeText}`
         : signal.kelly_units > 0
-          ? `¼ Kelly = ${signal.kelly_units.toFixed(2)}u`
+          ? kellyCappedAtMax
+            ? 'Kelly con tope: ¼ Kelly topado en 1.50u (1u = 1% bankroll)'
+            : `Referencia ¼ Kelly = ${signal.kelly_units.toFixed(2)}u (1u = 1% bankroll)`
           : null;
 
   const sideOpeningLine =
@@ -226,13 +231,13 @@ export function SignalDetailsPanel({
                 isSkip
                   ? 'text-[#9CA3AF]'
                   : signal.ev_pct > 0
-                    ? 'text-emerald-400'
+                    ? 'text-teal-300'
                     : signal.ev_pct < 0
                       ? 'text-rose-400'
                       : 'text-[#D1D5DB]'
               }`}
             >
-              EV {signal.ev_pct >= 0 ? `+${signal.ev_pct.toFixed(1)}%` : `${signal.ev_pct.toFixed(1)}%`}{' '}
+              EV {signal.ev_pct >= 0 ? `+${signal.ev_pct.toFixed(1)}%` : `−${Math.abs(signal.ev_pct).toFixed(1)}%`}{' '}
               <span className="text-xs font-normal text-[#9CA3AF]">
                 ({signal.side_odds > 0 ? `+${Math.round(signal.side_odds)}` : Math.round(signal.side_odds)})
               </span>
@@ -276,13 +281,13 @@ export function SignalDetailsPanel({
               className="space-y-1 border-l-2 border-white/[0.15] pl-3 text-xs leading-snug text-[#D1D5DB]"
             >
               <li>
-                <strong className="text-emerald-400">Edge (pts):</strong> ventaja en puntos del modelo sobre el momio actual (✓ supera mínimo, ~ leve, ✗ en contra).
+                <strong className="text-teal-300">Edge (pts):</strong> ventaja en puntos del modelo sobre el momio actual (✓ supera mínimo, ~ leve, ✗ en contra).
               </li>
               <li>
                 <strong className="text-[#C4B5FD]">Sharp:</strong> dinero profesional (≥55% dinero, ≤50% tickets y +10% diferencia).
               </li>
               <li>
-                <strong className="text-emerald-400">RLM:</strong> la línea se mueve a favor del lado con ≤45% de tickets.
+                <strong className="text-teal-300">RLM:</strong> la línea se mueve a favor del lado con ≤45% de tickets.
               </li>
             </ul>
           )}
@@ -295,7 +300,7 @@ export function SignalDetailsPanel({
                 ? {
                     icon: '✓',
                     label: `Edge (+${edgeVal.toFixed(1)} pts)`,
-                    cls: 'border-emerald-400/40 bg-emerald-500/12 text-emerald-300',
+                    cls: 'border-teal-400/45 bg-teal-500/15 text-teal-300',
                   }
                 : edgeVal > 0.05
                   ? {
@@ -351,7 +356,7 @@ export function SignalDetailsPanel({
                       <span
                         className={`mono-nums inline-flex items-center gap-1 rounded border px-2 py-0.5 text-xs font-medium ${
                           side.pillars.rlm
-                            ? 'border-emerald-400/40 bg-emerald-500/12 text-emerald-300'
+                            ? 'border-teal-400/45 bg-teal-500/15 text-teal-300'
                             : 'border-white/10 text-[#9CA3AF]'
                         }`}
                       >
@@ -571,7 +576,7 @@ export function SignalDetailsPanel({
                         <span className="leading-snug">{ctx.label_es}</span>
                         <span
                           className={`mono-nums shrink-0 font-semibold ${
-                            ctx.category === 'vulnerability' ? 'text-rose-300' : 'text-emerald-400'
+                            ctx.category === 'vulnerability' ? 'text-rose-300' : 'text-teal-300'
                           }`}
                         >
                           #{ctx.rank}
@@ -632,7 +637,7 @@ export function SignalDetailsPanel({
                   key={s.key}
                   type="button"
                   onClick={() => handleSelectCalcSide(idx)}
-                  className={`mono-nums rounded-md px-2.5 py-1 text-xs font-semibold transition-colors ${
+                  className={`mono-nums inline-flex min-h-[44px] items-center rounded-md px-3 text-xs font-semibold transition-colors ${
                     calcSideIdx === idx
                       ? 'bg-[#C8F135] text-[#090A0D]'
                       : 'text-[#D1D5DB] hover:text-[#F3F4F6]'
@@ -655,7 +660,7 @@ export function SignalDetailsPanel({
               name="bookmaker"
               value={myBook}
               onChange={(e) => setMyBook(e.target.value as 'Novibet' | 'Playdoit' | 'Draftea')}
-              className="mono-nums mt-1 w-full rounded-lg border border-white/[0.14] bg-[#090A0D]/80 px-2.5 py-2 text-base text-[#F3F4F6] sm:py-1.5 sm:text-xs"
+              className="mono-nums mt-1 min-h-[44px] w-full rounded-lg border border-white/[0.14] bg-[#090A0D]/80 px-2.5 py-2 text-base text-[#F3F4F6] sm:text-xs"
             >
               <option value="Novibet">Novibet</option>
               <option value="Playdoit">Playdoit</option>
@@ -681,14 +686,14 @@ export function SignalDetailsPanel({
                 value={myLineInput}
                 onChange={(e) => setMyLineInput(e.target.value)}
                 placeholder={isTotals ? '48.5' : '+1.5 o -3.5'}
-                className="mono-nums min-w-0 flex-1 rounded-lg border border-white/[0.14] bg-[#090A0D]/80 px-2.5 py-2 text-base text-[#F3F4F6] sm:py-1.5 sm:text-xs"
+                className="mono-nums min-h-[44px] min-w-0 flex-1 rounded-lg border border-white/[0.14] bg-[#090A0D]/80 px-2.5 py-2 text-base text-[#F3F4F6] sm:text-xs"
               />
               {!isTotals && (
                 <button
                   type="button"
                   onClick={() => setMyLineInput((v) => toggleNumericSign(v))}
                   aria-label="Cambiar signo del spread"
-                  className="mono-nums shrink-0 rounded-lg border border-white/[0.14] bg-[#090A0D]/80 px-2.5 py-2 text-xs font-bold text-[#D1D5DB] hover:border-[#C8F135]/50 hover:text-[#C8F135] sm:py-1.5"
+                  className="mono-nums inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-lg border border-white/[0.14] bg-[#090A0D]/80 text-xs font-bold text-[#D1D5DB] hover:border-[#C8F135]/50 hover:text-[#C8F135]"
                 >
                   ±
                 </button>
@@ -712,13 +717,13 @@ export function SignalDetailsPanel({
                 value={myOddsInput}
                 onChange={(e) => setMyOddsInput(e.target.value)}
                 placeholder="-110 o 1.91"
-                className="mono-nums min-w-0 flex-1 rounded-lg border border-white/[0.14] bg-[#090A0D]/80 px-2.5 py-2 text-base text-[#F3F4F6] sm:py-1.5 sm:text-xs"
+                className="mono-nums min-h-[44px] min-w-0 flex-1 rounded-lg border border-white/[0.14] bg-[#090A0D]/80 px-2.5 py-2 text-base text-[#F3F4F6] sm:text-xs"
               />
               <button
                 type="button"
                 onClick={() => setMyOddsInput((v) => toggleNumericSign(v))}
                 aria-label="Cambiar signo del momio"
-                className="mono-nums shrink-0 rounded-lg border border-white/[0.14] bg-[#090A0D]/80 px-2.5 py-2 text-xs font-bold text-[#D1D5DB] hover:border-[#C8F135]/50 hover:text-[#C8F135] sm:py-1.5"
+                className="mono-nums inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-lg border border-white/[0.14] bg-[#090A0D]/80 text-xs font-bold text-[#D1D5DB] hover:border-[#C8F135]/50 hover:text-[#C8F135]"
               >
                 ±
               </button>
@@ -806,18 +811,18 @@ export function SignalDetailsPanel({
                 <p className="text-[#9CA3AF]">EV ({myBook})</p>
                 <p
                   className={`mono-nums font-bold ${
-                    evPct > 0 ? 'text-emerald-400' : evPct < 0 ? 'text-rose-400' : 'text-[#9CA3AF]'
+                    evPct > 0 ? 'text-teal-300' : evPct < 0 ? 'text-rose-400' : 'text-[#9CA3AF]'
                   }`}
                 >
-                  {evPct >= 0 ? `+${evPct.toFixed(1)}%` : `${evPct.toFixed(1)}%`} ({customEdge >= 0 ? `+${customEdge.toFixed(1)}` : customEdge.toFixed(1)} pts)
+                  {evPct >= 0 ? `+${evPct.toFixed(1)}%` : `−${Math.abs(evPct).toFixed(1)}%`} ({customEdge >= 0 ? `+${customEdge.toFixed(1)}` : `−${Math.abs(customEdge).toFixed(1)}`} pts)
                 </p>
               </div>
               <div className="col-span-2 flex items-center justify-between border-t border-white/[0.08] pt-2 sm:col-span-1 sm:block sm:border-t-0 sm:pt-0 sm:text-right">
-                <p className="text-[#9CA3AF]">Resultado (¼ Kelly)</p>
+                <p className="text-[#9CA3AF]">Resultado (¼ Kelly con tope)</p>
                 <p
                   className={`mono-nums font-bold ${
                     customVerdict === 'Pick'
-                      ? 'text-emerald-400'
+                      ? 'text-teal-300'
                       : customVerdict === 'Valor'
                         ? 'text-amber-200'
                         : 'text-[#9CA3AF]'

@@ -18,7 +18,7 @@ export function PillarDots({ pillars, score, compact = false }: PillarDotsProps)
       key: 'fair_line',
       label: 'Edge (pts)',
       active: pillars.fair_line,
-      activeClass: 'bg-emerald-400 ring-1 ring-emerald-300/60',
+      activeClass: 'bg-teal-400 ring-1 ring-teal-300/60',
     },
     {
       key: 'sharp_money',
@@ -30,7 +30,7 @@ export function PillarDots({ pillars, score, compact = false }: PillarDotsProps)
       key: 'rlm',
       label: 'RLM',
       active: pillars.rlm,
-      activeClass: 'bg-emerald-400 ring-1 ring-emerald-300/60',
+      activeClass: 'bg-teal-400 ring-1 ring-teal-300/60',
     },
   ] as const;
 

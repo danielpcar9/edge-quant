@@ -66,7 +66,7 @@ export function MyPicksSection({
             <button
               type="button"
               onClick={onClearAll}
-              className="inline-flex items-center gap-1.5 rounded-full border border-white/[0.12] bg-white/[0.04] px-3 py-1.5 text-xs font-medium text-[#D1D5DB] transition-colors hover:border-rose-400/45 hover:text-rose-300"
+              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-white/[0.14] bg-white/[0.04] px-3.5 py-2 text-xs font-medium text-[#D1D5DB] transition-colors hover:border-rose-400/45 hover:text-rose-300"
             >
               <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
               <span>Limpiar lista</span>
@@ -130,7 +130,7 @@ export function MyPicksSection({
             {picks.length > 0 && (
               <p className="mono-nums text-xs text-[#9CA3AF]">
                 En riesgo: <strong className="text-[#F3F4F6]">{formatMxn(totals.risk)}</strong> · Ganancia est.:{' '}
-                <strong className="text-emerald-400">+{formatMxn(totals.profit)}</strong>
+                <strong className="text-teal-300">+{formatMxn(totals.profit)}</strong>
               </p>
             )}
           </div>
@@ -175,7 +175,7 @@ export function MyPicksSection({
                         Arriesgar {formatMxn(riskMxn)}{' '}
                         <span className="text-xs font-medium text-[#9CA3AF]">({stakeStr})</span>
                       </p>
-                      <p className="text-xs font-semibold text-emerald-400">
+                      <p className="text-xs font-semibold text-teal-300">
                         Ganancia potencial +{formatMxn(profitMxn)}
                       </p>
                     </div>
@@ -184,7 +184,7 @@ export function MyPicksSection({
                       type="button"
                       onClick={() => onRemovePick(pick.id)}
                       aria-label={`Quitar ${pick.recommended_side} de Mis picks`}
-                      className="inline-flex items-center gap-1 rounded-full border border-white/[0.12] bg-white/[0.04] px-3 py-1.5 text-xs font-medium text-[#D1D5DB] transition-colors hover:border-rose-400/45 hover:text-rose-300"
+                      className="inline-flex min-h-[44px] items-center gap-1 rounded-full border border-white/[0.14] bg-white/[0.04] px-3.5 py-2 text-xs font-medium text-[#D1D5DB] transition-colors hover:border-rose-400/45 hover:text-rose-300"
                     >
                       <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                       <span>Quitar</span>

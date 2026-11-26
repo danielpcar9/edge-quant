@@ -3,7 +3,9 @@ import { Bookmark, BookmarkCheck, CheckCircle2, X } from 'lucide-react';
 import type { ActiveSignal, ActiveSignalsResponse, ClvValidationResponse, SportFilter } from '../types';
 import { formatGameSchedule } from '../utils/timeFormat';
 import { pickStorageId } from '../utils/trackedPicks';
+import { LineAxis } from './LineAxis';
 import { PillarDots } from './PillarDots';
+import { ShareSignalButton } from './ShareSignalButton';
 import { TeamLogo } from './TeamLogo';
 
 interface HeroMetricsProps {
@@ -83,7 +85,7 @@ export function HeroMetrics({
             type="button"
             onClick={handleDismissWelcome}
             aria-label="Cerrar mensaje de bienvenida"
-            className="inline-flex shrink-0 items-center gap-1 rounded-full border border-white/[0.14] bg-white/[0.05] px-2.5 py-1 text-xs font-medium text-[#E5E7EB] transition-colors hover:border-[#C8F135]/50 hover:text-[#C8F135]"
+            className="inline-flex min-h-[44px] shrink-0 items-center gap-1 rounded-full border border-white/[0.14] bg-white/[0.05] px-3.5 py-2 text-xs font-medium text-[#E5E7EB] transition-colors hover:border-[#C8F135]/50 hover:text-[#C8F135]"
           >
             <span>Entendido</span>
             <X className="h-3.5 w-3.5" aria-hidden="true" />
@@ -94,26 +96,26 @@ export function HeroMetrics({
       {/* 1. Compact one-line KPI bar (with n=sampleCount) */}
       <div
         aria-label="Métricas históricas auditadas"
-        className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 rounded-2xl border border-white/[0.08] bg-[#12141A]/85 px-3.5 py-2.5 text-xs sm:px-4"
+        className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 rounded-2xl border border-white/[0.08] bg-[#12141A]/85 px-3.5 py-1.5 text-xs sm:px-4"
       >
         <div className="mono-nums flex flex-wrap items-center gap-x-3 gap-y-1">
           <span>
             <span className="text-[#9CA3AF]">Acierto </span>
-            <strong className={winRate > 52.4 ? 'text-emerald-400' : 'text-[#F3F4F6]'}>
+            <strong className={winRate > 52.4 ? 'text-teal-300' : 'text-[#F3F4F6]'}>
               {winRate.toFixed(1)}%
             </strong>
           </span>
           <span className="text-white/20" aria-hidden="true">·</span>
           <span>
             <span className="text-[#9CA3AF]">Retorno </span>
-            <strong className={roi > 0 ? 'text-emerald-400' : roi < 0 ? 'text-rose-400' : 'text-[#F3F4F6]'}>
+            <strong className={roi > 0 ? 'text-teal-300' : roi < 0 ? 'text-rose-400' : 'text-[#F3F4F6]'}>
               {roi >= 0 ? `+${roi.toFixed(1)}%` : `${roi.toFixed(1)}%`}
             </strong>
           </span>
           <span className="text-white/20" aria-hidden="true">·</span>
           <span>
             <span className="text-[#9CA3AF]">CLV+ </span>
-            <strong className={posClvPct >= 55 ? 'text-emerald-400' : 'text-[#F3F4F6]'}>
+            <strong className={posClvPct >= 55 ? 'text-teal-300' : 'text-[#F3F4F6]'}>
               {posClvPct.toFixed(1)}%
             </strong>
           </span>
@@ -123,17 +125,20 @@ export function HeroMetrics({
 
         <a
           href="#clv-audit-heading"
-          className="text-xs font-medium text-[#C8F135] underline-offset-4 hover:underline"
+          className="inline-flex min-h-[44px] items-center text-xs font-medium text-[#C8F135] underline-offset-4 hover:underline"
         >
           Ver auditoría
         </a>
       </div>
 
-      {/* 2. Featured Pick Spotlight (or honest empty state when 0 PICKs today) */}
+      {/* 2. Featured Pick Spotlight with visual 3-marker LineAxis (or honest empty state when 0 PICKs today) */}
       {topPick ? (() => {
         const sched = formatGameSchedule(topPick.commence_time, nowMs);
         const stakeStr = topPick.stake_units > 0 ? formatStakeUnits(topPick.stake_units) : '0.5u';
         const isTracked = trackedIds.has(pickStorageId(topPick));
+        const openingLine =
+          topPick.sides?.find((s) => s.key === topPick.side_key)?.opening_line ??
+          (topPick.side_key === 'away' ? -topPick.opening_line : topPick.opening_line);
         return (
           <article className="elevated-card rounded-2xl p-3.5 ring-1 ring-[#C8F135]/30 sm:p-5">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -180,32 +185,49 @@ export function HeroMetrics({
                 </div>
               </div>
 
-              <div className="flex flex-wrap items-center gap-3">
+              <div className="flex flex-wrap items-center gap-2.5 sm:gap-3">
                 <div className="mono-nums text-right">
-                  <p className="text-xl leading-tight font-bold text-emerald-400 sm:text-2xl">
+                  <p className="text-xl leading-tight font-bold text-teal-300 sm:text-2xl">
                     {topPick.stat_edge >= 0 ? `+${topPick.stat_edge.toFixed(1)}` : topPick.stat_edge.toFixed(1)} pts
                   </p>
                   <p className="text-sm font-bold text-[#F3F4F6]">Stake {stakeStr}</p>
                 </div>
 
-                <button
-                  type="button"
-                  onClick={() => onToggleTrack(topPick)}
-                  aria-pressed={isTracked}
-                  className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-2 text-xs font-bold transition-colors ${
-                    isTracked
-                      ? 'border border-[#C8F135]/60 bg-[#C8F135]/15 text-[#C8F135]'
-                      : 'bg-[#C8F135] text-[#090A0D] hover:opacity-90'
-                  }`}
-                >
-                  {isTracked ? (
-                    <BookmarkCheck className="h-3.5 w-3.5" aria-hidden="true" />
-                  ) : (
-                    <Bookmark className="h-3.5 w-3.5" aria-hidden="true" />
-                  )}
-                  <span>{isTracked ? 'Siguiendo' : 'Seguir pick'}</span>
-                </button>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => onToggleTrack(topPick)}
+                    aria-pressed={isTracked}
+                    className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-full px-4 py-2 text-xs font-bold transition-colors ${
+                      isTracked
+                        ? 'border border-[#C8F135]/60 bg-[#C8F135]/15 text-[#C8F135]'
+                        : 'bg-[#C8F135] text-[#090A0D] hover:opacity-90'
+                    }`}
+                  >
+                    {isTracked ? (
+                      <BookmarkCheck className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                    ) : (
+                      <Bookmark className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                    )}
+                    <span>{isTracked ? 'Siguiendo' : 'Seguir pick'}</span>
+                  </button>
+                  <ShareSignalButton signal={topPick} compact />
+                </div>
               </div>
+            </div>
+
+            {/* Signature visual gap axis in Hero */}
+            <div className="mt-3 border-t border-white/[0.08] pt-2.5">
+              <LineAxis
+                compact
+                openingLine={openingLine}
+                currentLine={topPick.side_market_line}
+                modelLine={topPick.side_fair_line}
+                edgePts={topPick.stat_edge}
+                bookmaker={topPick.bookmaker}
+                market={topPick.market}
+                sideLabel={topPick.recommended_side}
+              />
             </div>
           </article>
         );
@@ -217,40 +239,58 @@ export function HeroMetrics({
           {topValor ? (() => {
             const sched = formatGameSchedule(topValor.commence_time, nowMs);
             const stakeStr = topValor.stake_units > 0 ? formatStakeUnits(topValor.stake_units) : '0.5u';
+            const valorOpening =
+              topValor.sides?.find((s) => s.key === topValor.side_key)?.opening_line ??
+              (topValor.side_key === 'away' ? -topValor.opening_line : topValor.opening_line);
             return (
-              <div className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-white/[0.08] pt-3">
-                <div className="flex min-w-0 items-center gap-2.5">
-                  {topValor.market === 'spreads' && (
-                    <TeamLogo
-                      sport={topValor.sport}
-                      team={topValor.recommended_team}
-                      size={26}
-                      framed
-                    />
-                  )}
-                  <div className="min-w-0">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="rounded-full border border-amber-300/45 bg-amber-400/14 px-2 py-0.5 text-xs font-semibold text-amber-200">
-                        Siguiente valor
-                      </span>
-                      <PillarDots
-                        pillars={topValor.confluence_pillars}
-                        score={topValor.confluence_score}
-                        compact
+              <div className="mt-3 space-y-3 border-t border-white/[0.08] pt-3">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex min-w-0 items-center gap-2.5">
+                    {topValor.market === 'spreads' && (
+                      <TeamLogo
+                        sport={topValor.sport}
+                        team={topValor.recommended_team}
+                        size={26}
+                        framed
                       />
+                    )}
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="rounded-full border border-amber-300/45 bg-amber-400/14 px-2 py-0.5 text-xs font-semibold text-amber-200">
+                          Siguiente valor
+                        </span>
+                        <PillarDots
+                          pillars={topValor.confluence_pillars}
+                          score={topValor.confluence_score}
+                          compact
+                        />
+                      </div>
+                      <p className="mt-1 text-sm font-bold text-[#F3F4F6]">
+                        {topValor.recommended_side}
+                      </p>
+                      <p className="mono-nums text-xs text-[#9CA3AF]">{sched.fullLabel}</p>
                     </div>
-                    <p className="mt-1 text-sm font-bold text-[#F3F4F6]">
-                      {topValor.recommended_side}
-                    </p>
-                    <p className="mono-nums text-xs text-[#9CA3AF]">{sched.fullLabel}</p>
+                  </div>
+                  <div className="flex items-center gap-2.5">
+                    <div className="mono-nums text-right">
+                      <p className="text-lg font-bold text-teal-300">
+                        {topValor.stat_edge >= 0 ? `+${topValor.stat_edge.toFixed(1)}` : topValor.stat_edge.toFixed(1)} pts
+                      </p>
+                      <p className="text-xs font-bold text-[#F3F4F6]">Stake {stakeStr}</p>
+                    </div>
+                    <ShareSignalButton signal={topValor} compact />
                   </div>
                 </div>
-                <div className="mono-nums text-right">
-                  <p className="text-lg font-bold text-emerald-400">
-                    {topValor.stat_edge >= 0 ? `+${topValor.stat_edge.toFixed(1)}` : topValor.stat_edge.toFixed(1)} pts
-                  </p>
-                  <p className="text-xs font-bold text-[#F3F4F6]">Stake {stakeStr}</p>
-                </div>
+                <LineAxis
+                  compact
+                  openingLine={valorOpening}
+                  currentLine={topValor.side_market_line}
+                  modelLine={topValor.side_fair_line}
+                  edgePts={topValor.stat_edge}
+                  bookmaker={topValor.bookmaker}
+                  market={topValor.market}
+                  sideLabel={topValor.recommended_side}
+                />
               </div>
             );
           })() : (
@@ -284,14 +324,14 @@ export function HowItWorksSection({ clv, sportFilter }: HowItWorksSectionProps) 
 
   return (
     <section aria-label="Cómo funciona" className="mt-10">
-      <details className="clv-guide-details elevated-card rounded-2xl px-4 py-3 sm:px-5 sm:py-4">
-        <summary className="text-sm font-semibold text-[#F3F4F6] select-none hover:text-[#C8F135]">
+      <details className="clv-guide-details elevated-card rounded-2xl px-4 py-2 sm:px-5 sm:py-3">
+        <summary className="min-h-[44px] text-sm font-semibold text-[#F3F4F6] select-none hover:text-[#C8F135]">
           ¿Cómo funciona EDGE.QUANT?
         </summary>
-        <div className="mt-4 space-y-4 border-t border-white/[0.08] pt-4 text-xs leading-relaxed text-[#D1D5DB]">
+        <div className="mt-3 space-y-4 border-t border-white/[0.08] pt-4 text-xs leading-relaxed text-[#D1D5DB]">
           <ul className="grid grid-cols-1 gap-3 md:grid-cols-3">
             <li className="flex items-start gap-2">
-              <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-400" aria-hidden="true" />
+              <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-teal-400" aria-hidden="true" />
               <span>
                 <strong className="text-[#F3F4F6]">1. Modelo y edge (pts):</strong> estima el spread y total justos con métricas ajustadas por rival, descanso y bajas, y mide la ventaja en puntos frente al momio actual.
               </span>
@@ -303,7 +343,7 @@ export function HowItWorksSection({ clv, sportFilter }: HowItWorksSectionProps) 
               </span>
             </li>
             <li className="flex items-start gap-2">
-              <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-400" aria-hidden="true" />
+              <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-teal-400" aria-hidden="true" />
               <span>
                 <strong className="text-[#F3F4F6]">3. Selección disciplinada:</strong> clasifica en Pick (2–3 pilares), Valor (1 pilar estadístico) o Skip cuando no hay ventaja clara.
               </span>
@@ -316,7 +356,7 @@ export function HowItWorksSection({ clv, sportFilter }: HowItWorksSectionProps) 
                 <span className="text-[#9CA3AF]">
                   Stats + RLM / Sharp (n={statsMarket?.count ?? 0})
                 </span>
-                <span className="mono-nums font-semibold text-emerald-400">
+                <span className="mono-nums font-semibold text-teal-300">
                   {statsMarket
                     ? `${statsMarket.avg_clv_points >= 0 ? '+' : ''}${statsMarket.avg_clv_points.toFixed(2)} pts · ${statsMarket.positive_clv_pct.toFixed(0)}% CLV+`
                     : '—'}
@@ -324,7 +364,7 @@ export function HowItWorksSection({ clv, sportFilter }: HowItWorksSectionProps) 
               </div>
               <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-white/[0.08]">
                 <div
-                  className="h-full rounded-full bg-emerald-400"
+                  className="h-full rounded-full bg-teal-400"
                   style={{
                     width: `${Math.min(100, Math.max(8, statsMarket?.positive_clv_pct ?? 0))}%`,
                   }}

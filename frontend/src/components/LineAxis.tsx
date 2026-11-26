@@ -9,6 +9,7 @@ interface LineAxisProps {
   market: MarketFilter;
   sideLabel: string;
   isSkip?: boolean;
+  compact?: boolean;
 }
 
 function formatAxisVal(val: number, isTotals: boolean): string {
@@ -17,7 +18,7 @@ function formatAxisVal(val: number, isTotals: boolean): string {
 }
 
 /**
- * Horizontal 3-marker line comparison axis (Apertura, Casa ahora, Modelo)
+ * Horizontal 3-marker line comparison axis (Apertura, Momio actual, Modelo)
  * shading the gap between current market line and model fair line.
  * Works identically for Spreads and Over/Under with a full screen-reader text alternative.
  */
@@ -30,6 +31,7 @@ export function LineAxis({
   market,
   sideLabel,
   isSkip = false,
+  compact = false,
 }: LineAxisProps) {
   const isTotals = market === 'totals';
   const fmt = (v: number) => formatAxisVal(v, isTotals);
@@ -58,19 +60,19 @@ export function LineAxis({
   const isNegative = edgePts < -0.05 && !isSkip;
 
   const gapBarClass = isPositive
-    ? 'bg-emerald-400/55'
+    ? 'bg-teal-400/60'
     : isNegative
       ? 'bg-rose-400/55'
       : 'bg-white/25';
 
   const gapBadgeClass = isPositive
-    ? 'border-emerald-400/45 bg-emerald-500/15 text-emerald-300'
+    ? 'border-teal-400/45 bg-teal-500/15 text-teal-300'
     : isNegative
       ? 'border-rose-400/45 bg-rose-500/15 text-rose-200'
       : 'border-white/15 bg-white/[0.06] text-[#D1D5DB]';
 
   const modelDotClass = isPositive
-    ? 'bg-emerald-400 ring-2 ring-emerald-400/35'
+    ? 'bg-teal-400 ring-2 ring-teal-400/35'
     : isNegative
       ? 'bg-rose-400 ring-2 ring-rose-400/35'
       : 'bg-[#D1D5DB] ring-2 ring-white/20';
@@ -79,21 +81,23 @@ export function LineAxis({
   const srSummary = `Eje de línea para ${sideLabel}: apertura ${fmt(openingLine)}, momio actual (${bookmaker}) ${fmt(currentLine)}, modelo ${fmt(modelLine)}. Brecha entre momio actual y modelo: ${edgeLabel}.`;
 
   return (
-    <div className="space-y-2.5">
-      <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-        <span className="font-semibold text-[#D1D5DB]">
-          Línea: apertura, momio actual y modelo
-        </span>
-        <span className={`mono-nums rounded-full border px-2 py-0.5 text-xs font-bold ${gapBadgeClass}`}>
-          {edgeLabel}
-        </span>
-      </div>
+    <div className={compact ? 'space-y-1.5' : 'space-y-2.5'}>
+      {!compact && (
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+          <span className="font-semibold text-[#D1D5DB]">
+            Línea: apertura, momio actual y modelo
+          </span>
+          <span className={`mono-nums rounded-full border px-2 py-0.5 text-xs font-bold ${gapBadgeClass}`}>
+            {edgeLabel}
+          </span>
+        </div>
+      )}
 
       {/* Screen-reader accessible text alternative */}
       <p className="visually-hidden">{srSummary}</p>
 
       {/* Visual horizontal 3-marker axis */}
-      <div aria-hidden="true" className="relative pt-3 pb-2">
+      <div aria-hidden="true" className={compact ? 'relative pt-2.5 pb-1' : 'relative pt-3 pb-2'}>
         {/* Base track */}
         <div className="relative h-2 w-full rounded-full bg-white/[0.10]">
           {/* Shaded gap between Momio actual and Modelo */}
@@ -123,10 +127,12 @@ export function LineAxis({
 
         {/* Floating gap callout centered above the shaded gap */}
         <span
-          className="mono-nums pointer-events-none absolute -top-1.5 -translate-x-1/2 text-xs font-semibold text-[#D1D5DB]"
-          style={{ left: `${Math.min(84, Math.max(16, gapCenter))}%` }}
+          className={`mono-nums pointer-events-none absolute -top-1.5 -translate-x-1/2 text-xs font-semibold ${
+            isPositive ? 'text-teal-300' : isNegative ? 'text-rose-300' : 'text-[#D1D5DB]'
+          }`}
+          style={{ left: `${Math.min(82, Math.max(18, gapCenter))}%` }}
         >
-          {edgePts >= 0 ? `+${edgePts.toFixed(1)}` : `−${Math.abs(edgePts).toFixed(1)}`}
+          {compact ? edgeLabel : edgePts >= 0 ? `+${edgePts.toFixed(1)}` : `−${Math.abs(edgePts).toFixed(1)}`}
         </span>
       </div>
 
@@ -147,7 +153,7 @@ export function LineAxis({
           </dt>
           <dd className="mt-0.5 font-semibold text-[#F3F4F6]">
             {fmt(currentLine)}
-            <span className="hidden font-normal text-[#9CA3AF] sm:inline"> ({bookmaker})</span>
+            {!compact && <span className="hidden font-normal text-[#9CA3AF] sm:inline"> ({bookmaker})</span>}
           </dd>
         </div>
 
@@ -155,7 +161,7 @@ export function LineAxis({
           <dt className="flex items-center justify-end gap-1.5 text-[#9CA3AF]">
             <span
               className={`h-2 w-2 shrink-0 rounded-full ${
-                isPositive ? 'bg-emerald-400' : isNegative ? 'bg-rose-400' : 'bg-[#D1D5DB]'
+                isPositive ? 'bg-teal-400' : isNegative ? 'bg-rose-400' : 'bg-[#D1D5DB]'
               }`}
               aria-hidden="true"
             />
@@ -163,7 +169,7 @@ export function LineAxis({
           </dt>
           <dd
             className={`mt-0.5 font-semibold ${
-              isPositive ? 'text-emerald-400' : isNegative ? 'text-rose-400' : 'text-[#F3F4F6]'
+              isPositive ? 'text-teal-300' : isNegative ? 'text-rose-400' : 'text-[#F3F4F6]'
             }`}
           >
             {fmt(modelLine)}

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { MotionConfig, motion, useReducedMotion } from 'framer-motion';
-import { Bookmark, Pause, Play, RefreshCw, Zap } from 'lucide-react';
+import { BarChart3, Bookmark, Pause, Play, RefreshCw, Zap } from 'lucide-react';
 import { AmbientGrid } from './components/AmbientGrid';
 import { ClvAuditSection } from './components/ClvAuditSection';
 import { HeroMetrics, HowItWorksSection } from './components/HeroMetrics';
@@ -298,13 +298,13 @@ export default function App() {
   const freshness = getFreshnessStatus(lastUpdatedAt, nowMs, syncFailed || Boolean(error));
   const freshnessChipClass =
     freshness.tone === 'fresh'
-      ? 'border-emerald-400/40 bg-emerald-500/12 text-emerald-300'
+      ? 'border-teal-400/45 bg-teal-500/14 text-teal-300'
       : freshness.tone === 'stale'
         ? 'border-amber-300/40 bg-amber-400/12 text-amber-200'
         : 'border-rose-400/45 bg-rose-500/14 text-rose-200';
   const freshnessDotClass =
     freshness.tone === 'fresh'
-      ? 'bg-emerald-400'
+      ? 'bg-teal-400'
       : freshness.tone === 'stale'
         ? 'bg-amber-300'
         : 'bg-rose-400';
@@ -342,11 +342,11 @@ export default function App() {
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
-              {/* Freshness status chip: green <= 10 min, amber <= 30 min, red > 30 min or sync error */}
+              {/* Freshness status chip: green <= 75 min (1.25x 60m cron), amber <= 120 min, red > 120 min or error */}
               <span
                 role="status"
                 aria-live="polite"
-                className={`mono-nums inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium ${freshnessChipClass}`}
+                className={`mono-nums inline-flex min-h-[36px] items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium ${freshnessChipClass}`}
               >
                 <span className={`h-2 w-2 shrink-0 rounded-full ${freshnessDotClass}`} aria-hidden="true" />
                 <span>{syncing ? (syncStatusText ?? 'Actualizando...') : freshness.label}</span>
@@ -355,7 +355,7 @@ export default function App() {
               {trackedPicks.length > 0 && (
                 <a
                   href="#mis-picks-section"
-                  className="mono-nums inline-flex items-center gap-1.5 rounded-full border border-[#C8F135]/40 bg-[#C8F135]/12 px-3 py-1.5 text-xs font-semibold text-[#C8F135] transition-colors hover:bg-[#C8F135]/20"
+                  className="mono-nums hidden min-h-[44px] items-center gap-1.5 rounded-full border border-[#C8F135]/40 bg-[#C8F135]/12 px-3.5 text-xs font-semibold text-[#C8F135] transition-colors hover:bg-[#C8F135]/20 md:inline-flex"
                 >
                   <Bookmark className="h-3.5 w-3.5" aria-hidden="true" />
                   <span>Mis picks ({trackedPicks.length})</span>
@@ -367,7 +367,7 @@ export default function App() {
                 onClick={handleLiveSync}
                 disabled={syncing}
                 aria-label={refreshButtonLabel}
-                className="inline-flex items-center gap-1.5 rounded-full border border-white/[0.14] bg-[#12141A] px-3 py-1.5 text-xs font-medium text-[#F3F4F6] transition-colors hover:border-[#C8F135]/50 hover:text-[#C8F135] disabled:cursor-wait disabled:opacity-70 sm:px-4"
+                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-white/[0.14] bg-[#12141A] px-3.5 text-xs font-medium text-[#F3F4F6] transition-colors hover:border-[#C8F135]/50 hover:text-[#C8F135] disabled:cursor-wait disabled:opacity-70 sm:px-4"
               >
                 <RefreshCw
                   className={`h-3.5 w-3.5 shrink-0 ${syncing || loading ? 'animate-spin text-[#C8F135]' : ''}`}
@@ -425,7 +425,7 @@ export default function App() {
                         role="tab"
                         aria-selected={isActive}
                         onClick={() => setMarketFilter(tab.id)}
-                        className={`relative z-10 rounded-full px-3 py-1.5 text-xs font-semibold transition-colors sm:px-4 ${
+                        className={`relative z-10 inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full px-3.5 text-xs font-semibold transition-colors sm:px-4 ${
                           isActive ? 'text-[#090A0D]' : 'text-[#D1D5DB] hover:text-[#F3F4F6]'
                         }`}
                       >
@@ -457,7 +457,7 @@ export default function App() {
                         role="tab"
                         aria-selected={isActive}
                         onClick={() => setSportFilter(tab.id)}
-                        className={`relative z-10 rounded-full px-3 py-1.5 text-xs font-semibold transition-colors sm:px-4 ${
+                        className={`relative z-10 inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full px-3.5 text-xs font-semibold transition-colors sm:px-4 ${
                           isActive ? 'text-[#090A0D]' : 'text-[#D1D5DB] hover:text-[#F3F4F6]'
                         }`}
                       >
@@ -478,7 +478,7 @@ export default function App() {
 
               {activeData && (
                 <div className="mono-nums hidden items-center gap-2 text-xs text-[#9CA3AF] sm:inline-flex">
-                  <span className="font-bold text-emerald-400">Pick {activeData.summary.pick_count}</span>
+                  <span className="font-bold text-teal-300">Pick {activeData.summary.pick_count}</span>
                   <span aria-hidden="true">·</span>
                   <span className="font-semibold text-amber-200">Valor {activeData.summary.maybe_count}</span>
                   <span aria-hidden="true">·</span>
@@ -505,7 +505,7 @@ export default function App() {
               </div>
               {activeData && (
                 <p className="mono-nums text-xs text-[#9CA3AF] sm:hidden">
-                  <strong className="text-emerald-400">Pick {activeData.summary.pick_count}</strong> ·{' '}
+                  <strong className="text-teal-300">Pick {activeData.summary.pick_count}</strong> ·{' '}
                   <strong className="text-amber-200">Valor {activeData.summary.maybe_count}</strong> ·{' '}
                   Skip {activeData.summary.skip_count}
                 </p>
@@ -555,7 +555,7 @@ export default function App() {
           <HowItWorksSection clv={clvData} sportFilter={sportFilter} />
         </main>
 
-        <footer className="border-t border-white/[0.08] pt-8 pb-[max(2rem,env(safe-area-inset-bottom,0px))] text-center text-xs text-[#9CA3AF]">
+        <footer className="border-t border-white/[0.08] pt-8 pb-[calc(5.25rem+env(safe-area-inset-bottom,0px))] text-center text-xs text-[#9CA3AF] md:pb-8">
           <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-center gap-4 px-3.5 sm:justify-between sm:px-8">
             <p className="mono-nums">
               EDGE.QUANT · Señales NFL y NBA con auditoría CLV
@@ -564,7 +564,7 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => setBgPaused((p) => !p)}
-                className="inline-flex items-center gap-1.5 rounded-full border border-white/[0.12] bg-[#12141A] px-3 py-1.5 text-xs font-medium text-[#D1D5DB] transition-colors hover:border-white/25 hover:text-[#F3F4F6]"
+                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-white/[0.12] bg-[#12141A] px-3.5 text-xs font-medium text-[#D1D5DB] transition-colors hover:border-white/25 hover:text-[#F3F4F6]"
               >
                 {bgPaused ? (
                   <>
@@ -581,6 +581,43 @@ export default function App() {
             )}
           </div>
         </footer>
+
+        {/* Mobile-only fixed bottom navigation bar (3 section anchors, >= 44px touch targets) */}
+        <nav
+          aria-label="Navegación rápida móvil"
+          className="fixed inset-x-0 bottom-0 z-40 border-t border-white/[0.10] bg-[#090A0D]/95 pb-[env(safe-area-inset-bottom,0px)] backdrop-blur-md md:hidden"
+        >
+          <div className="mx-auto grid max-w-md grid-cols-3">
+            <a
+              href="#active-signals-heading"
+              className="flex min-h-[52px] flex-col items-center justify-center gap-0.5 text-xs font-medium text-[#E5E7EB] transition-colors hover:text-[#C8F135]"
+            >
+              <Zap className="h-4 w-4 text-[#C8F135]" aria-hidden="true" />
+              <span>Señales</span>
+            </a>
+            <a
+              href="#mis-picks-section"
+              className="flex min-h-[52px] flex-col items-center justify-center gap-0.5 text-xs font-medium text-[#E5E7EB] transition-colors hover:text-[#C8F135]"
+            >
+              <span className="relative inline-flex items-center">
+                <Bookmark className="h-4 w-4" aria-hidden="true" />
+                {trackedPicks.length > 0 && (
+                  <span className="mono-nums -top-1.5 -right-3 absolute rounded-full bg-[#C8F135] px-1.5 text-[10px] leading-tight font-bold text-[#090A0D]">
+                    {trackedPicks.length}
+                  </span>
+                )}
+              </span>
+              <span>Mis picks</span>
+            </a>
+            <a
+              href="#clv-audit-heading"
+              className="flex min-h-[52px] flex-col items-center justify-center gap-0.5 text-xs font-medium text-[#E5E7EB] transition-colors hover:text-[#C8F135]"
+            >
+              <BarChart3 className="h-4 w-4" aria-hidden="true" />
+              <span>Auditoría</span>
+            </a>
+          </div>
+        </nav>
       </div>
     </MotionConfig>
   );
