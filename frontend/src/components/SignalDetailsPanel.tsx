@@ -606,6 +606,111 @@ export function SignalDetailsPanel({
             </div>
           </div>
 
+          {/* 3 numbered key reasons (Modelo · Mercado · Contexto y bajas) — scannable in 3 seconds */}
+          {(() => {
+            const edgeSigned =
+              signal.stat_edge >= 0
+                ? `+${signal.stat_edge.toFixed(1)}`
+                : `−${Math.abs(signal.stat_edge).toFixed(1)}`;
+            const evSigned =
+              signal.ev_pct >= 0
+                ? `+${signal.ev_pct.toFixed(1)}%`
+                : `−${Math.abs(signal.ev_pct).toFixed(1)}%`;
+
+            const reason1Text =
+              signal.stat_edge > 0.05
+                ? `El modelo proyecta ${formatLine(signal.side_fair_line)} frente al momio actual ${formatLine(signal.side_market_line)} (${edgeSigned} pts de ventaja · Prob. ${signal.cover_prob_pct.toFixed(1)}%, EV ${evSigned}).`
+                : `Sin ventaja estadística frente al momio actual (${edgeSigned} pts · Prob. ${signal.cover_prob_pct.toFixed(1)}%, EV ${evSigned}).`;
+
+            const contextParts: string[] = [];
+            if (totalInjuries > 0) {
+              const adjStr =
+                signal.injury_adjustment >= 0
+                  ? `+${signal.injury_adjustment.toFixed(1)}`
+                  : `−${Math.abs(signal.injury_adjustment).toFixed(1)}`;
+              contextParts.push(
+                `${totalInjuries} ${totalInjuries === 1 ? 'baja reportada' : 'bajas reportadas'} (${awayAbbr} −${signal.away_injury_impact.toFixed(1)} · ${homeAbbr} −${signal.home_injury_impact.toFixed(1)} · ajuste neto local ${adjStr} pts)`
+              );
+            } else {
+              contextParts.push('Sin bajas relevantes reportadas');
+            }
+            contextParts.push(venueLabel);
+            if (restLabel) contextParts.push(restLabel);
+            if (signal.key_number_crossed) {
+              contextParts.push(`cruzó número clave NFL #${signal.key_number_crossed}`);
+            }
+
+            const marketNumCls =
+              marketRead.tone === 'purple'
+                ? 'border-[#8B5CF6]/45 bg-[#8B5CF6]/18 text-[#DDD6FE]'
+                : marketRead.tone === 'teal'
+                  ? 'border-teal-400/45 bg-teal-500/15 text-teal-300'
+                  : marketRead.tone === 'rose'
+                    ? 'border-rose-400/40 bg-rose-500/12 text-rose-200'
+                    : marketRead.tone === 'amber'
+                      ? 'border-amber-300/40 bg-amber-400/12 text-amber-200'
+                      : 'border-white/15 bg-white/[0.05] text-[#D1D5DB]';
+
+            const reasons = [
+              {
+                num: '1',
+                title: 'Modelo',
+                numCls:
+                  signal.stat_edge > 0.05 && !isSkip
+                    ? 'border-teal-400/45 bg-teal-500/15 text-teal-300'
+                    : 'border-white/15 bg-white/[0.05] text-[#D1D5DB]',
+                titleCls: signal.stat_edge > 0.05 && !isSkip ? 'text-teal-300' : 'text-[#D1D5DB]',
+                body: reason1Text,
+              },
+              {
+                num: '2',
+                title: `Mercado · ${marketRead.badge}`,
+                numCls: marketNumCls,
+                titleCls:
+                  marketRead.tone === 'purple'
+                    ? 'text-[#C4B5FD]'
+                    : marketRead.tone === 'teal'
+                      ? 'text-teal-300'
+                      : marketRead.tone === 'rose'
+                        ? 'text-rose-200'
+                        : 'text-[#D1D5DB]',
+                body: marketRead.text,
+              },
+              {
+                num: '3',
+                title: 'Contexto y bajas',
+                numCls:
+                  totalInjuries > 0
+                    ? 'border-rose-400/40 bg-rose-500/12 text-rose-200'
+                    : 'border-white/15 bg-white/[0.05] text-[#D1D5DB]',
+                titleCls: totalInjuries > 0 ? 'text-rose-200' : 'text-[#D1D5DB]',
+                body: `${contextParts.join(' · ')}.`,
+              },
+            ];
+
+            return (
+              <ol
+                aria-label="Resumen en 3 puntos clave"
+                className="divide-y divide-white/[0.08] border-t border-white/[0.08]"
+              >
+                {reasons.map((item) => (
+                  <li key={item.num} className="flex items-start gap-2.5 py-2.5">
+                    <span
+                      aria-hidden="true"
+                      className={`mono-nums mt-0.5 inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-md border text-xs font-bold ${item.numCls}`}
+                    >
+                      {item.num}
+                    </span>
+                    <div className="min-w-0 text-xs leading-relaxed">
+                      <p className={`font-semibold ${item.titleCls}`}>{item.title}</p>
+                      <p className="mt-0.5 text-[#D1D5DB]">{item.body}</p>
+                    </div>
+                  </li>
+                ))}
+              </ol>
+            );
+          })()}
+
           {/* 3-pillar comparison (both sides) */}
           <div className="space-y-2.5 border-t border-white/[0.08] pt-3.5">
             <div className="flex items-center justify-between gap-2">

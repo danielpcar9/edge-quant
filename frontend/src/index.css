@@ -372,6 +372,26 @@
   border-block-end: 2.5px solid #C8F135;
 }
 
+/* Native swipeable horizontal matchup chip strip (mobile momentum + snap) */
+.game-chips-scroller {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 0.5rem;
+  overflow-x: auto;
+  scroll-snap-type: x proximity;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+
+.game-chips-scroller::-webkit-scrollbar {
+  display: none;
+}
+
+.game-chips-scroller > * {
+  flex: none;
+  scroll-snap-align: start;
+}
+
 /* Sortable table header indicator driven directly by th[aria-sort] */
 th .sort-indicator {
   display: inline-flex;

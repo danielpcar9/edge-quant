@@ -1,13 +1,17 @@
-import { Fragment, useId, useState } from 'react';
+import { Fragment, useId, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import {
   ArrowDown,
   Bookmark,
   BookmarkCheck,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   HelpCircle,
+  X,
 } from 'lucide-react';
 import type { ActiveSignal } from '../types';
+import { getTeamBranding } from '../utils/teamLogos';
 import { formatGameSchedule } from '../utils/timeFormat';
 import { pickStorageId } from '../utils/trackedPicks';
 import { PillarDots } from './PillarDots';
@@ -658,6 +662,8 @@ export function SignalsList({
   const [sortDirection, setSortDirection] = useState<SortDirection>('desc');
   const [sortAnnouncement, setSortAnnouncement] = useState('');
   const [expandedIds, setExpandedIds] = useState<Set<string>>(() => new Set());
+  const [selectedGameId, setSelectedGameId] = useState<string | null>(null);
+  const chipScrollerRef = useRef<HTMLDivElement>(null);
 
   const handleSort = (field: SortField) => {
     let nextDir: SortDirection;
@@ -687,6 +693,60 @@ export function SignalsList({
     });
   };
 
+  // Keep selectedGameId valid across league/market switches without needing an effect
+  const activeGameId =
+    selectedGameId && signals.some((s) => s.game_id === selectedGameId)
+      ? selectedGameId
+      : null;
+
+  // Ordered matchup chips: PICK -> VALOR -> SKIP, then highest edge first
+  const gameChips = useMemo(() => {
+    const verdictRank: Record<ActiveSignal['verdict'], number> = {
+      PICK: 0,
+      MAYBE: 1,
+      SKIP: 2,
+    };
+    return [...signals]
+      .sort((a, b) => {
+        const vr = verdictRank[a.verdict] - verdictRank[b.verdict];
+        if (vr !== 0) return vr;
+        return b.stat_edge - a.stat_edge;
+      })
+      .map((s) => {
+        const awayAbbr =
+          getTeamBranding(s.sport, s.away_team)?.abbr ?? s.away_team.slice(0, 3).toUpperCase();
+        const homeAbbr =
+          getTeamBranding(s.sport, s.home_team)?.abbr ?? s.home_team.slice(0, 3).toUpperCase();
+        return {
+          gameId: s.game_id,
+          rowId: pickStorageId(s),
+          label: `${awayAbbr} @ ${homeAbbr}`,
+          fullMatchup: `${s.away_team} @ ${s.home_team}`,
+          verdict: s.verdict,
+          sport: s.sport,
+        };
+      });
+  }, [signals]);
+
+  const handleSelectGameChip = (gameId: string | null, rowId?: string) => {
+    if (gameId === null || gameId === activeGameId) {
+      setSelectedGameId(null);
+      return;
+    }
+    setSelectedGameId(gameId);
+    if (rowId) {
+      setExpandedIds((prev) => {
+        const next = new Set(prev);
+        next.add(rowId);
+        return next;
+      });
+    }
+  };
+
+  const scrollChipsBy = (delta: number) => {
+    chipScrollerRef.current?.scrollBy({ left: delta, behavior: 'smooth' });
+  };
+
   // Strict group order: PICK -> VALOR -> SKIP (sorted within each group!)
   const pickSignals = sortSignals(
     signals.filter((s) => s.verdict === 'PICK'),
@@ -704,65 +764,142 @@ export function SignalsList({
     sortDirection
   );
 
+  const selectedSignal = activeGameId
+    ? signals.find((s) => s.game_id === activeGameId) ?? null
+    : null;
+
   const actionableCount = pickSignals.length + valorSignals.length;
+  const sortLabelMap: Record<SortField, string> = {
+    edge: 'edge',
+    time: 'hora',
+    ev: 'EV',
+  };
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-4">
       {/* Screen-reader announcement for sort changes (per sortable-table guide) */}
       <div role="status" aria-live="polite" className="visually-hidden">
         {sortAnnouncement}
       </div>
 
-      {/* Mobile sort bar */}
-      {actionableCount > 1 && (
-        <div className="flex flex-wrap items-center justify-between gap-2 md:hidden">
-          <span className="text-xs font-medium text-[#9CA3AF]">Ordenar por:</span>
-          <div
-            role="group"
-            aria-label="Ordenar señales"
-            className="inline-flex rounded-full border border-white/[0.10] bg-[#12141A] p-0.5"
+      {/* Compact Insights-style list header: total counts + active sort + desktop chip arrows */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="mono-nums text-xs text-[#9CA3AF]">
+          <strong className="text-[#E5E7EB]">{signals.length}</strong>{' '}
+          {signals.length === 1 ? 'partido' : 'partidos'} ·{' '}
+          <strong className="text-teal-300">
+            {pickSignals.length} {pickSignals.length === 1 ? 'Pick' : 'Picks'}
+          </strong>{' '}
+          ·{' '}
+          <strong className="text-amber-200">{valorSignals.length} Valor</strong> · ordenado por{' '}
+          <span className="text-[#D1D5DB]">{sortLabelMap[sortField]}</span>
+        </p>
+
+        {gameChips.length > 3 && (
+          <div className="hidden items-center gap-1 md:inline-flex">
+            <button
+              type="button"
+              onClick={() => scrollChipsBy(-280)}
+              aria-label="Desplazar partidos a la izquierda"
+              className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full border border-white/[0.12] bg-[#12141A] text-[#D1D5DB] transition-colors hover:border-[#C8F135]/50 hover:text-[#C8F135]"
+            >
+              <ChevronLeft className="h-4 w-4" aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              onClick={() => scrollChipsBy(280)}
+              aria-label="Desplazar partidos a la derecha"
+              className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full border border-white/[0.12] bg-[#12141A] text-[#D1D5DB] transition-colors hover:border-[#C8F135]/50 hover:text-[#C8F135]"
+            >
+              <ChevronRight className="h-4 w-4" aria-hidden="true" />
+            </button>
+          </div>
+        )}
+      </div>
+
+      {/* Swipeable horizontal matchup chips strip (mobile thumb swipe + desktop arrows) */}
+      {gameChips.length > 1 && (
+        <div
+          ref={chipScrollerRef}
+          role="group"
+          aria-label="Filtrar por partido"
+          className="game-chips-scroller -mx-1 px-1 py-0.5"
+        >
+          <button
+            type="button"
+            aria-pressed={activeGameId === null}
+            onClick={() => handleSelectGameChip(null)}
+            className={`mono-nums inline-flex min-h-[44px] items-center gap-1.5 rounded-full border px-3.5 text-xs font-semibold transition-colors ${
+              activeGameId === null
+                ? 'border-[#C8F135] bg-[#C8F135] text-[#090A0D]'
+                : 'border-white/[0.12] bg-[#12141A] text-[#D1D5DB] hover:border-white/25 hover:text-[#F3F4F6]'
+            }`}
           >
-            {(
-              [
-                { id: 'edge', label: 'Edge' },
-                { id: 'time', label: 'Hora' },
-                { id: 'ev', label: 'EV' },
-              ] as const
-            ).map((opt) => {
-              const active = sortField === opt.id;
-              return (
-                <button
-                  key={opt.id}
-                  type="button"
-                  aria-pressed={active}
-                  onClick={() => handleSort(opt.id)}
-                  className={`inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1 rounded-full px-3.5 text-xs font-semibold transition-colors ${
-                    active ? 'bg-[#C8F135] text-[#090A0D]' : 'text-[#D1D5DB]'
-                  }`}
-                >
-                  <span>{opt.label}</span>
-                  {active && (
-                    <span aria-hidden="true">{sortDirection === 'asc' ? '↑' : '↓'}</span>
-                  )}
-                </button>
-              );
-            })}
-          </div>
+            <span>Todos ({signals.length})</span>
+          </button>
+
+          {gameChips.map((chip) => {
+            const isSelected = activeGameId === chip.gameId;
+            const dotClass =
+              chip.verdict === 'PICK'
+                ? isSelected
+                  ? 'bg-[#090A0D]'
+                  : 'bg-[#C8F135]'
+                : chip.verdict === 'MAYBE'
+                  ? isSelected
+                    ? 'bg-[#090A0D]'
+                    : 'bg-amber-300'
+                  : isSelected
+                    ? 'bg-[#090A0D]/60'
+                    : 'bg-white/30';
+
+            return (
+              <button
+                key={chip.gameId}
+                type="button"
+                aria-pressed={isSelected}
+                title={chip.fullMatchup}
+                onClick={(e) => {
+                  handleSelectGameChip(chip.gameId, chip.rowId);
+                  e.currentTarget.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+                }}
+                className={`mono-nums inline-flex min-h-[44px] items-center gap-1.5 rounded-full border px-3.5 text-xs font-semibold transition-colors ${
+                  isSelected
+                    ? 'border-[#C8F135] bg-[#C8F135] text-[#090A0D]'
+                    : 'border-white/[0.10] bg-[#12141A]/90 text-[#D1D5DB] hover:border-white/25 hover:text-[#F3F4F6]'
+                }`}
+              >
+                <span className={`h-2 w-2 shrink-0 rounded-full ${dotClass}`} aria-hidden="true" />
+                <span>{chip.label}</span>
+              </button>
+            );
+          })}
         </div>
       )}
 
-      {/* Group 1: PICK (2 or 3 confirmed pillars) */}
-      {pickSignals.length > 0 && (
+      {/* Single-game focused view when a matchup chip is active */}
+      {selectedSignal ? (
         <div className="space-y-2.5">
-          <GroupHeader
-            badgeText="Pick"
-            badgeClass="bg-[#C8F135] text-[#090A0D]"
-            description="2 o 3 pilares confirmados"
-            count={pickSignals.length}
-          />
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-xs font-medium text-[#D1D5DB]">
+              Mostrando partido seleccionado:{' '}
+              <strong className="text-[#F3F4F6]">
+                {selectedSignal.away_team} @ {selectedSignal.home_team}
+              </strong>
+            </p>
+            <button
+              type="button"
+              onClick={() => handleSelectGameChip(null)}
+              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-white/[0.14] bg-white/[0.04] px-3.5 text-xs font-medium text-[#E5E7EB] transition-colors hover:border-[#C8F135]/50 hover:text-[#C8F135]"
+            >
+              <X className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Ver todos los partidos</span>
+            </button>
+          </div>
           <SignalsGroupView
-            signals={pickSignals}
-            caption="Picks confirmados (2 o 3 pilares)"
+            signals={[selectedSignal]}
+            caption={`Detalle de ${selectedSignal.away_team} @ ${selectedSignal.home_team}`}
+            isSkipGroup={selectedSignal.verdict === 'SKIP'}
             sortField={sortField}
             sortDirection={sortDirection}
             onSort={handleSort}
@@ -776,66 +913,133 @@ export function SignalsList({
             lastUpdatedAt={lastUpdatedAt}
           />
         </div>
-      )}
+      ) : (
+        <>
+          {/* Mobile sort bar */}
+          {actionableCount > 1 && (
+            <div className="flex flex-wrap items-center justify-between gap-2 md:hidden">
+              <span className="text-xs font-medium text-[#9CA3AF]">Ordenar por:</span>
+              <div
+                role="group"
+                aria-label="Ordenar señales"
+                className="inline-flex rounded-full border border-white/[0.10] bg-[#12141A] p-0.5"
+              >
+                {(
+                  [
+                    { id: 'edge', label: 'Edge' },
+                    { id: 'time', label: 'Hora' },
+                    { id: 'ev', label: 'EV' },
+                  ] as const
+                ).map((opt) => {
+                  const active = sortField === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => handleSort(opt.id)}
+                      className={`inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1 rounded-full px-3.5 text-xs font-semibold transition-colors ${
+                        active ? 'bg-[#C8F135] text-[#090A0D]' : 'text-[#D1D5DB]'
+                      }`}
+                    >
+                      <span>{opt.label}</span>
+                      {active && (
+                        <span aria-hidden="true">{sortDirection === 'asc' ? '↑' : '↓'}</span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
 
-      {/* Group 2: VALOR (High edge, fewer confirmed pillars than a Pick) */}
-      {valorSignals.length > 0 && (
-        <div className="space-y-2.5">
-          <GroupHeader
-            badgeText="Valor"
-            badgeClass="border border-amber-300/45 bg-amber-400/14 text-amber-200"
-            description="Edge alto, pero con menos pilares confirmados que un Pick. Stake menor."
-            count={valorSignals.length}
-          />
-          <SignalsGroupView
-            signals={valorSignals}
-            caption="Señales de valor (edge alto con menos pilares confirmados)"
-            sortField={sortField}
-            sortDirection={sortDirection}
-            onSort={handleSort}
-            expandedIds={expandedIds}
-            onToggleExpand={handleToggleExpand}
-            trackedIds={trackedIds}
-            onToggleTrack={onToggleTrack}
-            apiBaseUrl={apiBaseUrl}
-            staticMode={staticMode}
-            nowMs={nowMs}
-            lastUpdatedAt={lastUpdatedAt}
-          />
-        </div>
-      )}
+          {/* Group 1: PICK (2 or 3 confirmed pillars) */}
+          {pickSignals.length > 0 && (
+            <div className="space-y-2.5">
+              <GroupHeader
+                badgeText="Pick"
+                badgeClass="bg-[#C8F135] text-[#090A0D]"
+                description="2 o 3 pilares confirmados"
+                count={pickSignals.length}
+              />
+              <SignalsGroupView
+                signals={pickSignals}
+                caption="Picks confirmados (2 o 3 pilares)"
+                sortField={sortField}
+                sortDirection={sortDirection}
+                onSort={handleSort}
+                expandedIds={expandedIds}
+                onToggleExpand={handleToggleExpand}
+                trackedIds={trackedIds}
+                onToggleTrack={onToggleTrack}
+                apiBaseUrl={apiBaseUrl}
+                staticMode={staticMode}
+                nowMs={nowMs}
+                lastUpdatedAt={lastUpdatedAt}
+              />
+            </div>
+          )}
 
-      {actionableCount === 0 && (
-        <div className="elevated-card rounded-2xl p-6 text-center text-sm text-[#D1D5DB]">
-          No hay picks ni señales de valor para este filtro en este momento.
-        </div>
-      )}
+          {/* Group 2: VALOR (High edge, fewer confirmed pillars than a Pick) */}
+          {valorSignals.length > 0 && (
+            <div className="space-y-2.5">
+              <GroupHeader
+                badgeText="Valor"
+                badgeClass="border border-amber-300/45 bg-amber-400/14 text-amber-200"
+                description="Edge alto, pero con menos pilares confirmados que un Pick. Stake menor."
+                count={valorSignals.length}
+              />
+              <SignalsGroupView
+                signals={valorSignals}
+                caption="Señales de valor (edge alto con menos pilares confirmados)"
+                sortField={sortField}
+                sortDirection={sortDirection}
+                onSort={handleSort}
+                expandedIds={expandedIds}
+                onToggleExpand={handleToggleExpand}
+                trackedIds={trackedIds}
+                onToggleTrack={onToggleTrack}
+                apiBaseUrl={apiBaseUrl}
+                staticMode={staticMode}
+                nowMs={nowMs}
+                lastUpdatedAt={lastUpdatedAt}
+              />
+            </div>
+          )}
 
-      {/* Collapsed SKIP section ("Ver N partidos sin valor") */}
-      {skipSignals.length > 0 && (
-        <details className="clv-guide-details rounded-2xl border border-white/[0.08] bg-[#12141A]/60 px-4 py-2">
-          <summary className="min-h-[44px] text-sm font-semibold text-[#D1D5DB] select-none hover:text-[#F3F4F6]">
-            Ver {skipSignals.length} {skipSignals.length === 1 ? 'partido sin valor' : 'partidos sin valor'}
-          </summary>
-          <div className="mt-2 pb-2">
-            <SignalsGroupView
-              signals={skipSignals}
-              caption="Partidos sin valor (Skip)"
-              isSkipGroup
-              sortField={sortField}
-              sortDirection={sortDirection}
-              onSort={handleSort}
-              expandedIds={expandedIds}
-              onToggleExpand={handleToggleExpand}
-              trackedIds={trackedIds}
-              onToggleTrack={onToggleTrack}
-              apiBaseUrl={apiBaseUrl}
-              staticMode={staticMode}
-              nowMs={nowMs}
-              lastUpdatedAt={lastUpdatedAt}
-            />
-          </div>
-        </details>
+          {actionableCount === 0 && (
+            <div className="elevated-card rounded-2xl p-6 text-center text-sm text-[#D1D5DB]">
+              No hay picks ni señales de valor para este filtro en este momento.
+            </div>
+          )}
+
+          {/* Collapsed SKIP section ("Ver N partidos sin valor") */}
+          {skipSignals.length > 0 && (
+            <details className="clv-guide-details rounded-2xl border border-white/[0.08] bg-[#12141A]/60 px-4 py-2">
+              <summary className="min-h-[44px] text-sm font-semibold text-[#D1D5DB] select-none hover:text-[#F3F4F6]">
+                Ver {skipSignals.length} {skipSignals.length === 1 ? 'partido sin valor' : 'partidos sin valor'}
+              </summary>
+              <div className="mt-2 pb-2">
+                <SignalsGroupView
+                  signals={skipSignals}
+                  caption="Partidos sin valor (Skip)"
+                  isSkipGroup
+                  sortField={sortField}
+                  sortDirection={sortDirection}
+                  onSort={handleSort}
+                  expandedIds={expandedIds}
+                  onToggleExpand={handleToggleExpand}
+                  trackedIds={trackedIds}
+                  onToggleTrack={onToggleTrack}
+                  apiBaseUrl={apiBaseUrl}
+                  staticMode={staticMode}
+                  nowMs={nowMs}
+                  lastUpdatedAt={lastUpdatedAt}
+                />
+              </div>
+            </details>
+          )}
+        </>
       )}
     </div>
   );

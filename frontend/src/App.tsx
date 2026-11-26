@@ -490,26 +490,17 @@ export default function App() {
 
           {/* 3. Compact Signals List (PICK -> VALOR -> collapsed SKIP) */}
           <section aria-labelledby="active-signals-heading" className="mt-4 sm:mt-6">
-            <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
-              <div>
-                <p className="mono-nums text-xs font-semibold tracking-[0.14em] text-[#9CA3AF] uppercase">
-                  Señales de hoy
-                </p>
-                <h2
-                  id="active-signals-heading"
-                  className="mt-0.5 text-xl font-bold tracking-tight text-[#F3F4F6] sm:text-2xl"
-                >
-                  {marketFilter === 'totals' ? 'Totales (Over / Under)' : 'Spreads activos'}
-                  {sportFilter !== 'ALL' ? ` · ${sportFilter}` : ''}
-                </h2>
-              </div>
-              {activeData && (
-                <p className="mono-nums text-xs text-[#9CA3AF] sm:hidden">
-                  <strong className="text-teal-300">Pick {activeData.summary.pick_count}</strong> ·{' '}
-                  <strong className="text-amber-200">Valor {activeData.summary.maybe_count}</strong> ·{' '}
-                  Skip {activeData.summary.skip_count}
-                </p>
-              )}
+            <div className="mb-3">
+              <p className="mono-nums text-xs font-semibold tracking-[0.14em] text-[#9CA3AF] uppercase">
+                Señales de hoy
+              </p>
+              <h2
+                id="active-signals-heading"
+                className="mt-0.5 text-xl font-bold tracking-tight text-[#F3F4F6] sm:text-2xl"
+              >
+                {marketFilter === 'totals' ? 'Totales (Over / Under)' : 'Spreads activos'}
+                {sportFilter !== 'ALL' ? ` · ${sportFilter}` : ''}
+              </h2>
             </div>
 
             {loading && !activeData ? (
