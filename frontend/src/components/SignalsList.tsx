@@ -12,7 +12,7 @@ import { pickStorageId } from '../utils/trackedPicks';
 import { PillarDots } from './PillarDots';
 import { ShareSignalButton } from './ShareSignalButton';
 import { SignalDetailsPanel } from './SignalDetailsPanel';
-import { TeamLogo } from './TeamLogo';
+import { MatchupLogos, TeamLogo } from './TeamLogo';
 
 export type SortField = 'edge' | 'time' | 'ev';
 export type SortDirection = 'asc' | 'desc';
@@ -248,12 +248,19 @@ function SignalsGroupView({
                     {/* Pick + Matchup */}
                     <td className="px-3.5 py-3">
                       <div className="flex items-center gap-2.5">
-                        {!isTotals && (
+                        {!isTotals ? (
                           <TeamLogo
                             sport={signal.sport}
                             team={signal.recommended_team}
                             size={26}
                             framed
+                          />
+                        ) : (
+                          <MatchupLogos
+                            sport={signal.sport}
+                            awayTeam={signal.away_team}
+                            homeTeam={signal.home_team}
+                            size={24}
                           />
                         )}
                         <div className="min-w-0">
@@ -444,12 +451,19 @@ function SignalsGroupView({
               {/* Line 1: Pick + Edge + Stake */}
               <div className="flex items-start justify-between gap-2.5">
                 <div className="flex min-w-0 items-center gap-2.5">
-                  {!isTotals && (
+                  {!isTotals ? (
                     <TeamLogo
                       sport={signal.sport}
                       team={signal.recommended_team}
                       size={28}
                       framed
+                    />
+                  ) : (
+                    <MatchupLogos
+                      sport={signal.sport}
+                      awayTeam={signal.away_team}
+                      homeTeam={signal.home_team}
+                      size={26}
                     />
                   )}
                   <div className="min-w-0">
@@ -478,6 +492,11 @@ function SignalsGroupView({
                     >
                       {signal.recommended_side}
                     </h3>
+                    {isTotals && (
+                      <p className="mt-0.5 text-xs text-[#9CA3AF]">
+                        {signal.away_team} @ {signal.home_team}
+                      </p>
+                    )}
                   </div>
                 </div>
 

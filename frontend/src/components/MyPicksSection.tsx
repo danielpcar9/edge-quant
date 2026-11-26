@@ -7,7 +7,7 @@ import {
   type TrackedPick,
 } from '../utils/trackedPicks';
 import { formatGameSchedule } from '../utils/timeFormat';
-import { TeamLogo } from './TeamLogo';
+import { MatchupLogos, TeamLogo } from './TeamLogo';
 
 interface MyPicksSectionProps {
   picks: TrackedPick[];
@@ -153,9 +153,14 @@ export function MyPicksSection({
                   className="flex flex-wrap items-center justify-between gap-3 py-3"
                 >
                   <div className="flex min-w-0 items-center gap-2.5">
-                    {pick.market === 'spreads' && (
+                    {pick.market === 'spreads' ? (
                       <TeamLogo sport={pick.sport} team={pick.recommended_team} size={26} framed />
-                    )}
+                    ) : (() => {
+                      const [awayTeam, homeTeam] = pick.matchup.split(' @ ');
+                      return awayTeam && homeTeam ? (
+                        <MatchupLogos sport={pick.sport} awayTeam={awayTeam} homeTeam={homeTeam} size={24} />
+                      ) : null;
+                    })()}
                     <div className="min-w-0">
                       <p className="text-sm font-bold text-[#F3F4F6]">
                         {pick.recommended_side}{' '}

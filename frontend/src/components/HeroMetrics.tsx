@@ -6,7 +6,7 @@ import { pickStorageId } from '../utils/trackedPicks';
 import { LineAxis } from './LineAxis';
 import { PillarDots } from './PillarDots';
 import { ShareSignalButton } from './ShareSignalButton';
-import { TeamLogo } from './TeamLogo';
+import { MatchupLogos, TeamLogo } from './TeamLogo';
 
 interface HeroMetricsProps {
   clv: ClvValidationResponse | null;
@@ -167,12 +167,19 @@ export function HeroMetrics({
 
             <div className="mt-2.5 flex flex-wrap items-center justify-between gap-3">
               <div className="flex min-w-0 items-center gap-2.5">
-                {topPick.market === 'spreads' && (
+                {topPick.market === 'spreads' ? (
                   <TeamLogo
                     sport={topPick.sport}
                     team={topPick.recommended_team}
                     size={32}
                     framed
+                  />
+                ) : (
+                  <MatchupLogos
+                    sport={topPick.sport}
+                    awayTeam={topPick.away_team}
+                    homeTeam={topPick.home_team}
+                    size={28}
                   />
                 )}
                 <div className="min-w-0">
@@ -246,12 +253,19 @@ export function HeroMetrics({
               <div className="mt-3 space-y-3 border-t border-white/[0.08] pt-3">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div className="flex min-w-0 items-center gap-2.5">
-                    {topValor.market === 'spreads' && (
+                    {topValor.market === 'spreads' ? (
                       <TeamLogo
                         sport={topValor.sport}
                         team={topValor.recommended_team}
                         size={26}
                         framed
+                      />
+                    ) : (
+                      <MatchupLogos
+                        sport={topValor.sport}
+                        awayTeam={topValor.away_team}
+                        homeTeam={topValor.home_team}
+                        size={26}
                       />
                     )}
                     <div className="min-w-0">
@@ -267,6 +281,9 @@ export function HeroMetrics({
                       </div>
                       <p className="mt-1 text-sm font-bold text-[#F3F4F6]">
                         {topValor.recommended_side}
+                      </p>
+                      <p className="text-xs text-[#9CA3AF]">
+                        {topValor.sport} · {topValor.away_team} @ {topValor.home_team}
                       </p>
                       <p className="mono-nums text-xs text-[#9CA3AF]">{sched.fullLabel}</p>
                     </div>

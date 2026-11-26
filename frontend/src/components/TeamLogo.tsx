@@ -86,3 +86,36 @@ export function TeamLogo({
     </span>
   );
 }
+
+interface MatchupLogosProps {
+  sport: 'NFL' | 'NBA';
+  awayTeam: string;
+  homeTeam: string;
+  size?: number;
+}
+
+export function MatchupLogos({
+  sport,
+  awayTeam,
+  homeTeam,
+  size = 24,
+}: MatchupLogosProps) {
+  return (
+    <span aria-hidden="true" className="inline-flex shrink-0 items-center -space-x-1.5">
+      <TeamLogo
+        sport={sport}
+        team={awayTeam}
+        size={size}
+        framed
+        className="bg-[#161922] ring-2 ring-[#12141A]"
+      />
+      <TeamLogo
+        sport={sport}
+        team={homeTeam}
+        size={size}
+        framed
+        className="bg-[#161922] ring-2 ring-[#12141A]"
+      />
+    </span>
+  );
+}
