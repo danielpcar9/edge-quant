@@ -1,6 +1,11 @@
 // Minimal network-first Service Worker for PWA installability without ever caching live odds/CLV data
-const CACHE_NAME = 'oddslock-shell-v2';
-const SHELL_ASSETS = ['/manifest.webmanifest', '/favicon.svg', '/icons/icon-192.png', '/icons/icon-512.png'];
+const CACHE_NAME = 'oddslock-shell-v3';
+const SHELL_ASSETS = [
+  '/manifest.webmanifest?v=2',
+  '/favicon.svg?v=2',
+  '/icons/icon-192.png?v=2',
+  '/icons/icon-512.png?v=2',
+];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
@@ -42,7 +47,7 @@ self.addEventListener('fetch', (event) => {
   }
 
   // Shell icons/manifest: network with cache fallback
-  if (SHELL_ASSETS.includes(url.pathname)) {
+  if (SHELL_ASSETS.includes(url.pathname + url.search)) {
     event.respondWith(
       fetch(request)
         .then((resp) => {
