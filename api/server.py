@@ -34,7 +34,7 @@ from engine.probability import (
     simulate_spread_probability,
     simulate_total_probability,
 )
-from engine.quiniela import compute_nfl_quiniela_game
+from engine.quiniela import compute_nfl_quiniela_game, get_quiniela_model_meta
 from ingestors.defensive_context import ingest_defensive_context
 from ingestors.game_context import sync_game_context
 from ingestors.injuries import ingest_injuries
@@ -983,6 +983,34 @@ def create_app(db_path: Path | None = None) -> FastAPI:
                     op = next((s for s in valid if s.get("is_opening")), valid[0])
                     return float(op["home_line"])
 
+                def _current_val(snaps_list: list[dict[str, Any]]) -> float | None:
+                    valid = [s for s in snaps_list if s.get("home_line") is not None]
+                    if not valid:
+                        return None
+                    return float(valid[-1]["home_line"])
+
+                # Fetch latest live moneyline odds & team_stats for calibrated no-vig Quiniela v2
+                ml_row = conn.execute(
+                    """
+                    SELECT home_odds, away_odds FROM moneyline_odds
+                    WHERE game_id = ?
+                    ORDER BY CASE WHEN bookmaker = 'consensus' THEN 0 ELSE 1 END, timestamp DESC, id DESC
+                    LIMIT 1
+                    """,
+                    (gid,),
+                ).fetchone()
+                h_ml = float(ml_row["home_odds"]) if (ml_row and ml_row["home_odds"] is not None) else None
+                a_ml = float(ml_row["away_odds"]) if (ml_row and ml_row["away_odds"] is not None) else None
+
+                h_stats_row = conn.execute(
+                    "SELECT * FROM team_stats WHERE sport = 'NFL' AND team = ? ORDER BY updated_at DESC, id DESC LIMIT 1",
+                    (game["home_team"],),
+                ).fetchone()
+                a_stats_row = conn.execute(
+                    "SELECT * FROM team_stats WHERE sport = 'NFL' AND team = ? ORDER BY updated_at DESC, id DESC LIMIT 1",
+                    (game["away_team"],),
+                ).fetchone()
+
                 entries.append(
                     compute_nfl_quiniela_game(
                         game_id=gid,
@@ -997,6 +1025,16 @@ def create_app(db_path: Path | None = None) -> FastAPI:
                         opening_total=_opening_val(tot_snaps),
                         opening_home_spread_1h=_opening_val(sp1h_snaps),
                         opening_total_1h=_opening_val(tot1h_snaps),
+                        market_home_spread=_current_val(sp_snaps),
+                        market_total=_current_val(tot_snaps),
+                        market_home_spread_1h=_current_val(sp1h_snaps),
+                        market_total_1h=_current_val(tot1h_snaps),
+                        home_ml_odds=h_ml,
+                        away_ml_odds=a_ml,
+                        is_indoor=bool(game.get("is_indoor", 0)),
+                        weather_condition=game.get("weather_condition"),
+                        home_team_stats=dict(h_stats_row) if h_stats_row else None,
+                        away_team_stats=dict(a_stats_row) if a_stats_row else None,
                         home_profile=h_prof,
                         away_profile=a_prof,
                     )
@@ -1005,6 +1043,7 @@ def create_app(db_path: Path | None = None) -> FastAPI:
         return {
             "sport": "NFL",
             "count": len(entries),
+            "model_meta": get_quiniela_model_meta(),
             "games": entries,
         }
 

@@ -238,6 +238,9 @@ function QuinielaCard({
           </div>
 
           <p className="mono-nums mt-1 text-xs text-[#9CA3AF]">
+            {game.params.market_home_spread !== undefined
+              ? `Mkt ${formatSpreadSigned(game.params.market_home_spread)} · `
+              : ''}
             Proy. {awayShort} {game.params.projected_away_pts.toFixed(0)}–
             {game.params.projected_home_pts.toFixed(0)} {homeShort} · Total{' '}
             {game.params.eff_total.toFixed(1)} · 1H {game.params.eff_total_1h.toFixed(1)} ·{' '}
@@ -513,8 +516,23 @@ function QuinielaCard({
   );
 }
 
+const FEATURE_SET_LABELS: Record<string, string> = {
+  market_full_dvoa_proxy: 'Mercado sin vig + EPA/SR/Explos. + Núm. clave',
+  market_novig: 'Mercado sin vig (ML + spread + total)',
+  market_only: 'Mercado sin vig (ML + spread + total)',
+  market_rz_td: 'Mercado sin vig + Red Zone TD% + TDs PBP',
+  market_novig_key_totals: 'Mercado sin vig + Totales clave NFL',
+  market_epa_pace: 'Mercado sin vig + EPA + Ritmo + Domo/Viento',
+  empirical_prior_only: 'Mercado sin vig (Total + |Spread|)',
+};
+
 export function QuinielaSection({ data, nowMs, loading = false }: QuinielaSectionProps) {
   const games = useMemo(() => data?.games ?? [], [data]);
+  const modelMeta = data?.model_meta;
+  const validationRows = useMemo(
+    () => Object.values(modelMeta?.validation_report ?? {}),
+    [modelMeta]
+  );
   const [savedBallot, setSavedBallot] = useState<QuinielaBallotItem[]>(() => loadSavedBallot() ?? []);
   const [copied, setCopied] = useState(false);
 
@@ -605,9 +623,24 @@ export function QuinielaSection({ data, nowMs, loading = false }: QuinielaSectio
               <span>Boleta semanal NFL</span>
             </h2>
             <p className="mt-1.5 text-xs leading-relaxed text-[#D1D5DB] sm:text-sm">
-              Calcula las probabilidades de cada pregunta usando tu modelo de partido completo, 1H y play-by-play NFL.
-              Como las preguntas y rangos cambian cada semana, puedes cambiar cualquier partido, pregunta o tope en segundos.
+              Modelos calibrados individualmente por pregunta contra el mercado sin vig, EPA ajustado, Success Rate,
+              Red Zone TD% y números clave NFL. Puedes cambiar partidos, preguntas o rangos cada semana en segundos.
             </p>
+            {modelMeta && modelMeta.trained_games > 0 && (
+              <div className="mono-nums mt-2.5 flex flex-wrap items-center gap-1.5 text-[11px]">
+                <span className="rounded-full border border-teal-400/40 bg-teal-500/12 px-2.5 py-0.5 font-semibold text-teal-300">
+                  Calibrado v{modelMeta.version} · {(modelMeta.mc_simulations / 1_000_000).toFixed(0)}M MC
+                </span>
+                <span className="rounded-full border border-white/[0.12] bg-white/[0.04] px-2.5 py-0.5 text-[#D1D5DB]">
+                  {modelMeta.trained_games.toLocaleString('es-MX')} juegos NFL ({modelMeta.seasons})
+                </span>
+                {modelMeta.joint_summary?.joint_likelihood_gain_x && (
+                  <span className="rounded-full border border-[#C8F135]/40 bg-[#C8F135]/10 px-2.5 py-0.5 font-semibold text-[#C8F135]">
+                    {modelMeta.joint_summary.joint_likelihood_gain_x.toFixed(2)}× verosimilitud conjunta vs v1
+                  </span>
+                )}
+              </div>
+            )}
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
@@ -684,6 +717,56 @@ export function QuinielaSection({ data, nowMs, loading = false }: QuinielaSectio
               })}
             </ol>
           </div>
+        )}
+
+        {/* Collapsible Out-of-Sample Walk-Forward Calibration Audit */}
+        {validationRows.length > 0 && (
+          <details className="clv-guide-details mt-4 rounded-xl border border-white/[0.08] bg-[#090A0D]/55 px-3.5 py-1">
+            <summary className="min-h-[44px] text-xs font-semibold text-[#D1D5DB] select-none hover:text-[#C8F135]">
+              Validación fuera de muestra por pregunta ({modelMeta?.oos_seasons ?? '2021–2025'} · n=
+              {modelMeta?.oos_games?.toLocaleString('es-MX') ?? '1,424'} partidos NFL)
+            </summary>
+            <div className="mt-2 overflow-x-auto border-t border-white/[0.08] pt-3 pb-2.5">
+              <table className="w-full min-w-[540px] border-collapse text-left text-xs">
+                <thead>
+                  <tr className="border-b border-white/[0.08] text-[#9CA3AF]">
+                    <th scope="col" className="py-1.5 pr-3 font-semibold">Pregunta</th>
+                    <th scope="col" className="px-2 py-1.5 font-semibold">Modelo ganador (ablation)</th>
+                    <th scope="col" className="px-2 py-1.5 text-right font-semibold">Log-Loss</th>
+                    <th scope="col" className="px-2 py-1.5 text-right font-semibold">Brier</th>
+                    <th scope="col" className="py-1.5 pl-2 text-right font-semibold">Acierto Top-1</th>
+                  </tr>
+                </thead>
+                <tbody className="mono-nums divide-y divide-white/[0.06]">
+                  {validationRows.map((row) => (
+                    <tr key={row.question_key} className="text-[#D1D5DB]">
+                      <td className="py-2 pr-3 font-sans font-semibold text-[#F3F4F6]">
+                        {row.label_es}
+                      </td>
+                      <td className="px-2 py-2 font-sans text-[#9CA3AF]">
+                        {FEATURE_SET_LABELS[row.winner_features] ?? row.winner_features}
+                      </td>
+                      <td className="px-2 py-2 text-right whitespace-nowrap">
+                        <span className="text-[#9CA3AF]">{row.logloss_v1.toFixed(3)} → </span>
+                        <strong className="text-teal-300">{row.logloss_v2.toFixed(3)}</strong>
+                      </td>
+                      <td className="px-2 py-2 text-right whitespace-nowrap">
+                        <span className="text-[#9CA3AF]">{row.brier_v1.toFixed(3)} → </span>
+                        <strong className="text-[#F3F4F6]">{row.brier_v2.toFixed(3)}</strong>
+                      </td>
+                      <td className="py-2 pl-2 text-right whitespace-nowrap">
+                        <span className="text-[#9CA3AF]">{row.hit_rate_v1_pct.toFixed(1)}% → </span>
+                        <strong className="text-teal-300">{row.hit_rate_v2_pct.toFixed(1)}%</strong>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              <p className="mt-2 text-[11px] leading-relaxed text-[#9CA3AF]">
+                Evaluación walk-forward cronológica estricta (entrenando solo en temporadas previas). Log-Loss y Brier menores indican probabilidades mejor calibradas; los números clave NFL aprendidos en 1,960 partidos (|3| = 2.42×, |7| = 1.58×, |14| = 1.29×) reducen el sesgo de distribuciones continuas.
+              </p>
+            </div>
+          </details>
         )}
       </div>
 

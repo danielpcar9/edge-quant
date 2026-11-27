@@ -86,7 +86,13 @@ CREATE TABLE IF NOT EXISTS team_half_profiles (
     td_per_game REAL,
     td_drive_share REAL,
     fg_drive_share REAL,
-    first_score_rate REAL
+    first_score_rate REAL,
+    off_sr REAL,
+    def_sr REAL,
+    off_explosive REAL,
+    def_explosive REAL,
+    rz_td_rate REAL,
+    def_rz_td_rate REAL
 );
 
 CREATE TABLE IF NOT EXISTS signals_log (
@@ -329,6 +335,10 @@ def init_db(db_path: Path | None = None) -> dict[str, object]:
         sig_cols = {row[1] for row in conn.execute("PRAGMA table_info(signals_log);").fetchall()}
         if "market" not in sig_cols:
             conn.execute("ALTER TABLE signals_log ADD COLUMN market TEXT NOT NULL DEFAULT 'spreads';")
+        hp_cols = {row[1] for row in conn.execute("PRAGMA table_info(team_half_profiles);").fetchall()}
+        for new_col in ("off_sr", "def_sr", "off_explosive", "def_explosive", "rz_td_rate", "def_rz_td_rate"):
+            if new_col not in hp_cols:
+                conn.execute(f"ALTER TABLE team_half_profiles ADD COLUMN {new_col} REAL;")
         conn.execute(
             "CREATE INDEX IF NOT EXISTS idx_splits_game_market_ts ON public_splits (game_id, market, timestamp DESC);"
         )

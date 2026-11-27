@@ -224,6 +224,65 @@ def compute_nfl_half_profiles(pbp_df: pd.DataFrame | pl.DataFrame) -> list[dict[
             for r in g_def.to_dicts():
                 def_1h_map[str(r["defteam"])] = float(r["def_1h"])
 
+    # 1b. Full-game Success Rate, Explosive Play Rate, and Red Zone TD% (DVOA-proxy features for Quiniela v2)
+    off_sr_map: dict[str, float] = {}
+    def_sr_map: dict[str, float] = {}
+    off_exp_map: dict[str, float] = {}
+    def_exp_map: dict[str, float] = {}
+    rz_td_map: dict[str, float] = {}
+    def_rz_td_map: dict[str, float] = {}
+
+    scrim_all = lf.filter(
+        pl.col("play_type").is_in(["pass", "run"])
+        & pl.col("epa").is_not_null()
+        & pl.col("posteam").is_not_null()
+        & pl.col("defteam").is_not_null()
+    )
+    if scrim_all.height > 0:
+        if "success" in cols_set:
+            for r in scrim_all.group_by("posteam").agg(pl.col("success").mean().alias("sr")).to_dicts():
+                if r["sr"] is not None:
+                    off_sr_map[str(r["posteam"])] = float(r["sr"])
+            for r in scrim_all.group_by("defteam").agg(pl.col("success").mean().alias("sr")).to_dicts():
+                if r["sr"] is not None:
+                    def_sr_map[str(r["defteam"])] = float(r["sr"])
+        if "yards_gained" in cols_set:
+            exp_expr = (
+                ((pl.col("play_type") == "pass") & (pl.col("yards_gained") >= 20))
+                | ((pl.col("play_type") == "run") & (pl.col("yards_gained") >= 10))
+            ).cast(pl.Float64)
+            for r in scrim_all.group_by("posteam").agg(exp_expr.mean().alias("exp")).to_dicts():
+                if r["exp"] is not None:
+                    off_exp_map[str(r["posteam"])] = float(r["exp"])
+            for r in scrim_all.group_by("defteam").agg(exp_expr.mean().alias("exp")).to_dicts():
+                if r["exp"] is not None:
+                    def_exp_map[str(r["defteam"])] = float(r["exp"])
+        if {"yardline_100", "drive", "touchdown"}.issubset(cols_set):
+            rz_plays = scrim_all.filter(pl.col("yardline_100").is_not_null() & (pl.col("yardline_100") <= 20))
+            if rz_plays.height > 0:
+                rz_off = (
+                    rz_plays.group_by(["posteam", "game_id", "drive"])
+                    .agg((pl.col("touchdown").fill_null(0).max() > 0).cast(pl.Float64).alias("scored_td"))
+                    .group_by("posteam")
+                    .agg(pl.col("scored_td").mean().alias("rz_td"), pl.len().alias("n_rz"))
+                )
+                for r in rz_off.to_dicts():
+                    n_rz = float(r["n_rz"] or 0)
+                    raw_rz = float(r["rz_td"] or 0.575)
+                    # Empirical Bayes shrink toward NFL 57.5% RZ TD rate (pseudo=10 drives)
+                    rz_td_map[str(r["posteam"])] = (raw_rz * n_rz + 10.0 * 0.575) / (n_rz + 10.0)
+
+                rz_def = (
+                    rz_plays.group_by(["defteam", "game_id", "drive"])
+                    .agg((pl.col("touchdown").fill_null(0).max() > 0).cast(pl.Float64).alias("scored_td"))
+                    .group_by("defteam")
+                    .agg(pl.col("scored_td").mean().alias("rz_td"), pl.len().alias("n_rz"))
+                )
+                for r in rz_def.to_dicts():
+                    n_rz = float(r["n_rz"] or 0)
+                    raw_rz = float(r["rz_td"] or 0.575)
+                    def_rz_td_map[str(r["defteam"])] = (raw_rz * n_rz + 10.0 * 0.575) / (n_rz + 10.0)
+
     # 2. Quarter scoring shares, TDs/game, TD vs FG scoring mix, and first-score rate
     prior_q = (0.205, 0.295, 0.215, 0.285)
     q_pts_by_team: dict[str, list[float]] = {}
@@ -330,6 +389,12 @@ def compute_nfl_half_profiles(pbp_df: pd.DataFrame | pl.DataFrame) -> list[dict[
                 "td_drive_share": td_share,
                 "fg_drive_share": fg_share,
                 "first_score_rate": first_rate,
+                "off_sr": round(off_sr_map.get(abbr, 0.45), 4),
+                "def_sr": round(def_sr_map.get(abbr, 0.45), 4),
+                "off_explosive": round(off_exp_map.get(abbr, 0.115), 4),
+                "def_explosive": round(def_exp_map.get(abbr, 0.115), 4),
+                "rz_td_rate": round(rz_td_map.get(abbr, 0.575), 4),
+                "def_rz_td_rate": round(def_rz_td_map.get(abbr, 0.575), 4),
             }
         )
     return profiles
@@ -346,6 +411,9 @@ def _fetch_nflverse_pbp_parquet(season: int) -> pl.DataFrame | None:
         "game_id",
         "week",
         "success",
+        "yards_gained",
+        "yardline_100",
+        "drive",
         "qtr",
         "sp",
         "touchdown",
@@ -438,11 +506,13 @@ def ingest_nfl_stats(season: int | None = None, db_path: Path | None = None) -> 
                 INSERT INTO team_half_profiles (
                     sport, team, updated_at, off_1h, def_1h, net_1h, pace_1h,
                     q1_share, q2_share, q3_share, q4_share,
-                    td_per_game, td_drive_share, fg_drive_share, first_score_rate
+                    td_per_game, td_drive_share, fg_drive_share, first_score_rate,
+                    off_sr, def_sr, off_explosive, def_explosive, rz_td_rate, def_rz_td_rate
                 ) VALUES (
                     :sport, :team, :updated_at, :off_1h, :def_1h, :net_1h, :pace_1h,
                     :q1_share, :q2_share, :q3_share, :q4_share,
-                    :td_per_game, :td_drive_share, :fg_drive_share, :first_score_rate
+                    :td_per_game, :td_drive_share, :fg_drive_share, :first_score_rate,
+                    :off_sr, :def_sr, :off_explosive, :def_explosive, :rz_td_rate, :def_rz_td_rate
                 )
                 """,
                 half_profiles,

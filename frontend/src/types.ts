@@ -245,6 +245,8 @@ export interface QuinielaGameParams {
   eff_total: number;
   eff_home_spread_1h: number;
   eff_total_1h: number;
+  market_home_spread?: number;
+  market_total?: number;
   projected_home_pts: number;
   projected_away_pts: number;
   projected_home_1h: number;
@@ -256,6 +258,16 @@ export interface QuinielaGameParams {
   away_td_drive_share: number;
   home_first_score_prob: number;
   quarter_shares: [number, number, number, number];
+  mc_simulations?: number;
+  model_version?: string;
+}
+
+export interface QuinielaGamePmfs {
+  margin_min: number;
+  margin: number[];
+  total: number[];
+  total_1h: number[];
+  tds: number[];
 }
 
 export interface QuinielaGameDefaults {
@@ -276,10 +288,43 @@ export interface QuinielaGame {
   commence_time: string;
   params: QuinielaGameParams;
   defaults: QuinielaGameDefaults;
+  pmfs?: QuinielaGamePmfs;
+}
+
+export interface QuinielaQuestionValidation {
+  question_key: string;
+  label_es: string;
+  n_oos: number;
+  logloss_v1: number;
+  logloss_market: number;
+  logloss_v2: number;
+  logloss_delta_vs_v1: number;
+  logloss_ci95_vs_v1: [number, number];
+  brier_v1: number;
+  brier_v2: number;
+  hit_rate_v1_pct: number;
+  hit_rate_v2_pct: number;
+  winner_features: string;
+}
+
+export interface QuinielaModelMeta {
+  version: string;
+  mc_simulations: number;
+  trained_games: number;
+  oos_games: number;
+  seasons: string;
+  oos_seasons?: string;
+  joint_summary?: {
+    core6_logloss_v1?: number;
+    core6_logloss_v2?: number;
+    joint_likelihood_gain_x?: number;
+  };
+  validation_report?: Record<string, QuinielaQuestionValidation>;
 }
 
 export interface QuinielaResponse {
   sport: 'NFL';
   count: number;
+  model_meta?: QuinielaModelMeta;
   games: QuinielaGame[];
 }

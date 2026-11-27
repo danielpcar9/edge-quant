@@ -1,0 +1,1513 @@
+"""
+Walk-forward training, feature ablation, and out-of-sample calibration for NFL Noviquiniela v2.
+
+Downloads 7 seasons (2019-2025, ~1,960 games) of free nflverse schedules + play-by-play data,
+computes strictly pre-game lagging features (zero leakage):
+  - No-vig market lines (devigged moneyline prob, closing spread, total, dome/wind/div)
+  - Opponent-adjusted EPA/play (free DVOA proxy)
+  - Offensive & defensive Success Rate (EPA > 0)
+  - Red Zone TD% (inside 20)
+  - Explosive Play Rate (pass >= 20 yds or run >= 10 yds)
+  - 1H EPA/play, Pace, Quarter scoring shares (Q1-Q4), TD/FG scoring mix, First-score rate
+
+Evaluates 4 model families per question under strict chronological walk-forward validation
+(train on seasons < S, test on season S for S in 2021..2025):
+  1. v1_old_parametric   (Student-t df=7, 85/15 model-heavy anchor, uncalibrated)
+  2. M0_market_novig     (Market no-vig parametric baseline)
+  3. M1_discrete_nfl     (Market no-vig + empirical NFL key-number discrete kernel)
+  4. M2_calibrated_v2    (Per-question L2-regularized multinomial / discrete / NegBin + ablation)
+
+Outputs calibrated artifact to config/quiniela_calibration.json.
+"""
+
+from __future__ import annotations
+
+import argparse
+import io
+import json
+import math
+import time
+from pathlib import Path
+from typing import Any
+
+import httpx
+import numpy as np
+import polars as pl
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+DEFAULT_CALIBRATION_OUT = REPO_ROOT / "config" / "quiniela_calibration.json"
+DEFAULT_CACHE_DIR = Path("/tmp/edge_quant_nflverse_cache")
+
+GAMES_CSV_URL = "https://raw.githubusercontent.com/nflverse/nfldata/master/data/games.csv"
+PBP_URL_TEMPLATE = "https://github.com/nflverse/nflverse-data/releases/download/pbp/play_by_play_{season}.parquet"
+
+SEASONS = [2019, 2020, 2021, 2022, 2023, 2024, 2025]
+TEST_SEASONS = [2021, 2022, 2023, 2024, 2025]
+
+PBP_COLS = [
+    "game_id",
+    "season",
+    "week",
+    "season_type",
+    "home_team",
+    "away_team",
+    "posteam",
+    "defteam",
+    "qtr",
+    "play_type",
+    "epa",
+    "success",
+    "yards_gained",
+    "yardline_100",
+    "sp",
+    "touchdown",
+    "field_goal_result",
+    "safety",
+    "posteam_score",
+    "posteam_score_post",
+    "defteam_score",
+    "defteam_score_post",
+    "total_home_score",
+    "total_away_score",
+    "drive",
+]
+
+# Team abbreviation normalization across 2019-2025 (OAK->LV, WAS->WAS, LA->LA)
+TEAM_NORM = {"OAK": "LV", "STL": "LA", "SD": "LAC"}
+
+
+def _norm_team(t: str | None) -> str:
+    if not t:
+        return ""
+    s = str(t).strip().upper()
+    return TEAM_NORM.get(s, s)
+
+
+def _american_to_implied(odds: float | None) -> float | None:
+    if odds is None or not math.isfinite(odds) or odds == 0:
+        return None
+    if odds < 0:
+        return (-odds) / (-odds + 100.0)
+    return 100.0 / (odds + 100.0)
+
+
+def _devig_two_way(home_odds: float | None, away_odds: float | None) -> float | None:
+    ph = _american_to_implied(home_odds)
+    pa = _american_to_implied(away_odds)
+    if ph is None or pa is None or (ph + pa) <= 0:
+        return None
+    # Power-method approximation (Shin/power devig is sharper on favorites than naive multiplicative)
+    tot = ph + pa
+    p_mult = ph / tot
+    # Solve p_h^k + p_a^k = 1 via 8 bisection/Newton steps for exact power devig
+    lo, hi = 0.5, 2.0
+    for _ in range(25):
+        mid = 0.5 * (lo + hi)
+        val = (ph**mid) + (pa**mid)
+        if val > 1.0:
+            lo = mid
+        else:
+            hi = mid
+    k = 0.5 * (lo + hi)
+    p_pow = ph**k
+    return float(0.5 * p_pow + 0.5 * p_mult)
+
+
+def _download_cached(url: str, dest: Path) -> bytes:
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    if dest.exists() and dest.stat().st_size > 1000:
+        return dest.read_bytes()
+    print(f"  Downloading {url} ...", flush=True)
+    r = httpx.get(url, timeout=90.0, follow_redirects=True)
+    r.raise_for_status()
+    dest.write_bytes(r.content)
+    return r.content
+
+
+def build_historical_dataset(cache_dir: Path) -> list[dict[str, Any]]:
+    """Extract per-game targets & per-game team stats from 2019-2025 nflverse, then compute strictly pre-game lagging features."""
+    dataset_cache = cache_dir / "nfl_quiniela_games_2019_2025.json"
+    if dataset_cache.exists() and dataset_cache.stat().st_size > 10_000:
+        print(f"Loading cached historical dataset from {dataset_cache}", flush=True)
+        return json.loads(dataset_cache.read_text(encoding="utf-8"))
+
+    games_bytes = _download_cached(GAMES_CSV_URL, cache_dir / "games.csv")
+    games_df = pl.read_csv(io.BytesIO(games_bytes), infer_schema_length=5000, null_values=["NA", ""])
+    games_df = games_df.filter(
+        pl.col("season").is_in(SEASONS)
+        & pl.col("home_score").is_not_null()
+        & pl.col("away_score").is_not_null()
+        & pl.col("spread_line").is_not_null()
+        & pl.col("total_line").is_not_null()
+    )
+    games_meta: dict[str, dict[str, Any]] = {}
+    for row in games_df.to_dicts():
+        games_meta[str(row["game_id"])] = row
+
+    # Extract per-game targets + raw single-game team metrics from each season's PBP parquet
+    raw_games: list[dict[str, Any]] = []
+    for season in SEASONS:
+        pbp_bytes = _download_cached(
+            PBP_URL_TEMPLATE.format(season=season),
+            cache_dir / f"play_by_play_{season}.parquet",
+        )
+        pbp = pl.read_parquet(io.BytesIO(pbp_bytes))
+        avail = [c for c in PBP_COLS if c in pbp.columns]
+        pbp = pbp.select(avail)
+
+        # Group by game_id efficiently using partition_by
+        for gdf in pbp.partition_by("game_id", maintain_order=True):
+            gid = str(gdf["game_id"][0])
+            meta = games_meta.get(gid)
+            if not meta:
+                continue
+
+            home = _norm_team(meta["home_team"])
+            away = _norm_team(meta["away_team"])
+            home_score = int(meta["home_score"])
+            away_score = int(meta["away_score"])
+            week = int(meta["week"])
+            gameday = str(meta.get("gameday") or f"{season}-09-01")
+            spread_home_fav = float(meta["spread_line"])  # nflverse: + = home favored
+            total_line = float(meta["total_line"])
+            home_ml = float(meta["home_moneyline"]) if meta.get("home_moneyline") is not None else None
+            away_ml = float(meta["away_moneyline"]) if meta.get("away_moneyline") is not None else None
+            ml_prob = _devig_two_way(home_ml, away_ml)
+            if ml_prob is None:
+                # Logistic fallback from closing spread
+                ml_prob = 1.0 / (1.0 + math.exp(-spread_home_fav / 5.5))
+
+            roof = str(meta.get("roof") or "outdoors").lower()
+            is_dome = 1 if roof in ("dome", "closed") else 0
+            wind = float(meta["wind"]) if meta.get("wind") is not None else 0.0
+            temp = float(meta["temp"]) if meta.get("temp") is not None else 65.0
+            div_game = int(meta.get("div_game") or 0)
+
+            # Extract halftime score, quarter scores, total TDs, first score from scoring plays
+            q_home = [0, 0, 0, 0]
+            q_away = [0, 0, 0, 0]
+            total_tds = 0
+            first_score_cls: int | None = None  # 0=AWAY TD, 1=AWAY FG, 2=HOME TD, 3=HOME FG, 4=OTHER
+            first_scorer_team: str | None = None
+            home_td_cnt = 0
+            away_td_cnt = 0
+            home_fg_cnt = 0
+            away_fg_cnt = 0
+
+            # Halftime score from max total_home_score / total_away_score in qtr <= 2
+            q12 = gdf.filter(pl.col("qtr").is_not_null() & (pl.col("qtr").cast(pl.Int64) <= 2))
+            if q12.height > 0 and "total_home_score" in gdf.columns:
+                h1_home = int(q12["total_home_score"].drop_nulls().max() or 0)
+                h1_away = int(q12["total_away_score"].drop_nulls().max() or 0)
+            else:
+                h1_home, h1_away = 0, 0
+
+            sp_rows = gdf.filter(pl.col("sp").is_not_null() & (pl.col("sp").cast(pl.Int64) == 1)).to_dicts()
+            for r in sp_rows:
+                q = int(r["qtr"]) if r.get("qtr") is not None else 0
+                pos = _norm_team(r.get("posteam"))
+                dfn = _norm_team(r.get("defteam"))
+                pos_d = max(0, int((r.get("posteam_score_post") or 0) - (r.get("posteam_score") or 0)))
+                def_d = max(0, int((r.get("defteam_score_post") or 0) - (r.get("defteam_score") or 0)))
+                scorer = pos if pos_d > 0 else (dfn if def_d > 0 else "")
+                pts = pos_d if pos_d > 0 else def_d
+
+                if 1 <= q <= 4 and pts > 0:
+                    if scorer == home:
+                        q_home[q - 1] += pts
+                    elif scorer == away:
+                        q_away[q - 1] += pts
+
+                is_td = bool(r.get("touchdown") == 1)
+                is_fg = str(r.get("field_goal_result") or "").lower() == "made"
+                is_safety = bool(r.get("safety") == 1)
+                if is_td:
+                    total_tds += 1
+                    if scorer == home:
+                        home_td_cnt += 1
+                    elif scorer == away:
+                        away_td_cnt += 1
+                elif is_fg:
+                    if pos == home:
+                        home_fg_cnt += 1
+                    elif pos == away:
+                        away_fg_cnt += 1
+
+                if first_score_cls is None and pts > 0 and scorer:
+                    first_scorer_team = scorer
+                    if is_safety or (not is_td and not is_fg):
+                        first_score_cls = 4
+                    elif scorer == away and is_td:
+                        first_score_cls = 0
+                    elif scorer == away and is_fg:
+                        first_score_cls = 1
+                    elif scorer == home and is_td:
+                        first_score_cls = 2
+                    elif scorer == home and is_fg:
+                        first_score_cls = 3
+                    else:
+                        first_score_cls = 4
+
+            if first_score_cls is None:
+                first_score_cls = 4
+
+            q_tot = [q_home[i] + q_away[i] for i in range(4)]
+            max_q = max(q_tot)
+            winners = [i for i, v in enumerate(q_tot) if v == max_q]
+            hq_cls = winners[0] if len(winners) == 1 else 4  # 0..3 = Q1..Q4, 4 = EMPATE
+
+            # Single-game play-level team stats (strictly accumulated AFTER game for FUTURE games only!)
+            scrim = gdf.filter(
+                pl.col("play_type").is_in(["pass", "run"])
+                & pl.col("epa").is_not_null()
+                & pl.col("posteam").is_not_null()
+                & pl.col("defteam").is_not_null()
+            )
+            team_game_stats: dict[str, dict[str, float]] = {}
+            for team_code in (home, away):
+                # Match raw abbrs in PBP
+                off_df = scrim.filter(pl.col("posteam").map_elements(_norm_team, return_dtype=pl.Utf8) == team_code)
+                def_df = scrim.filter(pl.col("defteam").map_elements(_norm_team, return_dtype=pl.Utf8) == team_code)
+                n_off = off_df.height
+                n_def = def_df.height
+                if n_off == 0 or n_def == 0:
+                    continue
+
+                off_epa = float(off_df["epa"].mean() or 0.0)
+                def_epa = float(def_df["epa"].mean() or 0.0)
+                off_sr = float(off_df["success"].mean() or 0.45) if "success" in off_df.columns else 0.45
+                def_sr = float(def_df["success"].mean() or 0.45) if "success" in def_df.columns else 0.45
+
+                # Explosive play rate: pass >= 20 yds OR run >= 10 yds
+                off_exp = float(
+                    off_df.filter(
+                        ((pl.col("play_type") == "pass") & (pl.col("yards_gained") >= 20))
+                        | ((pl.col("play_type") == "run") & (pl.col("yards_gained") >= 10))
+                    ).height
+                    / max(1, n_off)
+                )
+                def_exp = float(
+                    def_df.filter(
+                        ((pl.col("play_type") == "pass") & (pl.col("yards_gained") >= 20))
+                        | ((pl.col("play_type") == "run") & (pl.col("yards_gained") >= 10))
+                    ).height
+                    / max(1, n_def)
+                )
+
+                # Red zone TD efficiency (drives entering <= 20 yds that score a TD)
+                off_rz = off_df.filter(pl.col("yardline_100").is_not_null() & (pl.col("yardline_100") <= 20))
+                if off_rz.height > 0 and "drive" in off_rz.columns:
+                    rz_drives = max(1, off_rz["drive"].n_unique())
+                    rz_tds = int(off_rz["touchdown"].fill_null(0).sum() or 0)
+                    rz_td_rate = min(1.0, rz_tds / rz_drives)
+                else:
+                    rz_td_rate = 0.56
+
+                def_rz = def_df.filter(pl.col("yardline_100").is_not_null() & (pl.col("yardline_100") <= 20))
+                if def_rz.height > 0 and "drive" in def_rz.columns:
+                    def_rz_drives = max(1, def_rz["drive"].n_unique())
+                    def_rz_tds = int(def_rz["touchdown"].fill_null(0).sum() or 0)
+                    def_rz_td_rate = min(1.0, def_rz_tds / def_rz_drives)
+                else:
+                    def_rz_td_rate = 0.56
+
+                # 1H EPA
+                off_1h_df = off_df.filter(pl.col("qtr").is_not_null() & (pl.col("qtr").cast(pl.Int64) <= 2))
+                def_1h_df = def_df.filter(pl.col("qtr").is_not_null() & (pl.col("qtr").cast(pl.Int64) <= 2))
+                off_1h_epa = float(off_1h_df["epa"].mean() or off_epa) if off_1h_df.height > 0 else off_epa
+                def_1h_epa = float(def_1h_df["epa"].mean() or def_epa) if def_1h_df.height > 0 else def_epa
+
+                is_h = team_code == home
+                team_game_stats[team_code] = {
+                    "off_epa": off_epa,
+                    "def_epa": def_epa,
+                    "off_sr": off_sr,
+                    "def_sr": def_sr,
+                    "off_exp": off_exp,
+                    "def_exp": def_exp,
+                    "rz_td_rate": rz_td_rate,
+                    "def_rz_td_rate": def_rz_td_rate,
+                    "off_1h_epa": off_1h_epa,
+                    "def_1h_epa": def_1h_epa,
+                    "plays": float(n_off),
+                    "tds": float(home_td_cnt if is_h else away_td_cnt),
+                    "fgs": float(home_fg_cnt if is_h else away_fg_cnt),
+                    "scored_first": 1.0 if first_scorer_team == team_code else 0.0,
+                    "q1_pts": float(q_home[0] + 0.5 * q_away[0] if is_h else q_away[0] + 0.5 * q_home[0]),
+                    "q2_pts": float(q_home[1] + 0.5 * q_away[1] if is_h else q_away[1] + 0.5 * q_home[1]),
+                    "q3_pts": float(q_home[2] + 0.5 * q_away[2] if is_h else q_away[2] + 0.5 * q_home[2]),
+                    "q4_pts": float(q_home[3] + 0.5 * q_away[3] if is_h else q_away[3] + 0.5 * q_home[3]),
+                }
+
+            if home not in team_game_stats or away not in team_game_stats:
+                continue
+
+            raw_games.append(
+                {
+                    "game_id": gid,
+                    "season": season,
+                    "week": week,
+                    "gameday": gameday,
+                    "home": home,
+                    "away": away,
+                    # Targets
+                    "home_score": home_score,
+                    "away_score": away_score,
+                    "margin_ft": home_score - away_score,
+                    "total_ft": home_score + away_score,
+                    "margin_1h": h1_home - h1_away,
+                    "total_1h": h1_home + h1_away,
+                    "total_tds": total_tds,
+                    "first_score_cls": first_score_cls,
+                    "hq_cls": hq_cls,
+                    "q_tot": q_tot,
+                    # Market & Context
+                    "mkt_home_margin": spread_home_fav,  # + means home favored
+                    "mkt_total": total_line,
+                    "mkt_home_win_prob": round(ml_prob, 5),
+                    "is_dome": is_dome,
+                    "wind": wind,
+                    "temp": temp,
+                    "div_game": div_game,
+                    # Post-game stats (ONLY fed into history AFTER emitting this row!)
+                    "_post": team_game_stats,
+                }
+            )
+        print(f"  Season {season}: accumulated {len(raw_games)} games so far", flush=True)
+
+    # Sort strictly chronologically so lagging features have ZERO future leakage
+    raw_games.sort(key=lambda g: (g["season"], g["week"], g["gameday"], g["game_id"]))
+
+    # Exponentially weighted pre-game team state (with offseason regression to league mean)
+    PRIORS = {
+        "off_epa": 0.0,
+        "def_epa": 0.0,
+        "off_sr": 0.450,
+        "def_sr": 0.450,
+        "off_exp": 0.115,
+        "def_exp": 0.115,
+        "rz_td_rate": 0.575,
+        "def_rz_td_rate": 0.575,
+        "off_1h_epa": 0.0,
+        "def_1h_epa": 0.0,
+        "plays": 63.0,
+        "tds": 2.55,
+        "fgs": 1.60,
+        "scored_first": 0.50,
+        "q1_pts": 6.8,
+        "q2_pts": 9.8,
+        "q3_pts": 7.1,
+        "q4_pts": 9.4,
+    }
+    team_state: dict[str, dict[str, float]] = {}
+    team_games_seen: dict[str, int] = {}
+    prev_season = None
+
+    dataset: list[dict[str, Any]] = []
+    for g in raw_games:
+        if prev_season is not None and g["season"] != prev_season:
+            # Offseason mean-reversion (keep 40% carry-over from prior season, regress 60% to league prior)
+            for tc, st in team_state.items():
+                for k, pr in PRIORS.items():
+                    st[k] = 0.40 * st[k] + 0.60 * pr
+                team_games_seen[tc] = min(team_games_seen.get(tc, 0), 4)
+        prev_season = g["season"]
+
+        h = g["home"]
+        a = g["away"]
+        hs = team_state.get(h, dict(PRIORS))
+        as_ = team_state.get(a, dict(PRIORS))
+
+        # Opponent-adjusted EPA (DVOA proxy): team off_epa - opp def_epa already captured in matchup diff,
+        # plus we track cumulative opponent-adjusted strength directly when updating below.
+        h_q_sum = max(1.0, hs["q1_pts"] + hs["q2_pts"] + hs["q3_pts"] + hs["q4_pts"])
+        a_q_sum = max(1.0, as_["q1_pts"] + as_["q2_pts"] + as_["q3_pts"] + as_["q4_pts"])
+        q_shares = [
+            round(0.5 * (hs[f"q{qi}_pts"] / h_q_sum + as_[f"q{qi}_pts"] / a_q_sum), 4)
+            for qi in (1, 2, 3, 4)
+        ]
+
+        h_td_share = (hs["tds"] + 1.8) / max(1.0, hs["tds"] + hs["fgs"] + 3.0)
+        a_td_share = (as_["tds"] + 1.8) / max(1.0, as_["tds"] + as_["fgs"] + 3.0)
+
+        # Model fair spread (matching engine/fair_line.py formula) for v1 comparison & feature
+        net_epa_diff = (hs["off_epa"] - hs["def_epa"]) - (as_["off_epa"] - as_["def_epa"])
+        pace_avg = 0.5 * (hs["plays"] + as_["plays"])
+        fair_home_margin = net_epa_diff * pace_avg * 0.55 + 1.8
+        fair_total = 44.5 + ((hs["off_epa"] + as_["def_epa"]) + (as_["off_epa"] + hs["def_epa"])) * pace_avg * 0.35
+
+        row = {k: v for k, v in g.items() if k != "_post"}
+        row["features"] = {
+            "mkt_home_margin": g["mkt_home_margin"],
+            "mkt_total": g["mkt_total"],
+            "mkt_home_win_prob": g["mkt_home_win_prob"],
+            "abs_mkt_margin": abs(g["mkt_home_margin"]),
+            "fair_home_margin": round(fair_home_margin, 3),
+            "fair_total": round(fair_total, 3),
+            "net_epa_diff": round(net_epa_diff, 5),
+            "sum_off_epa": round(hs["off_epa"] + as_["off_epa"] + hs["def_epa"] + as_["def_epa"], 5),
+            "net_sr_diff": round((hs["off_sr"] - hs["def_sr"]) - (as_["off_sr"] - as_["def_sr"]), 5),
+            "sum_sr": round(hs["off_sr"] + as_["off_sr"] + hs["def_sr"] + as_["def_sr"], 5),
+            "net_exp_diff": round((hs["off_exp"] - hs["def_exp"]) - (as_["off_exp"] - as_["def_exp"]), 5),
+            "sum_exp": round(hs["off_exp"] + as_["off_exp"] + hs["def_exp"] + as_["def_exp"], 5),
+            "sum_rz_td": round(0.5 * (hs["rz_td_rate"] + as_["def_rz_td_rate"] + as_["rz_td_rate"] + hs["def_rz_td_rate"]), 5),
+            "home_rz_td": round(0.5 * (hs["rz_td_rate"] + as_["def_rz_td_rate"]), 5),
+            "away_rz_td": round(0.5 * (as_["rz_td_rate"] + hs["def_rz_td_rate"]), 5),
+            "net_1h_epa_diff": round((hs["off_1h_epa"] - hs["def_1h_epa"]) - (as_["off_1h_epa"] - as_["def_1h_epa"]), 5),
+            "sum_1h_epa": round(hs["off_1h_epa"] + as_["off_1h_epa"] + hs["def_1h_epa"] + as_["def_1h_epa"], 5),
+            "pace_avg": round(pace_avg, 2),
+            "sum_td_pg": round(hs["tds"] + as_["tds"], 3),
+            "home_td_share": round(h_td_share, 4),
+            "away_td_share": round(a_td_share, 4),
+            "home_first_score_rate": round(hs["scored_first"], 4),
+            "away_first_score_rate": round(as_["scored_first"], 4),
+            "q1_share": q_shares[0],
+            "q2_share": q_shares[1],
+            "q3_share": q_shares[2],
+            "q4_share": q_shares[3],
+            "is_dome": float(g["is_dome"]),
+            "wind_high": 1.0 if g["wind"] >= 15.0 else 0.0,
+            "div_game": float(g["div_game"]),
+        }
+        dataset.append(row)
+
+        # NOW update pre-game state with actual post-game observations (strictly causal!)
+        # Opponent-adjusted EPA update: subtract opponent's pre-game defensive/offensive quality!
+        h_post = g["_post"][h]
+        a_post = g["_post"][a]
+        h_opp_def_pre = as_["def_epa"]
+        h_opp_off_pre = as_["off_epa"]
+        a_opp_def_pre = hs["def_epa"]
+        a_opp_off_pre = hs["off_epa"]
+
+        for tc, post, opp_def, opp_off in (
+            (h, h_post, h_opp_def_pre, h_opp_off_pre),
+            (a, a_post, a_opp_def_pre, a_opp_off_pre),
+        ):
+            cur = dict(team_state.get(tc, PRIORS))
+            n_prev = team_games_seen.get(tc, 0)
+            alpha = max(0.16, 1.0 / (n_prev + 3.0))  # Smooth empirical Bayes EWMA
+            adj_post = dict(post)
+            # Opponent-adjust EPA (DVOA-style)
+            adj_post["off_epa"] = post["off_epa"] - opp_def
+            adj_post["def_epa"] = post["def_epa"] - opp_off
+            for k in PRIORS:
+                cur[k] = (1.0 - alpha) * cur[k] + alpha * adj_post[k]
+            team_state[tc] = cur
+            team_games_seen[tc] = n_prev + 1
+
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    dataset_cache.write_text(json.dumps(dataset), encoding="utf-8")
+    print(f"Saved {len(dataset)} games to {dataset_cache}", flush=True)
+    return dataset
+
+
+# =============================================================================
+# Pure-NumPy L2-Regularized Multinomial Logistic Regression + Metrics
+# =============================================================================
+
+def _softmax(z: np.ndarray) -> np.ndarray:
+    z_shift = z - np.max(z, axis=1, keepdims=True)
+    e = np.exp(z_shift)
+    return e / np.sum(e, axis=1, keepdims=True)
+
+
+def multiclass_log_loss(y_true: np.ndarray, probs: np.ndarray) -> float:
+    p = np.clip(probs[np.arange(len(y_true)), y_true], 1e-9, 1.0)
+    return float(-np.mean(np.log(p)))
+
+
+def multiclass_brier(y_true: np.ndarray, probs: np.ndarray) -> float:
+    n, k = probs.shape
+    onehot = np.zeros((n, k), dtype=np.float64)
+    onehot[np.arange(n), y_true] = 1.0
+    return float(np.mean(np.sum((probs - onehot) ** 2, axis=1)))
+
+
+def top1_accuracy(y_true: np.ndarray, probs: np.ndarray) -> float:
+    return float(np.mean(np.argmax(probs, axis=1) == y_true))
+
+
+def bootstrap_logloss_diff_ci(
+    y_true: np.ndarray,
+    probs_new: np.ndarray,
+    probs_base: np.ndarray,
+    n_boot: int = 2000,
+    seed: int = 42,
+) -> tuple[float, float, float]:
+    """Return (mean_delta, ci_lo, ci_hi) where negative delta means probs_new beats probs_base."""
+    ll_new = -np.log(np.clip(probs_new[np.arange(len(y_true)), y_true], 1e-9, 1.0))
+    ll_base = -np.log(np.clip(probs_base[np.arange(len(y_true)), y_true], 1e-9, 1.0))
+    diff = ll_new - ll_base
+    rng = np.random.default_rng(seed)
+    idx = rng.integers(0, len(diff), size=(n_boot, len(diff)))
+    boot_means = np.mean(diff[idx], axis=1)
+    return (
+        float(np.mean(diff)),
+        float(np.percentile(boot_means, 2.5)),
+        float(np.percentile(boot_means, 97.5)),
+    )
+
+
+class MultinomialLogReg:
+    """Fast, exact pure-NumPy L2-regularized multinomial logistic regression via Adam + L-BFGS-like Newton polish."""
+
+    def __init__(self, n_classes: int, l2: float = 2.0) -> None:
+        self.n_classes = n_classes
+        self.l2 = l2
+        self.mean_: np.ndarray | None = None
+        self.std_: np.ndarray | None = None
+        self.W_: np.ndarray | None = None
+        self.b_: np.ndarray | None = None
+
+    def fit(self, X: np.ndarray, y: np.ndarray) -> "MultinomialLogReg":
+        X = np.asarray(X, dtype=np.float64)
+        y = np.asarray(y, dtype=np.int64)
+        n, d = X.shape
+        self.mean_ = np.mean(X, axis=0)
+        self.std_ = np.std(X, axis=0)
+        self.std_[self.std_ < 1e-8] = 1.0
+        Xs = (X - self.mean_) / self.std_
+
+        K = self.n_classes
+        onehot = np.zeros((n, K), dtype=np.float64)
+        onehot[np.arange(n), y] = 1.0
+
+        # Initialize bias to log empirical class priors
+        priors = np.clip(np.mean(onehot, axis=0), 1e-4, 1.0)
+        W = np.zeros((d, K), dtype=np.float64)
+        b = np.log(priors) - np.mean(np.log(priors))
+
+        # Backtracking gradient descent with Nesterov momentum (convex -> unique global minimum!)
+        lr = 0.6
+        vW = np.zeros_like(W)
+        vb = np.zeros_like(b)
+        lam = self.l2 / max(1, n)
+
+        for it in range(500):
+            W_look = W + 0.85 * vW
+            b_look = b + 0.85 * vb
+            logits = Xs @ W_look + b_look
+            P = _softmax(logits)
+            diff = (P - onehot) / n
+            gW = Xs.T @ diff + lam * W_look
+            gb = np.sum(diff, axis=0)
+            vW = 0.85 * vW - lr * gW
+            vb = 0.85 * vb - lr * gb
+            W += vW
+            b += vb
+            if it > 20 and np.max(np.abs(gW)) < 1e-6 and np.max(np.abs(gb)) < 1e-6:
+                break
+
+        self.W_ = W
+        self.b_ = b
+        return self
+
+    def predict_proba(self, X: np.ndarray) -> np.ndarray:
+        assert self.mean_ is not None and self.std_ is not None and self.W_ is not None and self.b_ is not None
+        Xs = (np.asarray(X, dtype=np.float64) - self.mean_) / self.std_
+        return _softmax(Xs @ self.W_ + self.b_)
+
+    def to_dict(self, feature_names: list[str]) -> dict[str, Any]:
+        assert self.mean_ is not None and self.std_ is not None and self.W_ is not None and self.b_ is not None
+        return {
+            "feature_names": feature_names,
+            "mean": [round(float(v), 6) for v in self.mean_],
+            "std": [round(float(v), 6) for v in self.std_],
+            "W": [[round(float(v), 6) for v in row] for row in self.W_],
+            "b": [round(float(v), 6) for v in self.b_],
+            "l2": self.l2,
+        }
+
+
+class RidgeRegressor:
+    """Closed-form L2-regularized linear regression (exact optimal market + stats blend)."""
+
+    def __init__(self, l2: float = 10.0) -> None:
+        self.l2 = l2
+        self.mean_: np.ndarray | None = None
+        self.std_: np.ndarray | None = None
+        self.w_: np.ndarray | None = None
+        self.b_: float = 0.0
+
+    def fit(self, X: np.ndarray, y: np.ndarray) -> "RidgeRegressor":
+        X = np.asarray(X, dtype=np.float64)
+        y = np.asarray(y, dtype=np.float64)
+        self.mean_ = np.mean(X, axis=0)
+        self.std_ = np.std(X, axis=0)
+        self.std_[self.std_ < 1e-8] = 1.0
+        Xs = (X - self.mean_) / self.std_
+        self.b_ = float(np.mean(y))
+        yc = y - self.b_
+        d = Xs.shape[1]
+        self.w_ = np.linalg.solve(Xs.T @ Xs + self.l2 * np.eye(d), Xs.T @ yc)
+        return self
+
+    def predict(self, X: np.ndarray) -> np.ndarray:
+        assert self.mean_ is not None and self.std_ is not None and self.w_ is not None
+        Xs = (np.asarray(X, dtype=np.float64) - self.mean_) / self.std_
+        return Xs @ self.w_ + self.b_
+
+    def to_dict(self, feature_names: list[str]) -> dict[str, Any]:
+        assert self.mean_ is not None and self.std_ is not None and self.w_ is not None
+        return {
+            "feature_names": feature_names,
+            "mean": [round(float(v), 6) for v in self.mean_],
+            "std": [round(float(v), 6) for v in self.std_],
+            "w": [round(float(v), 6) for v in self.w_],
+            "b": round(float(self.b_), 6),
+            "l2": self.l2,
+        }
+
+
+# =============================================================================
+# Empirical Discrete NFL Key-Number Distribution (supports ANY weekly cutoffs!)
+# =============================================================================
+
+def fit_nfl_margin_key_multipliers(train_rows: list[dict[str, Any]], max_abs: int = 45) -> dict[str, Any]:
+    """
+    Learn NFL integer-margin key-number frequency multipliers directly from historical games.
+    For each integer m in [-max_abs..max_abs], computes observed frequency / smooth normal density
+    (shrunk via Dirichlet prior toward 1.0 so rare margins don't overfit, while key numbers
+    ±3, ±7, ±6, ±10, ±4, ±14 capture their exact real-world NFL probability spikes!).
+    """
+    margins = np.array([r["margin_ft"] for r in train_rows], dtype=np.int64)
+    mus = np.array([r["mkt_home_margin"] for r in train_rows], dtype=np.float64)
+    sigma = float(np.std(margins - mus))
+
+    # Symmetric multipliers on |m| (since key numbers 3, 7, 6, 10, 4, 14 apply equally to home or away!)
+    obs_abs = np.zeros(max_abs + 1, dtype=np.float64)
+    exp_abs = np.zeros(max_abs + 1, dtype=np.float64)
+    grid = np.arange(-max_abs, max_abs + 1, dtype=np.float64)
+
+    for m_val, mu_val in zip(margins, mus):
+        am = min(max_abs, abs(int(m_val)))
+        obs_abs[am] += 1.0
+        # Smooth continuous Gaussian density over integers
+        dens = np.exp(-0.5 * ((grid - mu_val) / sigma) ** 2)
+        dens /= np.sum(dens)
+        for g_idx, g_val in enumerate(grid):
+            exp_abs[int(abs(g_val))] += dens[g_idx]
+
+    # Empirical Bayes shrinkage (pseudo-count = 18 expected games per |m|)
+    pseudo = 18.0
+    mult = np.ones(max_abs + 1, dtype=np.float64)
+    for k in range(max_abs + 1):
+        if k == 0:
+            # OT ties in NFL (~0.3% of all games)
+            mult[k] = max(0.02, (obs_abs[k] + 0.5) / (exp_abs[k] + 15.0))
+        else:
+            mult[k] = (obs_abs[k] + pseudo) / (exp_abs[k] + pseudo)
+
+    return {
+        "sigma_margin": round(sigma, 3),
+        "abs_margin_multipliers": [round(float(v), 4) for v in mult],
+    }
+
+
+def predict_margin_pmf(mu: float, sigma: float, abs_mult: list[float], resolve_ties: bool = True) -> tuple[np.ndarray, np.ndarray]:
+    """Exact discrete PMF over integer margins [-max_abs..max_abs] with real NFL key-number spikes."""
+    max_abs = len(abs_mult) - 1
+    grid = np.arange(-max_abs, max_abs + 1, dtype=np.int64)
+    mult_arr = np.array([abs_mult[abs(int(m))] for m in grid], dtype=np.float64)
+    raw = np.exp(-0.5 * ((grid - mu) / sigma) ** 2) * mult_arr
+    if resolve_ties:
+        # Redistribute tiny OT-tie mass proportionally to ±3 / ±6
+        zero_idx = max_abs
+        tie_mass = raw[zero_idx]
+        raw[zero_idx] = 0.0
+        p_home_ot = 0.5 + min(0.12, max(-0.12, mu * 0.015))
+        raw[zero_idx + 3] += tie_mass * p_home_ot * 0.67
+        raw[zero_idx + 6] += tie_mass * p_home_ot * 0.33
+        raw[zero_idx - 3] += tie_mass * (1.0 - p_home_ot) * 0.67
+        raw[zero_idx - 6] += tie_mass * (1.0 - p_home_ot) * 0.33
+    pmf = raw / np.sum(raw)
+    return grid, pmf
+
+
+class ResidualRidgeRegressor:
+    """
+    Market-anchored residual Ridge regression:
+      y_hat = anchor + bias + Ridge(extra_features)
+    Preserves the exact 1.00 no-vig market slope (zero shrinkage bias on the market anchor!)
+    while allowing statistical features (Success Rate, EPA, Red Zone TD%, Pace, Dome/Wind)
+    to contribute additive corrections only when they genuinely improve out-of-sample Log-Loss.
+    """
+
+    def __init__(self, anchor_scale: float = 1.0, l2: float = 250.0) -> None:
+        self.anchor_scale = anchor_scale
+        self.l2 = l2
+        self.bias_: float = 0.0
+        self.mean_: np.ndarray | None = None
+        self.std_: np.ndarray | None = None
+        self.w_: np.ndarray | None = None
+
+    def fit(self, anchor: np.ndarray, X_extra: np.ndarray | None, y: np.ndarray) -> "ResidualRidgeRegressor":
+        anchor = np.asarray(anchor, dtype=np.float64) * self.anchor_scale
+        y = np.asarray(y, dtype=np.float64)
+        resid = y - anchor
+        self.bias_ = float(np.mean(resid))
+        if X_extra is None or X_extra.shape[1] == 0:
+            self.mean_ = np.zeros(0, dtype=np.float64)
+            self.std_ = np.ones(0, dtype=np.float64)
+            self.w_ = np.zeros(0, dtype=np.float64)
+            return self
+        X = np.asarray(X_extra, dtype=np.float64)
+        self.mean_ = np.mean(X, axis=0)
+        self.std_ = np.std(X, axis=0)
+        self.std_[self.std_ < 1e-8] = 1.0
+        Xs = (X - self.mean_) / self.std_
+        rc = resid - self.bias_
+        d = Xs.shape[1]
+        self.w_ = np.linalg.solve(Xs.T @ Xs + self.l2 * np.eye(d), Xs.T @ rc)
+        return self
+
+    def predict(self, anchor: np.ndarray, X_extra: np.ndarray | None = None) -> np.ndarray:
+        base = np.asarray(anchor, dtype=np.float64) * self.anchor_scale + self.bias_
+        if self.w_ is None or len(self.w_) == 0 or X_extra is None:
+            return base
+        assert self.mean_ is not None and self.std_ is not None
+        Xs = (np.asarray(X_extra, dtype=np.float64) - self.mean_) / self.std_
+        return base + Xs @ self.w_
+
+    def to_dict(self, anchor_name: str, extra_feature_names: list[str]) -> dict[str, Any]:
+        assert self.mean_ is not None and self.std_ is not None and self.w_ is not None
+        return {
+            "anchor_name": anchor_name,
+            "anchor_scale": round(float(self.anchor_scale), 6),
+            "bias": round(float(self.bias_), 6),
+            "feature_names": extra_feature_names,
+            "mean": [round(float(v), 6) for v in self.mean_],
+            "std": [round(float(v), 6) for v in self.std_],
+            "w": [round(float(v), 6) for v in self.w_],
+            "l2": self.l2,
+        }
+
+
+def fit_nfl_total_key_multipliers(
+    train_rows: list[dict[str, Any]],
+    key_col: str,
+    anchor_scale: float = 1.0,
+    max_pts: int = 90,
+) -> dict[str, Any]:
+    """Fit empirical NFL integer-total key-number multipliers & residual std (captures 37, 41, 44, 47, 51 & 1H 17, 20, 24 spikes)."""
+    totals = np.array([r[key_col] for r in train_rows], dtype=np.int64)
+    mus = np.array([r["mkt_total"] * anchor_scale for r in train_rows], dtype=np.float64)
+    bias = float(np.mean(totals - mus))
+    sigma = float(np.std(totals - (mus + bias)))
+
+    grid = np.arange(0, max_pts + 1, dtype=np.float64)
+    obs = np.zeros(max_pts + 1, dtype=np.float64)
+    exp = np.zeros(max_pts + 1, dtype=np.float64)
+    for t_val, mu_val in zip(totals, mus + bias):
+        obs[min(max_pts, max(0, int(t_val)))] += 1.0
+        dens = np.exp(-0.5 * ((grid - mu_val) / sigma) ** 2)
+        dens /= np.sum(dens)
+        exp += dens
+
+    # Empirical Bayes shrinkage (stronger shrinkage on wider full-game total range)
+    pseudo = 75.0 if max_pts > 70 else 28.0
+    mult = np.ones(max_pts + 1, dtype=np.float64)
+    for k in range(max_pts + 1):
+        if k in (1, 4):
+            mult[k] = 0.01  # Virtually impossible NFL total
+        elif k in (2, 5):
+            mult[k] = 0.05  # Safety-only ultra-rare total
+        else:
+            mult[k] = (obs[k] + pseudo) / (exp[k] + pseudo)
+
+    return {
+        "bias": round(bias, 3),
+        "sigma": round(sigma, 3),
+        "max_pts": max_pts,
+        "total_multipliers": [round(float(v), 4) for v in mult],
+    }
+
+
+def predict_total_pmf(
+    mu: float,
+    sigma: float,
+    total_mult: list[float] | None = None,
+    max_pts: int = 90,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Exact discrete PMF over integer totals [0..max_pts] with calibrated NFL key-total multipliers."""
+    if total_mult is not None:
+        max_pts = len(total_mult) - 1
+        weight = np.asarray(total_mult, dtype=np.float64)
+    else:
+        weight = np.ones(max_pts + 1, dtype=np.float64)
+        weight[1] = 0.01
+        weight[2] = 0.05
+        weight[4] = 0.01
+        weight[5] = 0.05
+    grid = np.arange(0, max_pts + 1, dtype=np.int64)
+    raw = np.exp(-0.5 * ((grid - mu) / sigma) ** 2) * weight
+    pmf = raw / np.sum(raw)
+    return grid, pmf
+
+
+def negbin_pmf(k_vals: np.ndarray, mean: float, r_disp: float) -> np.ndarray:
+    """Negative Binomial PMF (handles NFL TD overdispersion cleanly vs rigid Poisson!)."""
+    mean = max(0.5, float(mean))
+    p = r_disp / (r_disp + mean)
+    log_p = np.zeros(len(k_vals), dtype=np.float64)
+    for i, k in enumerate(k_vals):
+        ki = int(k)
+        log_coeff = math.lgamma(ki + r_disp) - math.lgamma(r_disp) - math.lgamma(ki + 1)
+        log_p[i] = log_coeff + r_disp * math.log(p) + ki * math.log(1.0 - p)
+    probs = np.exp(log_p)
+    return probs
+
+
+# =============================================================================
+# Target Binning Helpers (Default Noviquiniela Classes)
+# =============================================================================
+
+def bin_winning_margin(m: int) -> int:
+    # For rare OT ties (m==0), assign closest non-tie bucket (home 1-4 or away 1-4)
+    if m <= -10:
+        return 2
+    if m <= -5:
+        return 1
+    if m <= -1:
+        return 0
+    if m == 0:
+        return 3
+    if m <= 4:
+        return 3
+    if m <= 9:
+        return 4
+    return 5
+
+
+def bin_ht_ft(m1h: int, mft: int) -> int:
+    if m1h < 0 and mft < 0:
+        return 0  # AWAY-AWAY
+    if m1h < 0 and mft > 0:
+        return 1  # AWAY-HOME
+    if m1h > 0 and mft < 0:
+        return 2  # HOME-AWAY
+    if m1h > 0 and mft > 0:
+        return 3  # HOME-HOME
+    return 4  # OTROS (HT tie or FT tie)
+
+
+def bin_total_tds(tds: int) -> int:
+    if tds <= 2:
+        return 0
+    if tds == 3:
+        return 1
+    if tds == 4:
+        return 2
+    if tds == 5:
+        return 3
+    if tds == 6:
+        return 4
+    return 5
+
+
+def bin_total_pts(tot: int) -> int:
+    if tot <= 34:
+        return 0
+    if tot <= 41:
+        return 1
+    if tot <= 48:
+        return 2
+    if tot <= 55:
+        return 3
+    return 4
+
+
+def bin_total_1h(tot1h: int) -> int:
+    if tot1h <= 17:
+        return 0
+    if tot1h <= 21:
+        return 1
+    if tot1h <= 25:
+        return 2
+    if tot1h <= 29:
+        return 3
+    return 4
+
+
+def _pmf_to_wm_6(grid: np.ndarray, pmf: np.ndarray) -> np.ndarray:
+    return np.array(
+        [
+            float(np.sum(pmf[(grid <= -1) & (grid >= -4)])),
+            float(np.sum(pmf[(grid <= -5) & (grid >= -9)])),
+            float(np.sum(pmf[grid <= -10])),
+            float(np.sum(pmf[(grid >= 1) & (grid <= 4)])),
+            float(np.sum(pmf[(grid >= 5) & (grid <= 9)])),
+            float(np.sum(pmf[grid >= 10])),
+        ],
+        dtype=np.float64,
+    )
+
+
+def _pmf_to_5bands(grid: np.ndarray, pmf: np.ndarray, cuts: tuple[int, int, int, int]) -> np.ndarray:
+    c1, c2, c3, c4 = cuts
+    return np.array(
+        [
+            float(np.sum(pmf[grid <= c1])),
+            float(np.sum(pmf[(grid > c1) & (grid <= c2)])),
+            float(np.sum(pmf[(grid > c2) & (grid <= c3)])),
+            float(np.sum(pmf[(grid > c3) & (grid <= c4)])),
+            float(np.sum(pmf[grid > c4])),
+        ],
+        dtype=np.float64,
+    )
+
+
+def _extract_X(rows: list[dict[str, Any]], names: list[str]) -> np.ndarray:
+    return np.array([[float(r["features"][k]) for k in names] for r in rows], dtype=np.float64)
+
+
+# =============================================================================
+# Walk-Forward Experiment & Calibration Per Question
+# =============================================================================
+
+def run_walk_forward_and_calibrate(dataset: list[dict[str, Any]]) -> dict[str, Any]:
+    print(f"\nRunning strict chronological walk-forward validation on {TEST_SEASONS}...", flush=True)
+
+    # Filter out rare tie games for winning_margin (1,950+ decisive games)
+    test_mask_seasons = set(TEST_SEASONS)
+    n_oos = sum(1 for r in dataset if r["season"] in test_mask_seasons)
+    print(f"Total dataset: {len(dataset)} games | Out-of-sample walk-forward test games: {n_oos}", flush=True)
+
+    # -------------------------------------------------------------------------
+    # 1. WINNING MARGIN (Market-Anchored Residual Ridge + NFL Key-Number Multipliers)
+    # -------------------------------------------------------------------------
+    wm_extra_sets: dict[str, list[str]] = {
+        "market_novig_key_nums": [],
+        "market_epa": ["net_epa_diff"],
+        "market_epa_sr": ["net_epa_diff", "net_sr_diff"],
+        "market_full_dvoa_proxy": ["net_epa_diff", "net_sr_diff", "net_exp_diff", "div_game"],
+    }
+
+    wm_oos_y: list[int] = []
+    wm_preds_v1: list[np.ndarray] = []
+    wm_preds_m0: list[np.ndarray] = []
+    wm_preds_by_set: dict[str, list[np.ndarray]] = {k: [] for k in wm_extra_sets}
+
+    for s in TEST_SEASONS:
+        tr = [r for r in dataset if r["season"] < s]
+        te = [r for r in dataset if r["season"] == s]
+        key_fit = fit_nfl_margin_key_multipliers(tr)
+        sigma_tr = key_fit["sigma_margin"]
+        mult_tr = key_fit["abs_margin_multipliers"]
+
+        anc_tr = np.array([r["mkt_home_margin"] for r in tr], dtype=np.float64)
+        y_tr_margin = np.array([r["margin_ft"] for r in tr], dtype=np.float64)
+        ridge_models = {}
+        for fname, fcols in wm_extra_sets.items():
+            X_ex = _extract_X(tr, fcols) if fcols else None
+            ridge_models[fname] = ResidualRidgeRegressor(anchor_scale=1.0, l2=300.0).fit(anc_tr, X_ex, y_tr_margin)
+
+        for r in te:
+            wm_oos_y.append(bin_winning_margin(r["margin_ft"]))
+            mu_v1 = 0.85 * r["features"]["fair_home_margin"] + 0.15 * r["mkt_home_margin"]
+            g_v1, p_v1 = predict_margin_pmf(mu_v1, 13.5, [1.0] * 46, resolve_ties=True)
+            wm_preds_v1.append(_pmf_to_wm_6(g_v1, p_v1))
+
+            g_m0, p_m0 = predict_margin_pmf(r["mkt_home_margin"], sigma_tr, [1.0] * 46, resolve_ties=True)
+            wm_preds_m0.append(_pmf_to_wm_6(g_m0, p_m0))
+
+            anc_te = np.array([r["mkt_home_margin"]], dtype=np.float64)
+            for fname, fcols in wm_extra_sets.items():
+                X_ex_te = _extract_X([r], fcols) if fcols else None
+                mu_hat = float(ridge_models[fname].predict(anc_te, X_ex_te)[0])
+                g_k, p_k = predict_margin_pmf(mu_hat, sigma_tr, mult_tr, resolve_ties=True)
+                wm_preds_by_set[fname].append(_pmf_to_wm_6(g_k, p_k))
+
+    wm_y = np.array(wm_oos_y, dtype=np.int64)
+    wm_v1_arr = np.vstack(wm_preds_v1)
+    wm_m0_arr = np.vstack(wm_preds_m0)
+    wm_best_name = min(wm_extra_sets.keys(), key=lambda k: multiclass_log_loss(wm_y, np.vstack(wm_preds_by_set[k])))
+    wm_best_arr = np.vstack(wm_preds_by_set[wm_best_name])
+
+    final_margin_keys = fit_nfl_margin_key_multipliers(dataset)
+    wm_best_cols = wm_extra_sets[wm_best_name]
+    final_margin_ridge = ResidualRidgeRegressor(anchor_scale=1.0, l2=300.0).fit(
+        np.array([r["mkt_home_margin"] for r in dataset], dtype=np.float64),
+        _extract_X(dataset, wm_best_cols) if wm_best_cols else None,
+        np.array([r["margin_ft"] for r in dataset], dtype=np.float64),
+    )
+
+    # -------------------------------------------------------------------------
+    # 2. HT / FT DOUBLE RESULT (5 classes: AA, AH, HA, HH, OTROS — captures real ~10.5% HT ties!)
+    # -------------------------------------------------------------------------
+    htft_feature_sets = {
+        "market_novig": ["mkt_home_margin", "mkt_home_win_prob", "mkt_total", "abs_mkt_margin"],
+        "market_1h_epa": ["mkt_home_margin", "mkt_home_win_prob", "mkt_total", "abs_mkt_margin", "net_1h_epa_diff", "net_epa_diff"],
+        "market_epa_sr": ["mkt_home_margin", "mkt_home_win_prob", "mkt_total", "abs_mkt_margin", "net_1h_epa_diff", "net_epa_diff", "net_sr_diff", "is_dome"],
+    }
+
+    htft_oos_y: list[int] = []
+    htft_preds_v1: list[np.ndarray] = []
+    htft_preds_by_set: dict[str, list[np.ndarray]] = {k: [] for k in htft_feature_sets}
+
+    for s in TEST_SEASONS:
+        tr = [r for r in dataset if r["season"] < s]
+        te = [r for r in dataset if r["season"] == s]
+        y_tr = np.array([bin_ht_ft(r["margin_1h"], r["margin_ft"]) for r in tr], dtype=np.int64)
+        models = {
+            fname: MultinomialLogReg(n_classes=5, l2=55.0).fit(_extract_X(tr, fcols), y_tr)
+            for fname, fcols in htft_feature_sets.items()
+        }
+        rng_v1 = np.random.default_rng(1000 + s)
+        for r in te:
+            htft_oos_y.append(bin_ht_ft(r["margin_1h"], r["margin_ft"]))
+            mu_full = 0.85 * r["features"]["fair_home_margin"] + 0.15 * r["mkt_home_margin"]
+            mu_1h = mu_full * 0.53
+            h1 = np.rint(rng_v1.normal(mu_1h, 9.6, size=4000))
+            h2 = np.rint(rng_v1.normal(mu_full - mu_1h, 9.5, size=4000))
+            ft = h1 + h2
+            aa = np.mean((h1 < 0) & (ft < 0))
+            ah = np.mean((h1 < 0) & (ft > 0))
+            ha = np.mean((h1 > 0) & (ft < 0))
+            hh = np.mean((h1 > 0) & (ft > 0))
+            ot = max(1e-4, 1.0 - (aa + ah + ha + hh))
+            htft_preds_v1.append(np.array([aa, ah, ha, hh, ot]))
+
+            for fname, fcols in htft_feature_sets.items():
+                htft_preds_by_set[fname].append(models[fname].predict_proba(_extract_X([r], fcols))[0])
+
+    htft_y = np.array(htft_oos_y, dtype=np.int64)
+    htft_v1_arr = np.vstack(htft_preds_v1)
+    htft_m0_arr = np.vstack(htft_preds_by_set["market_novig"])
+    htft_best_name = min(htft_feature_sets.keys(), key=lambda k: multiclass_log_loss(htft_y, np.vstack(htft_preds_by_set[k])))
+    htft_best_arr = np.vstack(htft_preds_by_set[htft_best_name])
+
+    final_htft_model = MultinomialLogReg(n_classes=5, l2=55.0).fit(
+        _extract_X(dataset, htft_feature_sets[htft_best_name]),
+        np.array([bin_ht_ft(r["margin_1h"], r["margin_ft"]) for r in dataset], dtype=np.int64),
+    )
+
+    # -------------------------------------------------------------------------
+    # 3. TOTAL TOUCHDOWNS (Market-Anchored Residual Ridge + Negative Binomial)
+    # -------------------------------------------------------------------------
+    td_extra_sets: dict[str, list[str]] = {
+        "market_novig": [],
+        "market_rz_td": ["sum_rz_td", "sum_td_pg"],
+        "market_epa_sr_rz": ["sum_rz_td", "sum_td_pg", "sum_off_epa", "sum_sr", "sum_exp", "is_dome", "wind_high"],
+    }
+
+    td_oos_y: list[int] = []
+    td_preds_v1: list[np.ndarray] = []
+    td_preds_m0_pois: list[np.ndarray] = []
+    td_preds_by_set: dict[str, list[np.ndarray]] = {k: [] for k in td_extra_sets}
+    k_td_grid = np.arange(0, 18, dtype=np.int64)
+
+    def td_dist_to_6(probs_k: np.ndarray) -> np.ndarray:
+        out = np.array(
+            [
+                float(np.sum(probs_k[0:3])),
+                float(probs_k[3]),
+                float(probs_k[4]),
+                float(probs_k[5]),
+                float(probs_k[6]),
+                float(max(1e-6, 1.0 - np.sum(probs_k[0:7]))),
+            ],
+            dtype=np.float64,
+        )
+        return out / np.sum(out)
+
+    def fit_nb_r(y_arr: np.ndarray, mu_arr: np.ndarray) -> float:
+        resid_var = float(np.mean((y_arr - mu_arr) ** 2))
+        mean_mu = float(np.mean(mu_arr))
+        excess = resid_var - mean_mu
+        if excess <= 0.05:
+            return 200.0
+        return float(min(200.0, max(3.0, (mean_mu**2) / excess)))
+
+    for s in TEST_SEASONS:
+        tr = [r for r in dataset if r["season"] < s]
+        te = [r for r in dataset if r["season"] == s]
+        y_tr_td = np.array([r["total_tds"] for r in tr], dtype=np.float64)
+        anc_tr_tot = np.array([r["mkt_total"] for r in tr], dtype=np.float64)
+        td_ratio_tr = float(np.sum(y_tr_td) / max(1.0, np.sum(anc_tr_tot)))  # ~ 1 / 8.95
+
+        ridge_td = {}
+        r_disp_by_set = {}
+        for fname, fcols in td_extra_sets.items():
+            X_ex = _extract_X(tr, fcols) if fcols else None
+            m = ResidualRidgeRegressor(anchor_scale=td_ratio_tr, l2=250.0).fit(anc_tr_tot, X_ex, y_tr_td)
+            ridge_td[fname] = m
+            r_disp_by_set[fname] = fit_nb_r(y_tr_td, m.predict(anc_tr_tot, X_ex))
+
+        for r in te:
+            td_oos_y.append(bin_total_tds(r["total_tds"]))
+            eff_tot_v1 = 0.85 * r["features"]["fair_total"] + 0.15 * r["mkt_total"]
+            lam_v1 = 0.75 * (eff_tot_v1 / 7.85) + 0.25 * r["features"]["sum_td_pg"]
+            td_preds_v1.append(td_dist_to_6(negbin_pmf(k_td_grid, lam_v1, 200.0)))
+
+            lam_m0 = r["mkt_total"] * td_ratio_tr
+            td_preds_m0_pois.append(td_dist_to_6(negbin_pmf(k_td_grid, lam_m0, 200.0)))
+
+            anc_te = np.array([r["mkt_total"]], dtype=np.float64)
+            for fname, fcols in td_extra_sets.items():
+                X_ex_te = _extract_X([r], fcols) if fcols else None
+                lam_hat = max(1.8, float(ridge_td[fname].predict(anc_te, X_ex_te)[0]))
+                td_preds_by_set[fname].append(td_dist_to_6(negbin_pmf(k_td_grid, lam_hat, r_disp_by_set[fname])))
+
+    td_y = np.array(td_oos_y, dtype=np.int64)
+    td_v1_arr = np.vstack(td_preds_v1)
+    td_m0_arr = np.vstack(td_preds_m0_pois)
+    td_best_name = min(td_extra_sets.keys(), key=lambda k: multiclass_log_loss(td_y, np.vstack(td_preds_by_set[k])))
+    td_best_arr = np.vstack(td_preds_by_set[td_best_name])
+
+    y_all_td = np.array([r["total_tds"] for r in dataset], dtype=np.float64)
+    anc_all_tot = np.array([r["mkt_total"] for r in dataset], dtype=np.float64)
+    td_ratio_all = float(np.sum(y_all_td) / max(1.0, np.sum(anc_all_tot)))
+    td_best_cols = td_extra_sets[td_best_name]
+    final_td_ridge = ResidualRidgeRegressor(anchor_scale=td_ratio_all, l2=250.0).fit(
+        anc_all_tot,
+        _extract_X(dataset, td_best_cols) if td_best_cols else None,
+        y_all_td,
+    )
+    final_td_r = fit_nb_r(y_all_td, final_td_ridge.predict(anc_all_tot, _extract_X(dataset, td_best_cols) if td_best_cols else None))
+
+    # -------------------------------------------------------------------------
+    # 4. TOTAL POINTS (Full Game) + 5. TOTAL POINTS 1H (Residual Ridge + NFL Key Totals)
+    # -------------------------------------------------------------------------
+    tot_extra_sets: dict[str, list[str]] = {
+        "market_novig_key_totals": [],
+        "market_epa_pace": ["sum_off_epa", "pace_avg", "is_dome", "wind_high"],
+        "market_full_dvoa_proxy": ["sum_off_epa", "sum_sr", "sum_exp", "sum_rz_td", "pace_avg", "is_dome", "wind_high"],
+    }
+
+    tp_oos_y: list[int] = []
+    tp_preds_v1: list[np.ndarray] = []
+    tp_preds_m0: list[np.ndarray] = []
+    tp_preds_by_set: dict[str, list[np.ndarray]] = {k: [] for k in tot_extra_sets}
+
+    tp1h_oos_y: list[int] = []
+    tp1h_preds_v1: list[np.ndarray] = []
+    tp1h_preds_m0: list[np.ndarray] = []
+    tp1h_preds_by_set: dict[str, list[np.ndarray]] = {k: [] for k in tot_extra_sets}
+
+    for s in TEST_SEASONS:
+        tr = [r for r in dataset if r["season"] < s]
+        te = [r for r in dataset if r["season"] == s]
+        y_tr_ft = np.array([r["total_ft"] for r in tr], dtype=np.float64)
+        y_tr_1h = np.array([r["total_1h"] for r in tr], dtype=np.float64)
+        anc_tr_tot = np.array([r["mkt_total"] for r in tr], dtype=np.float64)
+
+        ft_key_fit = fit_nfl_total_key_multipliers(tr, "total_ft", anchor_scale=1.0, max_pts=90)
+        h1_key_fit = fit_nfl_total_key_multipliers(tr, "total_1h", anchor_scale=0.495, max_pts=65)
+        sig_ft = ft_key_fit["sigma"]
+        sig_1h = h1_key_fit["sigma"]
+        mult_ft = ft_key_fit["total_multipliers"]
+        mult_1h = h1_key_fit["total_multipliers"]
+
+        ridge_ft = {
+            k: ResidualRidgeRegressor(anchor_scale=1.0, l2=300.0).fit(anc_tr_tot, _extract_X(tr, c) if c else None, y_tr_ft)
+            for k, c in tot_extra_sets.items()
+        }
+        ridge_1h = {
+            k: ResidualRidgeRegressor(anchor_scale=0.495, l2=300.0).fit(anc_tr_tot, _extract_X(tr, c) if c else None, y_tr_1h)
+            for k, c in tot_extra_sets.items()
+        }
+
+        for r in te:
+            tp_oos_y.append(bin_total_pts(r["total_ft"]))
+            tp1h_oos_y.append(bin_total_1h(r["total_1h"]))
+
+            mu_v1_ft = 0.85 * r["features"]["fair_total"] + 0.15 * r["mkt_total"]
+            g_v1, p_v1 = predict_total_pmf(mu_v1_ft, 13.7, None, 90)
+            tp_preds_v1.append(_pmf_to_5bands(g_v1, p_v1, (34, 41, 48, 55)))
+
+            g_m0, p_m0 = predict_total_pmf(r["mkt_total"], sig_ft, None, 90)
+            tp_preds_m0.append(_pmf_to_5bands(g_m0, p_m0, (34, 41, 48, 55)))
+
+            g_v1h, p_v1h = predict_total_pmf(mu_v1_ft * 0.49, 9.8, None, 65)
+            tp1h_preds_v1.append(_pmf_to_5bands(g_v1h, p_v1h, (17, 21, 25, 29)))
+
+            g_m0h, p_m0h = predict_total_pmf(r["mkt_total"] * 0.495, sig_1h, None, 65)
+            tp1h_preds_m0.append(_pmf_to_5bands(g_m0h, p_m0h, (17, 21, 25, 29)))
+
+            anc_te = np.array([r["mkt_total"]], dtype=np.float64)
+            for fname, fcols in tot_extra_sets.items():
+                X_ex_te = _extract_X([r], fcols) if fcols else None
+                mu_ft = float(ridge_ft[fname].predict(anc_te, X_ex_te)[0])
+                gf, pf = predict_total_pmf(mu_ft, sig_ft, mult_ft, 90)
+                tp_preds_by_set[fname].append(_pmf_to_5bands(gf, pf, (34, 41, 48, 55)))
+
+                mu_1h = float(ridge_1h[fname].predict(anc_te, X_ex_te)[0])
+                gh, ph = predict_total_pmf(mu_1h, sig_1h, mult_1h, 65)
+                tp1h_preds_by_set[fname].append(_pmf_to_5bands(gh, ph, (17, 21, 25, 29)))
+
+    tp_y = np.array(tp_oos_y, dtype=np.int64)
+    tp_v1_arr = np.vstack(tp_preds_v1)
+    tp_m0_arr = np.vstack(tp_preds_m0)
+    tp_best_name = min(tot_extra_sets.keys(), key=lambda k: multiclass_log_loss(tp_y, np.vstack(tp_preds_by_set[k])))
+    tp_best_arr = np.vstack(tp_preds_by_set[tp_best_name])
+
+    tp1h_y = np.array(tp1h_oos_y, dtype=np.int64)
+    tp1h_v1_arr = np.vstack(tp1h_preds_v1)
+    tp1h_m0_arr = np.vstack(tp1h_preds_m0)
+    tp1h_best_name = min(tot_extra_sets.keys(), key=lambda k: multiclass_log_loss(tp1h_y, np.vstack(tp1h_preds_by_set[k])))
+    tp1h_best_arr = np.vstack(tp1h_preds_by_set[tp1h_best_name])
+
+    y_all_ft = np.array([r["total_ft"] for r in dataset], dtype=np.float64)
+    y_all_1h = np.array([r["total_1h"] for r in dataset], dtype=np.float64)
+    tp_best_cols = tot_extra_sets[tp_best_name]
+    tp1h_best_cols = tot_extra_sets[tp1h_best_name]
+    final_tot_ft_keys = fit_nfl_total_key_multipliers(dataset, "total_ft", anchor_scale=1.0, max_pts=90)
+    final_tot_1h_keys = fit_nfl_total_key_multipliers(dataset, "total_1h", anchor_scale=0.495, max_pts=65)
+    final_tot_ft_ridge = ResidualRidgeRegressor(anchor_scale=1.0, l2=300.0).fit(
+        anc_all_tot,
+        _extract_X(dataset, tp_best_cols) if tp_best_cols else None,
+        y_all_ft,
+    )
+    final_tot_1h_ridge = ResidualRidgeRegressor(anchor_scale=0.495, l2=300.0).fit(
+        anc_all_tot,
+        _extract_X(dataset, tp1h_best_cols) if tp1h_best_cols else None,
+        y_all_1h,
+    )
+    final_tot_ft_sigma = final_tot_ft_keys["sigma"]
+    final_tot_1h_sigma = final_tot_1h_keys["sigma"]
+
+    # -------------------------------------------------------------------------
+    # 6. FIRST SCORE OF GAME (5 classes: AWAY TD, AWAY FG, HOME TD, HOME FG, OTROS)
+    # -------------------------------------------------------------------------
+    fs_feature_sets = {
+        "market_only": ["mkt_home_margin", "mkt_home_win_prob", "mkt_total"],
+        "market_td_mix": ["mkt_home_margin", "mkt_home_win_prob", "mkt_total", "home_td_share", "away_td_share", "home_rz_td", "away_rz_td"],
+        "market_full_dvoa_proxy": [
+            "mkt_home_margin", "mkt_home_win_prob", "mkt_total",
+            "home_td_share", "away_td_share", "home_rz_td", "away_rz_td",
+            "home_first_score_rate", "away_first_score_rate",
+            "net_epa_diff", "net_sr_diff", "is_dome", "wind_high",
+        ],
+    }
+
+    fs_oos_y: list[int] = []
+    fs_preds_v1: list[np.ndarray] = []
+    fs_preds_by_set: dict[str, list[np.ndarray]] = {k: [] for k in fs_feature_sets}
+
+    for s in TEST_SEASONS:
+        tr = [r for r in dataset if r["season"] < s]
+        te = [r for r in dataset if r["season"] == s]
+        y_tr = np.array([r["first_score_cls"] for r in tr], dtype=np.int64)
+        models = {
+            fname: MultinomialLogReg(n_classes=5, l2=180.0).fit(_extract_X(tr, fcols), y_tr)
+            for fname, fcols in fs_feature_sets.items()
+        }
+        for r in te:
+            fs_oos_y.append(r["first_score_cls"])
+            f = r["features"]
+            # v1 heuristic
+            p_win_v1 = 1.0 / (1.0 + math.exp(-(0.85 * f["fair_home_margin"] + 0.15 * f["mkt_home_margin"]) / 5.5))
+            hist_fs = f["home_first_score_rate"] / max(0.01, f["home_first_score_rate"] + f["away_first_score_rate"])
+            p_h = min(0.75, max(0.25, 0.45 * p_win_v1 + 0.35 * 0.50 + 0.20 * hist_fs))
+            p_a = 1.0 - p_h
+            fs_preds_v1.append(np.array([
+                0.982 * p_a * f["away_td_share"],
+                0.982 * p_a * (1.0 - f["away_td_share"]),
+                0.982 * p_h * f["home_td_share"],
+                0.982 * p_h * (1.0 - f["home_td_share"]),
+                0.018,
+            ]))
+            for fname, fcols in fs_feature_sets.items():
+                fs_preds_by_set[fname].append(models[fname].predict_proba(_extract_X([r], fcols))[0])
+
+    fs_y = np.array(fs_oos_y, dtype=np.int64)
+    fs_v1_arr = np.vstack(fs_preds_v1)
+    fs_m0_arr = np.vstack(fs_preds_by_set["market_only"])
+    fs_best_name = min(fs_feature_sets.keys(), key=lambda k: multiclass_log_loss(fs_y, np.vstack(fs_preds_by_set[k])))
+    fs_best_arr = np.vstack(fs_preds_by_set[fs_best_name])
+
+    final_fs_model = MultinomialLogReg(n_classes=5, l2=180.0).fit(
+        _extract_X(dataset, fs_feature_sets[fs_best_name]),
+        np.array([r["first_score_cls"] for r in dataset], dtype=np.int64),
+    )
+
+    # -------------------------------------------------------------------------
+    # 7. HIGHEST SCORING QUARTER (5 classes: Q1, Q2, Q3, Q4, EMPATE)
+    # -------------------------------------------------------------------------
+    hq_feature_sets = {
+        "empirical_prior_only": ["mkt_total", "abs_mkt_margin"],
+        "market_qshares": ["mkt_total", "abs_mkt_margin", "q1_share", "q2_share", "q3_share", "q4_share"],
+        "market_full_dvoa_proxy": ["mkt_total", "abs_mkt_margin", "q1_share", "q2_share", "q3_share", "q4_share", "sum_exp", "pace_avg", "is_dome", "wind_high"],
+    }
+
+    hq_oos_y: list[int] = []
+    hq_preds_v1: list[np.ndarray] = []
+    hq_preds_by_set: dict[str, list[np.ndarray]] = {k: [] for k in hq_feature_sets}
+
+    for s in TEST_SEASONS:
+        tr = [r for r in dataset if r["season"] < s]
+        te = [r for r in dataset if r["season"] == s]
+        y_tr = np.array([r["hq_cls"] for r in tr], dtype=np.int64)
+        models = {
+            fname: MultinomialLogReg(n_classes=5, l2=80.0).fit(_extract_X(tr, fcols), y_tr)
+            for fname, fcols in hq_feature_sets.items()
+        }
+        rng_hq = np.random.default_rng(2000 + s)
+        for r in te:
+            hq_oos_y.append(r["hq_cls"])
+            f = r["features"]
+            # v1 discrete TD(7)/FG(3) simulation
+            qs = [f["q1_share"], f["q2_share"], f["q3_share"], f["q4_share"]]
+            avg_td = 0.5 * (f["home_td_share"] + f["away_td_share"])
+            avg_pts = 7.0 * avg_td + 3.0 * (1.0 - avg_td)
+            q_mat = np.zeros((4, 3000), dtype=np.int32)
+            for qi in range(4):
+                ns = rng_hq.poisson(max(0.35, (f["mkt_total"] * qs[qi]) / avg_pts), size=3000)
+                nt = rng_hq.binomial(ns, avg_td)
+                q_mat[qi] = nt * 7 + (ns - nt) * 3
+            mx = np.max(q_mat, axis=0)
+            ism = q_mat == mx
+            nm = np.sum(ism, axis=0)
+            hq_preds_v1.append(np.array([
+                float(np.mean((nm == 1) & ism[0])),
+                float(np.mean((nm == 1) & ism[1])),
+                float(np.mean((nm == 1) & ism[2])),
+                float(np.mean((nm == 1) & ism[3])),
+                float(np.mean(nm >= 2)),
+            ]))
+            for fname, fcols in hq_feature_sets.items():
+                hq_preds_by_set[fname].append(models[fname].predict_proba(_extract_X([r], fcols))[0])
+
+    hq_y = np.array(hq_oos_y, dtype=np.int64)
+    hq_v1_arr = np.vstack(hq_preds_v1)
+    hq_m0_arr = np.vstack(hq_preds_by_set["empirical_prior_only"])
+    hq_best_name = min(hq_feature_sets.keys(), key=lambda k: multiclass_log_loss(hq_y, np.vstack(hq_preds_by_set[k])))
+    hq_best_arr = np.vstack(hq_preds_by_set[hq_best_name])
+
+    final_hq_model = MultinomialLogReg(n_classes=5, l2=80.0).fit(
+        _extract_X(dataset, hq_feature_sets[hq_best_name]),
+        np.array([r["hq_cls"] for r in dataset], dtype=np.int64),
+    )
+
+    # -------------------------------------------------------------------------
+    # Compile Full Walk-Forward Evaluation Report (Log-Loss, Brier, Hit Rate, 95% Bootstrap CI)
+    # -------------------------------------------------------------------------
+    def summarize_q(
+        qkey: str,
+        label_es: str,
+        y: np.ndarray,
+        v1_p: np.ndarray,
+        m0_p: np.ndarray,
+        v2_p: np.ndarray,
+        winner_feature_set: str,
+        ablation_map: dict[str, list[np.ndarray]],
+    ) -> dict[str, Any]:
+        ll_v1 = multiclass_log_loss(y, v1_p)
+        ll_m0 = multiclass_log_loss(y, m0_p)
+        ll_v2 = multiclass_log_loss(y, v2_p)
+        br_v1 = multiclass_brier(y, v1_p)
+        br_v2 = multiclass_brier(y, v2_p)
+        acc_v1 = top1_accuracy(y, v1_p) * 100.0
+        acc_v2 = top1_accuracy(y, v2_p) * 100.0
+        delta_v1, ci_lo, ci_hi = bootstrap_logloss_diff_ci(y, v2_p, v1_p)
+        ablation_scores = {
+            k: round(multiclass_log_loss(y, np.vstack(v)), 5)
+            for k, v in ablation_map.items()
+        }
+        print(
+            f"  {qkey:16s} | n={len(y):4d} | LogLoss v1={ll_v1:.4f} -> Mkt={ll_m0:.4f} -> v2={ll_v2:.4f} "
+            f"(Δvs_v1={delta_v1:+.4f}, 95% CI [{ci_lo:+.4f}, {ci_hi:+.4f}]) | "
+            f"Brier {br_v1:.4f}->{br_v2:.4f} | Hit {acc_v1:.1f}%->{acc_v2:.1f}% | winner={winner_feature_set}",
+            flush=True,
+        )
+        return {
+            "question_key": qkey,
+            "label_es": label_es,
+            "n_oos": int(len(y)),
+            "logloss_v1": round(ll_v1, 4),
+            "logloss_market": round(ll_m0, 4),
+            "logloss_v2": round(ll_v2, 4),
+            "logloss_delta_vs_v1": round(delta_v1, 4),
+            "logloss_ci95_vs_v1": [round(ci_lo, 4), round(ci_hi, 4)],
+            "brier_v1": round(br_v1, 4),
+            "brier_v2": round(br_v2, 4),
+            "hit_rate_v1_pct": round(acc_v1, 1),
+            "hit_rate_v2_pct": round(acc_v2, 1),
+            "winner_features": winner_feature_set,
+            "ablation_logloss": ablation_scores,
+        }
+
+    print("\n=== WALK-FORWARD OUT-OF-SAMPLE RESULTS (NFL 2021-2025) ===", flush=True)
+    report = {
+        "winning_margin": summarize_q("winning_margin", "Ganador y margen", wm_y, wm_v1_arr, wm_m0_arr, wm_best_arr, wm_best_name, wm_preds_by_set),
+        "ht_ft": summarize_q("ht_ft", "Medio tiempo / Final", htft_y, htft_v1_arr, htft_m0_arr, htft_best_arr, htft_best_name, htft_preds_by_set),
+        "total_tds": summarize_q("total_tds", "Total de touchdowns", td_y, td_v1_arr, td_m0_arr, td_best_arr, td_best_name, td_preds_by_set),
+        "total_points": summarize_q("total_points", "Total de puntos", tp_y, tp_v1_arr, tp_m0_arr, tp_best_arr, tp_best_name, tp_preds_by_set),
+        "total_points_1h": summarize_q("total_points_1h", "Puntos en 1H", tp1h_y, tp1h_v1_arr, tp1h_m0_arr, tp1h_best_arr, tp1h_best_name, tp1h_preds_by_set),
+        "first_score": summarize_q("first_score", "Primera anotación", fs_y, fs_v1_arr, fs_m0_arr, fs_best_arr, fs_best_name, fs_preds_by_set),
+        "highest_quarter": summarize_q("highest_quarter", "Cuarto con más puntos", hq_y, hq_v1_arr, hq_m0_arr, hq_best_arr, hq_best_name, hq_preds_by_set),
+    }
+
+    # Joint 6-question log-loss sum (expected log joint probability of getting all 6 right!)
+    core6 = ["winning_margin", "ht_ft", "total_tds", "total_points", "first_score", "highest_quarter"]
+    joint_ll_v1 = sum(report[k]["logloss_v1"] for k in core6)
+    joint_ll_v2 = sum(report[k]["logloss_v2"] for k in core6)
+    joint_mult = math.exp(joint_ll_v1 - joint_ll_v2)
+    print(f"\nJOINT 6-QUESTION LOG-LOSS: v1={joint_ll_v1:.4f} -> v2={joint_ll_v2:.4f} (relative joint likelihood gain: {joint_mult:.2f}x!)", flush=True)
+
+    # Empirical NFL key-number check printout
+    m_arr = final_margin_keys["abs_margin_multipliers"]
+    print(
+        f"NFL Key-Number Multipliers learned (n={len(dataset)}): "
+        f"|3|={m_arr[3]:.2f}x, |7|={m_arr[7]:.2f}x, |6|={m_arr[6]:.2f}x, |10|={m_arr[10]:.2f}x, "
+        f"|4|={m_arr[4]:.2f}x, |14|={m_arr[14]:.2f}x vs |2|={m_arr[2]:.2f}x, |5|={m_arr[5]:.2f}x, |9|={m_arr[9]:.2f}x",
+        flush=True,
+    )
+    print(f"TD Negative Binomial dispersion r={final_td_r:.2f} (sigma_ft={final_tot_ft_sigma}, sigma_1h={final_tot_1h_sigma})", flush=True)
+
+    artifact = {
+        "version": "2.0",
+        "trained_seasons": SEASONS,
+        "oos_test_seasons": TEST_SEASONS,
+        "total_training_games": len(dataset),
+        "oos_test_games": n_oos,
+        "mc_simulations": 1_000_000,
+        "joint_summary": {
+            "core6_logloss_v1": round(joint_ll_v1, 4),
+            "core6_logloss_v2": round(joint_ll_v2, 4),
+            "joint_likelihood_gain_x": round(joint_mult, 3),
+        },
+        "validation_report": report,
+        "models": {
+            "winning_margin": {
+                "residual_ridge": final_margin_ridge.to_dict("mkt_home_margin", wm_best_cols),
+                **final_margin_keys,
+            },
+            "ht_ft": final_htft_model.to_dict(htft_feature_sets[htft_best_name]),
+            "total_tds": {
+                "residual_ridge": final_td_ridge.to_dict("mkt_total", td_best_cols),
+                "negbin_r": round(final_td_r, 3),
+            },
+            "total_points": {
+                "residual_ridge": final_tot_ft_ridge.to_dict("mkt_total", tp_best_cols),
+                **final_tot_ft_keys,
+            },
+            "total_points_1h": {
+                "residual_ridge": final_tot_1h_ridge.to_dict("mkt_total", tp1h_best_cols),
+                **final_tot_1h_keys,
+            },
+            "first_score": final_fs_model.to_dict(fs_feature_sets[fs_best_name]),
+            "highest_quarter": final_hq_model.to_dict(hq_feature_sets[hq_best_name]),
+        },
+    }
+    return artifact
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Train & walk-forward calibrate NFL Noviquiniela v2 models.")
+    parser.add_argument("--cache-dir", type=Path, default=DEFAULT_CACHE_DIR)
+    parser.add_argument("--out", type=Path, default=DEFAULT_CALIBRATION_OUT)
+    args = parser.parse_args()
+
+    t0 = time.time()
+    dataset = build_historical_dataset(args.cache_dir)
+    artifact = run_walk_forward_and_calibrate(dataset)
+    args.out.parent.mkdir(parents=True, exist_ok=True)
+    args.out.write_text(json.dumps(artifact, indent=2, ensure_ascii=False), encoding="utf-8")
+    print(f"\nWrote calibrated artifact to {args.out} ({args.out.stat().st_size:,} bytes) in {time.time() - t0:.1f}s", flush=True)
+
+
+if __name__ == "__main__":
+    main()

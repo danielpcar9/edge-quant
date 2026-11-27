@@ -731,7 +731,12 @@ def test_first_half_fair_line_probability_and_clv_grading(tmp_path: Path) -> Non
 
 
 def test_nfl_quiniela_probabilities_are_coherent() -> None:
-    from engine.quiniela import compute_nfl_quiniela_game
+    from engine.quiniela import compute_nfl_quiniela_game, get_quiniela_model_meta
+
+    meta = get_quiniela_model_meta()
+    assert meta["version"] == "2.0"
+    assert meta["mc_simulations"] == 1_000_000
+    assert meta["trained_games"] >= 1500
 
     res = compute_nfl_quiniela_game(
         game_id="nfl_q_test",
@@ -742,15 +747,20 @@ def test_nfl_quiniela_probabilities_are_coherent() -> None:
         fair_total=45.0,
         fair_home_spread_1h=-3.5,
         fair_total_1h=22.5,
-        opening_home_spread=-5.5,
-        opening_total=44.5,
-        opening_home_spread_1h=-3.0,
-        opening_total_1h=22.0,
-        home_profile={"q1_share": 0.21, "q2_share": 0.30, "q3_share": 0.21, "q4_share": 0.28, "td_per_game": 2.7, "td_drive_share": 0.65, "first_score_rate": 0.58},
-        away_profile={"q1_share": 0.19, "q2_share": 0.29, "q3_share": 0.23, "q4_share": 0.29, "td_per_game": 2.3, "td_drive_share": 0.58, "first_score_rate": 0.44},
+        market_home_spread=-5.5,
+        market_total=44.5,
+        market_home_spread_1h=-3.0,
+        market_total_1h=22.0,
+        home_ml_odds=-240,
+        away_ml_odds=198,
+        home_team_stats={"off_metric": 0.12, "def_metric": -0.05, "pace_or_tempo": 64.0, "success_rate": 0.48},
+        away_team_stats={"off_metric": 0.01, "def_metric": 0.02, "pace_or_tempo": 62.0, "success_rate": 0.44},
+        home_profile={"q1_share": 0.21, "q2_share": 0.30, "q3_share": 0.21, "q4_share": 0.28, "td_per_game": 2.7, "td_drive_share": 0.65, "first_score_rate": 0.58, "off_sr": 0.48, "def_sr": 0.43, "off_explosive": 0.13, "def_explosive": 0.10, "rz_td_rate": 0.64, "def_rz_td_rate": 0.52},
+        away_profile={"q1_share": 0.19, "q2_share": 0.29, "q3_share": 0.23, "q4_share": 0.29, "td_per_game": 2.3, "td_drive_share": 0.58, "first_score_rate": 0.44, "off_sr": 0.44, "def_sr": 0.46, "off_explosive": 0.11, "def_explosive": 0.12, "rz_td_rate": 0.54, "def_rz_td_rate": 0.58},
     )
     assert res["params"]["home_win_prob_pct"] > 60.0
-    assert 4.2 <= res["params"]["expected_total_tds"] <= 5.8
+    assert res["params"]["mc_simulations"] == 1_000_000
+    assert 4.0 <= res["params"]["expected_total_tds"] <= 6.0
     expected_lengths = {
         "winning_margin": 6,
         "ht_ft": 5,
@@ -765,8 +775,14 @@ def test_nfl_quiniela_probabilities_are_coherent() -> None:
         assert len(probs) == length
         assert all(0.0 <= p <= 100.0 for p in probs)
         assert abs(sum(probs) - 100.0) <= 0.15
+    # Exact discrete PMFs exported cleanly and sum to ~1.0
+    assert abs(sum(res["pmfs"]["margin"]) - 1.0) < 0.01
+    assert abs(sum(res["pmfs"]["total"]) - 1.0) < 0.01
+    assert abs(sum(res["pmfs"]["tds"]) - 1.0) < 0.01
     # Favorite (Home) should have higher HT/FT Home-Home probability than Away-Away
     assert res["defaults"]["ht_ft"][3] > res["defaults"]["ht_ft"][0]
+    # Real NFL halftime ties should put OTROS cleanly above 6% (unlike naive continuous Student-t)
+    assert res["defaults"]["ht_ft"][4] >= 6.0
     # 2nd quarter should beat 1st quarter for highest-scoring quarter
     assert res["defaults"]["highest_quarter"][1] > res["defaults"]["highest_quarter"][0]
 

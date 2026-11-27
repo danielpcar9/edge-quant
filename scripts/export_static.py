@@ -91,7 +91,18 @@ def run_cloud_sync(db_path: Path | None = None) -> dict[str, Any]:
         except Exception as exc:
             logger.warning("NBA stats refresh failed (keeping existing team_stats): %s", exc)
 
-    if _is_stale("team_stats", "NFL", max_hours=24.0) or _is_stale("team_half_profiles", "NFL", max_hours=24.0):
+    def _nfl_v2_profiles_missing() -> bool:
+        with db_session(db_path=target_db, read_only=True) as conn:
+            cnt = conn.execute(
+                "SELECT COUNT(*) FROM team_half_profiles WHERE sport = 'NFL' AND rz_td_rate IS NOT NULL"
+            ).fetchone()[0]
+        return int(cnt or 0) == 0
+
+    if (
+        _is_stale("team_stats", "NFL", max_hours=24.0)
+        or _is_stale("team_half_profiles", "NFL", max_hours=24.0)
+        or _nfl_v2_profiles_missing()
+    ):
         try:
             summary["stats_nfl"] = ingest_nfl_stats(db_path=target_db)
         except Exception as exc:

@@ -50,56 +50,64 @@ export const QUINIELA_TEMPLATES: QuinielaQuestionTemplate[] = [
     shortTitle: 'Ganador y margen',
     questionEs: '¿Quién ganará y por cuántos puntos?',
     supportsCustomRanges: true,
-    helperEs: 'Simulación Student-t del margen final con resolución de tiempo extra.',
+    helperEs:
+      'Calibrado v2: mercado sin vig + EPA ajustado, Success Rate y explosividad + números clave NFL (|3| 2.4×, |7| 1.6×) · 1M MC.',
   },
   {
     type: 'ht_ft',
     shortTitle: 'Medio tiempo / Final',
     questionEs: '¿Cuál será el resultado del medio tiempo y tiempo completo?',
     supportsCustomRanges: false,
-    helperEs: 'Simulación correlacionada 1H + 2H (FT = 1H + 2H). «Otros» incluye empate al descanso.',
+    helperEs:
+      'Multinomial calibrado sobre 1,960 juegos NFL con mercado sin vig (ML + spread 1H/FT) y tasa real de empates al descanso (~10%).',
   },
   {
     type: 'total_tds',
     shortTitle: 'Total de touchdowns',
     questionEs: '¿Cuántos touchdowns se anotarán en total?',
     supportsCustomRanges: true,
-    helperEs: 'Distribución Poisson anclada al total del modelo y tasa real de TDs en play-by-play.',
+    helperEs:
+      'Calibrado v2: mercado sin vig + Red Zone TD% + TDs/partido PBP (Residual Ridge + Poisson/NegBin) · 1M MC.',
   },
   {
     type: 'total_points',
     shortTitle: 'Total de puntos',
     questionEs: '¿Cuántos puntos se anotarán en total?',
     supportsCustomRanges: true,
-    helperEs: 'Distribución Student-t sobre el total justo (ajuste por ritmo, clima y bajas).',
+    helperEs:
+      'Calibrado v2: mercado sin vig + distribución discreta de totales clave NFL (σ=13.1 pts) · 1M MC.',
   },
   {
     type: 'first_score',
     shortTitle: 'Primera anotación',
     questionEs: '¿Cuál será la primera anotación del partido?',
     supportsCustomRanges: false,
-    helperEs: 'Combina probabilidad de anotar primero con mezcla histórica TD vs FG de cada ofensiva.',
+    helperEs:
+      'Multinomial calibrado en 1,960 juegos NFL con probabilidad sin vig de moneyline, spread y total.',
   },
   {
     type: 'highest_quarter',
     shortTitle: 'Cuarto con más puntos',
     questionEs: '¿Cuál será el cuarto con más puntos?',
     supportsCustomRanges: false,
-    helperEs: 'Simulación discreta por cuartos (TD de 7 y FG de 3) con ritmo real Q1–Q4 de ambos equipos.',
+    helperEs:
+      'Multinomial calibrado Q1–Q4 + Empate con total de mercado y magnitud de spread (efecto 2.°/4.° cuarto).',
   },
   {
     type: 'total_points_1h',
     shortTitle: 'Puntos en 1H',
     questionEs: '¿Cuántos puntos se anotarán en la primera mitad (1H)?',
     supportsCustomRanges: true,
-    helperEs: 'Distribución Student-t sobre el total 1H calibrado con perfiles reales de 1H.',
+    helperEs:
+      'Calibrado v2: total 1H/FT sin vig + EPA, ritmo, domo y viento + distribución discreta 1H (σ=8.6 pts) · 1M MC.',
   },
   {
     type: 'first_to_score',
     shortTitle: 'Quién anota primero',
     questionEs: '¿Qué equipo anotará primero?',
     supportsCustomRanges: false,
-    helperEs: 'Probabilidad combinada de fuerza relativa del partido y tasa histórica de primera anotación.',
+    helperEs:
+      'Probabilidad calibrada agregando TD + FG de cada equipo desde el modelo multinomial de primera anotación.',
   },
 ];
 
@@ -272,7 +280,23 @@ export function solveQuinielaQuestion(
     const isDefault = arraysEqual([c1, c2], [...DEFAULT_MARGIN_CUTS]);
     let probs = game.defaults.winning_margin;
 
-    if (!isDefault) {
+    if (!isDefault && game.pmfs?.margin?.length) {
+      // Exact summation over the calibrated NFL key-number discrete PMF (zero sampling error!)
+      const mMin = game.pmfs.margin_min;
+      const mPmf = game.pmfs.margin;
+      const sums = [0, 0, 0, 0, 0, 0];
+      for (let i = 0; i < mPmf.length; i += 1) {
+        const m = mMin + i;
+        const w = mPmf[i] ?? 0;
+        if (m <= -1 && m >= -c1) sums[0] += w;
+        else if (m <= -(c1 + 1) && m >= -c2) sums[1] += w;
+        else if (m <= -(c2 + 1)) sums[2] += w;
+        else if (m >= 1 && m <= c1) sums[3] += w;
+        else if (m >= c1 + 1 && m <= c2) sums[4] += w;
+        else if (m >= c2 + 1) sums[5] += w;
+      }
+      probs = roundProbsTo100(sums);
+    } else if (!isDefault) {
       const muFull = -p.eff_home_spread;
       const mu1h = -p.eff_home_spread_1h;
       const mu2h = muFull - mu1h;
@@ -329,7 +353,23 @@ export function solveQuinielaQuestion(
       );
     }
 
-    // Exact analytic Poisson probabilities (instant & zero simulation variance!)
+    if (game.pmfs?.tds?.length) {
+      const tdPmf = game.pmfs.tds;
+      const rawProbs: number[] = [];
+      let pLow = 0;
+      for (let k = 0; k <= lowCap && k < tdPmf.length; k += 1) pLow += tdPmf[k] ?? 0;
+      rawProbs.push(pLow);
+      for (let k = lowCap + 1; k < highFloor; k += 1) {
+        rawProbs.push(tdPmf[k] ?? 0);
+      }
+      let pHigh = 0;
+      for (let k = highFloor; k < tdPmf.length; k += 1) pHigh += tdPmf[k] ?? 0;
+      rawProbs.push(pHigh);
+      const probs = roundProbsTo100(rawProbs);
+      return decorateOptions(labels.map((item, i) => ({ ...item, prob: probs[i] ?? 0 })));
+    }
+
+    // Exact analytic Poisson fallback
     const lam = Math.max(1.5, p.expected_total_tds);
     const rawProbs: number[] = [];
     let pLow = 0;
@@ -358,7 +398,19 @@ export function solveQuinielaQuestion(
     const isDefault = arraysEqual([c1, c2, c3, c4], [...defCuts]);
     let probs = is1h ? game.defaults.total_points_1h : game.defaults.total_points;
 
-    if (!isDefault) {
+    const pmfArr = is1h ? game.pmfs?.total_1h : game.pmfs?.total;
+    if (!isDefault && pmfArr?.length) {
+      const sums = [0, 0, 0, 0, 0];
+      for (let pts = 0; pts < pmfArr.length; pts += 1) {
+        const w = pmfArr[pts] ?? 0;
+        if (pts <= c1) sums[0] += w;
+        else if (pts <= c2) sums[1] += w;
+        else if (pts <= c3) sums[2] += w;
+        else if (pts <= c4) sums[3] += w;
+        else sums[4] += w;
+      }
+      probs = roundProbsTo100(sums);
+    } else if (!isDefault) {
       const mean = is1h ? p.eff_total_1h : p.eff_total;
       const sigma = is1h ? NFL_TOTAL_1H_STD : NFL_TOTAL_STD;
       const floorVal = is1h ? 0 : 6;
