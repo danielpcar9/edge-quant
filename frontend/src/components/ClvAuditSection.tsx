@@ -210,7 +210,11 @@ export function ClvAuditSection({
   const activeLeague: SportFilter = leagueOverride ?? sportFilter;
   const health = getModelHealthSummary(activeClvData, activeLeague);
 
-  const allRows = activeClvData?.recent_signals ?? [];
+  const allRows = [...(activeClvData?.recent_signals ?? [])].sort((a, b) => {
+    const ta = new Date(a.commence_time ?? a.timestamp).getTime();
+    const tb = new Date(b.commence_time ?? b.timestamp).getTime();
+    return tb - ta || b.id - a.id;
+  });
   const sportRows = allRows.filter((r) =>
     activeLeague === 'ALL' ? true : r.sport === activeLeague
   );

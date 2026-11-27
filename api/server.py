@@ -1147,7 +1147,12 @@ def create_app(db_path: Path | None = None) -> FastAPI:
         stats_plus_market = [r for r in records if r["rlm_detected"] or r["sharp_money_detected"]]
 
         recent_signals_payload: list[dict[str, Any]] = []
-        for r in reversed(records[-100:]):
+        ordered_recent = sorted(
+            records,
+            key=lambda r: (str(r.get("commence_time") or r["timestamp"]), str(r["timestamp"]), int(r["id"])),
+            reverse=True,
+        )[:100]
+        for r in ordered_recent:
             outcome, profit = _evaluate_bet_outcome(r)
             recent_signals_payload.append(
                 {
