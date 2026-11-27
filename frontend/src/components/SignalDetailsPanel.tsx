@@ -21,6 +21,7 @@ interface SignalDetailsPanelProps {
   staticMode?: boolean;
   nowMs: number;
   lastUpdatedAt?: string | null;
+  hideLineAxis?: boolean;
 }
 
 type DetailTabId = 'resumen' | 'mercado' | 'bajas' | 'calc';
@@ -34,8 +35,13 @@ function formatOdds(val: number): string {
   return rounded > 0 ? `+${rounded}` : `${rounded}`;
 }
 
-function formatStakeUnits(units: number): string {
-  return units % 1 === 0 ? `${units.toFixed(1)}u` : `${units}u`;
+function cleanVerdictReason(reason: string): string {
+  return reason
+    .replace(/Línea Real/g, 'Modelo')
+    .replace(/\s*·\s*(Pick recomendado|Apuesta recomendada|Apuesta media unidad)\b[^.]*$/i, '')
+    .replace(/\s*\(\s*\d+(?:\.\d+)?u\s*\)/gi, '')
+    .replace(/\s*·\s*Evalúa media unidad o mejor momio/i, ' · Evalúa mejor momio')
+    .trim();
 }
 
 /** Standard normal CDF via Abramowitz & Stegun erf approximation (error < 1.5e-7). */
@@ -226,6 +232,7 @@ export function SignalDetailsPanel({
   staticMode = false,
   nowMs,
   lastUpdatedAt = null,
+  hideLineAxis = false,
 }: SignalDetailsPanelProps) {
   const [activeTab, setActiveTab] = useState<DetailTabId>('resumen');
   const [showPillarInfo, setShowPillarInfo] = useState(false);
@@ -346,21 +353,6 @@ export function SignalDetailsPanel({
       restLabel = `Descanso ${awayAbbr} ${signal.away_rest_days}d · ${homeAbbr} ${signal.home_rest_days}d`;
     }
   }
-
-  const stakeText = signal.stake_units > 0 ? formatStakeUnits(signal.stake_units) : null;
-  const kellyCappedAtMax = signal.kelly_units >= 1.495;
-  const kellyNote =
-    isSkip || signal.stake_units <= 0
-      ? null
-      : signal.kelly_units > signal.stake_units + 0.005
-        ? kellyCappedAtMax
-          ? `Kelly con tope: ¼ Kelly topado en 1.50u · stake final limitado a ${stakeText}`
-          : `Kelly con tope: ¼ Kelly = ${signal.kelly_units.toFixed(2)}u · stake final limitado a ${stakeText}`
-        : signal.kelly_units > 0
-          ? kellyCappedAtMax
-            ? 'Kelly con tope: ¼ Kelly topado en 1.50u (1u = 1% bankroll)'
-            : `Referencia ¼ Kelly = ${signal.kelly_units.toFixed(2)}u (1u = 1% bankroll)`
-          : null;
 
   const sideOpeningLine =
     signal.sides?.find((s) => s.key === signal.side_key)?.opening_line ??
@@ -549,25 +541,36 @@ export function SignalDetailsPanel({
             )}
           </div>
 
-          {/* 3-marker Horizontal Line Axis + Spread EV */}
-          <div className="grid grid-cols-1 gap-4 lg:grid-cols-2 lg:items-start">
-            <div className="space-y-2">
-              <LineAxis
-                openingLine={sideOpeningLine}
-                currentLine={signal.side_market_line}
-                modelLine={signal.side_fair_line}
-                edgePts={signal.stat_edge}
-                bookmaker={signal.bookmaker}
-                market={signal.market}
-                sideLabel={signal.recommended_side}
-                isSkip={isSkip}
-              />
-              {kellyNote && (
-                <p className="mono-nums text-xs text-[#9CA3AF]">{kellyNote}</p>
-              )}
-            </div>
+          {/* 3-marker Horizontal Line Axis (when not already shown in Hero) + Spread/Total EV */}
+          <div
+            className={
+              hideLineAxis
+                ? 'space-y-1.5'
+                : 'grid grid-cols-1 gap-4 lg:grid-cols-2 lg:items-start'
+            }
+          >
+            {!hideLineAxis && (
+              <div>
+                <LineAxis
+                  openingLine={sideOpeningLine}
+                  currentLine={signal.side_market_line}
+                  modelLine={signal.side_fair_line}
+                  edgePts={signal.stat_edge}
+                  bookmaker={signal.bookmaker}
+                  market={signal.market}
+                  sideLabel={signal.recommended_side}
+                  isSkip={isSkip}
+                />
+              </div>
+            )}
 
-            <div className="space-y-1.5 border-t border-white/[0.08] pt-3 lg:border-t-0 lg:border-l lg:border-white/[0.08] lg:pt-0 lg:pl-4">
+            <div
+              className={`space-y-1.5 ${
+                hideLineAxis
+                  ? ''
+                  : 'border-t border-white/[0.08] pt-3 lg:border-t-0 lg:border-l lg:border-white/[0.08] lg:pt-0 lg:pl-4'
+              }`}
+            >
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                 <span className="font-semibold text-[#D1D5DB]">
                   {isTotals ? 'EV del total (el que decide)' : 'EV del spread (el que decide)'}
@@ -600,7 +603,7 @@ export function SignalDetailsPanel({
                 </p>
               </div>
               <p className="text-xs text-[#9CA3AF]">
-                {signal.verdict_reason}.
+                {cleanVerdictReason(signal.verdict_reason)}.
                 {signal.key_number_crossed ? ` Cruzó número clave NFL #${signal.key_number_crossed}.` : ''}
               </p>
             </div>
@@ -1325,7 +1328,7 @@ export function SignalDetailsPanel({
                   </p>
                 </div>
                 <div className="col-span-2 flex items-center justify-between border-t border-white/[0.08] pt-2 sm:col-span-1 sm:block sm:border-t-0 sm:pt-0 sm:text-right">
-                  <p className="text-[#9CA3AF]">Resultado (¼ Kelly con tope)</p>
+                  <p className="text-[#9CA3AF]">Stake sugerido</p>
                   <p
                     className={`mono-nums font-bold ${
                       customVerdict === 'Pick'

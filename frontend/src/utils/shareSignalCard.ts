@@ -686,15 +686,7 @@ function drawSignalCardLayout(
     signal.verdict !== 'SKIP' && signal.stake_units > 0
       ? `Stake ${formatStakeUnits(signal.stake_units)}`
       : 'Sin apuesta';
-  const kellyNoteText =
-    signal.verdict === 'SKIP' || signal.stake_units <= 0
-      ? ''
-      : signal.kelly_units > signal.stake_units + 0.005
-        ? `¼ Kelly = ${signal.kelly_units.toFixed(2)}u, tope aplicado ${formatStakeUnits(signal.stake_units)}`
-        : signal.kelly_units > 0
-          ? `¼ Kelly = ${signal.kelly_units.toFixed(2)}u`
-          : '';
-  const strip2H = kellyNoteText ? 92 : 76;
+  const strip2H = 76;
   if (!dryRun) {
     fillStrokeRounded(
       ctx,
@@ -738,13 +730,6 @@ function drawSignalCardLayout(
       contentX + contentW - 14,
       y + 49
     );
-
-    if (kellyNoteText) {
-      ctx.textAlign = 'left';
-      ctx.font = `500 10.5px ${MONO_FONT}`;
-      ctx.fillStyle = '#9CA3AF';
-      ctx.fillText(kellyNoteText, contentX + 14, y + 68);
-    }
   }
   y += strip2H + 12;
 

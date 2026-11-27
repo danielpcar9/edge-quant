@@ -352,6 +352,7 @@ export function HeroMetrics({
                       staticMode={staticMode}
                       nowMs={nowMs}
                       lastUpdatedAt={lastUpdatedAt}
+                      hideLineAxis
                     />
                   </div>
                 </motion.div>
