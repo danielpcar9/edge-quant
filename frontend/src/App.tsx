@@ -440,8 +440,6 @@ export default function App() {
   );
   const featuredPickId = featuredPick ? pickStorageId(featuredPick) : null;
 
-  const auditCount = clvData?.overall.count ?? 0;
-
   const refreshButtonLabel = syncing ? 'Actualizando...' : 'Actualizar datos';
   const refreshButtonShortLabel = syncing ? 'Cargando...' : 'Actualizar';
   const freshness = getFreshnessStatus(lastUpdatedAt, nowMs, syncFailed || Boolean(error));
@@ -474,7 +472,7 @@ export default function App() {
     {
       id: 'auditoria',
       label: 'Auditoría',
-      desktopLabel: auditCount > 0 ? `Auditoría · n=${auditCount}` : 'Auditoría',
+      desktopLabel: 'Auditoría',
     },
   ];
 
