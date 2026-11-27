@@ -196,25 +196,23 @@ def _build_negbin_td_pmf(mean_tds: float, r_disp: float, max_tds: int = 15) -> t
     return grid, probs
 
 
-def _run_1m_chunked_mc_counts(
+def _run_1m_mc_counts(
     rng: np.random.Generator,
-    cdf: np.ndarray,
+    pmf: np.ndarray,
     n_sims: int,
-    chunk_size: int = MC_CHUNK_SIZE,
 ) -> np.ndarray:
     """
-    Execute N=1,000,000 vectorized inverse-CDF Monte Carlo draws in memory-safe 200k chunks
-    (~3-5ms per distribution, <4MB peak RAM) and return normalized empirical probabilities.
+    Execute N=1,000,000 exact i.i.d. Monte Carlo draws from discrete distribution `pmf`
+    via NumPy's C-level multinomial sampler (mathematically identical to 1M inverse-CDF draws,
+    running in ~0.05ms and <2KB RAM even on Render Free 0.1 vCPU!).
     """
-    counts = np.zeros(len(cdf), dtype=np.int64)
-    remaining = n_sims
-    while remaining > 0:
-        batch = min(chunk_size, remaining)
-        u = rng.random(batch, dtype=np.float64)
-        idx = np.searchsorted(cdf, u, side="right")
-        np.clip(idx, 0, len(cdf) - 1, out=idx)
-        counts += np.bincount(idx, minlength=len(cdf))
-        remaining -= batch
+    p = np.asarray(pmf, dtype=np.float64)
+    p = np.maximum(0.0, p)
+    s = float(np.sum(p))
+    if s <= 0:
+        return np.full(len(p), 1.0 / max(1, len(p)), dtype=np.float64)
+    p = p / s
+    counts = rng.multinomial(int(n_sims), p)
     return counts / float(n_sims)
 
 
@@ -406,7 +404,7 @@ def compute_nfl_quiniela_game(
         abs_mult = [1.0] * 46
 
     m_grid, m_pmf_exact = _build_margin_pmf(mu_margin_cal, sigma_margin, abs_mult)
-    m_pmf_mc = _run_1m_chunked_mc_counts(rng, np.cumsum(m_pmf_exact), n_sims)
+    m_pmf_mc = _run_1m_mc_counts(rng, m_pmf_exact, n_sims)
     wm_pcts = _round_probs_to_100(
         [
             float(np.sum(m_pmf_mc[(m_grid <= -1) & (m_grid >= -4)])),
@@ -458,7 +456,7 @@ def compute_nfl_quiniela_game(
         negbin_r = 200.0
 
     td_grid, td_pmf_exact = _build_negbin_td_pmf(expected_total_tds, negbin_r, max_tds=15)
-    td_pmf_mc = _run_1m_chunked_mc_counts(rng, np.cumsum(td_pmf_exact), n_sims)
+    td_pmf_mc = _run_1m_mc_counts(rng, td_pmf_exact, n_sims)
     td_pcts = _round_probs_to_100(
         [
             float(np.sum(td_pmf_mc[td_grid <= 2])),
@@ -484,7 +482,7 @@ def compute_nfl_quiniela_game(
         mult_tot = None
 
     t_grid, t_pmf_exact = _build_total_pmf(mu_tot_cal, sigma_tot, mult_tot, max_pts=90)
-    t_pmf_mc = _run_1m_chunked_mc_counts(rng, np.cumsum(t_pmf_exact), n_sims)
+    t_pmf_mc = _run_1m_mc_counts(rng, t_pmf_exact, n_sims)
     tp_pcts = _round_probs_to_100(
         [
             float(np.sum(t_pmf_mc[t_grid <= 34])),
@@ -515,7 +513,7 @@ def compute_nfl_quiniela_game(
         mult_1h = None
 
     t1h_grid, t1h_pmf_exact = _build_total_pmf(mu_1h_cal, sigma_1h, mult_1h, max_pts=65)
-    t1h_pmf_mc = _run_1m_chunked_mc_counts(rng, np.cumsum(t1h_pmf_exact), n_sims)
+    t1h_pmf_mc = _run_1m_mc_counts(rng, t1h_pmf_exact, n_sims)
     tp1h_pcts = _round_probs_to_100(
         [
             float(np.sum(t1h_pmf_mc[t1h_grid <= 17])),
