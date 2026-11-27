@@ -4,6 +4,7 @@ import { BarChart3, Bookmark, Pause, Play, RefreshCw, Zap } from 'lucide-react';
 import { AmbientGrid } from './components/AmbientGrid';
 import { ClvAuditSection } from './components/ClvAuditSection';
 import { HeroMetrics, HowItWorksSection } from './components/HeroMetrics';
+import { InstallAppButton } from './components/InstallAppButton';
 import { MyPicksSection } from './components/MyPicksSection';
 import { SignalsList } from './components/SignalsList';
 import type {
@@ -361,6 +362,8 @@ export default function App() {
                   <span>Mis picks ({trackedPicks.length})</span>
                 </a>
               )}
+
+              <InstallAppButton />
 
               <button
                 type="button"
