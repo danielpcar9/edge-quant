@@ -628,17 +628,9 @@ export function QuinielaSection({ data, nowMs, loading = false }: QuinielaSectio
             </p>
             {modelMeta && modelMeta.trained_games > 0 && (
               <div className="mono-nums mt-2.5 flex flex-wrap items-center gap-1.5 text-[11px]">
-                <span className="rounded-full border border-teal-400/40 bg-teal-500/12 px-2.5 py-0.5 font-semibold text-teal-300">
-                  Calibrado v{modelMeta.version} · {(modelMeta.mc_simulations / 1_000_000).toFixed(0)}M MC
-                </span>
                 <span className="rounded-full border border-white/[0.12] bg-white/[0.04] px-2.5 py-0.5 text-[#D1D5DB]">
-                  {modelMeta.trained_games.toLocaleString('es-MX')} juegos NFL ({modelMeta.seasons})
+                  Base histórica: {modelMeta.trained_games.toLocaleString('es-MX')} juegos NFL ({modelMeta.seasons})
                 </span>
-                {modelMeta.joint_summary?.joint_likelihood_gain_x && (
-                  <span className="rounded-full border border-[#C8F135]/40 bg-[#C8F135]/10 px-2.5 py-0.5 font-semibold text-[#C8F135]">
-                    {modelMeta.joint_summary.joint_likelihood_gain_x.toFixed(2)}× verosimilitud conjunta vs v1
-                  </span>
-                )}
               </div>
             )}
           </div>
@@ -731,7 +723,7 @@ export function QuinielaSection({ data, nowMs, loading = false }: QuinielaSectio
                 <thead>
                   <tr className="border-b border-white/[0.08] text-[#9CA3AF]">
                     <th scope="col" className="py-1.5 pr-3 font-semibold">Pregunta</th>
-                    <th scope="col" className="px-2 py-1.5 font-semibold">Modelo ganador (ablation)</th>
+                    <th scope="col" className="px-2 py-1.5 font-semibold">Variables del modelo</th>
                     <th scope="col" className="px-2 py-1.5 text-right font-semibold">Log-Loss</th>
                     <th scope="col" className="px-2 py-1.5 text-right font-semibold">Brier</th>
                     <th scope="col" className="py-1.5 pl-2 text-right font-semibold">Acierto Top-1</th>
@@ -747,15 +739,12 @@ export function QuinielaSection({ data, nowMs, loading = false }: QuinielaSectio
                         {FEATURE_SET_LABELS[row.winner_features] ?? row.winner_features}
                       </td>
                       <td className="px-2 py-2 text-right whitespace-nowrap">
-                        <span className="text-[#9CA3AF]">{row.logloss_v1.toFixed(3)} → </span>
                         <strong className="text-teal-300">{row.logloss_v2.toFixed(3)}</strong>
                       </td>
                       <td className="px-2 py-2 text-right whitespace-nowrap">
-                        <span className="text-[#9CA3AF]">{row.brier_v1.toFixed(3)} → </span>
                         <strong className="text-[#F3F4F6]">{row.brier_v2.toFixed(3)}</strong>
                       </td>
                       <td className="py-2 pl-2 text-right whitespace-nowrap">
-                        <span className="text-[#9CA3AF]">{row.hit_rate_v1_pct.toFixed(1)}% → </span>
                         <strong className="text-teal-300">{row.hit_rate_v2_pct.toFixed(1)}%</strong>
                       </td>
                     </tr>

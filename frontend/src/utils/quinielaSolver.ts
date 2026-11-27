@@ -51,7 +51,7 @@ export const QUINIELA_TEMPLATES: QuinielaQuestionTemplate[] = [
     questionEs: '¿Quién ganará y por cuántos puntos?',
     supportsCustomRanges: true,
     helperEs:
-      'Calibrado v2: mercado sin vig + EPA ajustado, Success Rate y explosividad + números clave NFL (|3| 2.4×, |7| 1.6×) · 1M MC.',
+      'Mercado sin vig + EPA ajustado, Success Rate y explosividad + números clave NFL (|3| 2.4×, |7| 1.6×).',
   },
   {
     type: 'ht_ft',
@@ -59,7 +59,7 @@ export const QUINIELA_TEMPLATES: QuinielaQuestionTemplate[] = [
     questionEs: '¿Cuál será el resultado del medio tiempo y tiempo completo?',
     supportsCustomRanges: false,
     helperEs:
-      'Multinomial calibrado sobre 1,960 juegos NFL con mercado sin vig (ML + spread 1H/FT) y tasa real de empates al descanso (~10%).',
+      'Multinomial sobre 1,960 juegos NFL con mercado sin vig (ML + spread 1H/FT) y tasa real de empates al descanso (~10%).',
   },
   {
     type: 'total_tds',
@@ -67,7 +67,7 @@ export const QUINIELA_TEMPLATES: QuinielaQuestionTemplate[] = [
     questionEs: '¿Cuántos touchdowns se anotarán en total?',
     supportsCustomRanges: true,
     helperEs:
-      'Calibrado v2: mercado sin vig + Red Zone TD% + TDs/partido PBP (Residual Ridge + Poisson/NegBin) · 1M MC.',
+      'Mercado sin vig + Red Zone TD% + TDs/partido en play-by-play (Poisson/NegBin).',
   },
   {
     type: 'total_points',
@@ -75,7 +75,7 @@ export const QUINIELA_TEMPLATES: QuinielaQuestionTemplate[] = [
     questionEs: '¿Cuántos puntos se anotarán en total?',
     supportsCustomRanges: true,
     helperEs:
-      'Calibrado v2: mercado sin vig + distribución discreta de totales clave NFL (σ=13.1 pts) · 1M MC.',
+      'Mercado sin vig + distribución discreta de totales clave NFL (σ = 13.1 pts).',
   },
   {
     type: 'first_score',
@@ -83,7 +83,7 @@ export const QUINIELA_TEMPLATES: QuinielaQuestionTemplate[] = [
     questionEs: '¿Cuál será la primera anotación del partido?',
     supportsCustomRanges: false,
     helperEs:
-      'Multinomial calibrado en 1,960 juegos NFL con probabilidad sin vig de moneyline, spread y total.',
+      'Multinomial sobre 1,960 juegos NFL con probabilidad sin vig de moneyline, spread y total.',
   },
   {
     type: 'highest_quarter',
@@ -91,7 +91,7 @@ export const QUINIELA_TEMPLATES: QuinielaQuestionTemplate[] = [
     questionEs: '¿Cuál será el cuarto con más puntos?',
     supportsCustomRanges: false,
     helperEs:
-      'Multinomial calibrado Q1–Q4 + Empate con total de mercado y magnitud de spread (efecto 2.°/4.° cuarto).',
+      'Multinomial Q1–Q4 + Empate con total de mercado y magnitud de spread (efecto 2.°/4.° cuarto).',
   },
   {
     type: 'total_points_1h',
@@ -99,7 +99,7 @@ export const QUINIELA_TEMPLATES: QuinielaQuestionTemplate[] = [
     questionEs: '¿Cuántos puntos se anotarán en la primera mitad (1H)?',
     supportsCustomRanges: true,
     helperEs:
-      'Calibrado v2: total 1H/FT sin vig + EPA, ritmo, domo y viento + distribución discreta 1H (σ=8.6 pts) · 1M MC.',
+      'Total 1H/FT sin vig + EPA, ritmo, domo y viento + distribución discreta 1H (σ = 8.6 pts).',
   },
   {
     type: 'first_to_score',
@@ -107,7 +107,7 @@ export const QUINIELA_TEMPLATES: QuinielaQuestionTemplate[] = [
     questionEs: '¿Qué equipo anotará primero?',
     supportsCustomRanges: false,
     helperEs:
-      'Probabilidad calibrada agregando TD + FG de cada equipo desde el modelo multinomial de primera anotación.',
+      'Probabilidad agregada de TD + FG de cada equipo desde el modelo de primera anotación.',
   },
 ];
 
