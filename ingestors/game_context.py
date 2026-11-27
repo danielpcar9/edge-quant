@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -155,8 +155,12 @@ def sync_game_context(sport: str | None = None, db_path: Path | None = None) -> 
 
         urls = [base_url]
         if sp == "NBA":
-            et_today = datetime.now(ZoneInfo("America/New_York")).date().strftime("%Y%m%d")
-            urls = [f"{base_url}?dates={et_today}"]
+            et_today = datetime.now(ZoneInfo("America/New_York")).date()
+            et_dates = [
+                et_today.strftime("%Y%m%d"),
+                (et_today + timedelta(days=1)).strftime("%Y%m%d"),
+            ]
+            urls = [f"{base_url}?dates={d}" for d in et_dates]
 
         entries: list[dict[str, Any]] = []
         for url in urls:

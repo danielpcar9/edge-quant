@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -180,6 +180,7 @@ def parse_action_network_next_data(sport: str, next_data: dict[str, Any]) -> lis
             continue
 
         seen_pairs.add((home_team, away_team))
+        an_game_id = f"{sport.lower()}_an_{game['id']}" if game.get("id") is not None else None
 
         if home_bets is not None or away_bets is not None:
             if home_bets is None and away_bets is not None:
@@ -192,6 +193,7 @@ def parse_action_network_next_data(sport: str, next_data: dict[str, Any]) -> lis
                 away_money = round(100.0 - home_money, 1)
             parsed.append(
                 {
+                    "game_id": an_game_id,
                     "home_team": home_team,
                     "away_team": away_team,
                     "market": "spreads",
@@ -214,6 +216,7 @@ def parse_action_network_next_data(sport: str, next_data: dict[str, Any]) -> lis
                 under_money = round(100.0 - over_money, 1)
             parsed.append(
                 {
+                    "game_id": an_game_id,
                     "home_team": home_team,
                     "away_team": away_team,
                     "market": "totals",
@@ -243,18 +246,24 @@ def persist_public_splits(
             """
             SELECT game_id, home_team, away_team FROM games
             WHERE sport = ? AND status IN ('scheduled', 'live')
+            ORDER BY commence_time ASC
             """,
             (sport.upper(),),
         ).fetchall()
 
-        game_lookup = {
-            (normalize_team_name(sport, row["home_team"]), normalize_team_name(sport, row["away_team"])): row["game_id"]
-            for row in active_games
-        }
+        active_game_ids = {row["game_id"] for row in active_games}
+        game_lookup: dict[tuple[str, str], str] = {}
+        for row in active_games:
+            pair_key = (normalize_team_name(sport, row["home_team"]), normalize_team_name(sport, row["away_team"]))
+            game_lookup.setdefault(pair_key, row["game_id"])
 
         for sp in splits:
-            key = (sp["home_team"], sp["away_team"])
-            game_id = game_lookup.get(key)
+            explicit_gid = sp.get("game_id")
+            if explicit_gid and explicit_gid in active_game_ids:
+                game_id = explicit_gid
+            else:
+                key = (sp["home_team"], sp["away_team"])
+                game_id = game_lookup.get(key)
             if not game_id:
                 continue
 
@@ -285,7 +294,7 @@ def persist_public_splits(
 def scrape_public_splits(sport: str, date_str: str | None = None, db_path: Path | None = None) -> int:
     """
     Fetch real-time public betting splits via curl_cffi (Chrome TLS):
-      1. Action Network v2 scoreboard JSON (date-aware for NBA today's slate)
+      1. Action Network v2 scoreboard JSON (today + tomorrow ET for NBA; current week for NFL)
       2. Fallback to HTML __NEXT_DATA__ JSON extraction
     """
     sport_upper = sport.upper()
@@ -294,19 +303,35 @@ def scrape_public_splits(sport: str, date_str: str | None = None, db_path: Path 
 
     splits: list[dict[str, Any]] = []
 
-    # Primary: Action Network v2 scoreboard API (matches today's exact NBA slate & current NFL week)
+    # Primary: Action Network v2 scoreboard API (today + tomorrow ET for NBA; current week for NFL)
     if sport_upper == "NBA":
-        target_date = date_str or datetime.now(ZoneInfo("America/New_York")).strftime("%Y%m%d")
-        v2_url = f"https://api.actionnetwork.com/web/v2/scoreboard/nba?date={target_date}&periods=event"
+        if date_str:
+            target_dates = [date_str]
+        else:
+            et_today = datetime.now(ZoneInfo("America/New_York")).date()
+            target_dates = [
+                et_today.strftime("%Y%m%d"),
+                (et_today + timedelta(days=1)).strftime("%Y%m%d"),
+            ]
+        v2_urls = [
+            f"https://api.actionnetwork.com/web/v2/scoreboard/nba?date={d}&periods=event"
+            for d in target_dates
+        ]
     else:
-        v2_url = "https://api.actionnetwork.com/web/v2/scoreboard/nfl?periods=event"
+        v2_urls = ["https://api.actionnetwork.com/web/v2/scoreboard/nfl?periods=event"]
 
-    try:
-        v2_resp = cffi_requests.get(v2_url, impersonate="chrome", timeout=20)
-        if v2_resp.status_code == 200:
-            splits = parse_action_network_next_data(sport_upper, v2_resp.json())
-    except Exception as exc:
-        logger.warning("Action Network v2 splits fetch failed for %s: %s", sport_upper, exc)
+    seen_split_keys: set[tuple[str | None, str, str, str]] = set()
+    for v2_url in v2_urls:
+        try:
+            v2_resp = cffi_requests.get(v2_url, impersonate="chrome", timeout=20)
+            if v2_resp.status_code == 200:
+                for sp in parse_action_network_next_data(sport_upper, v2_resp.json()):
+                    dedupe_key = (sp.get("game_id"), sp["home_team"], sp["away_team"], sp["market"])
+                    if dedupe_key not in seen_split_keys:
+                        seen_split_keys.add(dedupe_key)
+                        splits.append(sp)
+        except Exception as exc:
+            logger.warning("Action Network v2 splits fetch failed for %s (%s): %s", sport_upper, v2_url, exc)
 
     # Fallback: HTML page with embedded <script id="__NEXT_DATA__">
     if not splits:

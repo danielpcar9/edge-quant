@@ -265,9 +265,20 @@ def fetch_action_network_live_schedule_and_odds(
     sport_upper = sport.upper()
     if sport_upper == "NBA":
         if not date_str:
-            # Use US Eastern date to align with official nba.com/schedule slate
-            et_now = datetime.now(ZoneInfo("America/New_York"))
-            date_str = et_now.strftime("%Y%m%d")
+            # Fetch today + tomorrow US Eastern slates so next-day lines appear as soon as books post them
+            et_today = datetime.now(ZoneInfo("America/New_York")).date()
+            total_inserted = 0
+            for offset in (0, 1):
+                target_d = (et_today + timedelta(days=offset)).strftime("%Y%m%d")
+                try:
+                    total_inserted += fetch_action_network_live_schedule_and_odds(
+                        sport_upper,
+                        date_str=target_d,
+                        db_path=db_path,
+                    )
+                except Exception as exc:
+                    logger.warning("Action Network NBA fetch failed for %s (continuing): %s", target_d, exc)
+            return total_inserted
         url = f"https://api.actionnetwork.com/web/v2/scoreboard/nba?date={date_str}&periods=event"
     elif sport_upper == "NFL":
         url = "https://api.actionnetwork.com/web/v2/scoreboard/nfl?periods=event"
