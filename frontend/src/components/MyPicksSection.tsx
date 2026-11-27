@@ -154,13 +154,13 @@ export function MyPicksSection({
                   key={pick.id}
                   className="flex flex-wrap items-center justify-between gap-3 py-3"
                 >
-                  <div className="flex min-w-0 items-center gap-2.5">
+                  <div className="flex min-w-0 items-center gap-3">
                     {pick.market === 'spreads' ? (
-                      <TeamLogo sport={pick.sport} team={pick.recommended_team} size={26} framed />
+                      <TeamLogo sport={pick.sport} team={pick.recommended_team} size={34} />
                     ) : (() => {
                       const [awayTeam, homeTeam] = pick.matchup.split(' @ ');
                       return awayTeam && homeTeam ? (
-                        <MatchupLogos sport={pick.sport} awayTeam={awayTeam} homeTeam={homeTeam} size={24} />
+                        <MatchupLogos sport={pick.sport} awayTeam={awayTeam} homeTeam={homeTeam} size={28} />
                       ) : null;
                     })()}
                     <div className="min-w-0">

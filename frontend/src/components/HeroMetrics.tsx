@@ -229,20 +229,21 @@ export function HeroMetrics({
             </div>
 
             <div className="mt-2.5 flex flex-wrap items-center justify-between gap-3">
-              <div className="flex min-w-0 items-center gap-2.5">
+              <div className="flex min-w-0 items-center gap-3">
                 {topPick.market === 'spreads' ? (
                   <TeamLogo
                     sport={topPick.sport}
                     team={topPick.recommended_team}
-                    size={32}
-                    framed
+                    size={44}
+                    priority="high"
                   />
                 ) : (
                   <MatchupLogos
                     sport={topPick.sport}
                     awayTeam={topPick.away_team}
                     homeTeam={topPick.home_team}
-                    size={28}
+                    size={36}
+                    priority="high"
                   />
                 )}
                 <div className="min-w-0">

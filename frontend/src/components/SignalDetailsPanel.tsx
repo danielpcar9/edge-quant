@@ -791,7 +791,7 @@ export function SignalDetailsPanel({
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex items-center gap-2">
-                        {!isTotals && <TeamLogo sport={signal.sport} team={side.team} size={18} />}
+                        {!isTotals && <TeamLogo sport={signal.sport} team={side.team} size={22} priority="low" />}
                         <span className="text-xs font-bold text-[#F3F4F6]">
                           {shortName} {formatLine(side.market_line)}
                         </span>
@@ -902,7 +902,7 @@ export function SignalDetailsPanel({
                 <div className="mt-2 grid grid-cols-2 gap-3 text-xs">
                   <div className="min-w-0">
                     <div className="flex items-center gap-1.5">
-                      <TeamLogo sport={signal.sport} team={signal.away_team} size={18} />
+                      <TeamLogo sport={signal.sport} team={signal.away_team} size={22} priority="low" />
                       <span className="truncate font-medium text-[#D1D5DB]">
                         {signal.away_team.split(' ').slice(-1)[0]}
                       </span>
@@ -930,7 +930,7 @@ export function SignalDetailsPanel({
                       <span className="truncate font-medium text-[#D1D5DB]">
                         {signal.home_team.split(' ').slice(-1)[0]}
                       </span>
-                      <TeamLogo sport={signal.sport} team={signal.home_team} size={18} />
+                      <TeamLogo sport={signal.sport} team={signal.home_team} size={22} priority="low" />
                     </div>
                     {signal.moneyline.home_market_odds !== null && (
                       <p className="mono-nums mt-0.5 flex flex-wrap items-center justify-end gap-x-1.5 text-xs text-[#9CA3AF]">
@@ -1038,7 +1038,7 @@ export function SignalDetailsPanel({
                   <div key={side.label} className="space-y-1.5">
                     <div className="flex items-center justify-between text-xs">
                       <span className="inline-flex items-center gap-1.5 font-semibold text-[#F3F4F6]">
-                        <TeamLogo sport={signal.sport} team={side.label} size={16} lazy />
+                        <TeamLogo sport={signal.sport} team={side.label} size={20} lazy />
                         <span className="mono-nums text-[#9CA3AF]">{side.abbr}</span>
                         <span>{side.label}</span>
                       </span>
@@ -1093,7 +1093,7 @@ export function SignalDetailsPanel({
                 ].map((side) => (
                   <div key={side.label} className="space-y-1.5">
                     <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#F3F4F6]">
-                      <TeamLogo sport={signal.sport} team={side.label} size={16} lazy />
+                      <TeamLogo sport={signal.sport} team={side.label} size={20} lazy />
                       <span>{side.label}</span>
                     </span>
                     {side.items.length > 0 ? (

@@ -6,36 +6,45 @@ interface TeamLogoProps {
   team: string;
   size?: number;
   lazy?: boolean;
+  priority?: 'high' | 'low';
   framed?: boolean;
   className?: string;
 }
 
+type LogoStage = 'svg' | 'dark' | 'default' | 'fallback';
+
 export function TeamLogo({
   sport,
   team,
-  size = 20,
+  size = 24,
   lazy = false,
-  framed = false,
+  priority,
   className = '',
 }: TeamLogoProps) {
   const branding = getTeamBranding(sport, team);
   const [stageState, setStageState] = useState<{
     urlKey: string;
-    stage: 'dark' | 'default' | 'fallback';
-  }>({ urlKey: '', stage: 'dark' });
+    stage: LogoStage;
+  }>({ urlKey: '', stage: 'svg' });
 
   if (!branding) return null;
 
-  const stage = stageState.urlKey === branding.logoUrl ? stageState.stage : 'dark';
-  const imgSize = framed ? Math.max(14, size - 6) : size;
-  const src = stage === 'dark' ? branding.logoUrl : branding.fallbackUrl;
+  const stage: LogoStage = stageState.urlKey === branding.svgUrl ? stageState.stage : 'svg';
+  const src =
+    stage === 'svg'
+      ? branding.svgUrl
+      : stage === 'dark'
+        ? branding.logoUrl
+        : branding.fallbackUrl;
 
   const handleError = () => {
     setStageState((prev) => {
-      const current = prev.urlKey === branding.logoUrl ? prev.stage : 'dark';
+      const current: LogoStage = prev.urlKey === branding.svgUrl ? prev.stage : 'svg';
+      const next: LogoStage =
+        current === 'svg' ? 'dark' : current === 'dark' ? 'default' : 'fallback';
       return {
-        urlKey: branding.logoUrl,
-        stage: current === 'dark' ? 'default' : 'fallback',
+        urlKey: branding.svgUrl,
+        stage: next,
       };
     });
   };
@@ -50,39 +59,42 @@ export function TeamLogo({
           borderColor: `${branding.color}80`,
           backgroundColor: `${branding.color}26`,
         }}
-        className={`mono-nums inline-flex shrink-0 items-center justify-center rounded-full border text-[9px] font-bold text-[#F3F4F6] ${className}`}
+        className={`mono-nums inline-flex shrink-0 items-center justify-center rounded-full border text-[10px] font-bold text-[#F3F4F6] ${className}`}
       >
         {branding.abbr.slice(0, 3)}
       </span>
     );
   }
 
-  const imgEl = (
-    <img
-      src={src}
-      alt=""
-      aria-hidden="true"
-      width={imgSize}
-      height={imgSize}
-      loading={lazy ? 'lazy' : undefined}
-      decoding="async"
-      onError={handleError}
-      className="shrink-0 object-contain select-none"
-      style={{ width: imgSize, height: imgSize }}
-    />
-  );
+  // Never combine fetchPriority="high" with loading="lazy" (optimize-image-priority)
+  const useLazy = lazy && priority !== 'high';
+  const fetchPriorityProp =
+    priority === 'high' ? 'high' : priority === 'low' && !useLazy ? 'low' : undefined;
 
-  if (!framed) {
-    return <span className={`inline-flex shrink-0 items-center justify-center ${className}`}>{imgEl}</span>;
-  }
+  // Crisp frameless official vector logo with subtle halo for dark-emblem teams
+  const dropShadow = branding.darkEmblem
+    ? 'drop-shadow(0 0 1px rgba(255, 255, 255, 0.55)) drop-shadow(0 2px 5px rgba(0, 0, 0, 0.45))'
+    : 'drop-shadow(0 2px 5px rgba(0, 0, 0, 0.42))';
 
   return (
     <span
       aria-hidden="true"
       style={{ width: size, height: size }}
-      className={`inline-flex shrink-0 items-center justify-center rounded-xl border border-white/[0.08] bg-white/[0.04] p-0.5 ${className}`}
+      className={`inline-flex shrink-0 items-center justify-center ${className}`}
     >
-      {imgEl}
+      <img
+        src={src}
+        alt=""
+        aria-hidden="true"
+        width={size}
+        height={size}
+        loading={useLazy ? 'lazy' : undefined}
+        fetchPriority={fetchPriorityProp}
+        decoding="async"
+        onError={handleError}
+        className="h-full w-full shrink-0 object-contain select-none"
+        style={{ filter: dropShadow }}
+      />
     </span>
   );
 }
@@ -92,30 +104,21 @@ interface MatchupLogosProps {
   awayTeam: string;
   homeTeam: string;
   size?: number;
+  priority?: 'high' | 'low';
 }
 
 export function MatchupLogos({
   sport,
   awayTeam,
   homeTeam,
-  size = 24,
+  size = 28,
+  priority,
 }: MatchupLogosProps) {
   return (
-    <span aria-hidden="true" className="inline-flex shrink-0 items-center -space-x-1.5">
-      <TeamLogo
-        sport={sport}
-        team={awayTeam}
-        size={size}
-        framed
-        className="bg-[#161922] ring-2 ring-[#12141A]"
-      />
-      <TeamLogo
-        sport={sport}
-        team={homeTeam}
-        size={size}
-        framed
-        className="bg-[#161922] ring-2 ring-[#12141A]"
-      />
+    <span aria-hidden="true" className="inline-flex shrink-0 items-center gap-1.5">
+      <TeamLogo sport={sport} team={awayTeam} size={size} priority={priority} />
+      <span className="text-[10px] font-semibold text-[#6B7280]">@</span>
+      <TeamLogo sport={sport} team={homeTeam} size={size} priority={priority} />
     </span>
   );
 }

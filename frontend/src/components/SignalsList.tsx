@@ -257,20 +257,19 @@ function SignalsGroupView({
                   <tr className="transition-colors hover:bg-white/[0.03]">
                     {/* Pick + Matchup */}
                     <td className="px-3.5 py-3">
-                      <div className="flex items-center gap-2.5">
+                      <div className="flex items-center gap-3">
                         {!isTotals ? (
                           <TeamLogo
                             sport={signal.sport}
                             team={signal.recommended_team}
-                            size={26}
-                            framed
+                            size={34}
                           />
                         ) : (
                           <MatchupLogos
                             sport={signal.sport}
                             awayTeam={signal.away_team}
                             homeTeam={signal.home_team}
-                            size={24}
+                            size={28}
                           />
                         )}
                         <div className="min-w-0">
@@ -480,20 +479,19 @@ function SignalsGroupView({
             >
               {/* Line 1: Pick + Edge + Stake */}
               <div className="flex items-start justify-between gap-2.5">
-                <div className="flex min-w-0 items-center gap-2.5">
+                <div className="flex min-w-0 items-center gap-3">
                   {!isTotals ? (
                     <TeamLogo
                       sport={signal.sport}
                       team={signal.recommended_team}
-                      size={28}
-                      framed
+                      size={38}
                     />
                   ) : (
                     <MatchupLogos
                       sport={signal.sport}
                       awayTeam={signal.away_team}
                       homeTeam={signal.home_team}
-                      size={26}
+                      size={30}
                     />
                   )}
                   <div className="min-w-0">

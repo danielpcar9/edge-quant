@@ -606,8 +606,7 @@ export function ClvAuditSection({ clvData, sportFilter }: ClvAuditSectionProps) 
                         <TeamLogo
                           sport={row.sport}
                           team={row.recommended_side}
-                          size={28}
-                          framed
+                          size={30}
                           lazy
                         />
                         <div className="min-w-0">
