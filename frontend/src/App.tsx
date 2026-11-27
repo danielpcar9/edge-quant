@@ -8,6 +8,7 @@ import { InstallAppButton } from './components/InstallAppButton';
 import { MyPicksSection } from './components/MyPicksSection';
 import { QuinielaSection } from './components/QuinielaSection';
 import { SignalsList } from './components/SignalsList';
+import { ThemeToggle } from './components/ThemeToggle';
 import type {
   ActiveSignal,
   ActiveSignalsResponse,
@@ -493,19 +494,19 @@ export default function App() {
         <header className="border-b border-white/[0.08] bg-[#090A0D]/88 pt-[env(safe-area-inset-top,0px)]">
           <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 sm:px-8 sm:py-3">
             {/* Brand + Desktop Freshness */}
-            <div className="flex items-center gap-2.5">
-              <h1 className="m-0 text-base font-bold tracking-tight text-[#F3F4F6] sm:text-lg">
+            <div className="flex items-center gap-2 sm:gap-2.5">
+              <h1 className="m-0 text-[15px] font-bold tracking-tight text-[#F3F4F6] sm:text-lg">
                 <button
                   type="button"
                   onClick={() => handleSelectView('senales')}
-                  className="inline-flex min-h-[44px] items-center gap-2.5 text-left"
+                  className="inline-flex min-h-[44px] items-center gap-2 text-left sm:gap-2.5"
                   aria-label="EDGE.QUANT · Ir a Señales"
                 >
                   <span
                     aria-hidden="true"
-                    className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-[#C8F135]/40 bg-[#C8F135]/10"
+                    className="flex h-7 w-7 shrink-0 items-center justify-center rounded-xl border border-[#C8F135]/40 bg-[#C8F135]/10 sm:h-8 sm:w-8"
                   >
-                    <Zap className="h-4 w-4 text-[#C8F135]" />
+                    <Zap className="h-3.5 w-3.5 text-[#C8F135] sm:h-4 sm:w-4" />
                   </span>
                   <span>
                     EDGE<span className="text-[#C8F135]">.</span>QUANT
@@ -554,13 +555,13 @@ export default function App() {
               })}
             </nav>
 
-            {/* Right Actions: Mobile/Tablet Freshness + Install + Refresh */}
+            {/* Right Actions: Mobile/Tablet Freshness + Install + Theme Toggle + Refresh */}
             <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
               <span
                 role="status"
                 aria-live="polite"
                 title={freshness.label}
-                className={`mono-nums inline-flex min-h-[36px] items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium lg:hidden ${freshnessChipClass}`}
+                className={`mono-nums inline-flex min-h-[34px] items-center gap-1.5 rounded-full border px-2 py-1 text-[11px] font-medium sm:min-h-[36px] sm:px-2.5 sm:text-xs lg:hidden ${freshnessChipClass}`}
               >
                 <span className={`h-2 w-2 shrink-0 rounded-full ${freshnessDotClass}`} aria-hidden="true" />
                 <span>{syncing ? (syncStatusText ?? 'Actualizando...') : freshness.shortLabel}</span>
@@ -568,18 +569,21 @@ export default function App() {
 
               <InstallAppButton />
 
+              <ThemeToggle />
+
               <button
                 type="button"
                 onClick={handleLiveSync}
                 disabled={syncing}
                 aria-label={refreshButtonLabel}
-                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-white/[0.14] bg-[#12141A] px-3 text-xs font-medium text-[#F3F4F6] transition-colors hover:border-[#C8F135]/50 hover:text-[#C8F135] disabled:cursor-wait disabled:opacity-70 sm:px-3.5 xl:px-4"
+                title={refreshButtonLabel}
+                className="inline-flex h-[44px] min-w-[44px] items-center justify-center gap-1.5 rounded-full border border-white/[0.14] bg-[#12141A] px-2.5 text-xs font-medium text-[#F3F4F6] transition-colors hover:border-[#C8F135]/50 hover:text-[#C8F135] disabled:cursor-wait disabled:opacity-70 sm:px-3.5 xl:px-4"
               >
                 <RefreshCw
-                  className={`h-3.5 w-3.5 shrink-0 ${syncing || loading ? 'animate-spin text-[#C8F135]' : ''}`}
+                  className={`h-4 w-4 shrink-0 sm:h-3.5 sm:w-3.5 ${syncing || loading ? 'animate-spin text-[#C8F135]' : ''}`}
                   aria-hidden="true"
                 />
-                <span className="xl:hidden">{refreshButtonShortLabel}</span>
+                <span className="hidden sm:inline xl:hidden">{refreshButtonShortLabel}</span>
                 <span className="hidden xl:inline">{refreshButtonLabel}</span>
               </button>
             </div>

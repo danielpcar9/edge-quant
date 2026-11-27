@@ -16,7 +16,8 @@ export function AmbientGrid({ paused }: AmbientGridProps) {
   return (
     <div
       aria-hidden="true"
-      className="pointer-events-none fixed inset-0 -z-10 overflow-hidden bg-[#090A0D]"
+      className="pointer-events-none fixed inset-0 -z-10 overflow-hidden"
+      style={{ backgroundColor: 'var(--bg-canvas)' }}
     >
       {/* Subtle architectural dot grid */}
       <div
@@ -29,8 +30,7 @@ export function AmbientGrid({ paused }: AmbientGridProps) {
       <motion.div
         className="absolute -top-48 -left-32 h-[520px] w-[520px] rounded-full blur-[140px]"
         style={{
-          background:
-            'radial-gradient(circle, rgba(200,241,53,0.09) 0%, rgba(200,241,53,0.02) 45%, transparent 72%)',
+          background: 'var(--ambient-lime-mist)',
         }}
         animate={
           shouldAnimate
@@ -52,8 +52,7 @@ export function AmbientGrid({ paused }: AmbientGridProps) {
       <motion.div
         className="absolute top-24 -right-40 h-[480px] w-[480px] rounded-full blur-[150px]"
         style={{
-          background:
-            'radial-gradient(circle, rgba(139,92,246,0.10) 0%, rgba(139,92,246,0.02) 45%, transparent 72%)',
+          background: 'var(--ambient-violet-mist)',
         }}
         animate={
           shouldAnimate
@@ -75,8 +74,7 @@ export function AmbientGrid({ paused }: AmbientGridProps) {
       <div
         className="absolute inset-0"
         style={{
-          background:
-            'radial-gradient(ellipse at 50% 0%, transparent 25%, rgba(9, 10, 13, 0.82) 100%)',
+          background: 'var(--ambient-vignette)',
         }}
       />
     </div>

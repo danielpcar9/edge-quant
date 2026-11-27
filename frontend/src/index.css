@@ -26,12 +26,151 @@
   initial-value: 0px;
 }
 
+/* Dark theme is the default; map <meta name="color-scheme"> back to CSS color-scheme so cascade & light-dark() follow it */
 :root {
   color-scheme: dark;
   interpolate-size: allow-keywords;
+  --target-size: 24px;
+
+  /* Dark fallback values for browsers without CSS light-dark() */
+  --bg-canvas: #090A0D;
+  --bg-surface: #12141A;
+  --bg-surface-hover: #171A22;
+  --card-bg: rgba(18, 20, 26, 0.82);
+  --card-bg-hover: rgba(23, 26, 34, 0.88);
+  --card-shadow: none;
+  --text-primary: #F3F4F6;
+  --text-secondary: #D1D5DB;
+  --text-muted: #9CA3AF;
   --surface-border: rgba(255, 255, 255, 0.07);
   --surface-border-strong: rgba(255, 255, 255, 0.14);
-  --target-size: 24px;
+  --divider-subtle: rgba(255, 255, 255, 0.06);
+  --divider-mid: rgba(255, 255, 255, 0.08);
+  --accent-ink: #C8F135;
+  --accent-focus: #C8F135;
+  --selection-bg: rgba(200, 241, 53, 0.22);
+  --selection-text: #C8F135;
+
+  /* AmbientGrid tokens */
+  --ambient-dot: rgba(255, 255, 255, 0.085);
+  --ambient-lime-mist: radial-gradient(circle, rgba(200, 241, 53, 0.09) 0%, rgba(200, 241, 53, 0.02) 45%, transparent 72%);
+  --ambient-violet-mist: radial-gradient(circle, rgba(139, 92, 246, 0.10) 0%, rgba(139, 92, 246, 0.02) 45%, transparent 72%);
+  --ambient-vignette: radial-gradient(ellipse at 50% 0%, transparent 25%, rgba(9, 10, 13, 0.82) 100%);
+
+  /* TeamLogo shadows */
+  --logo-shadow: drop-shadow(0 2px 5px rgba(0, 0, 0, 0.42));
+  --logo-shadow-dark: drop-shadow(0 0 1px rgba(255, 255, 255, 0.55)) drop-shadow(0 2px 5px rgba(0, 0, 0, 0.45));
+
+  /* Hero spotlight border & tint */
+  --spotlight-border: rgba(200, 241, 53, 0.65);
+  --spotlight-radial: radial-gradient(
+    circle at var(--mouse-x, 50%) var(--mouse-y, 50%),
+    rgba(200, 241, 53, 0.08),
+    rgba(45, 212, 191, 0.04) 45%,
+    transparent 75%
+  );
+
+  /* CLV SVG chart tokens */
+  --chart-grid: rgba(255, 255, 255, 0.22);
+  --chart-crosshair: rgba(255, 255, 255, 0.28);
+  --chart-label: #9CA3AF;
+  --chart-pos: #2DD4BF;
+  --chart-neg: #FB7185;
+  --chart-pos-fill: rgba(45, 212, 191, 0.14);
+  --chart-neg-fill: rgba(251, 113, 133, 0.14);
+  --chart-neutral: #D1D5DB;
+  --chart-dot-stroke: #090A0D;
+
+  /* Table surfaces */
+  --table-head-bg: #12141A;
+  --table-sticky-bg: #12141A;
+  --table-row-hover: #171A22;
+  --table-card-bg: rgba(18, 20, 26, 0.96);
+  --table-card-head-bg: #171A22;
+  --table-border-row: rgba(255, 255, 255, 0.05);
+}
+
+:root[data-theme="dark"],
+:root:has(> head > meta[name="color-scheme"][content="dark"]) {
+  color-scheme: dark;
+}
+
+:root[data-theme="light"],
+:root:has(> head > meta[name="color-scheme"][content="light"]) {
+  color-scheme: light;
+  --bg-canvas: #F3F5F8;
+  --bg-surface: #FFFFFF;
+  --bg-surface-hover: #F8FAFC;
+  --card-bg: rgba(255, 255, 255, 0.94);
+  --card-bg-hover: #FFFFFF;
+  --card-shadow: 0 1px 2px rgba(15, 23, 42, 0.05), 0 4px 16px rgba(15, 23, 42, 0.04);
+  --text-primary: #0F172A;
+  --text-secondary: #334155;
+  --text-muted: #475569;
+  --surface-border: rgba(15, 23, 42, 0.10);
+  --surface-border-strong: rgba(15, 23, 42, 0.20);
+  --divider-subtle: rgba(15, 23, 42, 0.08);
+  --divider-mid: rgba(15, 23, 42, 0.11);
+  --accent-ink: #3F6212;
+  --accent-focus: #3F6212;
+  --selection-bg: rgba(163, 230, 53, 0.38);
+  --selection-text: #0F172A;
+
+  --ambient-dot: rgba(15, 23, 42, 0.08);
+  --ambient-lime-mist: radial-gradient(circle, rgba(132, 204, 22, 0.14) 0%, rgba(132, 204, 22, 0.03) 45%, transparent 72%);
+  --ambient-violet-mist: radial-gradient(circle, rgba(124, 58, 237, 0.09) 0%, rgba(124, 58, 237, 0.02) 45%, transparent 72%);
+  --ambient-vignette: radial-gradient(ellipse at 50% 0%, transparent 35%, rgba(226, 232, 240, 0.55) 100%);
+
+  --logo-shadow: drop-shadow(0 1px 3px rgba(15, 23, 42, 0.16));
+  --logo-shadow-dark: drop-shadow(0 1px 2px rgba(15, 23, 42, 0.22));
+
+  --spotlight-border: rgba(77, 124, 15, 0.50);
+  --spotlight-radial: radial-gradient(
+    circle at var(--mouse-x, 50%) var(--mouse-y, 50%),
+    rgba(163, 230, 53, 0.16),
+    rgba(13, 148, 136, 0.06) 45%,
+    transparent 75%
+  );
+
+  --chart-grid: rgba(15, 23, 42, 0.20);
+  --chart-crosshair: rgba(15, 23, 42, 0.28);
+  --chart-label: #475569;
+  --chart-pos: #0D9488;
+  --chart-neg: #E11D48;
+  --chart-pos-fill: rgba(13, 148, 136, 0.16);
+  --chart-neg-fill: rgba(225, 29, 72, 0.14);
+  --chart-neutral: #475569;
+  --chart-dot-stroke: #FFFFFF;
+
+  --table-head-bg: #F8FAFC;
+  --table-sticky-bg: #FFFFFF;
+  --table-row-hover: #F1F5F9;
+  --table-card-bg: #FFFFFF;
+  --table-card-head-bg: #F8FAFC;
+  --table-border-row: rgba(15, 23, 42, 0.08);
+}
+
+/* Progressive enhancement with CSS light-dark() driven automatically by color-scheme */
+@supports (color: light-dark(white, black)) {
+  :root {
+    --bg-canvas: light-dark(#F3F5F8, #090A0D);
+    --bg-surface: light-dark(#FFFFFF, #12141A);
+    --bg-surface-hover: light-dark(#F8FAFC, #171A22);
+    --text-primary: light-dark(#0F172A, #F3F4F6);
+    --text-secondary: light-dark(#334155, #D1D5DB);
+    --text-muted: light-dark(#475569, #9CA3AF);
+    --accent-ink: light-dark(#3F6212, #C8F135);
+    --accent-focus: light-dark(#3F6212, #C8F135);
+    --chart-label: light-dark(#475569, #9CA3AF);
+    --chart-pos: light-dark(#0D9488, #2DD4BF);
+    --chart-neg: light-dark(#E11D48, #FB7185);
+    --chart-neutral: light-dark(#475569, #D1D5DB);
+    --chart-dot-stroke: light-dark(#FFFFFF, #090A0D);
+    --table-head-bg: light-dark(#F8FAFC, #12141A);
+    --table-sticky-bg: light-dark(#FFFFFF, #12141A);
+    --table-row-hover: light-dark(#F1F5F9, #171A22);
+    --table-card-head-bg: light-dark(#F8FAFC, #171A22);
+  }
 }
 
 @media (pointer: coarse) {
@@ -56,11 +195,16 @@
 
   html,
   body {
-    background-color: #090A0D;
-    color: #F3F4F6;
+    background-color: var(--bg-canvas);
+    color: var(--text-primary);
     font-family: var(--font-display);
     min-height: 100%;
     scroll-behavior: smooth;
+  }
+
+  ::selection {
+    background-color: var(--selection-bg);
+    color: var(--selection-text);
   }
 
   body {
@@ -195,21 +339,22 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* Elevated Dark UI Glass Card */
+/* Elevated UI Glass Card (adapts smoothly between Dark and Light modes) */
 .elevated-card {
-  background-color: rgba(18, 20, 26, 0.82);
+  background-color: var(--card-bg);
   border: 1px solid var(--surface-border);
+  box-shadow: var(--card-shadow);
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
 }
 
 .elevated-card-interactive {
-  transition: border-color 180ms ease, background-color 180ms ease;
+  transition: border-color 180ms ease, background-color 180ms ease, box-shadow 180ms ease;
 }
 
 .elevated-card-interactive:hover {
   border-color: var(--surface-border-strong);
-  background-color: rgba(23, 26, 34, 0.88);
+  background-color: var(--card-bg-hover);
 }
 
 /* Size-aware card layout via CSS Container Queries (Baseline Widely Available) */
@@ -240,14 +385,14 @@
   }
 
   .signal-card-col + .signal-card-col {
-    border-left: 1px solid rgba(255, 255, 255, 0.06);
+    border-left: 1px solid var(--divider-subtle);
     padding-left: 1.25rem;
   }
 }
 
 /* Subtle ambient dot grid (opt-in motion only under prefers-reduced-motion: no-preference) */
 .ambient-dot-grid {
-  background-image: radial-gradient(rgba(255, 255, 255, 0.085) 1px, transparent 1px);
+  background-image: radial-gradient(var(--ambient-dot) 1px, transparent 1px);
   background-size: 28px 28px;
 }
 
@@ -269,9 +414,9 @@
   }
 }
 
-/* Accessible focus indicators (WCAG 2.4.7 & 1.4.11 >= 3:1 contrast) */
+/* Accessible focus indicators (WCAG 2.4.7 & 1.4.11 >= 3:1 contrast in both themes) */
 :where(a:any-link, button, summary, [tabindex="0"]):focus-visible {
-  outline: 2px solid #C8F135;
+  outline: 2px solid var(--accent-focus);
   outline-offset: 3px;
 }
 
@@ -302,13 +447,8 @@
   position: absolute;
   inset: -1px;
   border-radius: inherit;
-  border: 1.5px solid rgba(200, 241, 53, 0.65);
-  background: radial-gradient(
-    circle at var(--mouse-x, 50%) var(--mouse-y, 50%),
-    rgba(200, 241, 53, 0.08),
-    rgba(45, 212, 191, 0.04) 45%,
-    transparent 75%
-  );
+  border: 1.5px solid var(--spotlight-border);
+  background: var(--spotlight-radial);
   transition: --spot-inner 0.22s ease-out, --spot-outer 0.22s ease-out;
   -webkit-mask-image: radial-gradient(
     circle at var(--mouse-x, 50%) var(--mouse-y, 50%),
@@ -351,7 +491,7 @@
     overflow-x: auto;
     scroll-snap-type: inline proximity;
     scrollbar-width: none;
-    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+    border-bottom: 1px solid var(--divider-mid);
   }
 
   .details-tablist::-webkit-scrollbar {
@@ -365,14 +505,14 @@
   }
 
   .details-tab[aria-selected="true"] {
-    color: #F3F4F6;
+    color: var(--text-primary);
   }
 
   .details-tab[aria-selected="true"]::after {
     content: "";
     position: absolute;
     inset: auto 0 0;
-    border-block-end: 2.5px solid #C8F135;
+    border-block-end: 2.5px solid var(--accent-ink);
   }
 
   /* Native swipeable horizontal matchup chip strip (mobile momentum + snap) */
@@ -406,13 +546,13 @@ th .sort-indicator {
 
 th[aria-sort="ascending"] .sort-indicator {
   opacity: 1;
-  color: #C8F135;
+  color: var(--accent-ink);
   transform: rotate(180deg);
 }
 
 th[aria-sort="descending"] .sort-indicator {
   opacity: 1;
-  color: #C8F135;
+  color: var(--accent-ink);
   transform: rotate(0deg);
 }
 
@@ -444,27 +584,27 @@ th[aria-sort="descending"] .sort-indicator {
 }
 
 .clv-table thead th {
-  background-color: #12141A;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  background-color: var(--table-head-bg);
+  border-bottom: 1px solid var(--divider-mid);
 }
 
 .clv-table tbody th {
   position: sticky;
   inset-inline-start: 0;
   z-index: 1;
-  background-color: #12141A;
+  background-color: var(--table-sticky-bg);
   text-align: left;
   font-weight: 500;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+  border-bottom: 1px solid var(--table-border-row);
 }
 
 .clv-table tbody td {
-  border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+  border-bottom: 1px solid var(--table-border-row);
 }
 
 .clv-table tbody tr:hover th,
 .clv-table tbody tr:hover td {
-  background-color: #171A22;
+  background-color: var(--table-row-hover);
 }
 
 @container clv-table (width < 700px) {
@@ -487,10 +627,10 @@ th[aria-sort="descending"] .sort-indicator {
 
   .clv-table tbody tr {
     margin-block-end: 0.875rem;
-    border: 1px solid rgba(255, 255, 255, 0.08);
+    border: 1px solid var(--divider-mid);
     border-radius: 1rem;
     overflow: hidden;
-    background-color: rgba(18, 20, 26, 0.96);
+    background-color: var(--table-card-bg);
   }
 
   .clv-table tbody tr:last-child {
@@ -502,8 +642,8 @@ th[aria-sort="descending"] .sort-indicator {
     inset-block-start: 0;
     inset-inline-start: auto;
     z-index: 2;
-    background-color: #171A22;
-    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+    background-color: var(--table-card-head-bg);
+    border-bottom: 1px solid var(--divider-mid);
     padding-inline: 0.875rem;
     padding-block: 0.75rem;
   }
@@ -521,7 +661,7 @@ th[aria-sort="descending"] .sort-indicator {
   .clv-table tbody td::before {
     font-family: var(--font-mono);
     font-size: 0.75rem;
-    color: #9CA3AF;
+    color: var(--text-muted);
     text-align: left;
     flex-shrink: 0;
   }
@@ -565,7 +705,7 @@ th[aria-sort="descending"] .sort-indicator {
   inline-size: 1rem;
   block-size: 1rem;
   flex-shrink: 0;
-  background-color: #C8F135;
+  background-color: var(--accent-ink);
   mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") no-repeat center / contain;
   rotate: -90deg;
 }
@@ -610,11 +750,351 @@ th[aria-sort="descending"] .sort-indicator {
   white-space: nowrap !important;
 }
 
+/* ==========================================================================
+   LIGHT THEME REMAP (unlayered so it overrides Tailwind v4 @layer utilities
+   ONLY when data-theme="light", leaving Dark Mode 100% pixel-identical)
+   ========================================================================== */
+:root[data-theme="light"] {
+  /* --- Surfaces & Chrome --- */
+  .bg-\[\#090A0D\] {
+    background-color: #FFFFFF;
+  }
+  .bg-\[\#090A0D\]\/55,
+  .bg-\[\#090A0D\]\/60,
+  .bg-\[\#090A0D\]\/70,
+  .bg-\[\#090A0D\]\/75 {
+    background-color: #F8FAFC;
+  }
+  .bg-\[\#090A0D\]\/80,
+  .bg-\[\#090A0D\]\/85 {
+    background-color: #FFFFFF;
+  }
+  .bg-\[\#090A0D\]\/88 {
+    background-color: rgba(255, 255, 255, 0.90);
+  }
+  .bg-\[\#090A0D\]\/92 {
+    background-color: rgba(255, 255, 255, 0.93);
+  }
+  .bg-\[\#090A0D\]\/95 {
+    background-color: rgba(255, 255, 255, 0.96);
+    box-shadow: 0 -2px 14px rgba(15, 23, 42, 0.06);
+  }
+
+  .bg-\[\#12141A\],
+  .bg-\[\#12141A\]\/90 {
+    background-color: #FFFFFF;
+  }
+  .bg-\[\#12141A\]\/85 {
+    background-color: rgba(255, 255, 255, 0.96);
+  }
+  .bg-\[\#12141A\]\/60 {
+    background-color: #F8FAFC;
+  }
+
+  /* Segmented control pill trays look sharpest with soft slate-100 inset on white chrome */
+  nav.bg-\[\#12141A\],
+  [role="group"].bg-\[\#12141A\] {
+    background-color: #EEF2F6;
+  }
+
+  /* Subtle dark-on-light translucent tints */
+  .bg-white\/\[0\.03\],
+  .bg-white\/\[0\.04\] {
+    background-color: rgba(15, 23, 42, 0.035);
+  }
+  .bg-white\/\[0\.05\],
+  .bg-white\/\[0\.06\] {
+    background-color: rgba(15, 23, 42, 0.055);
+  }
+  .bg-white\/\[0\.08\] {
+    background-color: rgba(15, 23, 42, 0.085);
+  }
+  .bg-white\/\[0\.10\] {
+    background-color: rgba(15, 23, 42, 0.11);
+  }
+  .bg-white\/20,
+  .bg-white\/25 {
+    background-color: rgba(15, 23, 42, 0.18);
+  }
+
+  /* Neutral solid markers & meter fills (LineAxis, MoneySplitBar, HeroMetrics) */
+  .bg-\[\#F3F4F6\] {
+    background-color: #0F172A;
+  }
+  .bg-\[\#F3F4F6\]\/70 {
+    background-color: rgba(15, 23, 42, 0.56);
+  }
+  .bg-\[\#D1D5DB\] {
+    background-color: #475569;
+  }
+  .bg-\[\#9CA3AF\] {
+    background-color: #64748B;
+  }
+
+  /* --- Typography (WCAG AA/AAA >= 4.5:1 on #FFFFFF and #F3F5F8) --- */
+  .text-\[\#F3F4F6\] {
+    color: #0F172A;
+  }
+  .text-\[\#E5E7EB\],
+  .text-\[\#D1D5DB\] {
+    color: #334155;
+  }
+  .text-\[\#9CA3AF\] {
+    color: #475569;
+  }
+  .text-\[\#6B7280\] {
+    color: #526071;
+  }
+  .text-white\/20,
+  .text-white\/25 {
+    color: rgba(15, 23, 42, 0.28);
+  }
+
+  /* --- Electric Lime Brand Accents (High-contrast olive ink, crisp lime fills with defined edge) --- */
+  .text-\[\#C8F135\],
+  .text-\[\#C8F135\]\/80 {
+    color: #3F6212;
+  }
+  .bg-\[\#C8F135\] {
+    background-color: #C8F135;
+    box-shadow: inset 0 0 0 1px rgba(63, 98, 18, 0.34);
+  }
+  /* Tiny indicator bars & dots need darker lime for >= 3:1 non-text contrast on white */
+  .bg-\[\#C8F135\].h-\[3px\],
+  .bg-\[\#C8F135\].h-1\.5 {
+    background-color: #4D7C0F;
+    box-shadow: none;
+  }
+  .bg-\[\#C8F135\]\/10,
+  .bg-\[\#C8F135\]\/12,
+  .bg-\[\#C8F135\]\/14,
+  .bg-\[\#C8F135\]\/15 {
+    background-color: rgba(132, 204, 22, 0.16);
+  }
+  .bg-\[\#C8F135\]\/65 {
+    background-color: rgba(132, 204, 22, 0.72);
+  }
+  .border-\[\#C8F135\] {
+    border-color: #65A30D;
+  }
+  .border-\[\#C8F135\]\/40,
+  .border-\[\#C8F135\]\/50,
+  .border-\[\#C8F135\]\/55,
+  .border-\[\#C8F135\]\/60 {
+    border-color: rgba(77, 124, 15, 0.45);
+  }
+  .ring-\[\#C8F135\]\/30 {
+    --tw-ring-color: rgba(77, 124, 15, 0.32);
+  }
+
+  /* --- Semantic Accents (Teal / Amber / Rose / Sky / Violet / Orange) --- */
+  .text-teal-300,
+  .text-teal-400 {
+    color: #0F766E;
+  }
+  .text-teal-200,
+  .text-teal-200\/90 {
+    color: #115E59;
+  }
+  .bg-teal-400 {
+    background-color: #0D9488;
+  }
+  .bg-teal-400\/60 {
+    background-color: rgba(13, 148, 136, 0.52);
+  }
+  .bg-teal-500\/10,
+  .bg-teal-500\/14,
+  .bg-teal-500\/15,
+  .bg-teal-500\/16,
+  .bg-teal-500\/18 {
+    background-color: rgba(13, 148, 136, 0.11);
+  }
+  .border-teal-400\/35,
+  .border-teal-400\/40,
+  .border-teal-400\/45,
+  .border-teal-400\/50 {
+    border-color: rgba(13, 148, 136, 0.42);
+  }
+  .border-teal-400\/75 {
+    border-color: rgba(13, 148, 136, 0.65);
+  }
+  .ring-teal-300\/60,
+  .ring-teal-400\/35,
+  .ring-teal-400\/45 {
+    --tw-ring-color: rgba(13, 148, 136, 0.42);
+  }
+
+  .text-amber-200 {
+    color: #92400E;
+  }
+  .bg-amber-300 {
+    background-color: #D97706;
+  }
+  .bg-amber-400\/12,
+  .bg-amber-400\/14 {
+    background-color: rgba(217, 119, 6, 0.12);
+  }
+  .border-amber-300\/40,
+  .border-amber-300\/45 {
+    border-color: rgba(217, 119, 6, 0.45);
+  }
+
+  .text-rose-200,
+  .text-rose-300,
+  .text-rose-300\/90,
+  .text-rose-400 {
+    color: #BE123C;
+  }
+  .bg-rose-400 {
+    background-color: #E11D48;
+  }
+  .bg-rose-400\/55 {
+    background-color: rgba(225, 29, 72, 0.50);
+  }
+  .bg-rose-500\/12,
+  .bg-rose-500\/14,
+  .bg-rose-500\/15 {
+    background-color: rgba(225, 29, 72, 0.10);
+  }
+  .border-rose-400\/35,
+  .border-rose-400\/40,
+  .border-rose-400\/45 {
+    border-color: rgba(225, 29, 72, 0.42);
+  }
+  .ring-rose-400\/35 {
+    --tw-ring-color: rgba(225, 29, 72, 0.35);
+  }
+
+  .text-sky-300,
+  .text-\[\#38BDF8\] {
+    color: #0369A1;
+  }
+  .bg-sky-500\/14 {
+    background-color: rgba(2, 132, 199, 0.11);
+  }
+  .border-sky-400\/45 {
+    border-color: rgba(2, 132, 199, 0.42);
+  }
+  .bg-\[\#38BDF8\] {
+    background-color: #0284C7;
+  }
+  .bg-\[\#38BDF8\]\/75 {
+    background-color: rgba(2, 132, 199, 0.78);
+  }
+
+  .text-\[\#C4B5FD\],
+  .text-\[\#DDD6FE\],
+  .text-\[\#A78BFA\] {
+    color: #6D28D9;
+  }
+  .bg-\[\#8B5CF6\]\/18,
+  .bg-\[\#8B5CF6\]\/20 {
+    background-color: rgba(124, 58, 237, 0.11);
+  }
+  .border-\[\#8B5CF6\]\/45,
+  .border-\[\#8B5CF6\]\/50 {
+    border-color: rgba(124, 58, 237, 0.40);
+  }
+  .bg-\[\#8B5CF6\],
+  .bg-\[\#A78BFA\] {
+    background-color: #7C3AED;
+  }
+  .from-\[\#8B5CF6\] {
+    --tw-gradient-from: #7C3AED;
+  }
+  .to-\[\#A78BFA\] {
+    --tw-gradient-to: #6D28D9;
+  }
+  .ring-\[\#8B5CF6\]\/50,
+  .ring-\[\#C4B5FD\]\/60 {
+    --tw-ring-color: rgba(124, 58, 237, 0.45);
+  }
+
+  .text-\[\#FB923C\] {
+    color: #C2410C;
+  }
+  .bg-\[\#FB923C\] {
+    background-color: #EA580C;
+  }
+  .bg-\[\#FB923C\]\/75 {
+    background-color: rgba(234, 88, 12, 0.78);
+  }
+
+  /* --- Borders, Dividers & Rings --- */
+  .border-\[\#090A0D\] {
+    border-color: #FFFFFF;
+  }
+  .border-\[\#9CA3AF\] {
+    border-color: #64748B;
+  }
+  .border-white\/\[0\.08\],
+  .border-white\/\[0\.09\] {
+    border-color: rgba(15, 23, 42, 0.10);
+  }
+  .border-white\/10,
+  .border-white\/\[0\.10\],
+  .border-white\/\[0\.12\] {
+    border-color: rgba(15, 23, 42, 0.13);
+  }
+  .border-white\/\[0\.14\],
+  .border-white\/15,
+  .border-white\/\[0\.15\],
+  .border-white\/\[0\.18\] {
+    border-color: rgba(15, 23, 42, 0.18);
+  }
+  .ring-white\/20 {
+    --tw-ring-color: rgba(15, 23, 42, 0.22);
+  }
+  .divide-white\/\[0\.06\] > :not(:last-child),
+  .divide-white\/\[0\.08\] > :not(:last-child) {
+    border-color: rgba(15, 23, 42, 0.10);
+  }
+
+  /* --- Hover states in Light Mode --- */
+  .hover\:text-\[\#F3F4F6\]:hover,
+  .hover\:text-\[\#E5E7EB\]:hover {
+    color: #0F172A;
+  }
+  .hover\:text-\[\#C8F135\]:hover {
+    color: #3F6212;
+  }
+  .hover\:text-rose-300:hover {
+    color: #9F1239;
+  }
+  .hover\:bg-white\/\[0\.03\]:hover {
+    background-color: rgba(15, 23, 42, 0.04);
+  }
+  .hover\:bg-\[\#C8F135\]\/20:hover {
+    background-color: rgba(132, 204, 22, 0.26);
+  }
+  .hover\:border-white\/25:hover,
+  .hover\:border-white\/30:hover {
+    border-color: rgba(15, 23, 42, 0.28);
+  }
+  .hover\:border-\[\#C8F135\]\/40:hover,
+  .hover\:border-\[\#C8F135\]\/50:hover {
+    border-color: rgba(77, 124, 15, 0.58);
+  }
+  .hover\:border-teal-400\/60:hover,
+  .hover\:border-teal-400\/75:hover {
+    border-color: rgba(13, 148, 136, 0.72);
+  }
+  .hover\:border-rose-400\/45:hover {
+    border-color: rgba(225, 29, 72, 0.55);
+  }
+}
+
 /* High contrast / prefers-contrast reinforcement */
 @media (prefers-contrast: more) {
   :root {
     --surface-border: rgba(255, 255, 255, 0.24);
     --surface-border-strong: rgba(255, 255, 255, 0.45);
+  }
+
+  :root[data-theme="light"],
+  :root:has(> head > meta[name="color-scheme"][content="light"]) {
+    --surface-border: rgba(15, 23, 42, 0.28);
+    --surface-border-strong: rgba(15, 23, 42, 0.50);
   }
 }
 

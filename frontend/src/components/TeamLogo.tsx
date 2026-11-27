@@ -71,10 +71,10 @@ export function TeamLogo({
   const fetchPriorityProp =
     priority === 'high' ? 'high' : priority === 'low' && !useLazy ? 'low' : undefined;
 
-  // Crisp frameless official vector logo with subtle halo for dark-emblem teams
+  // Crisp frameless official vector logo with theme-aware subtle shadow/halo
   const dropShadow = branding.darkEmblem
-    ? 'drop-shadow(0 0 1px rgba(255, 255, 255, 0.55)) drop-shadow(0 2px 5px rgba(0, 0, 0, 0.45))'
-    : 'drop-shadow(0 2px 5px rgba(0, 0, 0, 0.42))';
+    ? 'var(--logo-shadow-dark)'
+    : 'var(--logo-shadow)';
 
   return (
     <span

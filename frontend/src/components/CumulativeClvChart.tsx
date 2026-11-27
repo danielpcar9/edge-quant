@@ -85,8 +85,8 @@ export function CumulativeClvChart({ rows }: CumulativeClvChartProps) {
   ].join(' ');
 
   const isPositiveTotal = finalCumulative >= 0;
-  const strokeColor = isPositiveTotal ? '#2DD4BF' : '#FB7185';
-  const fillColor = isPositiveTotal ? 'rgba(45, 212, 191, 0.14)' : 'rgba(251, 113, 133, 0.14)';
+  const strokeColor = isPositiveTotal ? 'var(--chart-pos)' : 'var(--chart-neg)';
+  const fillColor = isPositiveTotal ? 'var(--chart-pos-fill)' : 'var(--chart-neg-fill)';
 
   // Clamp active index cleanly if filters change row count
   const safeIdx =
@@ -132,10 +132,10 @@ export function CumulativeClvChart({ rows }: CumulativeClvChartProps) {
 
   const activeDotColor =
     activeRow && activeRow.clv_points > 0
-      ? '#2DD4BF'
+      ? 'var(--chart-pos)'
       : activeRow && activeRow.clv_points < 0
-        ? '#FB7185'
-        : '#D1D5DB';
+        ? 'var(--chart-neg)'
+        : 'var(--chart-neutral)';
 
   return (
     <div className="mt-4 grid grid-cols-1 gap-4 border-t border-white/[0.08] pt-4 lg:grid-cols-12 lg:items-center">
@@ -245,7 +245,7 @@ export function CumulativeClvChart({ rows }: CumulativeClvChartProps) {
             x2={width - padRight}
             y1={zeroY}
             y2={zeroY}
-            stroke="rgba(255,255,255,0.22)"
+            stroke="var(--chart-grid)"
             strokeDasharray="4 4"
             strokeWidth="1"
           />
@@ -255,7 +255,7 @@ export function CumulativeClvChart({ rows }: CumulativeClvChartProps) {
             x={padLeft - 6}
             y={padTop + 4}
             textAnchor="end"
-            fill="#9CA3AF"
+            fill="var(--chart-label)"
             fontSize="10"
             fontFamily="var(--font-mono)"
           >
@@ -265,7 +265,7 @@ export function CumulativeClvChart({ rows }: CumulativeClvChartProps) {
             x={padLeft - 6}
             y={zeroY + 3}
             textAnchor="end"
-            fill="#9CA3AF"
+            fill="var(--chart-label)"
             fontSize="10"
             fontFamily="var(--font-mono)"
           >
@@ -291,7 +291,7 @@ export function CumulativeClvChart({ rows }: CumulativeClvChartProps) {
                 x2={toX(activeSeriesIdx)}
                 y1={padTop}
                 y2={height - padBottom}
-                stroke="rgba(255, 255, 255, 0.28)"
+                stroke="var(--chart-crosshair)"
                 strokeDasharray="3 3"
                 strokeWidth="1"
               />
@@ -307,7 +307,7 @@ export function CumulativeClvChart({ rows }: CumulativeClvChartProps) {
                 cy={toY(activeCumVal)}
                 r="4"
                 fill={activeDotColor}
-                stroke="#090A0D"
+                stroke="var(--chart-dot-stroke)"
                 strokeWidth="1.5"
               />
             </g>
@@ -325,7 +325,7 @@ export function CumulativeClvChart({ rows }: CumulativeClvChartProps) {
             x={padLeft}
             y={height - 4}
             textAnchor="start"
-            fill="#9CA3AF"
+            fill="var(--chart-label)"
             fontSize="10"
             fontFamily="var(--font-mono)"
           >
@@ -335,7 +335,7 @@ export function CumulativeClvChart({ rows }: CumulativeClvChartProps) {
             x={width - padRight}
             y={height - 4}
             textAnchor="end"
-            fill="#9CA3AF"
+            fill="var(--chart-label)"
             fontSize="10"
             fontFamily="var(--font-mono)"
           >
