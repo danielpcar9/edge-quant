@@ -38,7 +38,7 @@ function formatOdds(val: number): string {
 function cleanVerdictReason(reason: string): string {
   return reason
     .replace(/Línea Real/g, 'Modelo')
-    .replace(/\s*·\s*(Pick recomendado|Apuesta recomendada|Apuesta media unidad)\b[^.]*$/i, '')
+    .replace(/\s*·\s*(Pick recomendado|Apuesta recomendada|Apuesta media unidad)\b.*$/i, '')
     .replace(/\s*\(\s*\d+(?:\.\d+)?u\s*\)/gi, '')
     .replace(/\s*·\s*Evalúa media unidad o mejor momio/i, ' · Evalúa mejor momio')
     .trim();
