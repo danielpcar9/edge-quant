@@ -66,6 +66,8 @@ export function extractBookQuotes(
 ): { quotes: BookQuote[]; bestBook: BookQuote | null } {
   if (!historyData) return { quotes: [], bestBook: null };
   const isTotals = signal.market === 'totals' || signal.market === 'totals_1h';
+  const isFirstHalf = signal.market === 'spreads_1h' || signal.market === 'totals_1h';
+  const maxLineDeviation = isTotals ? (isFirstHalf ? 12 : 18) : 8;
   const quotes: BookQuote[] = [];
 
   for (const [book, snaps] of Object.entries(historyData.by_bookmaker)) {
@@ -85,6 +87,10 @@ export function extractBookQuotes(
     } else {
       line = latest.away_line ?? -latest.home_line;
       odds = latest.away_odds ?? -110;
+    }
+    // Guard against corrupt/alt-prop feed quotes (e.g. a quarter or player line leaked into full-game totals)
+    if (!Number.isFinite(line) || Math.abs(line - signal.side_market_line) > maxLineDeviation) {
+      continue;
     }
     quotes.push({ book, line, odds });
   }
