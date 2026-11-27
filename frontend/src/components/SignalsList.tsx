@@ -39,6 +39,27 @@ function formatStakeUnits(units: number): string {
   return units % 1 === 0 ? `${units.toFixed(1)}u` : `${units}u`;
 }
 
+function getLocalDayKey(date: Date): string {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+function formatDayPillLabel(dayKey: string, date: Date, todayKey: string, tomorrowKey: string): string {
+  const shortDay = date
+    .toLocaleDateString('es-MX', { weekday: 'short', day: 'numeric' })
+    .replace(/\./g, '')
+    .toLowerCase();
+  if (dayKey === todayKey) return `Hoy · ${shortDay}`;
+  if (dayKey === tomorrowKey) return `Mañana · ${shortDay}`;
+  const withMonth = date
+    .toLocaleDateString('es-MX', { weekday: 'short', day: 'numeric', month: 'short' })
+    .replace(/\./g, '')
+    .toLowerCase();
+  return withMonth;
+}
+
 function getSkipReason(signal: ActiveSignal): string {
   if (signal.injury_shock) return 'Injury shock';
   const rlmOpposes =
@@ -662,6 +683,7 @@ export function SignalsList({
   const [sortDirection, setSortDirection] = useState<SortDirection>('desc');
   const [sortAnnouncement, setSortAnnouncement] = useState('');
   const [expandedIds, setExpandedIds] = useState<Set<string>>(() => new Set());
+  const [selectedDayKey, setSelectedDayKey] = useState<string | null>(null);
   const [selectedGameId, setSelectedGameId] = useState<string | null>(null);
   const chipScrollerRef = useRef<HTMLDivElement>(null);
 
@@ -693,9 +715,54 @@ export function SignalsList({
     });
   };
 
-  // Keep selectedGameId valid across league/market switches without needing an effect
+  // Build chronological local-timezone day filter pills (Hoy / Mañana / Dom 29 nov)
+  const dayOptions = useMemo(() => {
+    const now = new Date(nowMs);
+    const todayKey = getLocalDayKey(now);
+    const tomorrow = new Date(now);
+    tomorrow.setDate(tomorrow.getDate() + 1);
+    const tomorrowKey = getLocalDayKey(tomorrow);
+
+    const map = new Map<string, { key: string; date: Date; count: number; hasPick: boolean }>();
+    for (const s of signals) {
+      const dt = new Date(s.commence_time);
+      if (Number.isNaN(dt.getTime())) continue;
+      const key = getLocalDayKey(dt);
+      const existing = map.get(key);
+      if (existing) {
+        existing.count += 1;
+        if (s.verdict === 'PICK') existing.hasPick = true;
+      } else {
+        map.set(key, { key, date: dt, count: 1, hasPick: s.verdict === 'PICK' });
+      }
+    }
+
+    return Array.from(map.values())
+      .sort((a, b) => a.key.localeCompare(b.key))
+      .map((entry) => ({
+        key: entry.key,
+        label: formatDayPillLabel(entry.key, entry.date, todayKey, tomorrowKey),
+        count: entry.count,
+        hasPick: entry.hasPick,
+      }));
+  }, [nowMs, signals]);
+
+  const activeDayKey =
+    selectedDayKey && dayOptions.some((d) => d.key === selectedDayKey)
+      ? selectedDayKey
+      : null;
+
+  const dayFilteredSignals = useMemo(() => {
+    if (!activeDayKey) return signals;
+    return signals.filter((s) => {
+      const dt = new Date(s.commence_time);
+      return !Number.isNaN(dt.getTime()) && getLocalDayKey(dt) === activeDayKey;
+    });
+  }, [activeDayKey, signals]);
+
+  // Keep selectedGameId valid across day/league/market switches without needing an effect
   const activeGameId =
-    selectedGameId && signals.some((s) => s.game_id === selectedGameId)
+    selectedGameId && dayFilteredSignals.some((s) => s.game_id === selectedGameId)
       ? selectedGameId
       : null;
 
@@ -706,7 +773,7 @@ export function SignalsList({
       MAYBE: 1,
       SKIP: 2,
     };
-    return [...signals]
+    return [...dayFilteredSignals]
       .sort((a, b) => {
         const vr = verdictRank[a.verdict] - verdictRank[b.verdict];
         if (vr !== 0) return vr;
@@ -726,7 +793,7 @@ export function SignalsList({
           sport: s.sport,
         };
       });
-  }, [signals]);
+  }, [dayFilteredSignals]);
 
   const handleSelectGameChip = (gameId: string | null, rowId?: string) => {
     if (gameId === null || gameId === activeGameId) {
@@ -749,23 +816,23 @@ export function SignalsList({
 
   // Strict group order: PICK -> VALOR -> SKIP (sorted within each group!)
   const pickSignals = sortSignals(
-    signals.filter((s) => s.verdict === 'PICK'),
+    dayFilteredSignals.filter((s) => s.verdict === 'PICK'),
     sortField,
     sortDirection
   );
   const valorSignals = sortSignals(
-    signals.filter((s) => s.verdict === 'MAYBE'),
+    dayFilteredSignals.filter((s) => s.verdict === 'MAYBE'),
     sortField,
     sortDirection
   );
   const skipSignals = sortSignals(
-    signals.filter((s) => s.verdict === 'SKIP'),
+    dayFilteredSignals.filter((s) => s.verdict === 'SKIP'),
     sortField,
     sortDirection
   );
 
   const selectedSignal = activeGameId
-    ? signals.find((s) => s.game_id === activeGameId) ?? null
+    ? dayFilteredSignals.find((s) => s.game_id === activeGameId) ?? null
     : null;
 
   const actionableCount = pickSignals.length + valorSignals.length;
@@ -782,11 +849,65 @@ export function SignalsList({
         {sortAnnouncement}
       </div>
 
+      {/* Day filter bar (Todos · Hoy · Mañana · Dom 29 nov) — only when games span multiple days */}
+      {dayOptions.length > 1 && (
+        <div
+          role="group"
+          aria-label="Filtrar partidos por día"
+          className="game-chips-scroller -mx-1 px-1 py-0.5"
+        >
+          <button
+            type="button"
+            aria-pressed={activeDayKey === null}
+            onClick={() => {
+              setSelectedDayKey(null);
+              setSelectedGameId(null);
+            }}
+            className={`mono-nums inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border px-3.5 text-xs font-semibold transition-colors ${
+              activeDayKey === null
+                ? 'border-[#C8F135] bg-[#C8F135]/15 text-[#C8F135]'
+                : 'border-white/[0.10] bg-[#12141A] text-[#D1D5DB] hover:border-white/25 hover:text-[#F3F4F6]'
+            }`}
+          >
+            <span>Todos los días ({signals.length})</span>
+          </button>
+
+          {dayOptions.map((day) => {
+            const active = activeDayKey === day.key;
+            return (
+              <button
+                key={day.key}
+                type="button"
+                aria-pressed={active}
+                onClick={(e) => {
+                  setSelectedDayKey(active ? null : day.key);
+                  setSelectedGameId(null);
+                  e.currentTarget.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+                }}
+                className={`mono-nums inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border px-3.5 text-xs font-semibold transition-colors ${
+                  active
+                    ? 'border-[#C8F135] bg-[#C8F135]/15 text-[#C8F135]'
+                    : 'border-white/[0.10] bg-[#12141A] text-[#D1D5DB] hover:border-white/25 hover:text-[#F3F4F6]'
+                }`}
+              >
+                {day.hasPick && (
+                  <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#C8F135]" aria-hidden="true" />
+                )}
+                <span>{day.label}</span>
+                <span className={active ? 'text-[#C8F135]/80' : 'text-[#9CA3AF]'}>
+                  ({day.count})
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      )}
+
       {/* Compact Insights-style list header: total counts + active sort + desktop chip arrows */}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="mono-nums text-xs text-[#9CA3AF]">
-          <strong className="text-[#E5E7EB]">{signals.length}</strong>{' '}
-          {signals.length === 1 ? 'partido' : 'partidos'} ·{' '}
+          <strong className="text-[#E5E7EB]">{dayFilteredSignals.length}</strong>{' '}
+          {dayFilteredSignals.length === 1 ? 'partido' : 'partidos'} ·{' '}
           <strong className="text-teal-300">
             {pickSignals.length} {pickSignals.length === 1 ? 'Pick' : 'Picks'}
           </strong>{' '}
@@ -835,7 +956,7 @@ export function SignalsList({
                 : 'border-white/[0.12] bg-[#12141A] text-[#D1D5DB] hover:border-white/25 hover:text-[#F3F4F6]'
             }`}
           >
-            <span>Todos ({signals.length})</span>
+            <span>Todos ({dayFilteredSignals.length})</span>
           </button>
 
           {gameChips.map((chip) => {
