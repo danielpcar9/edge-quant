@@ -105,17 +105,18 @@ export function getFreshnessStatus(
   hasSyncError = false
 ): {
   label: string;
+  shortLabel: string;
   tone: 'fresh' | 'stale' | 'expired';
 } {
   if (hasSyncError) {
-    return { label: 'Error al actualizar', tone: 'expired' };
+    return { label: 'Error al actualizar', shortLabel: 'Error', tone: 'expired' };
   }
   if (!iso) {
-    return { label: 'Sin sincronizar', tone: 'stale' };
+    return { label: 'Sin sincronizar', shortLabel: 'Sin sync', tone: 'stale' };
   }
   const dt = new Date(iso);
   if (Number.isNaN(dt.getTime())) {
-    return { label: 'Actualizado recientemente', tone: 'stale' };
+    return { label: 'Actualizado recientemente', shortLabel: 'Actualizado', tone: 'stale' };
   }
   const diffMin = Math.max(0, Math.floor((nowMs - dt.getTime()) / 60_000));
   const label =
@@ -124,10 +125,53 @@ export function getFreshnessStatus(
       : diffMin < 60
         ? `Actualizado hace ${diffMin} min`
         : `Actualizado hace ${Math.floor(diffMin / 60)} h ${diffMin % 60} min`;
+  const shortLabel =
+    diffMin < 1
+      ? 'Hace <1 min'
+      : diffMin < 60
+        ? `Hace ${diffMin} min`
+        : `Hace ${Math.floor(diffMin / 60)} h ${diffMin % 60} m`;
 
-  if (diffMin <= 75) return { label, tone: 'fresh' };
-  if (diffMin <= 120) return { label, tone: 'stale' };
-  return { label, tone: 'expired' };
+  if (diffMin <= 75) return { label, shortLabel, tone: 'fresh' };
+  if (diffMin <= 120) return { label, shortLabel, tone: 'stale' };
+  return { label, shortLabel, tone: 'expired' };
+}
+
+/**
+ * Local-timezone calendar day key ("YYYY-MM-DD") for grouping/filtering games by date.
+ */
+export function getLocalDayKey(date: Date): string {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+/**
+ * Format compact Spanish day pill label in the user's browser timezone
+ * (e.g. "Hoy", "Mañana", "dom 29 nov").
+ */
+export function formatDayPillLabel(
+  dayKey: string,
+  date: Date,
+  todayKey: string,
+  tomorrowKey: string
+): { compact: string; full: string } {
+  const shortDay = date
+    .toLocaleDateString('es-MX', { weekday: 'short', day: 'numeric' })
+    .replace(/\./g, '')
+    .toLowerCase();
+  if (dayKey === todayKey) {
+    return { compact: 'Hoy', full: `Hoy · ${shortDay}` };
+  }
+  if (dayKey === tomorrowKey) {
+    return { compact: 'Mañana', full: `Mañana · ${shortDay}` };
+  }
+  const withMonth = date
+    .toLocaleDateString('es-MX', { weekday: 'short', day: 'numeric', month: 'short' })
+    .replace(/\./g, '')
+    .toLowerCase();
+  return { compact: shortDay, full: withMonth };
 }
 
 /**

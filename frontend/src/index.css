@@ -43,12 +43,14 @@
 @layer base {
   html {
     container-type: scroll-state;
-    scroll-padding-top: calc(7.5rem + env(safe-area-inset-top, 0px));
+    scroll-padding-top: calc(4.75rem + env(safe-area-inset-top, 0px));
+    scroll-padding-bottom: calc(4.75rem + env(safe-area-inset-bottom, 0px));
   }
 
-  @media (min-width: 1024px) {
+  @media (min-width: 768px) {
     html {
-      scroll-padding-top: calc(5rem + env(safe-area-inset-top, 0px));
+      scroll-padding-top: calc(4.5rem + env(safe-area-inset-top, 0px));
+      scroll-padding-bottom: 0;
     }
   }
 
@@ -620,6 +622,12 @@ th[aria-sort="descending"] .sort-indicator {
     border: 1px solid CanvasText;
     background-color: Canvas;
     backdrop-filter: none;
+  }
+  nav button[aria-current="page"],
+  nav a[aria-current="page"] {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+    forced-color-adjust: auto;
   }
   :where(a:any-link, button, [tabindex="0"]):focus-visible {
     outline: 3px solid Highlight;

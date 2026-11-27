@@ -1,22 +1,27 @@
 import { useEffect, useRef, useState } from 'react';
-import { motion, useReducedMotion } from 'framer-motion';
-import { Bookmark, BookmarkCheck, CheckCircle2, X } from 'lucide-react';
-import type { ActiveSignal, ActiveSignalsResponse, ClvValidationResponse, SportFilter } from '../types';
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
+import { ArrowRight, Bookmark, BookmarkCheck, CheckCircle2, ChevronDown, X } from 'lucide-react';
+import type { ActiveSignal, ClvValidationResponse, SportFilter } from '../types';
 import { formatGameSchedule } from '../utils/timeFormat';
 import { getTeamBranding } from '../utils/teamLogos';
 import { pickStorageId } from '../utils/trackedPicks';
 import { LineAxis } from './LineAxis';
 import { PillarDots } from './PillarDots';
 import { ShareSignalButton } from './ShareSignalButton';
+import { SignalDetailsPanel } from './SignalDetailsPanel';
 import { MatchupLogos, TeamLogo } from './TeamLogo';
 
 interface HeroMetricsProps {
   clv: ClvValidationResponse | null;
-  active: ActiveSignalsResponse | null;
+  signals: ActiveSignal[];
   sportFilter: SportFilter;
   nowMs: number;
+  lastUpdatedAt?: string | null;
+  apiBaseUrl: string;
+  staticMode?: boolean;
   trackedIds: Set<string>;
   onToggleTrack: (signal: ActiveSignal) => void;
+  onOpenAudit: () => void;
 }
 
 const WELCOME_STORAGE_KEY = 'edge_quant_welcome_dismissed_v2';
@@ -27,11 +32,15 @@ function formatStakeUnits(units: number): string {
 
 export function HeroMetrics({
   clv,
-  active,
+  signals,
   sportFilter,
   nowMs,
+  lastUpdatedAt,
+  apiBaseUrl,
+  staticMode,
   trackedIds,
   onToggleTrack,
+  onOpenAudit,
 }: HeroMetricsProps) {
   const [welcomeDismissed, setWelcomeDismissed] = useState<boolean>(() => {
     if (typeof window === 'undefined') return false;
@@ -41,8 +50,12 @@ export function HeroMetrics({
       return false;
     }
   });
+  const [expandedHeroId, setExpandedHeroId] = useState<string | null>(null);
 
   const prefersReducedMotion = useReducedMotion();
+  const detailsTransition = prefersReducedMotion
+    ? { duration: 0 }
+    : { duration: 0.22, ease: [0.22, 1, 0.36, 1] as const };
   const heroCardRef = useRef<HTMLElement>(null);
   const heroRectRef = useRef<DOMRect | null>(null);
 
@@ -60,7 +73,7 @@ export function HeroMetrics({
       ro.disconnect();
       window.removeEventListener('scroll', updateRect);
     };
-  }, [active]);
+  }, [signals]);
 
   const handleHeroPointerMove = (e: React.PointerEvent<HTMLElement>) => {
     if (e.pointerType !== 'mouse') return;
@@ -95,16 +108,13 @@ export function HeroMetrics({
   const posClvPct = bucket?.positive_clv_pct ?? 0;
   const sampleCount = bucket?.count ?? 0;
 
-  const signals = active?.signals ?? [];
   const topPick = signals.find((s) => !s.injury_shock && s.verdict === 'PICK') ?? null;
-  const topValor = signals.find((s) => !s.injury_shock && s.verdict === 'MAYBE') ?? null;
-
-  const pickCount = active?.summary.pick_count ?? 0;
-  const maybeCount = active?.summary.maybe_count ?? 0;
+  const pickCount = signals.filter((s) => !s.injury_shock && s.verdict === 'PICK').length;
+  const maybeCount = signals.filter((s) => !s.injury_shock && s.verdict === 'MAYBE').length;
 
   return (
-    <section aria-label="Resumen del día" className="space-y-3 pt-3 pb-3 sm:pt-5 sm:pb-4">
-      {/* First-visit dismissible marketing banner (remembered in localStorage) */}
+    <section aria-label="Resumen del día" className="space-y-3 pt-3 pb-2 sm:pt-4 sm:pb-3">
+      {/* First-visit dismissible welcome banner (remembered in localStorage) */}
       {!welcomeDismissed && (
         <div
           role="region"
@@ -127,12 +137,12 @@ export function HeroMetrics({
         </div>
       )}
 
-      {/* 1. Compact one-line KPI bar (with n=sampleCount) */}
+      {/* 1. Slim one-line audited KPI strip (no bulky wrapper) */}
       <div
         aria-label="Métricas históricas auditadas"
-        className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 rounded-2xl border border-white/[0.08] bg-[#12141A]/85 px-3.5 py-1.5 text-xs sm:px-4"
+        className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 px-0.5 text-xs"
       >
-        <div className="mono-nums flex flex-wrap items-center gap-x-3 gap-y-1">
+        <div className="mono-nums flex flex-wrap items-center gap-x-2.5 gap-y-1">
           <span>
             <span className="text-[#9CA3AF]">Acierto </span>
             <strong className={winRate > 52.4 ? 'text-teal-300' : 'text-[#F3F4F6]'}>
@@ -157,19 +167,23 @@ export function HeroMetrics({
           <span className="font-semibold text-[#D1D5DB]">n={sampleCount}</span>
         </div>
 
-        <a
-          href="#clv-audit-heading"
-          className="inline-flex min-h-[44px] items-center text-xs font-medium text-[#C8F135] underline-offset-4 hover:underline"
+        <button
+          type="button"
+          onClick={onOpenAudit}
+          className="inline-flex min-h-[44px] items-center gap-1 text-xs font-semibold text-[#C8F135] underline-offset-4 hover:underline"
         >
-          Ver auditoría
-        </a>
+          <span>Ver auditoría</span>
+          <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+        </button>
       </div>
 
-      {/* 2. Featured Pick Spotlight with visual 3-marker LineAxis (or honest empty state when 0 PICKs today) */}
+      {/* 2. Featured Pick Spotlight with inline expandable Detalles (not duplicated below) */}
       {topPick ? (() => {
         const sched = formatGameSchedule(topPick.commence_time, nowMs);
         const stakeStr = topPick.stake_units > 0 ? formatStakeUnits(topPick.stake_units) : '0.5u';
-        const isTracked = trackedIds.has(pickStorageId(topPick));
+        const topPickId = pickStorageId(topPick);
+        const isTracked = trackedIds.has(topPickId);
+        const isDetailsOpen = expandedHeroId === topPickId;
         const openingLine =
           topPick.sides?.find((s) => s.key === topPick.side_key)?.opening_line ??
           (topPick.side_key === 'away' ? -topPick.opening_line : topPick.opening_line);
@@ -201,7 +215,7 @@ export function HeroMetrics({
                   compact
                 />
                 <span className="mono-nums text-xs text-[#9CA3AF]">
-                  {pickCount} {pickCount === 1 ? 'pick' : 'picks'} · {maybeCount} valor hoy
+                  {pickCount} {pickCount === 1 ? 'pick' : 'picks'} · {maybeCount} valor
                 </span>
               </div>
               <time
@@ -241,20 +255,20 @@ export function HeroMetrics({
                 </div>
               </div>
 
-              <div className="flex flex-wrap items-center gap-2.5 sm:gap-3">
-                <div className="mono-nums text-right">
+              <div className="flex flex-wrap items-center gap-2 sm:gap-2.5">
+                <div className="mono-nums mr-1 text-right">
                   <p className="text-xl leading-tight font-bold text-teal-300 sm:text-2xl">
                     {topPick.stat_edge >= 0 ? `+${topPick.stat_edge.toFixed(1)}` : topPick.stat_edge.toFixed(1)} pts
                   </p>
                   <p className="text-sm font-bold text-[#F3F4F6]">Stake {stakeStr}</p>
                 </div>
 
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
                   <button
                     type="button"
                     onClick={() => onToggleTrack(topPick)}
                     aria-pressed={isTracked}
-                    className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-full px-4 py-2 text-xs font-bold transition-colors ${
+                    className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-full px-3.5 py-2 text-xs font-bold transition-colors sm:px-4 ${
                       isTracked
                         ? 'border border-[#C8F135]/60 bg-[#C8F135]/15 text-[#C8F135]'
                         : 'bg-[#C8F135] text-[#090A0D] hover:opacity-90'
@@ -277,9 +291,31 @@ export function HeroMetrics({
                         <Bookmark className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                       )}
                     </motion.span>
-                    <span>{isTracked ? 'Siguiendo' : 'Seguir pick'}</span>
+                    <span>{isTracked ? 'Siguiendo' : 'Seguir'}</span>
                   </button>
+
                   <ShareSignalButton signal={topPick} compact />
+
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setExpandedHeroId((prev) => (prev === topPickId ? null : topPickId))
+                    }
+                    aria-expanded={isDetailsOpen}
+                    className={`inline-flex min-h-[44px] items-center gap-1 rounded-full border px-3.5 py-2 text-xs font-semibold transition-colors ${
+                      isDetailsOpen
+                        ? 'border-[#C8F135]/55 bg-[#C8F135]/12 text-[#C8F135]'
+                        : 'border-white/[0.14] bg-white/[0.04] text-[#E5E7EB] hover:border-white/25 hover:text-[#F3F4F6]'
+                    }`}
+                  >
+                    <span>{isDetailsOpen ? 'Ocultar' : 'Detalles'}</span>
+                    <ChevronDown
+                      className={`h-3.5 w-3.5 transition-transform ${
+                        isDetailsOpen ? 'rotate-180' : ''
+                      }`}
+                      aria-hidden="true"
+                    />
+                  </button>
                 </div>
               </div>
             </div>
@@ -297,82 +333,46 @@ export function HeroMetrics({
                 sideLabel={topPick.recommended_side}
               />
             </div>
+
+            {/* Inline expandable details panel (no duplicate Pick row needed below) */}
+            <AnimatePresence initial={false}>
+              {isDetailsOpen && (
+                <motion.div
+                  key="hero-details"
+                  initial={prefersReducedMotion ? false : { opacity: 0, height: 0 }}
+                  animate={{ opacity: 1, height: 'auto' }}
+                  exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, height: 0 }}
+                  transition={detailsTransition}
+                  className="overflow-hidden"
+                >
+                  <div className="mt-3 border-t border-white/[0.08] pt-3">
+                    <SignalDetailsPanel
+                      signal={topPick}
+                      apiBaseUrl={apiBaseUrl}
+                      staticMode={staticMode}
+                      nowMs={nowMs}
+                      lastUpdatedAt={lastUpdatedAt}
+                    />
+                  </div>
+                </motion.div>
+              )}
+            </AnimatePresence>
           </article>
         );
       })() : (
-        <article className="elevated-card rounded-2xl p-4 sm:p-5">
-          <p className="text-base font-bold text-[#F3F4F6]">
-            Hoy no hay pick. No apostar también es resultado.
-          </p>
-          {topValor ? (() => {
-            const sched = formatGameSchedule(topValor.commence_time, nowMs);
-            const stakeStr = topValor.stake_units > 0 ? formatStakeUnits(topValor.stake_units) : '0.5u';
-            const valorOpening =
-              topValor.sides?.find((s) => s.key === topValor.side_key)?.opening_line ??
-              (topValor.side_key === 'away' ? -topValor.opening_line : topValor.opening_line);
-            return (
-              <div className="mt-3 space-y-3 border-t border-white/[0.08] pt-3">
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div className="flex min-w-0 items-center gap-2.5">
-                    {topValor.market === 'spreads' ? (
-                      <TeamLogo
-                        sport={topValor.sport}
-                        team={topValor.recommended_team}
-                        size={26}
-                        framed
-                      />
-                    ) : (
-                      <MatchupLogos
-                        sport={topValor.sport}
-                        awayTeam={topValor.away_team}
-                        homeTeam={topValor.home_team}
-                        size={26}
-                      />
-                    )}
-                    <div className="min-w-0">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="rounded-full border border-amber-300/45 bg-amber-400/14 px-2 py-0.5 text-xs font-semibold text-amber-200">
-                          Siguiente valor
-                        </span>
-                        <PillarDots
-                          pillars={topValor.confluence_pillars}
-                          score={topValor.confluence_score}
-                          compact
-                        />
-                      </div>
-                      <p className="mt-1 text-sm font-bold text-[#F3F4F6]">
-                        {topValor.recommended_side}
-                      </p>
-                      <p className="text-xs text-[#9CA3AF]">
-                        {topValor.sport} · {topValor.away_team} @ {topValor.home_team}
-                      </p>
-                      <p className="mono-nums text-xs text-[#9CA3AF]">{sched.fullLabel}</p>
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-2.5">
-                    <div className="mono-nums text-right">
-                      <p className="text-lg font-bold text-teal-300">
-                        {topValor.stat_edge >= 0 ? `+${topValor.stat_edge.toFixed(1)}` : topValor.stat_edge.toFixed(1)} pts
-                      </p>
-                      <p className="text-xs font-bold text-[#F3F4F6]">Stake {stakeStr}</p>
-                    </div>
-                    <ShareSignalButton signal={topValor} compact />
-                  </div>
-                </div>
-                <LineAxis
-                  compact
-                  openingLine={valorOpening}
-                  currentLine={topValor.side_market_line}
-                  modelLine={topValor.side_fair_line}
-                  edgePts={topValor.stat_edge}
-                  bookmaker={topValor.bookmaker}
-                  market={topValor.market}
-                  sideLabel={topValor.recommended_side}
-                />
-              </div>
-            );
-          })() : (
-            <p className="mt-1.5 text-xs text-[#9CA3AF]">
+        <article className="elevated-card rounded-2xl px-4 py-3.5 sm:px-5 sm:py-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-sm font-bold text-[#F3F4F6] sm:text-base">
+              Hoy no hay pick en este filtro. No apostar también es resultado.
+            </p>
+            {maybeCount > 0 && (
+              <span className="mono-nums rounded-full border border-amber-300/40 bg-amber-400/12 px-2.5 py-0.5 text-xs font-semibold text-amber-200">
+                {maybeCount} {maybeCount === 1 ? 'valor abajo' : 'valores abajo'}
+              </span>
+            )}
+          </div>
+          {maybeCount === 0 && (
+            <p className="mt-1 text-xs text-[#9CA3AF]">
               Tampoco hay jugadas de valor disponibles en este filtro por ahora.
             </p>
           )}
@@ -401,7 +401,7 @@ export function HowItWorksSection({ clv, sportFilter }: HowItWorksSectionProps) 
   const statsMarket = clv?.breakdown.stats_plus_market;
 
   return (
-    <section aria-label="Cómo funciona" className="mt-10">
+    <section aria-label="Cómo funciona" className="mt-6 sm:mt-8">
       <details className="clv-guide-details elevated-card rounded-2xl px-4 py-2 sm:px-5 sm:py-3">
         <summary className="min-h-[44px] text-sm font-semibold text-[#F3F4F6] select-none hover:text-[#C8F135]">
           ¿Cómo funciona EDGE.QUANT?

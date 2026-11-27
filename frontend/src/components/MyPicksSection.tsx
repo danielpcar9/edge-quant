@@ -1,5 +1,5 @@
 import { useId } from 'react';
-import { Bookmark, Trash2 } from 'lucide-react';
+import { ArrowRight, Bookmark, Trash2 } from 'lucide-react';
 import {
   calculatePickMxn,
   formatMxn,
@@ -16,6 +16,7 @@ interface MyPicksSectionProps {
   onChangeBankroll: (next: BankrollConfig) => void;
   onRemovePick: (id: string) => void;
   onClearAll: () => void;
+  onGoToSignals?: () => void;
 }
 
 export function MyPicksSection({
@@ -25,6 +26,7 @@ export function MyPicksSection({
   onChangeBankroll,
   onRemovePick,
   onClearAll,
+  onGoToSignals,
 }: MyPicksSectionProps) {
   const bankrollId = useId();
   const unitPctId = useId();
@@ -45,7 +47,7 @@ export function MyPicksSection({
     <section
       id="mis-picks-section"
       aria-labelledby="my-picks-heading"
-      className="mt-10"
+      className="mt-4 sm:mt-6"
     >
       <div className="elevated-card rounded-2xl p-4 sm:rounded-3xl sm:p-6">
         <div className="flex flex-wrap items-end justify-between gap-3 border-b border-white/[0.08] pb-4">
@@ -200,9 +202,21 @@ export function MyPicksSection({
             })}
           </ul>
         ) : (
-          <p className="mt-4 text-sm text-[#9CA3AF]">
-            Aún no sigues ningún pick. Toca <strong className="text-[#F3F4F6]">Seguir pick</strong> en cualquier señal para calcular cuánto arriesgar en MXN y guardar tu lista.
-          </p>
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
+            <p className="text-sm text-[#9CA3AF]">
+              Aún no sigues ningún pick. Toca <strong className="text-[#F3F4F6]">Seguir</strong> en cualquier señal para calcular cuánto arriesgar en MXN y guardar tu lista.
+            </p>
+            {onGoToSignals && (
+              <button
+                type="button"
+                onClick={onGoToSignals}
+                className="inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-full bg-[#C8F135] px-4 py-2 text-xs font-bold text-[#090A0D] transition-opacity hover:opacity-90"
+              >
+                <span>Ver señales</span>
+                <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+            )}
+          </div>
         )}
       </div>
     </section>

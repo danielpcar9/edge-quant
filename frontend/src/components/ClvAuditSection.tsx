@@ -237,7 +237,7 @@ export function ClvAuditSection({ clvData, sportFilter }: ClvAuditSectionProps) 
   const nbaBucket = clvData?.by_sport.NBA ?? null;
 
   return (
-    <section aria-labelledby="clv-audit-heading" className="mt-14">
+    <section aria-labelledby="clv-audit-heading" className="mt-4 sm:mt-6">
       <div className="mb-5 flex flex-wrap items-end justify-between gap-4">
         <div>
           <p className="mono-nums text-xs font-semibold tracking-[0.14em] text-[#9CA3AF] uppercase">
