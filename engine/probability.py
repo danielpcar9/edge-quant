@@ -18,6 +18,17 @@ TOTAL_STD_BY_SPORT: dict[str, float] = {
     "NBA": 19.5,
 }
 
+# Empirical First-Half (1H) standard deviations (~sigma_full / sqrt(2))
+MARGIN_STD_1H_BY_SPORT: dict[str, float] = {
+    "NFL": 9.6,
+    "NBA": 8.4,
+}
+
+TOTAL_STD_1H_BY_SPORT: dict[str, float] = {
+    "NFL": 9.8,
+    "NBA": 13.8,
+}
+
 # Student-t degrees of freedom (heavier tails in NFL for blowouts, mild tails in NBA)
 STUDENT_T_DF_BY_SPORT: dict[str, float] = {
     "NFL": 8.0,
@@ -117,6 +128,7 @@ def simulate_joint_scores(
     opening_home_spread: float | None = None,
     opening_total: float | None = None,
     n_sims: int = DEFAULT_SIMULATIONS,
+    period: str = "full",
 ) -> tuple[np.ndarray, np.ndarray, JointSimulationResult]:
     """
     Jointly simulate 10,000 coherent (home_pts, away_pts) score pairs via Student-t margin + total.
@@ -124,8 +136,17 @@ def simulate_joint_scores(
     """
     sport_upper = sport.upper()
     df = STUDENT_T_DF_BY_SPORT.get(sport_upper, 10.0)
-    sigma_m = MARGIN_STD_BY_SPORT.get(sport_upper, 12.5)
-    sigma_t = TOTAL_STD_BY_SPORT.get(sport_upper, 16.0)
+    is_1h = period == "1h"
+    sigma_m = (
+        MARGIN_STD_1H_BY_SPORT.get(sport_upper, 9.0)
+        if is_1h
+        else MARGIN_STD_BY_SPORT.get(sport_upper, 12.5)
+    )
+    sigma_t = (
+        TOTAL_STD_1H_BY_SPORT.get(sport_upper, 11.5)
+        if is_1h
+        else TOTAL_STD_BY_SPORT.get(sport_upper, 16.0)
+    )
 
     eff_spread = (
         (1.0 - OPENING_PRIOR_WEIGHT) * float(fair_home_spread) + OPENING_PRIOR_WEIGHT * float(opening_home_spread)
@@ -139,12 +160,14 @@ def simulate_joint_scores(
     )
     expected_home_margin = -eff_spread
 
-    seed_bytes = f"joint:{sport_upper}:{eff_spread:.2f}:{eff_total:.2f}".encode("utf-8")
+    seed_prefix = "joint_1h" if is_1h else "joint"
+    seed_bytes = f"{seed_prefix}:{sport_upper}:{eff_spread:.2f}:{eff_total:.2f}".encode("utf-8")
     rng = np.random.default_rng(zlib.crc32(seed_bytes) & 0xFFFFFFFF)
 
     sim_margin = _student_t_sample(rng, expected_home_margin, sigma_m, df, n_sims)
+    min_total = (3.0 if sport_upper == "NFL" else 65.0) if is_1h else (10.0 if sport_upper == "NFL" else 140.0)
     sim_total = np.maximum(
-        10.0 if sport_upper == "NFL" else 140.0,
+        min_total,
         _student_t_sample(rng, eff_total, sigma_t, df, n_sims),
     )
 
@@ -177,10 +200,16 @@ def simulate_spread_probability(
     side_odds: float | None = -110.0,
     opening_side_line: float | None = None,
     n_sims: int = DEFAULT_SIMULATIONS,
+    period: str = "full",
 ) -> tuple[float, float, float, float, float]:
     """Run 10,000 Student-t Monte Carlo trials for Spread coverage (optional 0.85/0.15 opening-line prior)."""
     sport_upper = sport.upper()
-    sigma = MARGIN_STD_BY_SPORT.get(sport_upper, 12.5)
+    is_1h = period == "1h"
+    sigma = (
+        MARGIN_STD_1H_BY_SPORT.get(sport_upper, 9.0)
+        if is_1h
+        else MARGIN_STD_BY_SPORT.get(sport_upper, 12.5)
+    )
     df = STUDENT_T_DF_BY_SPORT.get(sport_upper, 10.0)
     odds = float(side_odds) if side_odds is not None and side_odds != 0 else -110.0
 
@@ -190,7 +219,8 @@ def simulate_spread_probability(
         else float(side_fair_line)
     )
     expected_side_margin = -effective_fair
-    seed_bytes = f"spread_t:{sport_upper}:{effective_fair:.2f}:{side_market_line:.2f}".encode("utf-8")
+    seed_prefix = "spread_1h_t" if is_1h else "spread_t"
+    seed_bytes = f"{seed_prefix}:{sport_upper}:{effective_fair:.2f}:{side_market_line:.2f}".encode("utf-8")
     rng = np.random.default_rng(zlib.crc32(seed_bytes) & 0xFFFFFFFF)
 
     int_margins = np.rint(_student_t_sample(rng, expected_side_margin, sigma, df, n_sims))
@@ -212,10 +242,16 @@ def simulate_total_probability(
     side_odds: float | None = -110.0,
     opening_total: float | None = None,
     n_sims: int = DEFAULT_SIMULATIONS,
+    period: str = "full",
 ) -> tuple[float, float, float, float, float]:
     """Run 10,000 Student-t Monte Carlo trials for Over/Under Total coverage (optional 0.85/0.15 opening-line prior)."""
     sport_upper = sport.upper()
-    sigma = TOTAL_STD_BY_SPORT.get(sport_upper, 16.0)
+    is_1h = period == "1h"
+    sigma = (
+        TOTAL_STD_1H_BY_SPORT.get(sport_upper, 11.5)
+        if is_1h
+        else TOTAL_STD_BY_SPORT.get(sport_upper, 16.0)
+    )
     df = STUDENT_T_DF_BY_SPORT.get(sport_upper, 10.0)
     odds = float(side_odds) if side_odds is not None and side_odds != 0 else -110.0
 
@@ -224,7 +260,8 @@ def simulate_total_probability(
         if opening_total is not None
         else float(fair_total)
     )
-    seed_bytes = f"total_t:{sport_upper}:{side}:{effective_fair:.2f}:{market_total:.2f}".encode("utf-8")
+    seed_prefix = "total_1h_t" if is_1h else "total_t"
+    seed_bytes = f"{seed_prefix}:{sport_upper}:{side}:{effective_fair:.2f}:{market_total:.2f}".encode("utf-8")
     rng = np.random.default_rng(zlib.crc32(seed_bytes) & 0xFFFFFFFF)
 
     int_totals = np.rint(_student_t_sample(rng, effective_fair, sigma, df, n_sims))
@@ -372,6 +409,7 @@ def compute_signal_verdict(
     opposing_market_team: str | None = None,
     opposing_signals_label: str | None = None,
     n_sims: int = DEFAULT_SIMULATIONS,
+    period: str = "full",
 ) -> ProbabilityMetrics:
     """Compute spread probability, 3-pillar confluence (3/3, 2/3, 1/3), and PICK/MAYBE/SKIP verdict."""
     odds = float(side_odds) if side_odds is not None and side_odds != 0 else -110.0
@@ -382,6 +420,7 @@ def compute_signal_verdict(
         side_odds=odds,
         opening_side_line=opening_side_line,
         n_sims=n_sims,
+        period=period,
     )
     edge_ok = fair_edge_ok if fair_edge_ok is not None else (tier in (1, 2))
     return _evaluate_confluence_and_verdict(
@@ -419,6 +458,7 @@ def compute_total_verdict(
     opposing_side_label: str | None = None,
     opposing_signals_label: str | None = None,
     n_sims: int = DEFAULT_SIMULATIONS,
+    period: str = "full",
 ) -> ProbabilityMetrics:
     """Compute Over/Under probability, 3-pillar confluence (3/3, 2/3, 1/3), and PICK/MAYBE/SKIP verdict."""
     odds = float(side_odds) if side_odds is not None and side_odds != 0 else -110.0
@@ -430,6 +470,7 @@ def compute_total_verdict(
         side_odds=odds,
         opening_total=opening_total,
         n_sims=n_sims,
+        period=period,
     )
     return _evaluate_confluence_and_verdict(
         cover_pct=cover_pct,

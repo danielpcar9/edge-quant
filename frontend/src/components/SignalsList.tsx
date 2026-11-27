@@ -248,7 +248,8 @@ function SignalsGroupView({
               const isExpanded = expandedIds.has(rowId);
               const isTracked = trackedIds.has(rowId);
               const isSkip = signal.verdict === 'SKIP';
-              const isTotals = signal.market === 'totals';
+              const isTotals = signal.market === 'totals' || signal.market === 'totals_1h';
+              const isFirstHalf = signal.market === 'spreads_1h' || signal.market === 'totals_1h';
               const sched = formatGameSchedule(signal.commence_time, nowMs);
               const stakeStr = signal.stake_units > 0 ? formatStakeUnits(signal.stake_units) : null;
 
@@ -296,6 +297,11 @@ function SignalsGroupView({
                                   ? 'Valor'
                                   : 'Skip'}
                             </span>
+                            {isFirstHalf && (
+                              <span className="mono-nums rounded-full border border-sky-400/45 bg-sky-500/14 px-2 py-0.5 text-[11px] font-bold text-sky-300">
+                                1H
+                              </span>
+                            )}
                             <span className="mono-nums text-xs text-[#9CA3AF]">{signal.sport}</span>
                           </div>
                           <p className="mt-0.5 text-xs text-[#9CA3AF]">
@@ -466,7 +472,8 @@ function SignalsGroupView({
           const isExpanded = expandedIds.has(rowId);
           const isTracked = trackedIds.has(rowId);
           const isSkip = signal.verdict === 'SKIP';
-          const isTotals = signal.market === 'totals';
+          const isTotals = signal.market === 'totals' || signal.market === 'totals_1h';
+          const isFirstHalf = signal.market === 'spreads_1h' || signal.market === 'totals_1h';
           const sched = formatGameSchedule(signal.commence_time, nowMs);
           const stakeStr = signal.stake_units > 0 ? formatStakeUnits(signal.stake_units) : null;
 
@@ -511,6 +518,11 @@ function SignalsGroupView({
                             ? 'Valor'
                             : 'Skip'}
                       </span>
+                      {isFirstHalf && (
+                        <span className="mono-nums rounded-full border border-sky-400/45 bg-sky-500/14 px-2 py-0.5 text-[11px] font-bold text-sky-300">
+                          1H
+                        </span>
+                      )}
                       <span className="mono-nums text-xs text-[#9CA3AF]">{signal.sport}</span>
                     </div>
                     <h3

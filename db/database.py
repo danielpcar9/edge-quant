@@ -21,6 +21,8 @@ CREATE TABLE IF NOT EXISTS games (
     status TEXT NOT NULL DEFAULT 'scheduled' CHECK (status IN ('scheduled', 'live', 'final')),
     home_score INTEGER,
     away_score INTEGER,
+    home_score_1h INTEGER,
+    away_score_1h INTEGER,
     is_neutral INTEGER NOT NULL DEFAULT 0 CHECK (is_neutral IN (0, 1)),
     is_indoor INTEGER NOT NULL DEFAULT 0 CHECK (is_indoor IN (0, 1)),
     weather_condition TEXT
@@ -31,7 +33,7 @@ CREATE TABLE IF NOT EXISTS odds_snapshots (
     game_id TEXT NOT NULL,
     timestamp TEXT NOT NULL,
     bookmaker TEXT NOT NULL,
-    market TEXT NOT NULL CHECK (market IN ('spreads', 'totals')),
+    market TEXT NOT NULL CHECK (market IN ('spreads', 'totals', 'spreads_1h', 'totals_1h')),
     home_line REAL,
     home_odds REAL,
     away_line REAL,
@@ -46,7 +48,7 @@ CREATE TABLE IF NOT EXISTS public_splits (
     game_id TEXT NOT NULL,
     timestamp TEXT NOT NULL,
     source TEXT NOT NULL,
-    market TEXT NOT NULL DEFAULT 'spreads' CHECK (market IN ('spreads', 'totals')),
+    market TEXT NOT NULL DEFAULT 'spreads' CHECK (market IN ('spreads', 'totals', 'spreads_1h', 'totals_1h')),
     home_bets_pct REAL,
     away_bets_pct REAL,
     home_money_pct REAL,
@@ -68,6 +70,25 @@ CREATE TABLE IF NOT EXISTS team_stats (
     success_rate REAL
 );
 
+CREATE TABLE IF NOT EXISTS team_half_profiles (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    sport TEXT NOT NULL CHECK (sport IN ('NFL', 'NBA')),
+    team TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    off_1h REAL,
+    def_1h REAL,
+    net_1h REAL,
+    pace_1h REAL,
+    q1_share REAL,
+    q2_share REAL,
+    q3_share REAL,
+    q4_share REAL,
+    td_per_game REAL,
+    td_drive_share REAL,
+    fg_drive_share REAL,
+    first_score_rate REAL
+);
+
 CREATE TABLE IF NOT EXISTS signals_log (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     game_id TEXT NOT NULL,
@@ -85,6 +106,7 @@ CREATE TABLE IF NOT EXISTS signals_log (
     bookmaker TEXT DEFAULT 'pinnacle',
     injury_shock_blocked INTEGER NOT NULL DEFAULT 0 CHECK (injury_shock_blocked IN (0, 1)),
     notes TEXT,
+    market TEXT NOT NULL DEFAULT 'spreads',
     FOREIGN KEY (game_id) REFERENCES games(game_id) ON DELETE CASCADE
 );
 
@@ -158,6 +180,9 @@ CREATE INDEX IF NOT EXISTS idx_splits_game_ts
 CREATE INDEX IF NOT EXISTS idx_team_stats_sport_team_updated
     ON team_stats (sport, team, updated_at DESC);
 
+CREATE INDEX IF NOT EXISTS idx_team_half_profiles_sport_team_updated
+    ON team_half_profiles (sport, team, updated_at DESC);
+
 CREATE INDEX IF NOT EXISTS idx_signals_game_ts
     ON signals_log (game_id, timestamp DESC);
 
@@ -204,26 +229,111 @@ def db_session(db_path: Path | None = None, read_only: bool = False) -> Iterator
         conn.close()
 
 
+def _migrate_market_check_constraints(conn: sqlite3.Connection) -> None:
+    """Losslessly expand CHECK (market IN (...)) on existing DBs to allow spreads_1h and totals_1h."""
+    odds_sql_row = conn.execute(
+        "SELECT sql FROM sqlite_master WHERE type='table' AND name='odds_snapshots';"
+    ).fetchone()
+    if odds_sql_row and "spreads_1h" not in str(odds_sql_row[0]):
+        conn.execute("PRAGMA foreign_keys = OFF;")
+        conn.executescript(
+            """
+            CREATE TABLE odds_snapshots_migrated (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                game_id TEXT NOT NULL,
+                timestamp TEXT NOT NULL,
+                bookmaker TEXT NOT NULL,
+                market TEXT NOT NULL CHECK (market IN ('spreads', 'totals', 'spreads_1h', 'totals_1h')),
+                home_line REAL,
+                home_odds REAL,
+                away_line REAL,
+                away_odds REAL,
+                is_opening INTEGER NOT NULL DEFAULT 0 CHECK (is_opening IN (0, 1)),
+                is_closing INTEGER NOT NULL DEFAULT 0 CHECK (is_closing IN (0, 1)),
+                FOREIGN KEY (game_id) REFERENCES games(game_id) ON DELETE CASCADE
+            );
+            INSERT INTO odds_snapshots_migrated (
+                id, game_id, timestamp, bookmaker, market,
+                home_line, home_odds, away_line, away_odds, is_opening, is_closing
+            )
+            SELECT id, game_id, timestamp, bookmaker, market,
+                   home_line, home_odds, away_line, away_odds, is_opening, is_closing
+            FROM odds_snapshots;
+            DROP TABLE odds_snapshots;
+            ALTER TABLE odds_snapshots_migrated RENAME TO odds_snapshots;
+            CREATE INDEX IF NOT EXISTS idx_odds_game_book_market_ts
+                ON odds_snapshots (game_id, bookmaker, market, timestamp);
+            CREATE INDEX IF NOT EXISTS idx_odds_opening_closing
+                ON odds_snapshots (game_id, market, is_opening, is_closing);
+            """
+        )
+        conn.execute("PRAGMA foreign_keys = ON;")
+
+    splits_sql_row = conn.execute(
+        "SELECT sql FROM sqlite_master WHERE type='table' AND name='public_splits';"
+    ).fetchone()
+    if splits_sql_row and "spreads_1h" not in str(splits_sql_row[0]):
+        split_cols = {row[1] for row in conn.execute("PRAGMA table_info(public_splits);").fetchall()}
+        market_expr = "market" if "market" in split_cols else "'spreads'"
+        conn.execute("PRAGMA foreign_keys = OFF;")
+        conn.executescript(
+            f"""
+            CREATE TABLE public_splits_migrated (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                game_id TEXT NOT NULL,
+                timestamp TEXT NOT NULL,
+                source TEXT NOT NULL,
+                market TEXT NOT NULL DEFAULT 'spreads' CHECK (market IN ('spreads', 'totals', 'spreads_1h', 'totals_1h')),
+                home_bets_pct REAL,
+                away_bets_pct REAL,
+                home_money_pct REAL,
+                away_money_pct REAL,
+                FOREIGN KEY (game_id) REFERENCES games(game_id) ON DELETE CASCADE
+            );
+            INSERT INTO public_splits_migrated (
+                id, game_id, timestamp, source, market,
+                home_bets_pct, away_bets_pct, home_money_pct, away_money_pct
+            )
+            SELECT id, game_id, timestamp, source, {market_expr},
+                   home_bets_pct, away_bets_pct, home_money_pct, away_money_pct
+            FROM public_splits;
+            DROP TABLE public_splits;
+            ALTER TABLE public_splits_migrated RENAME TO public_splits;
+            CREATE INDEX IF NOT EXISTS idx_splits_game_ts
+                ON public_splits (game_id, timestamp DESC);
+            CREATE INDEX IF NOT EXISTS idx_splits_game_market_ts
+                ON public_splits (game_id, market, timestamp DESC);
+            """
+        )
+        conn.execute("PRAGMA foreign_keys = ON;")
+
+
 def init_db(db_path: Path | None = None) -> dict[str, object]:
     """Initialize database file in WAL mode and create all tables and indexes."""
     target = Path(db_path or settings.db_path)
     with db_session(db_path=target, read_only=False) as conn:
         conn.executescript(SCHEMA_SQL)
         # Lightweight migrations for existing DBs
-        split_cols = {row[1] for row in conn.execute("PRAGMA table_info(public_splits);").fetchall()}
-        if "market" not in split_cols:
-            conn.execute(
-                "ALTER TABLE public_splits ADD COLUMN market TEXT NOT NULL DEFAULT 'spreads' CHECK (market IN ('spreads', 'totals'));"
-            )
+        _migrate_market_check_constraints(conn)
         game_cols = {row[1] for row in conn.execute("PRAGMA table_info(games);").fetchall()}
+        if "home_score_1h" not in game_cols:
+            conn.execute("ALTER TABLE games ADD COLUMN home_score_1h INTEGER;")
+        if "away_score_1h" not in game_cols:
+            conn.execute("ALTER TABLE games ADD COLUMN away_score_1h INTEGER;")
         if "is_neutral" not in game_cols:
             conn.execute("ALTER TABLE games ADD COLUMN is_neutral INTEGER NOT NULL DEFAULT 0 CHECK (is_neutral IN (0, 1));")
         if "is_indoor" not in game_cols:
             conn.execute("ALTER TABLE games ADD COLUMN is_indoor INTEGER NOT NULL DEFAULT 0 CHECK (is_indoor IN (0, 1));")
         if "weather_condition" not in game_cols:
             conn.execute("ALTER TABLE games ADD COLUMN weather_condition TEXT;")
+        sig_cols = {row[1] for row in conn.execute("PRAGMA table_info(signals_log);").fetchall()}
+        if "market" not in sig_cols:
+            conn.execute("ALTER TABLE signals_log ADD COLUMN market TEXT NOT NULL DEFAULT 'spreads';")
         conn.execute(
             "CREATE INDEX IF NOT EXISTS idx_splits_game_market_ts ON public_splits (game_id, market, timestamp DESC);"
+        )
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_signals_game_market_ts ON signals_log (game_id, market, timestamp DESC);"
         )
         journal_mode = conn.execute("PRAGMA journal_mode;").fetchone()[0]
         tables = [

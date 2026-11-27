@@ -248,6 +248,164 @@ def get_team_injury_impact(sport: str, team: str, db_path: Path | None = None) -
     return round(min(total, cap), 2)
 
 
+# Empirical 1H scaling anchors (out-of-sample league averages)
+NFL_1H_SPREAD_SCALE = 0.53
+NFL_1H_TOTAL_SCALE = 0.49
+NBA_1H_SPREAD_SCALE = 0.54
+NBA_1H_TOTAL_SCALE = 0.51
+FIRST_HALF_PROFILE_WEIGHT = 0.30  # Conservative 30% blend of team's actual 1H profile vs scaled full-game anchor
+
+
+def calculate_first_half_fair_line(
+    full_fair: FairLineResult,
+    home_half_profile: dict[str, Any] | None = None,
+    away_half_profile: dict[str, Any] | None = None,
+) -> FairLineResult:
+    """
+    Derive First-Half (1H) Fair Spread & Total from full-game FairLineResult plus optional
+    real team 1H profiles (NBA 1H NetRtg/Pace or NFL 1H EPA/play), conservatively shrunk to prevent noise.
+    """
+    sport = full_fair.sport.upper()
+    if sport == "NBA":
+        spread_scale = NBA_1H_SPREAD_SCALE
+        total_scale = NBA_1H_TOTAL_SCALE
+        # NBA B2B fatigue mostly hits in 2H (~65%), lighter in 1H (~35%)
+        base_margin_no_rest = full_fair.expected_home_margin - full_fair.rest_adjustment - full_fair.travel_adjustment
+        base_1h_margin = (
+            base_margin_no_rest * spread_scale
+            + (full_fair.rest_adjustment + full_fair.travel_adjustment) * 0.35
+        )
+        base_1h_total = (full_fair.fair_total or 224.0) * total_scale
+
+        # Blend real NBA 1H NetRtg / Off+Def / Pace when both team profiles exist
+        if (
+            home_half_profile
+            and away_half_profile
+            and home_half_profile.get("net_1h") is not None
+            and away_half_profile.get("net_1h") is not None
+        ):
+            h_net_1h = float(home_half_profile["net_1h"])
+            a_net_1h = float(away_half_profile["net_1h"])
+            h_pace_1h = float(home_half_profile.get("pace_1h") or NBA_PACE_LEAGUE_AVG)
+            a_pace_1h = float(away_half_profile.get("pace_1h") or NBA_PACE_LEAGUE_AVG)
+            avg_pace_1h = (h_pace_1h + a_pace_1h) / 2.0
+            reg_pace_1h = NBA_PACE_SHRINKAGE * avg_pace_1h + (1.0 - NBA_PACE_SHRINKAGE) * NBA_PACE_LEAGUE_AVG
+            hca_1h = 0.0 if full_fair.is_neutral else settings.nba_home_court_advantage * spread_scale
+            profile_1h_margin = (
+                (h_net_1h - a_net_1h) * NBA_NET_RATING_SHRINKAGE * (reg_pace_1h / 200.0)
+                + hca_1h
+                + (full_fair.rest_adjustment + full_fair.travel_adjustment) * 0.35
+                + full_fair.injury_adjustment * spread_scale
+            )
+            expected_1h_margin = (
+                (1.0 - FIRST_HALF_PROFILE_WEIGHT) * base_1h_margin
+                + FIRST_HALF_PROFILE_WEIGHT * profile_1h_margin
+            )
+
+            h_off_1h = float(home_half_profile.get("off_1h") or 113.0)
+            h_def_1h = float(home_half_profile.get("def_1h") or 113.0)
+            a_off_1h = float(away_half_profile.get("off_1h") or 113.0)
+            a_def_1h = float(away_half_profile.get("def_1h") or 113.0)
+            prof_home_1h = ((h_off_1h + a_def_1h) / 2.0) * (reg_pace_1h / 200.0) + (hca_1h / 2.0)
+            prof_away_1h = ((a_off_1h + h_def_1h) / 2.0) * (reg_pace_1h / 200.0) - (hca_1h / 2.0)
+            profile_1h_total = prof_home_1h + prof_away_1h - (full_fair.home_injury_impact + full_fair.away_injury_impact) * 0.18
+            expected_1h_total = (
+                (1.0 - FIRST_HALF_PROFILE_WEIGHT) * base_1h_total
+                + FIRST_HALF_PROFILE_WEIGHT * profile_1h_total
+            )
+        else:
+            expected_1h_margin = base_1h_margin
+            expected_1h_total = base_1h_total
+    else:
+        spread_scale = NFL_1H_SPREAD_SCALE
+        total_scale = NFL_1H_TOTAL_SCALE
+        base_1h_margin = full_fair.expected_home_margin * spread_scale
+        base_1h_total = (full_fair.fair_total or 44.5) * total_scale
+
+        if (
+            home_half_profile
+            and away_half_profile
+            and home_half_profile.get("net_1h") is not None
+            and away_half_profile.get("net_1h") is not None
+        ):
+            h_net_1h = float(home_half_profile["net_1h"])
+            a_net_1h = float(away_half_profile["net_1h"])
+            eff_plays_1h = (
+                float(home_half_profile.get("pace_1h") or 32.5)
+                + float(away_half_profile.get("pace_1h") or 32.5)
+            ) / 2.0
+            hfa_1h = 0.0 if full_fair.is_neutral else settings.nfl_home_field_advantage * spread_scale
+            profile_1h_margin = (
+                (h_net_1h - a_net_1h) * NFL_EPA_SHRINKAGE * (eff_plays_1h / 2.0)
+                + hfa_1h
+                + full_fair.injury_adjustment * spread_scale
+            )
+            expected_1h_margin = (
+                (1.0 - FIRST_HALF_PROFILE_WEIGHT) * base_1h_margin
+                + FIRST_HALF_PROFILE_WEIGHT * profile_1h_margin
+            )
+
+            # Use real Q1+Q2 scoring share when available to tilt 1H total slightly
+            h_q12 = float((home_half_profile.get("q1_share") or 0.205) + (home_half_profile.get("q2_share") or 0.295))
+            a_q12 = float((away_half_profile.get("q1_share") or 0.205) + (away_half_profile.get("q2_share") or 0.295))
+            team_1h_share = min(0.56, max(0.42, (h_q12 + a_q12) / 2.0))
+            expected_1h_total = (
+                (1.0 - FIRST_HALF_PROFILE_WEIGHT) * base_1h_total
+                + FIRST_HALF_PROFILE_WEIGHT * ((full_fair.fair_total or 44.5) * team_1h_share)
+            )
+        else:
+            expected_1h_margin = base_1h_margin
+            expected_1h_total = base_1h_total
+
+    return FairLineResult(
+        sport=full_fair.sport,
+        home_team=full_fair.home_team,
+        away_team=full_fair.away_team,
+        fair_home_spread=round(-expected_1h_margin, 2),
+        expected_home_margin=round(expected_1h_margin, 2),
+        fair_total=round(expected_1h_total, 1),
+        home_rest_days=full_fair.home_rest_days,
+        away_rest_days=full_fair.away_rest_days,
+        rest_adjustment=round(full_fair.rest_adjustment * 0.35, 2),
+        components={
+            **full_fair.components,
+            "period_scale": spread_scale,
+            "total_scale": total_scale,
+            "has_1h_profile": 1.0 if (home_half_profile and away_half_profile) else 0.0,
+        },
+        home_injury_flag=full_fair.home_injury_flag,
+        away_injury_flag=full_fair.away_injury_flag,
+        home_injury_impact=round(full_fair.home_injury_impact * spread_scale, 2),
+        away_injury_impact=round(full_fair.away_injury_impact * spread_scale, 2),
+        injury_adjustment=round(full_fair.injury_adjustment * spread_scale, 2),
+        is_neutral=full_fair.is_neutral,
+        travel_adjustment=round(full_fair.travel_adjustment * 0.35, 2),
+        weather_total_adjustment=round(full_fair.weather_total_adjustment * total_scale, 2),
+    )
+
+
+def get_latest_team_half_profile(
+    sport: str,
+    team: str,
+    db_path: Path | None = None,
+) -> dict[str, Any] | None:
+    """Fetch the most recent team_half_profiles row for a given sport and team."""
+    with db_session(db_path=db_path, read_only=False) as conn:
+        try:
+            row = conn.execute(
+                """
+                SELECT * FROM team_half_profiles
+                WHERE sport = ? AND team = ?
+                ORDER BY updated_at DESC, id DESC
+                LIMIT 1
+                """,
+                (sport.upper(), team),
+            ).fetchone()
+            return dict(row) if row else None
+        except Exception:
+            return None
+
+
 def get_latest_team_stats(sport: str, team: str, db_path: Path | None = None) -> dict[str, Any] | None:
     """Fetch the most recent team_stats row for a given sport and team."""
     with db_session(db_path=db_path, read_only=False) as conn:

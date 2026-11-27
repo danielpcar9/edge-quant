@@ -45,6 +45,7 @@ def test_step1_sqlite_wal_schema(tmp_path: Path) -> None:
         "public_splits",
         "signals_log",
         "team_defensive_context",
+        "team_half_profiles",
         "team_injuries",
         "team_stats",
     }
@@ -594,8 +595,181 @@ def test_export_static_json_bundle(tmp_path: Path) -> None:
     assert meta["mode"] == "static"
     assert meta["spreads_count"] == 7
     assert meta["clv_count"] == 24
-    for fname in ("spreads.json", "totals.json", "clv.json", "history.json", "meta.json"):
+    for fname in ("spreads.json", "totals.json", "spreads_1h.json", "totals_1h.json", "clv.json", "clv_1h.json", "quiniela.json", "history.json", "meta.json"):
         assert (out_dir / fname).exists() and (out_dir / fname).stat().st_size > 10
+
+
+def test_db_market_check_constraint_migration_is_lossless(tmp_path: Path) -> None:
+    import sqlite3
+
+    db_file = tmp_path / "legacy_schema.db"
+    conn = sqlite3.connect(db_file)
+    conn.executescript(
+        """
+        CREATE TABLE games (
+            game_id TEXT PRIMARY KEY,
+            sport TEXT NOT NULL,
+            home_team TEXT NOT NULL,
+            away_team TEXT NOT NULL,
+            commence_time TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'scheduled',
+            home_score INTEGER,
+            away_score INTEGER
+        );
+        CREATE TABLE odds_snapshots (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            game_id TEXT NOT NULL,
+            timestamp TEXT NOT NULL,
+            bookmaker TEXT NOT NULL,
+            market TEXT NOT NULL CHECK (market IN ('spreads', 'totals')),
+            home_line REAL,
+            home_odds REAL,
+            away_line REAL,
+            away_odds REAL,
+            is_opening INTEGER NOT NULL DEFAULT 0,
+            is_closing INTEGER NOT NULL DEFAULT 0,
+            FOREIGN KEY (game_id) REFERENCES games(game_id) ON DELETE CASCADE
+        );
+        CREATE TABLE public_splits (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            game_id TEXT NOT NULL,
+            timestamp TEXT NOT NULL,
+            source TEXT NOT NULL,
+            market TEXT NOT NULL DEFAULT 'spreads' CHECK (market IN ('spreads', 'totals')),
+            home_bets_pct REAL,
+            away_bets_pct REAL,
+            home_money_pct REAL,
+            away_money_pct REAL,
+            FOREIGN KEY (game_id) REFERENCES games(game_id) ON DELETE CASCADE
+        );
+        INSERT INTO games (game_id, sport, home_team, away_team, commence_time, status)
+        VALUES ('nfl_legacy_1', 'NFL', 'San Francisco 49ers', 'Seattle Seahawks', '2026-11-29T21:25:00+00:00', 'scheduled');
+        INSERT INTO odds_snapshots (game_id, timestamp, bookmaker, market, home_line, home_odds, away_line, away_odds, is_opening)
+        VALUES ('nfl_legacy_1', '2026-11-26T12:00:00+00:00', 'consensus', 'spreads', -5.5, -110, 5.5, -110, 1);
+        INSERT INTO public_splits (game_id, timestamp, source, market, home_bets_pct, away_bets_pct, home_money_pct, away_money_pct)
+        VALUES ('nfl_legacy_1', '2026-11-26T12:00:00+00:00', 'action_network', 'spreads', 60, 40, 55, 45);
+        """
+    )
+    conn.commit()
+    conn.close()
+
+    # Run init_db() — must migrate CHECK constraints losslessly and allow 1H inserts
+    init_db(db_path=db_file)
+    with db_session(db_path=db_file) as c:
+        assert c.execute("SELECT COUNT(*) FROM odds_snapshots").fetchone()[0] == 1
+        assert c.execute("SELECT COUNT(*) FROM public_splits").fetchone()[0] == 1
+        c.execute(
+            """
+            INSERT INTO odds_snapshots (game_id, timestamp, bookmaker, market, home_line, home_odds, away_line, away_odds, is_opening)
+            VALUES ('nfl_legacy_1', '2026-11-26T12:05:00+00:00', 'consensus', 'spreads_1h', -3.0, -110, 3.0, -110, 1)
+            """
+        )
+        c.execute(
+            """
+            INSERT INTO public_splits (game_id, timestamp, source, market, home_bets_pct, away_bets_pct, home_money_pct, away_money_pct)
+            VALUES ('nfl_legacy_1', '2026-11-26T12:05:00+00:00', 'action_network', 'totals_1h', 52, 48, 64, 36)
+            """
+        )
+        assert c.execute("SELECT COUNT(*) FROM odds_snapshots WHERE market = 'spreads_1h'").fetchone()[0] == 1
+        assert c.execute("SELECT COUNT(*) FROM public_splits WHERE market = 'totals_1h'").fetchone()[0] == 1
+
+
+def test_first_half_fair_line_probability_and_clv_grading(tmp_path: Path) -> None:
+    from engine.fair_line import calculate_first_half_fair_line
+    from validation.clv_tracker import update_clv_records
+
+    full_nfl = calculate_nfl_fair_line(
+        {"team": "San Francisco 49ers", "off_metric": 0.14, "def_metric": -0.06, "pace_or_tempo": 64.0},
+        {"team": "Seattle Seahawks", "off_metric": 0.02, "def_metric": 0.02, "pace_or_tempo": 62.0},
+    )
+    h1_nfl = calculate_first_half_fair_line(
+        full_fair=full_nfl,
+        home_half_profile={"off_1h": 0.16, "def_1h": -0.05, "net_1h": 0.21, "pace_1h": 33.0},
+        away_half_profile={"off_1h": 0.01, "def_1h": 0.03, "net_1h": -0.02, "pace_1h": 31.0},
+    )
+    assert abs(h1_nfl.fair_home_spread) < abs(full_nfl.fair_home_spread)
+    assert 15.0 <= h1_nfl.fair_total <= 30.0
+
+    # 1H dispersion is tighter than full-game dispersion, so the same 2.5pt edge yields higher 1H cover probability
+    p_full, _, _, ev_full, _ = simulate_spread_probability("NFL", -5.5, -3.0, -110, period="full")
+    p_1h, _, _, ev_1h, _ = simulate_spread_probability("NFL", -5.5, -3.0, -110, period="1h")
+    assert p_1h > p_full and ev_1h > ev_full
+
+    # Grade 1H CLV strictly against home_score_1h / away_score_1h without mixing full-game scores
+    db_file = tmp_path / "clv_1h.db"
+    init_db(db_path=db_file)
+    with db_session(db_path=db_file) as c:
+        c.execute(
+            """
+            INSERT INTO games (game_id, sport, home_team, away_team, commence_time, status, home_score, away_score, home_score_1h, away_score_1h)
+            VALUES ('nfl_1h_test', 'NFL', 'San Francisco 49ers', 'Seattle Seahawks', '2026-11-26T18:00:00+00:00', 'final', 20, 24, 17, 7)
+            """
+        )
+        c.execute(
+            """
+            INSERT INTO odds_snapshots (game_id, timestamp, bookmaker, market, home_line, home_odds, away_line, away_odds, is_opening, is_closing)
+            VALUES ('nfl_1h_test', '2026-11-26T17:55:00+00:00', 'consensus', 'spreads_1h', -4.5, -110, 4.5, -110, 0, 1)
+            """
+        )
+        c.execute(
+            """
+            INSERT INTO signals_log (game_id, timestamp, market, fair_line, market_line_at_signal, stat_edge, rlm_detected, sharp_money_detected, recommended_side, tier, stake_units, bookmaker)
+            VALUES ('nfl_1h_test', '2026-11-26T14:00:00+00:00', 'spreads_1h', -5.0, -3.0, 2.0, 1, 1, 'San Francisco 49ers -3.0', 1, 1.0, 'consensus')
+            """
+        )
+    assert update_clv_records(db_path=db_file) == 1
+    client = TestClient(create_app(db_path=db_file))
+    res_1h = client.get("/api/validation/clv?market=spreads_1h").json()
+    res_full = client.get("/api/validation/clv?market=spreads").json()
+    assert res_full["overall"]["count"] == 0
+    assert res_1h["overall"]["count"] == 1
+    row = res_1h["recent_signals"][0]
+    assert row["clv_points"] == 1.5
+    # Home lost full game 20-24, BUT won 1H 17-7 (covered -3.0 easily!)
+    assert row["home_score"] == 17 and row["away_score"] == 7
+    assert row["outcome"] == "win"
+
+
+def test_nfl_quiniela_probabilities_are_coherent() -> None:
+    from engine.quiniela import compute_nfl_quiniela_game
+
+    res = compute_nfl_quiniela_game(
+        game_id="nfl_q_test",
+        home_team="San Francisco 49ers",
+        away_team="Seattle Seahawks",
+        commence_time="2026-11-29T21:25:00+00:00",
+        fair_home_spread=-6.0,
+        fair_total=45.0,
+        fair_home_spread_1h=-3.5,
+        fair_total_1h=22.5,
+        opening_home_spread=-5.5,
+        opening_total=44.5,
+        opening_home_spread_1h=-3.0,
+        opening_total_1h=22.0,
+        home_profile={"q1_share": 0.21, "q2_share": 0.30, "q3_share": 0.21, "q4_share": 0.28, "td_per_game": 2.7, "td_drive_share": 0.65, "first_score_rate": 0.58},
+        away_profile={"q1_share": 0.19, "q2_share": 0.29, "q3_share": 0.23, "q4_share": 0.29, "td_per_game": 2.3, "td_drive_share": 0.58, "first_score_rate": 0.44},
+    )
+    assert res["params"]["home_win_prob_pct"] > 60.0
+    assert 4.2 <= res["params"]["expected_total_tds"] <= 5.8
+    expected_lengths = {
+        "winning_margin": 6,
+        "ht_ft": 5,
+        "total_tds": 6,
+        "total_points": 5,
+        "total_points_1h": 5,
+        "first_score": 5,
+        "highest_quarter": 5,
+    }
+    for key, length in expected_lengths.items():
+        probs = res["defaults"][key]
+        assert len(probs) == length
+        assert all(0.0 <= p <= 100.0 for p in probs)
+        assert abs(sum(probs) - 100.0) <= 0.15
+    # Favorite (Home) should have higher HT/FT Home-Home probability than Away-Away
+    assert res["defaults"]["ht_ft"][3] > res["defaults"]["ht_ft"][0]
+    # 2nd quarter should beat 1st quarter for highest-scoring quarter
+    assert res["defaults"]["highest_quarter"][1] > res["defaults"]["highest_quarter"][0]
+
 
 
 

@@ -280,7 +280,8 @@ function drawSignalCardLayout(
   dryRun: boolean,
   totalHeight = 900
 ): number {
-  const isTotals = signal.market === 'totals';
+  const isTotals = signal.market === 'totals' || signal.market === 'totals_1h';
+  const isFirstHalf = signal.market === 'spreads_1h' || signal.market === 'totals_1h';
   const formatLine = (val: number) => (isTotals ? val.toFixed(1) : formatSpread(val));
   const isTier1 = signal.tier === 1 && !signal.injury_shock;
   const isPrimarySide = signal.side_key === 'home' || signal.side_key === 'over';
@@ -419,7 +420,13 @@ function drawSignalCardLayout(
     ctx.fillText('QUANT', contentX + 34 + edgeW + dotW, y + 13.5);
 
     // Right side meta: Sport · Market · Time
-    const marketTag = isTotals ? 'O/U' : 'SPREAD';
+    const marketTag = isTotals
+      ? isFirstHalf
+        ? 'O/U 1H'
+        : 'O/U'
+      : isFirstHalf
+        ? 'SPREAD 1H'
+        : 'SPREAD';
     const timeText = formatCommenceTime(signal.commence_time);
     const metaText = `${signal.sport} · ${marketTag} · ${timeText}`;
     ctx.font = `600 11px ${MONO_FONT}`;
@@ -1245,11 +1252,12 @@ export async function renderSignalCardBlob(signal: ActiveSignal): Promise<{
   }
 
   // Fetch unique team logos in parallel (CORS-safe, with graceful monogram fallback)
+  const isSpreadMkt = signal.market === 'spreads' || signal.market === 'spreads_1h';
   const teamNames = Array.from(
     new Set([
       signal.away_team,
       signal.home_team,
-      ...(signal.market === 'spreads' ? [signal.recommended_team] : []),
+      ...(isSpreadMkt ? [signal.recommended_team] : []),
     ])
   );
   const logoEntries = await Promise.all(
@@ -1291,7 +1299,14 @@ export async function renderSignalCardBlob(signal: ActiveSignal): Promise<{
 
   const awaySlug = slugify(signal.away_team.split(' ').slice(-1)[0]);
   const homeSlug = slugify(signal.home_team.split(' ').slice(-1)[0]);
-  const marketSlug = signal.market === 'totals' ? 'ou' : 'spread';
+  const marketSlug =
+    signal.market === 'totals_1h'
+      ? 'ou-1h'
+      : signal.market === 'spreads_1h'
+        ? 'spread-1h'
+        : signal.market === 'totals'
+          ? 'ou'
+          : 'spread';
   const filename = `edge-quant-${signal.sport.toLowerCase()}-${awaySlug}-vs-${homeSlug}-${marketSlug}.png`;
 
   return { blob, filename };

@@ -1,0 +1,458 @@
+import type { QuinielaGame } from '../types';
+
+export type QuinielaQuestionType =
+  | 'winning_margin'
+  | 'ht_ft'
+  | 'total_tds'
+  | 'total_points'
+  | 'total_points_1h'
+  | 'first_score'
+  | 'highest_quarter'
+  | 'first_to_score';
+
+export interface QuinielaCutoffs {
+  /** Winning margin upper bounds of band 1 and band 2: [c1, c2] -> 1-c1, (c1+1)-c2, (c2+1)+ */
+  marginCuts?: [number, number];
+  /** Total points upper bounds of first 4 bands: [c1, c2, c3, c4] -> 0-c1, ..., (c4+1)+ */
+  totalPtsCuts?: [number, number, number, number];
+  /** First-half total points upper bounds of first 4 bands */
+  totalPts1hCuts?: [number, number, number, number];
+  /** Total TDs low cap & high floor: [lowCap, highFloor] -> 0-lowCap, ..., highFloor+ */
+  tdBounds?: [number, number];
+}
+
+export interface QuinielaBallotItem {
+  id: string;
+  gameId: string;
+  questionType: QuinielaQuestionType;
+  cutoffs?: QuinielaCutoffs;
+}
+
+export interface QuinielaOptionResult {
+  key: string;
+  label: string;
+  prob: number; // 0..100 rounded to 1 decimal
+  isBest: boolean;
+  isRunnerUp: boolean;
+}
+
+export interface QuinielaQuestionTemplate {
+  type: QuinielaQuestionType;
+  shortTitle: string;
+  questionEs: string;
+  supportsCustomRanges: boolean;
+  helperEs: string;
+}
+
+export const QUINIELA_TEMPLATES: QuinielaQuestionTemplate[] = [
+  {
+    type: 'winning_margin',
+    shortTitle: 'Ganador y margen',
+    questionEs: '¿Quién ganará y por cuántos puntos?',
+    supportsCustomRanges: true,
+    helperEs: 'Simulación Student-t del margen final con resolución de tiempo extra.',
+  },
+  {
+    type: 'ht_ft',
+    shortTitle: 'Medio tiempo / Final',
+    questionEs: '¿Cuál será el resultado del medio tiempo y tiempo completo?',
+    supportsCustomRanges: false,
+    helperEs: 'Simulación correlacionada 1H + 2H (FT = 1H + 2H). «Otros» incluye empate al descanso.',
+  },
+  {
+    type: 'total_tds',
+    shortTitle: 'Total de touchdowns',
+    questionEs: '¿Cuántos touchdowns se anotarán en total?',
+    supportsCustomRanges: true,
+    helperEs: 'Distribución Poisson anclada al total del modelo y tasa real de TDs en play-by-play.',
+  },
+  {
+    type: 'total_points',
+    shortTitle: 'Total de puntos',
+    questionEs: '¿Cuántos puntos se anotarán en total?',
+    supportsCustomRanges: true,
+    helperEs: 'Distribución Student-t sobre el total justo (ajuste por ritmo, clima y bajas).',
+  },
+  {
+    type: 'first_score',
+    shortTitle: 'Primera anotación',
+    questionEs: '¿Cuál será la primera anotación del partido?',
+    supportsCustomRanges: false,
+    helperEs: 'Combina probabilidad de anotar primero con mezcla histórica TD vs FG de cada ofensiva.',
+  },
+  {
+    type: 'highest_quarter',
+    shortTitle: 'Cuarto con más puntos',
+    questionEs: '¿Cuál será el cuarto con más puntos?',
+    supportsCustomRanges: false,
+    helperEs: 'Simulación discreta por cuartos (TD de 7 y FG de 3) con ritmo real Q1–Q4 de ambos equipos.',
+  },
+  {
+    type: 'total_points_1h',
+    shortTitle: 'Puntos en 1H',
+    questionEs: '¿Cuántos puntos se anotarán en la primera mitad (1H)?',
+    supportsCustomRanges: true,
+    helperEs: 'Distribución Student-t sobre el total 1H calibrado con perfiles reales de 1H.',
+  },
+  {
+    type: 'first_to_score',
+    shortTitle: 'Quién anota primero',
+    questionEs: '¿Qué equipo anotará primero?',
+    supportsCustomRanges: false,
+    helperEs: 'Probabilidad combinada de fuerza relativa del partido y tasa histórica de primera anotación.',
+  },
+];
+
+export const DEFAULT_MARGIN_CUTS: [number, number] = [4, 9];
+export const DEFAULT_TOTAL_PTS_CUTS: [number, number, number, number] = [34, 41, 48, 55];
+export const DEFAULT_TOTAL_PTS_1H_CUTS: [number, number, number, number] = [17, 21, 25, 29];
+export const DEFAULT_TD_BOUNDS: [number, number] = [2, 7];
+
+const NFL_DF = 7;
+const NFL_MARGIN_STD = 13.5;
+const NFL_MARGIN_1H_STD = 9.6;
+const NFL_TOTAL_STD = 13.7;
+const NFL_TOTAL_1H_STD = 9.8;
+const CLIENT_SIMS = 8000;
+
+function shortTeamLabel(fullName: string): string {
+  const parts = fullName.trim().split(/\s+/);
+  return parts[parts.length - 1].toUpperCase();
+}
+
+function hashSeed(str: string): number {
+  let h = 2166136261 >>> 0;
+  for (let i = 0; i < str.length; i += 1) {
+    h ^= str.charCodeAt(i);
+    h = Math.imul(h, 16777619) >>> 0;
+  }
+  return h || 1;
+}
+
+function createMulberry32(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function sampleStandardNormal(rng: () => number): number {
+  let u1 = rng();
+  let u2 = rng();
+  while (u1 <= 1e-12) u1 = rng();
+  return Math.sqrt(-2 * Math.log(u1)) * Math.cos(2 * Math.PI * u2);
+}
+
+/** Exact variance-matched Student-t(df=7) sample matching backend engine/probability.py. */
+function sampleStudentT(rng: () => number, mean: number, std: number, df = NFL_DF): number {
+  const z = sampleStandardNormal(rng);
+  let chiSq = 0;
+  for (let i = 0; i < df; i += 1) {
+    const g = sampleStandardNormal(rng);
+    chiSq += g * g;
+  }
+  const tRaw = z / Math.sqrt(chiSq / df);
+  const scale = std * Math.sqrt((df - 2) / df);
+  return mean + tRaw * scale;
+}
+
+function roundProbsTo100(raw: number[]): number[] {
+  if (raw.length === 0) return [];
+  const total = raw.reduce((acc, v) => acc + v, 0);
+  if (total <= 0) {
+    const eq = Math.round((100 / raw.length) * 10) / 10;
+    return raw.map(() => eq);
+  }
+  const scaled = raw.map((v) => Math.round(((v / total) * 100) * 10) / 10);
+  const sum = Math.round(scaled.reduce((acc, v) => acc + v, 0) * 10) / 10;
+  const diff = Math.round((100 - sum) * 10) / 10;
+  if (diff !== 0) {
+    let maxIdx = 0;
+    for (let i = 1; i < scaled.length; i += 1) {
+      if (scaled[i] > scaled[maxIdx]) maxIdx = i;
+    }
+    scaled[maxIdx] = Math.round(Math.max(0, scaled[maxIdx] + diff) * 10) / 10;
+  }
+  return scaled;
+}
+
+function poissonPmf(k: number, lam: number): number {
+  if (k < 0 || lam <= 0) return 0;
+  let logFact = 0;
+  for (let i = 2; i <= k; i += 1) logFact += Math.log(i);
+  return Math.exp(k * Math.log(lam) - lam - logFact);
+}
+
+function arraysEqual(a?: number[], b?: number[]): boolean {
+  if (!a || !b || a.length !== b.length) return false;
+  return a.every((v, i) => v === b[i]);
+}
+
+function decorateOptions(items: { key: string; label: string; prob: number }[]): QuinielaOptionResult[] {
+  if (items.length === 0) return [];
+  const indexed = items.map((item, idx) => ({ idx, prob: item.prob }));
+  indexed.sort((a, b) => b.prob - a.prob);
+  const bestIdx = indexed[0]?.idx ?? 0;
+  const runnerIdx = indexed.length > 1 ? indexed[1].idx : -1;
+  return items.map((item, idx) => ({
+    ...item,
+    isBest: idx === bestIdx,
+    isRunnerUp: idx === runnerIdx,
+  }));
+}
+
+function sanitizeAscending(values: number[], minVal: number, maxVal: number): number[] {
+  const out: number[] = [];
+  let prev = minVal - 1;
+  for (const raw of values) {
+    const clean = Math.max(prev + 1, Math.min(maxVal, Math.round(Number.isFinite(raw) ? raw : prev + 1)));
+    out.push(clean);
+    prev = clean;
+  }
+  return out;
+}
+
+export function solveQuinielaQuestion(
+  game: QuinielaGame,
+  questionType: QuinielaQuestionType,
+  cutoffs?: QuinielaCutoffs
+): QuinielaOptionResult[] {
+  const awayShort = shortTeamLabel(game.away_team);
+  const homeShort = shortTeamLabel(game.home_team);
+  const p = game.params;
+
+  if (questionType === 'ht_ft') {
+    const probs = game.defaults.ht_ft;
+    return decorateOptions([
+      { key: 'aa', label: `${awayShort}-${awayShort}`, prob: probs[0] ?? 0 },
+      { key: 'ah', label: `${awayShort}-${homeShort}`, prob: probs[1] ?? 0 },
+      { key: 'ha', label: `${homeShort}-${awayShort}`, prob: probs[2] ?? 0 },
+      { key: 'hh', label: `${homeShort}-${homeShort}`, prob: probs[3] ?? 0 },
+      { key: 'other', label: 'OTROS', prob: probs[4] ?? 0 },
+    ]);
+  }
+
+  if (questionType === 'first_score') {
+    const probs = game.defaults.first_score;
+    return decorateOptions([
+      { key: 'away_td', label: `${awayShort} TD`, prob: probs[0] ?? 0 },
+      { key: 'away_fg', label: `${awayShort} FG`, prob: probs[1] ?? 0 },
+      { key: 'home_td', label: `${homeShort} TD`, prob: probs[2] ?? 0 },
+      { key: 'home_fg', label: `${homeShort} FG`, prob: probs[3] ?? 0 },
+      { key: 'other', label: 'OTROS', prob: probs[4] ?? 0 },
+    ]);
+  }
+
+  if (questionType === 'highest_quarter') {
+    const probs = game.defaults.highest_quarter;
+    return decorateOptions([
+      { key: 'q1', label: '1.°', prob: probs[0] ?? 0 },
+      { key: 'q2', label: '2.°', prob: probs[1] ?? 0 },
+      { key: 'q3', label: '3.°', prob: probs[2] ?? 0 },
+      { key: 'q4', label: '4.°', prob: probs[3] ?? 0 },
+      { key: 'tie', label: 'EMPATE', prob: probs[4] ?? 0 },
+    ]);
+  }
+
+  if (questionType === 'first_to_score') {
+    const pHome = Math.min(0.95, Math.max(0.05, p.home_first_score_prob));
+    const probs = roundProbsTo100([1 - pHome, pHome]);
+    return decorateOptions([
+      { key: 'away', label: awayShort, prob: probs[0] ?? 50 },
+      { key: 'home', label: homeShort, prob: probs[1] ?? 50 },
+    ]);
+  }
+
+  if (questionType === 'winning_margin') {
+    const rawCuts = cutoffs?.marginCuts ?? DEFAULT_MARGIN_CUTS;
+    const [c1, c2] = sanitizeAscending([rawCuts[0], rawCuts[1]], 1, 35) as [number, number];
+    const isDefault = arraysEqual([c1, c2], [...DEFAULT_MARGIN_CUTS]);
+    let probs = game.defaults.winning_margin;
+
+    if (!isDefault) {
+      const muFull = -p.eff_home_spread;
+      const mu1h = -p.eff_home_spread_1h;
+      const mu2h = muFull - mu1h;
+      const sigma2h = Math.sqrt(Math.max(25, NFL_MARGIN_STD ** 2 - NFL_MARGIN_1H_STD ** 2));
+      const rng = createMulberry32(hashSeed(`wm:${game.game_id}:${c1}:${c2}`));
+      const counts = [0, 0, 0, 0, 0, 0];
+      const pHomeOt = 0.5 + Math.min(0.12, Math.max(-0.12, muFull * 0.015));
+
+      for (let i = 0; i < CLIENT_SIMS; i += 1) {
+        const h1 = Math.round(sampleStudentT(rng, mu1h, NFL_MARGIN_1H_STD));
+        const h2 = Math.round(sampleStudentT(rng, mu2h, sigma2h));
+        let ft = h1 + h2;
+        if (ft === 0) {
+          const otMag = rng() < 0.67 ? 3 : 6;
+          ft = rng() < pHomeOt ? otMag : -otMag;
+        }
+        if (ft <= -1 && ft >= -c1) counts[0] += 1;
+        else if (ft <= -(c1 + 1) && ft >= -c2) counts[1] += 1;
+        else if (ft <= -(c2 + 1)) counts[2] += 1;
+        else if (ft >= 1 && ft <= c1) counts[3] += 1;
+        else if (ft >= c1 + 1 && ft <= c2) counts[4] += 1;
+        else if (ft >= c2 + 1) counts[5] += 1;
+      }
+      probs = roundProbsTo100(counts);
+    }
+
+    return decorateOptions([
+      { key: 'a1', label: `${awayShort} POR 1-${c1}`, prob: probs[0] ?? 0 },
+      { key: 'a2', label: `${awayShort} POR ${c1 + 1}-${c2}`, prob: probs[1] ?? 0 },
+      { key: 'a3', label: `${awayShort} POR ${c2 + 1}+`, prob: probs[2] ?? 0 },
+      { key: 'h1', label: `${homeShort} POR 1-${c1}`, prob: probs[3] ?? 0 },
+      { key: 'h2', label: `${homeShort} POR ${c1 + 1}-${c2}`, prob: probs[4] ?? 0 },
+      { key: 'h3', label: `${homeShort} POR ${c2 + 1}+`, prob: probs[5] ?? 0 },
+    ]);
+  }
+
+  if (questionType === 'total_tds') {
+    const rawBounds = cutoffs?.tdBounds ?? DEFAULT_TD_BOUNDS;
+    const lowCap = Math.max(0, Math.min(5, Math.round(rawBounds[0])));
+    const highFloor = Math.max(lowCap + 2, Math.min(12, Math.round(rawBounds[1])));
+    const isDefault = lowCap === DEFAULT_TD_BOUNDS[0] && highFloor === DEFAULT_TD_BOUNDS[1];
+
+    const labels: { key: string; label: string }[] = [
+      { key: `td_0_${lowCap}`, label: lowCap === 0 ? '0' : `0-${lowCap}` },
+    ];
+    for (let k = lowCap + 1; k < highFloor; k += 1) {
+      labels.push({ key: `td_${k}`, label: `${k}` });
+    }
+    labels.push({ key: `td_${highFloor}_plus`, label: `${highFloor}+` });
+
+    if (isDefault && game.defaults.total_tds.length === labels.length) {
+      return decorateOptions(
+        labels.map((item, i) => ({ ...item, prob: game.defaults.total_tds[i] ?? 0 }))
+      );
+    }
+
+    // Exact analytic Poisson probabilities (instant & zero simulation variance!)
+    const lam = Math.max(1.5, p.expected_total_tds);
+    const rawProbs: number[] = [];
+    let pLow = 0;
+    for (let k = 0; k <= lowCap; k += 1) pLow += poissonPmf(k, lam);
+    rawProbs.push(pLow);
+    let cum = pLow;
+    for (let k = lowCap + 1; k < highFloor; k += 1) {
+      const pk = poissonPmf(k, lam);
+      rawProbs.push(pk);
+      cum += pk;
+    }
+    rawProbs.push(Math.max(0, 1 - cum));
+    const probs = roundProbsTo100(rawProbs);
+    return decorateOptions(labels.map((item, i) => ({ ...item, prob: probs[i] ?? 0 })));
+  }
+
+  if (questionType === 'total_points' || questionType === 'total_points_1h') {
+    const is1h = questionType === 'total_points_1h';
+    const defCuts = is1h ? DEFAULT_TOTAL_PTS_1H_CUTS : DEFAULT_TOTAL_PTS_CUTS;
+    const rawCuts = (is1h ? cutoffs?.totalPts1hCuts : cutoffs?.totalPtsCuts) ?? defCuts;
+    const [c1, c2, c3, c4] = sanitizeAscending(
+      [rawCuts[0], rawCuts[1], rawCuts[2], rawCuts[3]],
+      is1h ? 3 : 10,
+      is1h ? 60 : 95
+    ) as [number, number, number, number];
+    const isDefault = arraysEqual([c1, c2, c3, c4], [...defCuts]);
+    let probs = is1h ? game.defaults.total_points_1h : game.defaults.total_points;
+
+    if (!isDefault) {
+      const mean = is1h ? p.eff_total_1h : p.eff_total;
+      const sigma = is1h ? NFL_TOTAL_1H_STD : NFL_TOTAL_STD;
+      const floorVal = is1h ? 0 : 6;
+      const rng = createMulberry32(hashSeed(`tp:${questionType}:${game.game_id}:${c1}:${c2}:${c3}:${c4}`));
+      const counts = [0, 0, 0, 0, 0];
+      for (let i = 0; i < CLIENT_SIMS; i += 1) {
+        const val = Math.max(floorVal, Math.round(sampleStudentT(rng, mean, sigma)));
+        if (val <= c1) counts[0] += 1;
+        else if (val <= c2) counts[1] += 1;
+        else if (val <= c3) counts[2] += 1;
+        else if (val <= c4) counts[3] += 1;
+        else counts[4] += 1;
+      }
+      probs = roundProbsTo100(counts);
+    }
+
+    return decorateOptions([
+      { key: 'b1', label: `0-${c1}`, prob: probs[0] ?? 0 },
+      { key: 'b2', label: `${c1 + 1}-${c2}`, prob: probs[1] ?? 0 },
+      { key: 'b3', label: `${c2 + 1}-${c3}`, prob: probs[2] ?? 0 },
+      { key: 'b4', label: `${c3 + 1}-${c4}`, prob: probs[3] ?? 0 },
+      { key: 'b5', label: `${c4 + 1}+`, prob: probs[4] ?? 0 },
+    ]);
+  }
+
+  return [];
+}
+
+/**
+ * Build a smart weekly Noviquiniela starter ballot.
+ * Automatically matches the active week's Noviquiniela games when present,
+ * and falls back cleanly to the top 6 upcoming NFL games in any future week.
+ */
+const WEEKLY_SUGGESTED_SLOTS: {
+  awayKw: string;
+  homeKw: string;
+  questionType: QuinielaQuestionType;
+}[] = [
+  { awayKw: 'Seahawks', homeKw: '49ers', questionType: 'winning_margin' },
+  { awayKw: 'Patriots', homeKw: 'Chargers', questionType: 'ht_ft' },
+  { awayKw: 'Ravens', homeKw: 'Texans', questionType: 'total_tds' },
+  { awayKw: 'Falcons', homeKw: 'Vikings', questionType: 'total_points' },
+  { awayKw: 'Raiders', homeKw: 'Browns', questionType: 'first_score' },
+  { awayKw: 'Panthers', homeKw: 'Buccaneers', questionType: 'highest_quarter' },
+];
+
+const ROTATING_FALLBACK_TYPES: QuinielaQuestionType[] = [
+  'winning_margin',
+  'ht_ft',
+  'total_tds',
+  'total_points',
+  'first_score',
+  'highest_quarter',
+];
+
+export function buildDefaultBallot(games: QuinielaGame[]): QuinielaBallotItem[] {
+  if (games.length === 0) return [];
+
+  const matched: QuinielaBallotItem[] = [];
+  const usedGameIds = new Set<string>();
+
+  for (let i = 0; i < WEEKLY_SUGGESTED_SLOTS.length; i += 1) {
+    const slot = WEEKLY_SUGGESTED_SLOTS[i];
+    const g = games.find(
+      (cand) =>
+        cand.away_team.toLowerCase().includes(slot.awayKw.toLowerCase()) &&
+        cand.home_team.toLowerCase().includes(slot.homeKw.toLowerCase())
+    );
+    if (g) {
+      matched.push({
+        id: `q-${i + 1}-${g.game_id}`,
+        gameId: g.game_id,
+        questionType: slot.questionType,
+      });
+      usedGameIds.add(g.game_id);
+    }
+  }
+
+  if (matched.length >= 4) {
+    return matched;
+  }
+
+  // Generic future week: take up to 6 upcoming NFL matchups with the 6 core Noviquiniela question types
+  const fallback: QuinielaBallotItem[] = [...matched];
+  for (const g of games) {
+    if (fallback.length >= 6) break;
+    if (usedGameIds.has(g.game_id)) continue;
+    const idx = fallback.length;
+    fallback.push({
+      id: `q-${idx + 1}-${g.game_id}`,
+      gameId: g.game_id,
+      questionType: ROTATING_FALLBACK_TYPES[idx % ROTATING_FALLBACK_TYPES.length],
+    });
+    usedGameIds.add(g.game_id);
+  }
+  return fallback;
+}

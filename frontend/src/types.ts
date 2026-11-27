@@ -1,5 +1,7 @@
 export type SportFilter = 'ALL' | 'NFL' | 'NBA';
-export type MarketFilter = 'spreads' | 'totals';
+export type BaseMarketFilter = 'spreads' | 'totals';
+export type PeriodFilter = 'full' | '1h';
+export type MarketFilter = 'spreads' | 'totals' | 'spreads_1h' | 'totals_1h';
 
 export interface InjuryItem {
   player_name: string;
@@ -236,4 +238,48 @@ export interface ClvValidationResponse {
     nba_avg_clv_target: number;
   };
   recent_signals: AuditedSignalRow[];
+}
+
+export interface QuinielaGameParams {
+  eff_home_spread: number;
+  eff_total: number;
+  eff_home_spread_1h: number;
+  eff_total_1h: number;
+  projected_home_pts: number;
+  projected_away_pts: number;
+  projected_home_1h: number;
+  projected_away_1h: number;
+  home_win_prob_pct: number;
+  away_win_prob_pct: number;
+  expected_total_tds: number;
+  home_td_drive_share: number;
+  away_td_drive_share: number;
+  home_first_score_prob: number;
+  quarter_shares: [number, number, number, number];
+}
+
+export interface QuinielaGameDefaults {
+  winning_margin: number[];
+  ht_ft: number[];
+  total_tds: number[];
+  total_points: number[];
+  total_points_1h: number[];
+  first_score: number[];
+  highest_quarter: number[];
+}
+
+export interface QuinielaGame {
+  game_id: string;
+  sport: 'NFL';
+  home_team: string;
+  away_team: string;
+  commence_time: string;
+  params: QuinielaGameParams;
+  defaults: QuinielaGameDefaults;
+}
+
+export interface QuinielaResponse {
+  sport: 'NFL';
+  count: number;
+  games: QuinielaGame[];
 }

@@ -182,8 +182,11 @@ def persist_odds_events(
     return inserted
 
 
-def _parse_an_spread(market_obj: dict[str, Any]) -> tuple[float | None, float | None, float | None, float | None]:
-    spreads = ((market_obj or {}).get("event") or {}).get("spread") or []
+def _parse_an_spread(
+    market_obj: dict[str, Any],
+    period: str = "event",
+) -> tuple[float | None, float | None, float | None, float | None]:
+    spreads = ((market_obj or {}).get(period) or {}).get("spread") or []
     home_line = home_odds = away_line = away_odds = None
     for s in spreads:
         if not isinstance(s, dict):
@@ -204,8 +207,11 @@ def _parse_an_spread(market_obj: dict[str, Any]) -> tuple[float | None, float | 
     return home_line, home_odds, away_line, away_odds
 
 
-def _parse_an_total(market_obj: dict[str, Any]) -> tuple[float | None, float | None, float | None, float | None]:
-    totals = ((market_obj or {}).get("event") or {}).get("total") or []
+def _parse_an_total(
+    market_obj: dict[str, Any],
+    period: str = "event",
+) -> tuple[float | None, float | None, float | None, float | None]:
+    totals = ((market_obj or {}).get(period) or {}).get("total") or []
     over_line = over_odds = under_line = under_odds = None
     for t in totals:
         if not isinstance(t, dict):
@@ -220,6 +226,31 @@ def _parse_an_total(market_obj: dict[str, Any]) -> tuple[float | None, float | N
             under_line = float(val) if val is not None else None
             under_odds = float(odds) if odds is not None else None
     return over_line, over_odds, under_line, under_odds
+
+
+def _extract_an_first_half_scores(boxscore: dict[str, Any]) -> tuple[int | None, int | None]:
+    """Sum Q1 + Q2 points from Action Network boxscore.linescore to record exact 1H scores."""
+    linescore = boxscore.get("linescore")
+    if not isinstance(linescore, list) or len(linescore) < 2:
+        return None, None
+    h1_home = 0
+    h1_away = 0
+    found = 0
+    for q in linescore:
+        if not isinstance(q, dict):
+            continue
+        q_id = q.get("id")
+        abbr = str(q.get("abbr", "")).strip()
+        if q_id in (1, 2) or abbr in ("1", "2"):
+            hp = q.get("home_points")
+            ap = q.get("away_points")
+            if hp is not None and ap is not None:
+                h1_home += int(hp)
+                h1_away += int(ap)
+                found += 1
+    if found >= 2:
+        return h1_home, h1_away
+    return None, None
 
 
 def _parse_an_moneyline(
@@ -279,9 +310,9 @@ def fetch_action_network_live_schedule_and_odds(
                 except Exception as exc:
                     logger.warning("Action Network NBA fetch failed for %s (continuing): %s", target_d, exc)
             return total_inserted
-        url = f"https://api.actionnetwork.com/web/v2/scoreboard/nba?date={date_str}&periods=event"
+        url = f"https://api.actionnetwork.com/web/v2/scoreboard/nba?date={date_str}&periods=event,firsthalf"
     elif sport_upper == "NFL":
-        url = "https://api.actionnetwork.com/web/v2/scoreboard/nfl?periods=event"
+        url = "https://api.actionnetwork.com/web/v2/scoreboard/nfl?periods=event,firsthalf"
     else:
         raise ValueError(f"Unsupported sport: {sport}")
 
@@ -317,11 +348,17 @@ def fetch_action_network_live_schedule_and_odds(
             boxscore = g.get("boxscore") or {}
             home_score = boxscore.get("total_home_points") if status == "final" else None
             away_score = boxscore.get("total_away_points") if status == "final" else None
+            home_score_1h, away_score_1h = (
+                _extract_an_first_half_scores(boxscore) if status in ("final", "live") else (None, None)
+            )
 
             conn.execute(
                 """
-                INSERT INTO games (game_id, sport, home_team, away_team, commence_time, status, home_score, away_score)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                INSERT INTO games (
+                    game_id, sport, home_team, away_team, commence_time, status,
+                    home_score, away_score, home_score_1h, away_score_1h
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(game_id) DO UPDATE SET
                     commence_time = excluded.commence_time,
                     status = CASE
@@ -329,15 +366,26 @@ def fetch_action_network_live_schedule_and_odds(
                         ELSE excluded.status
                     END,
                     home_score = COALESCE(excluded.home_score, games.home_score),
-                    away_score = COALESCE(excluded.away_score, games.away_score)
+                    away_score = COALESCE(excluded.away_score, games.away_score),
+                    home_score_1h = COALESCE(excluded.home_score_1h, games.home_score_1h),
+                    away_score_1h = COALESCE(excluded.away_score_1h, games.away_score_1h)
                 """,
-                (game_id, sport_upper, home_team, away_team, commence_dt.isoformat(), status, home_score, away_score),
+                (
+                    game_id,
+                    sport_upper,
+                    home_team,
+                    away_team,
+                    commence_dt.isoformat(),
+                    status,
+                    home_score,
+                    away_score,
+                    home_score_1h,
+                    away_score_1h,
+                ),
             )
 
             markets = g.get("markets") or {}
             open_mkt = markets.get("30")  # Book 30 = official opening line
-            open_hl, open_ho, open_al, open_ao = _parse_an_spread(open_mkt) if open_mkt else (None, None, None, None)
-            open_ov_l, open_ov_o, open_un_l, open_un_o = _parse_an_total(open_mkt) if open_mkt else (None, None, None, None)
 
             # Opening timestamp placed prior to current snapshot when seeding initial history
             open_ts = (min(now, commence_dt) - timedelta(hours=24 if sport_upper == "NFL" else 10)).isoformat()
@@ -345,149 +393,193 @@ def fetch_action_network_live_schedule_and_odds(
             minutes_to_start = (commence_dt - now).total_seconds() / 60.0
             is_close_flag = 1 if (status == "final" or 0.0 <= minutes_to_start <= float(settings.closing_window_minutes)) else 0
 
-            for bid, book_name in AN_BOOK_ID_MAP.items():
-                bm_mkt = markets.get(bid)
-                if not bm_mkt:
-                    continue
+            def _upsert_market_pair(
+                period_key: str,
+                spread_mkt_name: str,
+                total_mkt_name: str,
+            ) -> None:
+                nonlocal inserted
+                open_hl, open_ho, open_al, open_ao = (
+                    _parse_an_spread(open_mkt, period=period_key) if open_mkt else (None, None, None, None)
+                )
+                open_ov_l, open_ov_o, open_un_l, open_un_o = (
+                    _parse_an_total(open_mkt, period=period_key) if open_mkt else (None, None, None, None)
+                )
 
-                hl, ho, al, ao = _parse_an_spread(bm_mkt)
-                if hl is None:
-                    continue
+                for bid, book_name in AN_BOOK_ID_MAP.items():
+                    bm_mkt = markets.get(bid)
+                    if not bm_mkt:
+                        continue
 
-                # Insert opening snapshot first if none exists yet for this (game_id, book, spreads)
-                has_opening = conn.execute(
-                    """
-                    SELECT 1 FROM odds_snapshots
-                    WHERE game_id = ? AND bookmaker = ? AND market = 'spreads' AND is_opening = 1
-                    LIMIT 1
-                    """,
-                    (game_id, book_name),
-                ).fetchone()
-
-                if not has_opening and open_hl is not None:
-                    conn.execute(
-                        """
-                        INSERT INTO odds_snapshots (
-                            game_id, timestamp, bookmaker, market,
-                            home_line, home_odds, away_line, away_odds, is_opening, is_closing
-                        ) VALUES (?, ?, ?, 'spreads', ?, ?, ?, ?, 1, 0)
-                        """,
-                        (game_id, open_ts, book_name, open_hl, open_ho, open_al, open_ao),
-                    )
-                    inserted += 1
-                    has_opening = True
-
-                # Avoid exact duplicate consecutive snapshot within 2 minutes if line/odds unchanged
-                last_snap = conn.execute(
-                    """
-                    SELECT home_line, home_odds, is_closing FROM odds_snapshots
-                    WHERE game_id = ? AND bookmaker = ? AND market = 'spreads'
-                    ORDER BY timestamp DESC, id DESC LIMIT 1
-                    """,
-                    (game_id, book_name),
-                ).fetchone()
-
-                if not (last_snap and last_snap["home_line"] == hl and last_snap["home_odds"] == ho and int(last_snap["is_closing"]) == is_close_flag):
-                    if is_close_flag:
-                        conn.execute(
+                    hl, ho, al, ao = _parse_an_spread(bm_mkt, period=period_key)
+                    if hl is not None:
+                        has_opening = conn.execute(
                             """
-                            UPDATE odds_snapshots SET is_closing = 0
-                            WHERE game_id = ? AND bookmaker = ? AND market = 'spreads' AND is_closing = 1
+                            SELECT 1 FROM odds_snapshots
+                            WHERE game_id = ? AND bookmaker = ? AND market = ? AND is_opening = 1
+                            LIMIT 1
                             """,
-                            (game_id, book_name),
-                        )
+                            (game_id, book_name, spread_mkt_name),
+                        ).fetchone()
 
-                    conn.execute(
-                        """
-                        INSERT INTO odds_snapshots (
-                            game_id, timestamp, bookmaker, market,
-                            home_line, home_odds, away_line, away_odds, is_opening, is_closing
-                        ) VALUES (?, ?, ?, 'spreads', ?, ?, ?, ?, ?, ?)
-                        """,
-                        (game_id, snap_ts, book_name, hl, ho, al, ao, 0 if has_opening else 1, is_close_flag),
-                    )
-                    inserted += 1
-
-                # Totals snapshot (opening from book 30 + current)
-                ov_l, ov_o, un_l, un_o = _parse_an_total(bm_mkt)
-                if ov_l is not None:
-                    has_tot_open = conn.execute(
-                        "SELECT 1 FROM odds_snapshots WHERE game_id = ? AND bookmaker = ? AND market = 'totals' AND is_opening = 1 LIMIT 1",
-                        (game_id, book_name),
-                    ).fetchone()
-                    if not has_tot_open and open_ov_l is not None:
-                        conn.execute(
-                            """
-                            INSERT INTO odds_snapshots (
-                                game_id, timestamp, bookmaker, market,
-                                home_line, home_odds, away_line, away_odds, is_opening, is_closing
-                            ) VALUES (?, ?, ?, 'totals', ?, ?, ?, ?, 1, 0)
-                            """,
-                            (game_id, open_ts, book_name, open_ov_l, open_ov_o, open_un_l, open_un_o),
-                        )
-                        inserted += 1
-                        has_tot_open = True
-
-                    last_tot = conn.execute(
-                        """
-                        SELECT home_line, home_odds, is_closing FROM odds_snapshots
-                        WHERE game_id = ? AND bookmaker = ? AND market = 'totals'
-                        ORDER BY timestamp DESC, id DESC LIMIT 1
-                        """,
-                        (game_id, book_name),
-                    ).fetchone()
-                    if not (last_tot and last_tot["home_line"] == ov_l and last_tot["home_odds"] == ov_o and int(last_tot["is_closing"]) == is_close_flag):
-                        if is_close_flag:
+                        if not has_opening and open_hl is not None:
                             conn.execute(
                                 """
-                                UPDATE odds_snapshots SET is_closing = 0
-                                WHERE game_id = ? AND bookmaker = ? AND market = 'totals' AND is_closing = 1
+                                INSERT INTO odds_snapshots (
+                                    game_id, timestamp, bookmaker, market,
+                                    home_line, home_odds, away_line, away_odds, is_opening, is_closing
+                                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, 0)
+                                """,
+                                (game_id, open_ts, book_name, spread_mkt_name, open_hl, open_ho, open_al, open_ao),
+                            )
+                            inserted += 1
+                            has_opening = True
+
+                        last_snap = conn.execute(
+                            """
+                            SELECT home_line, home_odds, is_closing FROM odds_snapshots
+                            WHERE game_id = ? AND bookmaker = ? AND market = ?
+                            ORDER BY timestamp DESC, id DESC LIMIT 1
+                            """,
+                            (game_id, book_name, spread_mkt_name),
+                        ).fetchone()
+
+                        if not (
+                            last_snap
+                            and last_snap["home_line"] == hl
+                            and last_snap["home_odds"] == ho
+                            and int(last_snap["is_closing"]) == is_close_flag
+                        ):
+                            if is_close_flag:
+                                conn.execute(
+                                    """
+                                    UPDATE odds_snapshots SET is_closing = 0
+                                    WHERE game_id = ? AND bookmaker = ? AND market = ? AND is_closing = 1
+                                    """,
+                                    (game_id, book_name, spread_mkt_name),
+                                )
+
+                            conn.execute(
+                                """
+                                INSERT INTO odds_snapshots (
+                                    game_id, timestamp, bookmaker, market,
+                                    home_line, home_odds, away_line, away_odds, is_opening, is_closing
+                                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                                """,
+                                (
+                                    game_id,
+                                    snap_ts,
+                                    book_name,
+                                    spread_mkt_name,
+                                    hl,
+                                    ho,
+                                    al,
+                                    ao,
+                                    0 if has_opening else 1,
+                                    is_close_flag,
+                                ),
+                            )
+                            inserted += 1
+
+                    ov_l, ov_o, un_l, un_o = _parse_an_total(bm_mkt, period=period_key)
+                    if ov_l is not None:
+                        has_tot_open = conn.execute(
+                            "SELECT 1 FROM odds_snapshots WHERE game_id = ? AND bookmaker = ? AND market = ? AND is_opening = 1 LIMIT 1",
+                            (game_id, book_name, total_mkt_name),
+                        ).fetchone()
+                        if not has_tot_open and open_ov_l is not None:
+                            conn.execute(
+                                """
+                                INSERT INTO odds_snapshots (
+                                    game_id, timestamp, bookmaker, market,
+                                    home_line, home_odds, away_line, away_odds, is_opening, is_closing
+                                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, 0)
+                                """,
+                                (game_id, open_ts, book_name, total_mkt_name, open_ov_l, open_ov_o, open_un_l, open_un_o),
+                            )
+                            inserted += 1
+                            has_tot_open = True
+
+                        last_tot = conn.execute(
+                            """
+                            SELECT home_line, home_odds, is_closing FROM odds_snapshots
+                            WHERE game_id = ? AND bookmaker = ? AND market = ?
+                            ORDER BY timestamp DESC, id DESC LIMIT 1
+                            """,
+                            (game_id, book_name, total_mkt_name),
+                        ).fetchone()
+                        if not (
+                            last_tot
+                            and last_tot["home_line"] == ov_l
+                            and last_tot["home_odds"] == ov_o
+                            and int(last_tot["is_closing"]) == is_close_flag
+                        ):
+                            if is_close_flag:
+                                conn.execute(
+                                    """
+                                    UPDATE odds_snapshots SET is_closing = 0
+                                    WHERE game_id = ? AND bookmaker = ? AND market = ? AND is_closing = 1
+                                    """,
+                                    (game_id, book_name, total_mkt_name),
+                                )
+                            conn.execute(
+                                """
+                                INSERT INTO odds_snapshots (
+                                    game_id, timestamp, bookmaker, market,
+                                    home_line, home_odds, away_line, away_odds, is_opening, is_closing
+                                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                                """,
+                                (
+                                    game_id,
+                                    snap_ts,
+                                    book_name,
+                                    total_mkt_name,
+                                    ov_l,
+                                    ov_o,
+                                    un_l,
+                                    un_o,
+                                    0 if has_tot_open else 1,
+                                    is_close_flag,
+                                ),
+                            )
+                            inserted += 1
+
+                    # Full-game moneyline snapshot (consensus / retail books)
+                    if period_key == "event":
+                        ml_ho, ml_ao, ml_hb, ml_ab, ml_hm, ml_am = _parse_an_moneyline(bm_mkt)
+                        if ml_ho is not None or ml_ao is not None:
+                            last_ml = conn.execute(
+                                """
+                                SELECT home_odds, away_odds FROM moneyline_odds
+                                WHERE game_id = ? AND bookmaker = ?
+                                ORDER BY timestamp DESC, id DESC LIMIT 1
                                 """,
                                 (game_id, book_name),
-                            )
-                        conn.execute(
-                            """
-                            INSERT INTO odds_snapshots (
-                                game_id, timestamp, bookmaker, market,
-                                home_line, home_odds, away_line, away_odds, is_opening, is_closing
-                            ) VALUES (?, ?, ?, 'totals', ?, ?, ?, ?, ?, ?)
-                            """,
-                            (game_id, snap_ts, book_name, ov_l, ov_o, un_l, un_o, 0 if has_tot_open else 1, is_close_flag),
-                        )
-                        inserted += 1
+                            ).fetchone()
+                            if not (last_ml and last_ml["home_odds"] == ml_ho and last_ml["away_odds"] == ml_ao):
+                                conn.execute(
+                                    """
+                                    INSERT INTO moneyline_odds (
+                                        game_id, timestamp, bookmaker, home_odds, away_odds,
+                                        is_opening, home_bets_pct, away_bets_pct, home_money_pct, away_money_pct
+                                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                                    """,
+                                    (
+                                        game_id,
+                                        snap_ts,
+                                        book_name,
+                                        ml_ho,
+                                        ml_ao,
+                                        0 if last_ml else 1,
+                                        ml_hb,
+                                        ml_ab,
+                                        ml_hm,
+                                        ml_am,
+                                    ),
+                                )
 
-                # Moneyline snapshot (consensus / retail books)
-                ml_ho, ml_ao, ml_hb, ml_ab, ml_hm, ml_am = _parse_an_moneyline(bm_mkt)
-                if ml_ho is not None or ml_ao is not None:
-                    last_ml = conn.execute(
-                        """
-                        SELECT home_odds, away_odds FROM moneyline_odds
-                        WHERE game_id = ? AND bookmaker = ?
-                        ORDER BY timestamp DESC, id DESC LIMIT 1
-                        """,
-                        (game_id, book_name),
-                    ).fetchone()
-                    if not (last_ml and last_ml["home_odds"] == ml_ho and last_ml["away_odds"] == ml_ao):
-                        conn.execute(
-                            """
-                            INSERT INTO moneyline_odds (
-                                game_id, timestamp, bookmaker, home_odds, away_odds,
-                                is_opening, home_bets_pct, away_bets_pct, home_money_pct, away_money_pct
-                            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                            """,
-                            (
-                                game_id,
-                                snap_ts,
-                                book_name,
-                                ml_ho,
-                                ml_ao,
-                                0 if last_ml else 1,
-                                ml_hb,
-                                ml_ab,
-                                ml_hm,
-                                ml_am,
-                            ),
-                        )
+            _upsert_market_pair("event", "spreads", "totals")
+            _upsert_market_pair("firsthalf", "spreads_1h", "totals_1h")
 
     logger.info(
         "Synced live %s schedule & odds from Action Network (%d games, %d snapshots).",

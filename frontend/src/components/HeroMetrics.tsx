@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { ArrowRight, Bookmark, BookmarkCheck, CheckCircle2, ChevronDown, X } from 'lucide-react';
-import type { ActiveSignal, ClvValidationResponse, SportFilter } from '../types';
+import type { ActiveSignal, ClvValidationResponse, PeriodFilter, SportFilter } from '../types';
 import { formatGameSchedule } from '../utils/timeFormat';
 import { getTeamBranding } from '../utils/teamLogos';
 import { pickStorageId } from '../utils/trackedPicks';
@@ -13,6 +13,8 @@ import { MatchupLogos, TeamLogo } from './TeamLogo';
 
 interface HeroMetricsProps {
   clv: ClvValidationResponse | null;
+  clv1h?: ClvValidationResponse | null;
+  periodFilter?: PeriodFilter;
   signals: ActiveSignal[];
   sportFilter: SportFilter;
   nowMs: number;
@@ -32,6 +34,8 @@ function formatStakeUnits(units: number): string {
 
 export function HeroMetrics({
   clv,
+  clv1h = null,
+  periodFilter = 'full',
   signals,
   sportFilter,
   nowMs,
@@ -96,12 +100,13 @@ export function HeroMetrics({
     }
   };
 
+  const activeClv = periodFilter === '1h' ? clv1h : clv;
   const bucket =
     sportFilter === 'NFL'
-      ? clv?.by_sport.NFL
+      ? activeClv?.by_sport.NFL
       : sportFilter === 'NBA'
-        ? clv?.by_sport.NBA
-        : clv?.overall;
+        ? activeClv?.by_sport.NBA
+        : activeClv?.overall;
 
   const winRate = bucket?.win_rate_pct ?? 0;
   const roi = bucket?.roi_pct ?? 0;
@@ -142,30 +147,44 @@ export function HeroMetrics({
         aria-label="Métricas históricas auditadas"
         className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 px-0.5 text-xs"
       >
-        <div className="mono-nums flex flex-wrap items-center gap-x-2.5 gap-y-1">
-          <span>
-            <span className="text-[#9CA3AF]">Acierto </span>
-            <strong className={winRate > 52.4 ? 'text-teal-300' : 'text-[#F3F4F6]'}>
-              {winRate.toFixed(1)}%
-            </strong>
-          </span>
-          <span className="text-white/20" aria-hidden="true">·</span>
-          <span>
-            <span className="text-[#9CA3AF]">Retorno </span>
-            <strong className={roi > 0 ? 'text-teal-300' : roi < 0 ? 'text-rose-400' : 'text-[#F3F4F6]'}>
-              {roi >= 0 ? `+${roi.toFixed(1)}%` : `${roi.toFixed(1)}%`}
-            </strong>
-          </span>
-          <span className="text-white/20" aria-hidden="true">·</span>
-          <span>
-            <span className="text-[#9CA3AF]">CLV+ </span>
-            <strong className={posClvPct >= 55 ? 'text-teal-300' : 'text-[#F3F4F6]'}>
-              {posClvPct.toFixed(1)}%
-            </strong>
-          </span>
-          <span className="text-white/20" aria-hidden="true">·</span>
-          <span className="font-semibold text-[#D1D5DB]">n={sampleCount}</span>
-        </div>
+        {periodFilter === '1h' && sampleCount === 0 ? (
+          <div className="mono-nums flex flex-wrap items-center gap-2 text-[#9CA3AF]">
+            <span className="rounded-full border border-sky-400/45 bg-sky-500/14 px-2 py-0.5 text-[11px] font-bold text-sky-300">
+              1H
+            </span>
+            <span>Auditoría 1H en curso · se registra al concluir cada primera mitad</span>
+          </div>
+        ) : (
+          <div className="mono-nums flex flex-wrap items-center gap-x-2.5 gap-y-1">
+            {periodFilter === '1h' && (
+              <span className="rounded-full border border-sky-400/45 bg-sky-500/14 px-2 py-0.5 text-[11px] font-bold text-sky-300">
+                1H
+              </span>
+            )}
+            <span>
+              <span className="text-[#9CA3AF]">Acierto </span>
+              <strong className={winRate > 52.4 ? 'text-teal-300' : 'text-[#F3F4F6]'}>
+                {winRate.toFixed(1)}%
+              </strong>
+            </span>
+            <span className="text-white/20" aria-hidden="true">·</span>
+            <span>
+              <span className="text-[#9CA3AF]">Retorno </span>
+              <strong className={roi > 0 ? 'text-teal-300' : roi < 0 ? 'text-rose-400' : 'text-[#F3F4F6]'}>
+                {roi >= 0 ? `+${roi.toFixed(1)}%` : `${roi.toFixed(1)}%`}
+              </strong>
+            </span>
+            <span className="text-white/20" aria-hidden="true">·</span>
+            <span>
+              <span className="text-[#9CA3AF]">CLV+ </span>
+              <strong className={posClvPct >= 55 ? 'text-teal-300' : 'text-[#F3F4F6]'}>
+                {posClvPct.toFixed(1)}%
+              </strong>
+            </span>
+            <span className="text-white/20" aria-hidden="true">·</span>
+            <span className="font-semibold text-[#D1D5DB]">n={sampleCount}</span>
+          </div>
+        )}
 
         <button
           type="button"
@@ -184,6 +203,8 @@ export function HeroMetrics({
         const topPickId = pickStorageId(topPick);
         const isTracked = trackedIds.has(topPickId);
         const isDetailsOpen = expandedHeroId === topPickId;
+        const isTopSpread = topPick.market === 'spreads' || topPick.market === 'spreads_1h';
+        const isTopFirstHalf = topPick.market === 'spreads_1h' || topPick.market === 'totals_1h';
         const openingLine =
           topPick.sides?.find((s) => s.key === topPick.side_key)?.opening_line ??
           (topPick.side_key === 'away' ? -topPick.opening_line : topPick.opening_line);
@@ -209,6 +230,11 @@ export function HeroMetrics({
                 <span className="rounded-full bg-[#C8F135] px-2.5 py-0.5 text-xs font-bold text-[#090A0D]">
                   Pick destacado
                 </span>
+                {isTopFirstHalf && (
+                  <span className="mono-nums rounded-full border border-sky-400/45 bg-sky-500/14 px-2 py-0.5 text-xs font-bold text-sky-300">
+                    1H
+                  </span>
+                )}
                 <PillarDots
                   pillars={topPick.confluence_pillars}
                   score={topPick.confluence_score}
@@ -230,7 +256,7 @@ export function HeroMetrics({
 
             <div className="mt-2.5 flex flex-wrap items-center justify-between gap-3">
               <div className="flex min-w-0 items-center gap-3">
-                {topPick.market === 'spreads' ? (
+                {isTopSpread ? (
                   <TeamLogo
                     sport={topPick.sport}
                     team={topPick.recommended_team}
@@ -251,7 +277,7 @@ export function HeroMetrics({
                     {topPick.recommended_side}
                   </h2>
                   <p className="text-xs text-[#9CA3AF]">
-                    {topPick.sport} · {topPick.away_team} @ {topPick.home_team}
+                    {topPick.sport}{isTopFirstHalf ? ' · 1H' : ''} · {topPick.away_team} @ {topPick.home_team}
                   </p>
                 </div>
               </div>

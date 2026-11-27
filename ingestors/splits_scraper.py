@@ -182,51 +182,122 @@ def parse_action_network_next_data(sport: str, next_data: dict[str, Any]) -> lis
         seen_pairs.add((home_team, away_team))
         an_game_id = f"{sport.lower()}_an_{game['id']}" if game.get("id") is not None else None
 
-        if home_bets is not None or away_bets is not None:
-            if home_bets is None and away_bets is not None:
-                home_bets = round(100.0 - away_bets, 1)
-            if away_bets is None and home_bets is not None:
-                away_bets = round(100.0 - home_bets, 1)
-            if home_money is None and away_money is not None:
-                home_money = round(100.0 - away_money, 1)
-            if away_money is None and home_money is not None:
-                away_money = round(100.0 - home_money, 1)
-            parsed.append(
-                {
-                    "game_id": an_game_id,
-                    "home_team": home_team,
-                    "away_team": away_team,
-                    "market": "spreads",
-                    "home_bets_pct": home_bets,
-                    "away_bets_pct": away_bets,
-                    "home_money_pct": home_money,
-                    "away_money_pct": away_money,
-                    "source": "action_network",
-                }
-            )
+        # Extract full-game ('event') AND 1H ('firsthalf') spread/total public splits
+        for period_key, sp_mkt, tot_mkt in (
+            ("event", "spreads", "totals"),
+            ("firsthalf", "spreads_1h", "totals_1h"),
+        ):
+            p_hb = p_ab = p_hm = p_am = None
+            p_ob = p_ub = p_om = p_um = None
 
-        if over_bets is not None or under_bets is not None:
-            if over_bets is None and under_bets is not None:
-                over_bets = round(100.0 - under_bets, 1)
-            if under_bets is None and over_bets is not None:
-                under_bets = round(100.0 - over_bets, 1)
-            if over_money is None and under_money is not None:
-                over_money = round(100.0 - under_money, 1)
-            if under_money is None and over_money is not None:
-                under_money = round(100.0 - over_money, 1)
-            parsed.append(
-                {
-                    "game_id": an_game_id,
-                    "home_team": home_team,
-                    "away_team": away_team,
-                    "market": "totals",
-                    "home_bets_pct": over_bets,
-                    "away_bets_pct": under_bets,
-                    "home_money_pct": over_money,
-                    "away_money_pct": under_money,
-                    "source": "action_network",
-                }
-            )
+            if period_key == "event":
+                p_hb, p_ab, p_hm, p_am = home_bets, away_bets, home_money, away_money
+                p_ob, p_ub, p_om, p_um = over_bets, under_bets, over_money, under_money
+            elif isinstance(game.get("markets"), dict):
+                markets_dict = game["markets"]
+                ordered_books = ["15"] + [k for k in markets_dict.keys() if k != "15"]
+                for bk in ordered_books:
+                    book_markets = markets_dict.get(bk)
+                    if not isinstance(book_markets, dict):
+                        continue
+                    period_mkt = book_markets.get(period_key, {})
+                    if not isinstance(period_mkt, dict):
+                        continue
+                    for side in period_mkt.get("spread", []) or []:
+                        if not isinstance(side, dict):
+                            continue
+                        bet_info = side.get("bet_info", {}) or {}
+                        tickets = (bet_info.get("tickets") or {}).get("percent")
+                        money = (bet_info.get("money") or {}).get("percent")
+                        t_val = float(tickets) if tickets is not None and float(tickets) > 0 else None
+                        m_val = float(money) if money is not None and float(money) > 0 else None
+                        side_label = str(side.get("side", "")).lower()
+                        if side_label == "home":
+                            if t_val is not None:
+                                p_hb = t_val
+                            if m_val is not None:
+                                p_hm = m_val
+                        elif side_label == "away":
+                            if t_val is not None:
+                                p_ab = t_val
+                            if m_val is not None:
+                                p_am = m_val
+                    if p_hb is not None or p_ab is not None:
+                        break
+                for bk in ordered_books:
+                    book_markets = markets_dict.get(bk)
+                    if not isinstance(book_markets, dict):
+                        continue
+                    period_mkt = book_markets.get(period_key, {})
+                    if not isinstance(period_mkt, dict):
+                        continue
+                    for side in period_mkt.get("total", []) or []:
+                        if not isinstance(side, dict):
+                            continue
+                        bet_info = side.get("bet_info", {}) or {}
+                        tickets = (bet_info.get("tickets") or {}).get("percent")
+                        money = (bet_info.get("money") or {}).get("percent")
+                        t_val = float(tickets) if tickets is not None and float(tickets) > 0 else None
+                        m_val = float(money) if money is not None and float(money) > 0 else None
+                        side_label = str(side.get("side", "")).lower()
+                        if side_label == "over":
+                            if t_val is not None:
+                                p_ob = t_val
+                            if m_val is not None:
+                                p_om = m_val
+                        elif side_label == "under":
+                            if t_val is not None:
+                                p_ub = t_val
+                            if m_val is not None:
+                                p_um = m_val
+                    if p_ob is not None or p_ub is not None:
+                        break
+
+            if p_hb is not None or p_ab is not None:
+                if p_hb is None and p_ab is not None:
+                    p_hb = round(100.0 - p_ab, 1)
+                if p_ab is None and p_hb is not None:
+                    p_ab = round(100.0 - p_hb, 1)
+                if p_hm is None and p_am is not None:
+                    p_hm = round(100.0 - p_am, 1)
+                if p_am is None and p_hm is not None:
+                    p_am = round(100.0 - p_hm, 1)
+                parsed.append(
+                    {
+                        "game_id": an_game_id,
+                        "home_team": home_team,
+                        "away_team": away_team,
+                        "market": sp_mkt,
+                        "home_bets_pct": p_hb,
+                        "away_bets_pct": p_ab,
+                        "home_money_pct": p_hm,
+                        "away_money_pct": p_am,
+                        "source": "action_network",
+                    }
+                )
+
+            if p_ob is not None or p_ub is not None:
+                if p_ob is None and p_ub is not None:
+                    p_ob = round(100.0 - p_ub, 1)
+                if p_ub is None and p_ob is not None:
+                    p_ub = round(100.0 - p_ob, 1)
+                if p_om is None and p_um is not None:
+                    p_om = round(100.0 - p_um, 1)
+                if p_um is None and p_om is not None:
+                    p_um = round(100.0 - p_om, 1)
+                parsed.append(
+                    {
+                        "game_id": an_game_id,
+                        "home_team": home_team,
+                        "away_team": away_team,
+                        "market": tot_mkt,
+                        "home_bets_pct": p_ob,
+                        "away_bets_pct": p_ub,
+                        "home_money_pct": p_om,
+                        "away_money_pct": p_um,
+                        "source": "action_network",
+                    }
+                )
 
     return parsed
 
@@ -314,11 +385,11 @@ def scrape_public_splits(sport: str, date_str: str | None = None, db_path: Path 
                 (et_today + timedelta(days=1)).strftime("%Y%m%d"),
             ]
         v2_urls = [
-            f"https://api.actionnetwork.com/web/v2/scoreboard/nba?date={d}&periods=event"
+            f"https://api.actionnetwork.com/web/v2/scoreboard/nba?date={d}&periods=event,firsthalf"
             for d in target_dates
         ]
     else:
-        v2_urls = ["https://api.actionnetwork.com/web/v2/scoreboard/nfl?periods=event"]
+        v2_urls = ["https://api.actionnetwork.com/web/v2/scoreboard/nfl?periods=event,firsthalf"]
 
     seen_split_keys: set[tuple[str | None, str, str, str]] = set()
     for v2_url in v2_urls:

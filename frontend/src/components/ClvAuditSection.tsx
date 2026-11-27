@@ -9,12 +9,13 @@ import {
   TrendingUp,
   XCircle,
 } from 'lucide-react';
-import type { AuditedSignalRow, ClvValidationResponse, SportFilter } from '../types';
+import type { AuditedSignalRow, ClvValidationResponse, PeriodFilter, SportFilter } from '../types';
 import { CumulativeClvChart } from './CumulativeClvChart';
 import { TeamLogo } from './TeamLogo';
 
 interface ClvAuditSectionProps {
   clvData: ClvValidationResponse | null;
+  clv1hData?: ClvValidationResponse | null;
   sportFilter: SportFilter;
 }
 
@@ -118,9 +119,10 @@ function getModelHealthSummary(clvData: ClvValidationResponse | null, sportFilte
   };
 }
 
-function OutcomeBadge({ row }: { row: AuditedSignalRow }) {
+function OutcomeBadge({ row, isFirstHalf = false }: { row: AuditedSignalRow; isFirstHalf?: boolean }) {
   const hasScore = row.away_score !== null && row.home_score !== null;
   const scoreLabel = hasScore ? `${row.away_score}–${row.home_score}` : null;
+  const scorePrefix = isFirstHalf ? 'Final 1H' : 'Final';
   const unitsLabel =
     row.profit_units > 0
       ? `+${row.profit_units.toFixed(2)}u`
@@ -138,9 +140,9 @@ function OutcomeBadge({ row }: { row: AuditedSignalRow }) {
         {scoreLabel && (
           <span
             className="mono-nums mt-0.5 text-xs text-[#9CA3AF]"
-            title={`Marcador final (${row.matchup}): ${scoreLabel}`}
+            title={`Marcador ${isFirstHalf ? 'al medio tiempo' : 'final'} (${row.matchup}): ${scoreLabel}`}
           >
-            Final {scoreLabel}
+            {scorePrefix} {scoreLabel}
           </span>
         )}
       </div>
@@ -157,9 +159,9 @@ function OutcomeBadge({ row }: { row: AuditedSignalRow }) {
         {scoreLabel && (
           <span
             className="mono-nums mt-0.5 text-xs text-[#9CA3AF]"
-            title={`Marcador final (${row.matchup}): ${scoreLabel}`}
+            title={`Marcador ${isFirstHalf ? 'al medio tiempo' : 'final'} (${row.matchup}): ${scoreLabel}`}
           >
-            Final {scoreLabel}
+            {scorePrefix} {scoreLabel}
           </span>
         )}
       </div>
@@ -175,7 +177,7 @@ function OutcomeBadge({ row }: { row: AuditedSignalRow }) {
         </span>
         {scoreLabel && (
           <span className="mono-nums mt-0.5 text-xs text-[#9CA3AF]">
-            Final {scoreLabel}
+            {scorePrefix} {scoreLabel}
           </span>
         )}
       </div>
@@ -184,21 +186,31 @@ function OutcomeBadge({ row }: { row: AuditedSignalRow }) {
 
   return (
     <span className="mono-nums text-xs text-[#9CA3AF]">
-      Sin marcador final
+      {isFirstHalf ? 'Sin marcador 1H' : 'Sin marcador final'}
     </span>
   );
 }
 
-export function ClvAuditSection({ clvData, sportFilter }: ClvAuditSectionProps) {
+export function ClvAuditSection({
+  clvData,
+  clv1hData = null,
+  sportFilter,
+}: ClvAuditSectionProps) {
+  const [auditPeriod, setAuditPeriod] = useState<PeriodFilter>('full');
   const [leagueOverride, setLeagueOverride] = useState<SportFilter | null>(null);
   const [confirmFilter, setConfirmFilter] = useState<ConfirmFilter>('all');
   const [rowFilter, setRowFilter] = useState<RowFilter>('all');
   const [showAll, setShowAll] = useState(false);
 
-  const activeLeague: SportFilter = leagueOverride ?? sportFilter;
-  const health = getModelHealthSummary(clvData, activeLeague);
+  const isFirstHalf = auditPeriod === '1h';
+  const activeClvData = isFirstHalf ? clv1hData : clvData;
+  const fullCount = clvData?.overall.count ?? 0;
+  const halfCount = clv1hData?.overall.count ?? 0;
 
-  const allRows = clvData?.recent_signals ?? [];
+  const activeLeague: SportFilter = leagueOverride ?? sportFilter;
+  const health = getModelHealthSummary(activeClvData, activeLeague);
+
+  const allRows = activeClvData?.recent_signals ?? [];
   const sportRows = allRows.filter((r) =>
     activeLeague === 'ALL' ? true : r.sport === activeLeague
   );
@@ -233,15 +245,15 @@ export function ClvAuditSection({ clvData, sportFilter }: ClvAuditSectionProps) 
     stats_only: sportRows.filter((r) => !r.sharp_money_detected && !r.rlm_detected).length,
   };
 
-  const nflBucket = clvData?.by_sport.NFL ?? null;
-  const nbaBucket = clvData?.by_sport.NBA ?? null;
+  const nflBucket = activeClvData?.by_sport.NFL ?? null;
+  const nbaBucket = activeClvData?.by_sport.NBA ?? null;
 
   return (
     <section aria-labelledby="clv-audit-heading" className="mt-4 sm:mt-6">
       <div className="mb-5 flex flex-wrap items-end justify-between gap-4">
         <div>
           <p className="mono-nums text-xs font-semibold tracking-[0.14em] text-[#9CA3AF] uppercase">
-            Auditoría CLV
+            Auditoría CLV {isFirstHalf ? '· 1H' : '· Juego completo'}
           </p>
           <h2
             id="clv-audit-heading"
@@ -250,10 +262,43 @@ export function ClvAuditSection({ clvData, sportFilter }: ClvAuditSectionProps) 
             Historial de cierre de mercado
           </h2>
         </div>
-        <span className="mono-nums inline-flex items-center gap-1.5 text-xs text-[#9CA3AF]">
-          <Activity className="h-3.5 w-3.5 text-teal-400" aria-hidden="true" />
-          CLV = línea tomada − cierre sin vig (positivo indica mejor precio que el cierre)
-        </span>
+
+        <div className="flex flex-wrap items-center gap-3">
+          <div
+            role="group"
+            aria-label="Seleccionar periodo de auditoría"
+            className="inline-flex items-center gap-1 rounded-full border border-white/[0.10] bg-[#12141A] p-1"
+          >
+            {(
+              [
+                { id: 'full', label: `Completo (${fullCount})` },
+                { id: '1h', label: `1H (${halfCount})` },
+              ] as const
+            ).map((tab) => {
+              const active = auditPeriod === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => {
+                    setAuditPeriod(tab.id);
+                    setShowAll(false);
+                  }}
+                  className={`mono-nums inline-flex min-h-[44px] items-center rounded-full px-3.5 text-xs font-semibold transition-colors ${
+                    active ? 'bg-[#C8F135] text-[#090A0D]' : 'text-[#D1D5DB] hover:text-[#F3F4F6]'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              );
+            })}
+          </div>
+          <span className="mono-nums hidden items-center gap-1.5 text-xs text-[#9CA3AF] xl:inline-flex">
+            <Activity className="h-3.5 w-3.5 text-teal-400" aria-hidden="true" />
+            CLV = línea tomada − cierre sin vig
+          </span>
+        </div>
       </div>
 
       {/* Model Health Diagnostic Strip + Per-League CLV */}
@@ -407,11 +452,13 @@ export function ClvAuditSection({ clvData, sportFilter }: ClvAuditSectionProps) 
         </div>
       ) : (
         <div className="elevated-card mb-5 rounded-2xl p-5 text-sm text-[#D1D5DB]">
-          {activeLeague === 'NFL'
-            ? 'Sin picks NFL auditados todavía.'
-            : activeLeague === 'NBA'
-              ? 'Sin picks NBA auditados todavía.'
-              : 'Sin picks auditados todavía.'}
+          {isFirstHalf
+            ? 'Aún no hay picks de primera mitad (1H) cerrados en auditoría. En cuanto terminen las primeras mitades de los partidos de hoy, el sistema registrará automáticamente su CLV y resultado ATS de 1H.'
+            : activeLeague === 'NFL'
+              ? 'Sin picks NFL auditados todavía.'
+              : activeLeague === 'NBA'
+                ? 'Sin picks NBA auditados todavía.'
+                : 'Sin picks auditados todavía.'}
         </div>
       )}
 
@@ -697,7 +744,7 @@ export function ClvAuditSection({ clvData, sportFilter }: ClvAuditSectionProps) 
                     </td>
 
                     <td className="px-5 py-3.5 text-right">
-                      <OutcomeBadge row={row} />
+                      <OutcomeBadge row={row} isFirstHalf={isFirstHalf} />
                     </td>
                   </tr>
                 );

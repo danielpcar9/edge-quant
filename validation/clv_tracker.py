@@ -75,6 +75,7 @@ def update_clv_records(db_path: Path | None = None, now: datetime | None = None)
         pending = conn.execute(
             """
             SELECT s.id, s.game_id, s.market_line_at_signal, s.recommended_side,
+                   COALESCE(s.market, 'spreads') AS market,
                    g.sport, g.home_team, g.away_team, g.commence_time
             FROM signals_log s
             JOIN games g ON g.game_id = s.game_id
@@ -87,6 +88,7 @@ def update_clv_records(db_path: Path | None = None, now: datetime | None = None)
         ).fetchall()
 
         for sig in pending:
+            sig_market = str(sig["market"] or "spreads")
             # Prefer Pinnacle closing line as absolute market truth, fallback to Circa/Consensus/retail
             closing = None
             for book in ("pinnacle", "circa", "consensus", "draftkings", "fanduel"):
@@ -94,11 +96,11 @@ def update_clv_records(db_path: Path | None = None, now: datetime | None = None)
                     """
                     SELECT home_line, home_odds, away_line, away_odds
                     FROM odds_snapshots
-                    WHERE game_id = ? AND bookmaker = ? AND market = 'spreads' AND is_closing = 1
+                    WHERE game_id = ? AND bookmaker = ? AND market = ? AND is_closing = 1
                     ORDER BY timestamp DESC, id DESC
                     LIMIT 1
                     """,
-                    (sig["game_id"], book),
+                    (sig["game_id"], book, sig_market),
                 ).fetchone()
                 if closing:
                     break
@@ -139,7 +141,7 @@ def update_clv_records(db_path: Path | None = None, now: datetime | None = None)
     return updated
 
 
-def compute_clv_summary(db_path: Path | None = None) -> dict[str, Any]:
+def compute_clv_summary(db_path: Path | None = None, market: str = "spreads") -> dict[str, Any]:
     """Compute deduplicated (1 signal per unique game) CLV validation metrics + MAE at Signal vs Closing."""
     with db_session(db_path=db_path, read_only=False) as conn:
         rows = conn.execute(
@@ -148,10 +150,12 @@ def compute_clv_summary(db_path: Path | None = None) -> dict[str, Any]:
             FROM signals_log s
             JOIN games g ON g.game_id = s.game_id
             WHERE s.clv_points IS NOT NULL
+              AND COALESCE(s.market, 'spreads') = ?
               AND s.injury_shock_blocked = 0
               AND s.stake_units > 0
             ORDER BY s.timestamp ASC, s.id ASC
-            """
+            """,
+            (market,),
         ).fetchall()
 
         records: list[dict[str, Any]] = []

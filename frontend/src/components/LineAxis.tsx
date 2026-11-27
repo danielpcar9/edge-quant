@@ -33,7 +33,8 @@ export function LineAxis({
   isSkip = false,
   compact = false,
 }: LineAxisProps) {
-  const isTotals = market === 'totals';
+  const isTotals = market === 'totals' || market === 'totals_1h';
+  const isFirstHalf = market === 'spreads_1h' || market === 'totals_1h';
   const fmt = (v: number) => formatAxisVal(v, isTotals);
 
   const values = [openingLine, currentLine, modelLine];
@@ -85,7 +86,7 @@ export function LineAxis({
       {!compact && (
         <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
           <span className="font-semibold text-[#D1D5DB]">
-            Línea: apertura, momio actual y modelo
+            {isFirstHalf ? 'Línea 1H: apertura, momio actual y modelo' : 'Línea: apertura, momio actual y modelo'}
           </span>
           <span className={`mono-nums rounded-full border px-2 py-0.5 text-xs font-bold ${gapBadgeClass}`}>
             {edgeLabel}

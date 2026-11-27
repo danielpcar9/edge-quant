@@ -3,6 +3,7 @@ import type {
   ClvValidationResponse,
   MarketFilter,
   OddsHistoryResponse,
+  QuinielaResponse,
   SportFilter,
 } from '../types';
 
@@ -13,9 +14,30 @@ interface StaticMeta {
 
 let cachedHistoryPromise: Promise<Record<string, OddsHistoryResponse>> | null = null;
 
-function isJsonResponse(resp: Response): boolean {
+function isJsonResponse(resp: Response | null): resp is Response {
+  if (!resp || !resp.ok) return false;
   const ct = resp.headers.get('content-type') ?? '';
-  return resp.ok && ct.toLowerCase().includes('application/json');
+  return ct.toLowerCase().includes('application/json');
+}
+
+function emptySignalsResponse(market: MarketFilter): ActiveSignalsResponse {
+  return {
+    market,
+    count: 0,
+    summary: {
+      tier1_count: 0,
+      tier2_count: 0,
+      blocked_count: 0,
+      pick_count: 0,
+      maybe_count: 0,
+      skip_count: 0,
+      confluence_3_count: 0,
+      confluence_2_count: 0,
+      max_edge: 0,
+      avg_signal_edge: 0,
+    },
+    signals: [],
+  };
 }
 
 export function filterStaticSignals(
@@ -62,26 +84,42 @@ export async function fetchStaticDashboard(
 ): Promise<{
   active: ActiveSignalsResponse;
   clv: ClvValidationResponse;
+  clv1h: ClvValidationResponse | null;
+  quiniela: QuinielaResponse | null;
   exportedAt: string | null;
 }> {
   const qs = bustCache ? `?t=${Date.now()}` : '';
-  const [sigResp, clvResp, metaResp] = await Promise.all([
-    fetch(`/data/${market}.json${qs}`),
-    fetch(`/data/clv.json${qs}`),
+  const [sigResp, clvResp, clv1hResp, quinielaResp, metaResp] = await Promise.all([
+    fetch(`/data/${market}.json${qs}`).catch(() => null),
+    fetch(`/data/clv.json${qs}`).catch(() => null),
+    fetch(`/data/clv_1h.json${qs}`).catch(() => null),
+    fetch(`/data/quiniela.json${qs}`).catch(() => null),
     fetch(`/data/meta.json${qs}`).catch(() => null),
   ]);
 
-  if (!isJsonResponse(sigResp) || !isJsonResponse(clvResp)) {
+  if (!isJsonResponse(clvResp)) {
     throw new Error('No se encontraron los snapshots estáticos (/data/*.json)');
   }
 
-  const [rawSig, clvJson]: [ActiveSignalsResponse, ClvValidationResponse] = await Promise.all([
-    sigResp.json(),
+  const isFirstHalf = market === 'spreads_1h' || market === 'totals_1h';
+  if (!isJsonResponse(sigResp) && !isFirstHalf) {
+    throw new Error(`No se encontró el snapshot estático (/data/${market}.json)`);
+  }
+
+  const [rawSig, clvJson, clv1hJson, quinielaJson]: [
+    ActiveSignalsResponse,
+    ClvValidationResponse,
+    ClvValidationResponse | null,
+    QuinielaResponse | null,
+  ] = await Promise.all([
+    isJsonResponse(sigResp) ? sigResp.json() : Promise.resolve(emptySignalsResponse(market)),
     clvResp.json(),
+    isJsonResponse(clv1hResp) ? clv1hResp.json() : Promise.resolve(null),
+    isJsonResponse(quinielaResp) ? quinielaResp.json() : Promise.resolve(null),
   ]);
 
   let exportedAt: string | null = null;
-  if (metaResp && isJsonResponse(metaResp)) {
+  if (isJsonResponse(metaResp)) {
     try {
       const meta: StaticMeta = await metaResp.json();
       exportedAt = meta.exported_at ?? null;
@@ -93,6 +131,8 @@ export async function fetchStaticDashboard(
   return {
     active: filterStaticSignals(rawSig, sport),
     clv: clvJson,
+    clv1h: clv1hJson,
+    quiniela: quinielaJson,
     exportedAt,
   };
 }

@@ -176,10 +176,187 @@ def compute_nfl_team_metrics(
     return records
 
 
+def compute_nfl_half_profiles(pbp_df: pd.DataFrame | pl.DataFrame) -> list[dict[str, Any]]:
+    """
+    Derive team-level 1H EPA, Q1-Q4 scoring shares, TD/FG drive mix, and first-score rate
+    directly from nflverse play-by-play data (shrunk cleanly toward NFL empirical priors).
+    """
+    if pbp_df is None:
+        return []
+    lf = pbp_df if isinstance(pbp_df, pl.DataFrame) else pl.from_pandas(pbp_df)
+    if lf.is_empty():
+        return []
+
+    cols_set = set(lf.columns)
+    if not {"posteam", "defteam", "epa", "play_type", "game_id"}.issubset(cols_set):
+        return []
+
+    has_qtr = "qtr" in cols_set
+    now_iso = datetime.now(timezone.utc).isoformat()
+
+    # 1. Real 1H offensive & defensive EPA/play (qtr in 1, 2)
+    off_1h_map: dict[str, tuple[float, float]] = {}
+    def_1h_map: dict[str, float] = {}
+    if has_qtr:
+        plays_1h = lf.filter(
+            pl.col("play_type").is_in(["pass", "run"])
+            & pl.col("epa").is_not_null()
+            & pl.col("posteam").is_not_null()
+            & pl.col("defteam").is_not_null()
+            & pl.col("qtr").is_not_null()
+            & pl.col("qtr").cast(pl.Int64).is_in([1, 2])
+        )
+        if plays_1h.height > 0:
+            g_off = (
+                plays_1h.group_by(["posteam", "game_id"])
+                .agg(pl.col("epa").mean().alias("epa_1h"), pl.len().alias("plays_1h"))
+                .group_by("posteam")
+                .agg(pl.col("epa_1h").mean().alias("off_1h"), pl.col("plays_1h").mean().alias("pace_1h"))
+            )
+            for r in g_off.to_dicts():
+                off_1h_map[str(r["posteam"])] = (float(r["off_1h"]), float(r["pace_1h"]))
+            g_def = (
+                plays_1h.group_by(["defteam", "game_id"])
+                .agg(pl.col("epa").mean().alias("epa_1h"))
+                .group_by("defteam")
+                .agg(pl.col("epa_1h").mean().alias("def_1h"))
+            )
+            for r in g_def.to_dicts():
+                def_1h_map[str(r["defteam"])] = float(r["def_1h"])
+
+    # 2. Quarter scoring shares, TDs/game, TD vs FG scoring mix, and first-score rate
+    prior_q = (0.205, 0.295, 0.215, 0.285)
+    q_pts_by_team: dict[str, list[float]] = {}
+    td_count_by_team: dict[str, int] = {}
+    fg_count_by_team: dict[str, int] = {}
+    games_by_team: dict[str, set[str]] = {}
+    first_scores_by_team: dict[str, int] = {}
+
+    has_scoring = {"sp", "posteam_score", "posteam_score_post"}.issubset(cols_set) and has_qtr
+    if has_scoring:
+        # Track all games per team
+        if {"home_team", "away_team"}.issubset(cols_set):
+            for r in lf.select(["game_id", "home_team", "away_team"]).unique().to_dicts():
+                gid = str(r["game_id"])
+                for t in (r.get("home_team"), r.get("away_team")):
+                    if t:
+                        games_by_team.setdefault(str(t), set()).add(gid)
+
+        sp_cols = [c for c in ("game_id", "qtr", "posteam", "defteam", "sp", "touchdown", "field_goal_result", "posteam_score", "posteam_score_post", "defteam_score", "defteam_score_post") if c in cols_set]
+        scoring_rows = lf.filter(pl.col("sp").is_not_null() & (pl.col("sp").cast(pl.Int64) == 1)).select(sp_cols).to_dicts()
+        seen_first_game: set[str] = set()
+
+        for row in scoring_rows:
+            gid = str(row["game_id"])
+            qtr = int(row["qtr"]) if row.get("qtr") is not None else 0
+            pos = str(row["posteam"]) if row.get("posteam") else ""
+            dfn = str(row["defteam"]) if row.get("defteam") else ""
+            if pos:
+                games_by_team.setdefault(pos, set()).add(gid)
+            if dfn:
+                games_by_team.setdefault(dfn, set()).add(gid)
+
+            pos_delta = max(0, int((row.get("posteam_score_post") or 0) - (row.get("posteam_score") or 0)))
+            def_delta = max(0, int((row.get("defteam_score_post") or 0) - (row.get("defteam_score") or 0)))
+            scorer = pos if pos_delta > 0 else (dfn if def_delta > 0 else pos)
+            pts_added = pos_delta if pos_delta > 0 else def_delta
+
+            if scorer and 1 <= qtr <= 4 and pts_added > 0:
+                arr = q_pts_by_team.setdefault(scorer, [0.0, 0.0, 0.0, 0.0])
+                arr[qtr - 1] += float(pts_added)
+                # Opponent also contributes to game-level quarter scoring tempo
+                opp = dfn if scorer == pos else pos
+                if opp:
+                    arr_o = q_pts_by_team.setdefault(opp, [0.0, 0.0, 0.0, 0.0])
+                    arr_o[qtr - 1] += float(pts_added) * 0.5
+
+            if scorer and gid not in seen_first_game and pts_added > 0:
+                seen_first_game.add(gid)
+                first_scores_by_team[scorer] = first_scores_by_team.get(scorer, 0) + 1
+
+            is_td = bool(row.get("touchdown") == 1)
+            is_fg = str(row.get("field_goal_result") or "").lower() == "made"
+            if is_td and scorer:
+                td_count_by_team[scorer] = td_count_by_team.get(scorer, 0) + 1
+            elif is_fg and pos:
+                fg_count_by_team[pos] = fg_count_by_team.get(pos, 0) + 1
+
+    all_abbrs = sorted(set(off_1h_map.keys()) | set(def_1h_map.keys()) | set(games_by_team.keys()))
+    profiles: list[dict[str, Any]] = []
+    for abbr in all_abbrs:
+        off_1h, pace_1h = off_1h_map.get(abbr, (0.0, 32.5))
+        def_1h = def_1h_map.get(abbr, 0.0)
+        net_1h = off_1h - def_1h
+        n_games = max(1, len(games_by_team.get(abbr, set())))
+
+        # Empirical Bayes shrinkage for quarter shares (pseudo-count = 120 pts)
+        raw_q = q_pts_by_team.get(abbr, [0.0, 0.0, 0.0, 0.0])
+        raw_sum = sum(raw_q)
+        pseudo_pts = 140.0
+        q_shares = [
+            round((raw_q[i] + pseudo_pts * prior_q[i]) / (raw_sum + pseudo_pts), 4)
+            for i in range(4)
+        ]
+        # Normalize exactly to 1.0
+        qs_tot = sum(q_shares)
+        if qs_tot > 0:
+            q_shares = [round(v / qs_tot, 4) for v in q_shares]
+
+        tds = td_count_by_team.get(abbr, 0)
+        fgs = fg_count_by_team.get(abbr, 0)
+        # Shrink TD/FG drive share toward NFL empirical ~62% TD / 38% FG (pseudo = 15 drives)
+        td_share = round((tds + 15.0 * 0.62) / (tds + fgs + 15.0), 4)
+        fg_share = round(1.0 - td_share, 4)
+        # Shrink TDs/game toward NFL average ~2.55 TDs/team/game (pseudo = 4 games)
+        td_pg = round((tds + 4.0 * 2.55) / (n_games + 4.0), 3)
+        # Shrink first-score rate toward 0.50 (pseudo = 6 games)
+        fs_cnt = first_scores_by_team.get(abbr, 0)
+        first_rate = round((fs_cnt + 6.0 * 0.50) / (n_games + 6.0), 4)
+
+        profiles.append(
+            {
+                "sport": "NFL",
+                "team": normalize_team_name("NFL", abbr),
+                "updated_at": now_iso,
+                "off_1h": round(off_1h, 4),
+                "def_1h": round(def_1h, 4),
+                "net_1h": round(net_1h, 4),
+                "pace_1h": round(pace_1h, 2),
+                "q1_share": q_shares[0],
+                "q2_share": q_shares[1],
+                "q3_share": q_shares[2],
+                "q4_share": q_shares[3],
+                "td_per_game": td_pg,
+                "td_drive_share": td_share,
+                "fg_drive_share": fg_share,
+                "first_score_rate": first_rate,
+            }
+        )
+    return profiles
+
+
 def _fetch_nflverse_pbp_parquet(season: int) -> pl.DataFrame | None:
     """Download official nflverse play-by-play parquet directly into Polars."""
     url = NFLVERSE_PBP_URL.format(season=season)
-    cols = ["posteam", "defteam", "epa", "play_type", "game_id", "week", "success"]
+    cols = [
+        "posteam",
+        "defteam",
+        "epa",
+        "play_type",
+        "game_id",
+        "week",
+        "success",
+        "qtr",
+        "sp",
+        "touchdown",
+        "field_goal_result",
+        "home_team",
+        "away_team",
+        "posteam_score",
+        "posteam_score_post",
+        "defteam_score",
+        "defteam_score_post",
+    ]
     try:
         logger.info("Downloading nflverse PBP parquet for season %s...", season)
         resp = cffi_requests.get(url, impersonate="chrome", timeout=45)
@@ -239,6 +416,7 @@ def ingest_nfl_stats(season: int | None = None, db_path: Path | None = None) -> 
     records = compute_nfl_team_metrics(pbp_data, schedules_df=schedules_df)
     if not records:
         return 0
+    half_profiles = compute_nfl_half_profiles(pbp_data)
 
     with db_session(db_path=db_path) as conn:
         conn.executemany(
@@ -253,8 +431,29 @@ def ingest_nfl_stats(season: int | None = None, db_path: Path | None = None) -> 
             """,
             records,
         )
+        if half_profiles:
+            conn.execute("DELETE FROM team_half_profiles WHERE sport = 'NFL'")
+            conn.executemany(
+                """
+                INSERT INTO team_half_profiles (
+                    sport, team, updated_at, off_1h, def_1h, net_1h, pace_1h,
+                    q1_share, q2_share, q3_share, q4_share,
+                    td_per_game, td_drive_share, fg_drive_share, first_score_rate
+                ) VALUES (
+                    :sport, :team, :updated_at, :off_1h, :def_1h, :net_1h, :pace_1h,
+                    :q1_share, :q2_share, :q3_share, :q4_share,
+                    :td_per_game, :td_drive_share, :fg_drive_share, :first_score_rate
+                )
+                """,
+                half_profiles,
+            )
 
-    logger.info("Inserted %d live NFL team_stats rows (season %s).", len(records), target_season)
+    logger.info(
+        "Inserted %d live NFL team_stats + %d team_half_profiles rows (season %s).",
+        len(records),
+        len(half_profiles),
+        target_season,
+    )
     return len(records)
 
 

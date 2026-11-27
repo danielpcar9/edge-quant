@@ -12,7 +12,12 @@ import httpx
 
 from config.settings import settings
 from db.database import db_session
-from engine.fair_line import FairLineResult, compute_fair_line_for_game
+from engine.fair_line import (
+    FairLineResult,
+    calculate_first_half_fair_line,
+    compute_fair_line_for_game,
+    get_latest_team_half_profile,
+)
 from engine.market_signals import MarketSignalResult, analyze_game_market
 
 logger = logging.getLogger(__name__)
@@ -39,12 +44,14 @@ class EvaluatedSignal:
     bookmaker: str
     injury_shock_blocked: bool
     notes: str
+    market: str = "spreads"
 
 
 def evaluate_matchup(
     game: dict[str, Any],
     fair: FairLineResult,
     market: MarketSignalResult,
+    market_type: str = "spreads",
 ) -> EvaluatedSignal | None:
     """
     Apply Decision Matrix:
@@ -56,7 +63,13 @@ def evaluate_matchup(
       - Tier 2 (0.5u): stat_edge >= threshold * 1.5 AND market NOT moving against our side
     """
     sport = str(game["sport"]).upper()
-    threshold = settings.nfl_edge_threshold if sport == "NFL" else settings.nba_edge_threshold
+    is_1h = market_type == "spreads_1h"
+    if is_1h:
+        threshold = settings.nfl_1h_edge_threshold if sport == "NFL" else settings.nba_1h_edge_threshold
+        adverse_move_limit = 0.5
+    else:
+        threshold = settings.nfl_edge_threshold if sport == "NFL" else settings.nba_edge_threshold
+        adverse_move_limit = 1.0
 
     diff = market.current_home_line - fair.fair_home_spread
     stat_edge = round(abs(diff), 2)
@@ -68,13 +81,13 @@ def evaluate_matchup(
         side_team = str(game["home_team"])
         side_market_line = market.current_home_line
         side_fair_line = fair.fair_home_spread
-        market_moving_against = market.line_move >= 1.0  # Moving away from home
+        market_moving_against = market.line_move >= adverse_move_limit  # Moving away from home
     else:
         side_key = "away"
         side_team = str(game["away_team"])
         side_market_line = round(-market.current_home_line, 2)
         side_fair_line = round(-fair.fair_home_spread, 2)
-        market_moving_against = market.line_move <= -1.0  # Moving toward home (against away)
+        market_moving_against = market.line_move <= -adverse_move_limit  # Moving toward home (against away)
 
     rlm_confirms = market.rlm_detected and market.rlm_side == side_key
     sharp_confirms = market.sharp_money_detected and market.sharp_side == side_key
@@ -109,6 +122,7 @@ def evaluate_matchup(
             bookmaker=market.bookmaker,
             injury_shock_blocked=True,
             notes="Blocked: NBA Injury Shock (>2.5 pts move within 15 min)",
+            market=market_type,
         )
 
     tier = 0
@@ -158,6 +172,7 @@ def evaluate_matchup(
         bookmaker=market.bookmaker,
         injury_shock_blocked=False,
         notes="; ".join(notes_parts),
+        market=market_type,
     )
 
 
@@ -208,19 +223,21 @@ def send_telegram_alert(signal: EvaluatedSignal) -> bool:
 
 
 def persist_signal(signal: EvaluatedSignal, db_path: Path | None = None) -> int | None:
-    """Persist at most ONE active signal per game_id in signals_log so CLV audits never double-count games."""
+    """Persist at most ONE active signal per (game_id, market) in signals_log so CLV audits never double-count."""
     now_iso = datetime.now(timezone.utc).isoformat()
+    mkt = signal.market or "spreads"
     with db_session(db_path=db_path) as conn:
         if not signal.injury_shock_blocked and signal.stake_units > 0:
             existing = conn.execute(
                 """
                 SELECT id FROM signals_log
                 WHERE game_id = ?
+                  AND COALESCE(market, 'spreads') = ?
                   AND injury_shock_blocked = 0
                   AND stake_units > 0
                 ORDER BY timestamp ASC, id ASC LIMIT 1
                 """,
-                (signal.game_id,),
+                (signal.game_id, mkt),
             ).fetchone()
             if existing:
                 return None
@@ -228,10 +245,12 @@ def persist_signal(signal: EvaluatedSignal, db_path: Path | None = None) -> int 
             existing = conn.execute(
                 """
                 SELECT id FROM signals_log
-                WHERE game_id = ? AND injury_shock_blocked = 1
+                WHERE game_id = ?
+                  AND COALESCE(market, 'spreads') = ?
+                  AND injury_shock_blocked = 1
                 LIMIT 1
                 """,
-                (signal.game_id,),
+                (signal.game_id, mkt),
             ).fetchone()
             if existing:
                 return None
@@ -242,8 +261,8 @@ def persist_signal(signal: EvaluatedSignal, db_path: Path | None = None) -> int 
                 game_id, timestamp, fair_line, market_line_at_signal,
                 stat_edge, rlm_detected, sharp_money_detected,
                 recommended_side, stake_units, tier, bookmaker,
-                injury_shock_blocked, notes
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                injury_shock_blocked, notes, market
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 signal.game_id,
@@ -259,6 +278,7 @@ def persist_signal(signal: EvaluatedSignal, db_path: Path | None = None) -> int 
                 signal.bookmaker,
                 1 if signal.injury_shock_blocked else 0,
                 signal.notes,
+                mkt,
             ),
         )
         return int(cur.lastrowid)
@@ -269,7 +289,7 @@ def run_signal_evaluation(
     send_alerts: bool = True,
     db_path: Path | None = None,
 ) -> list[EvaluatedSignal]:
-    """Evaluate all scheduled games for NFL and/or NBA, persist new signals, and alert via Telegram."""
+    """Evaluate all scheduled games for NFL and/or NBA (full-game spreads + 1H spreads), persist new signals."""
     with db_session(db_path=db_path, read_only=False) as conn:
         if sport:
             rows = conn.execute(
@@ -295,19 +315,29 @@ def run_signal_evaluation(
         )
         if not fair:
             continue
-        market = analyze_game_market(game["game_id"], game["sport"], db_path=db_path)
-        if not market:
-            continue
 
-        sig = evaluate_matchup(game, fair, market)
-        if not sig:
-            continue
+        # 1. Full-game spreads evaluation
+        market = analyze_game_market(game["game_id"], game["sport"], db_path=db_path, market="spreads")
+        if market:
+            sig = evaluate_matchup(game, fair, market, market_type="spreads")
+            if sig:
+                row_id = persist_signal(sig, db_path=db_path)
+                if row_id is not None:
+                    generated.append(sig)
+                    if send_alerts and not sig.injury_shock_blocked:
+                        send_telegram_alert(sig)
 
-        row_id = persist_signal(sig, db_path=db_path)
-        if row_id is not None:
-            generated.append(sig)
-            if send_alerts and not sig.injury_shock_blocked:
-                send_telegram_alert(sig)
+        # 2. First-half (1H) spreads evaluation
+        market_1h = analyze_game_market(game["game_id"], game["sport"], db_path=db_path, market="spreads_1h")
+        if market_1h:
+            h_prof = get_latest_team_half_profile(game["sport"], game["home_team"], db_path=db_path)
+            a_prof = get_latest_team_half_profile(game["sport"], game["away_team"], db_path=db_path)
+            fair_1h = calculate_first_half_fair_line(fair, h_prof, a_prof)
+            sig_1h = evaluate_matchup(game, fair_1h, market_1h, market_type="spreads_1h")
+            if sig_1h:
+                row_id_1h = persist_signal(sig_1h, db_path=db_path)
+                if row_id_1h is not None:
+                    generated.append(sig_1h)
 
     logger.info("Signal evaluation complete. New signals logged: %d", len(generated))
     return generated

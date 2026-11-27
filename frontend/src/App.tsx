@@ -1,17 +1,21 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { MotionConfig, motion, useReducedMotion } from 'framer-motion';
-import { BarChart3, Bookmark, Pause, Play, RefreshCw, Zap } from 'lucide-react';
+import { BarChart3, Bookmark, Pause, Play, RefreshCw, Trophy, Zap } from 'lucide-react';
 import { AmbientGrid } from './components/AmbientGrid';
 import { ClvAuditSection } from './components/ClvAuditSection';
 import { HeroMetrics, HowItWorksSection } from './components/HeroMetrics';
 import { InstallAppButton } from './components/InstallAppButton';
 import { MyPicksSection } from './components/MyPicksSection';
+import { QuinielaSection } from './components/QuinielaSection';
 import { SignalsList } from './components/SignalsList';
 import type {
   ActiveSignal,
   ActiveSignalsResponse,
+  BaseMarketFilter,
   ClvValidationResponse,
   MarketFilter,
+  PeriodFilter,
+  QuinielaResponse,
   SportFilter,
 } from './types';
 import { clearStaticHistoryCache, fetchStaticDashboard } from './utils/staticFallback';
@@ -32,7 +36,7 @@ import {
   type TrackedPick,
 } from './utils/trackedPicks';
 
-type AppView = 'senales' | 'mispicks' | 'auditoria';
+type AppView = 'senales' | 'mispicks' | 'quiniela' | 'auditoria';
 
 const API_BASE = import.meta.env.VITE_API_URL ?? '';
 const FORCE_STATIC = import.meta.env.VITE_STATIC_MODE === 'true';
@@ -44,21 +48,28 @@ const SPORT_TABS: { id: SportFilter; label: string; shortLabel: string }[] = [
   { id: 'NBA', label: 'NBA', shortLabel: 'NBA' },
 ];
 
-const MARKET_TABS: { id: MarketFilter; label: string; shortLabel: string }[] = [
+const BASE_MARKET_TABS: { id: BaseMarketFilter; label: string; shortLabel: string }[] = [
   { id: 'spreads', label: 'Spreads', shortLabel: 'Spreads' },
   { id: 'totals', label: 'Over / Under', shortLabel: 'O/U' },
+];
+
+const PERIOD_TABS: { id: PeriodFilter; label: string; shortLabel: string }[] = [
+  { id: 'full', label: 'Completo', shortLabel: 'Completo' },
+  { id: '1h', label: '1H', shortLabel: '1H' },
 ];
 
 function parseHashView(): AppView {
   if (typeof window === 'undefined') return 'senales';
   const hash = window.location.hash.toLowerCase();
   if (hash === '#mis-picks' || hash === '#mis-picks-section') return 'mispicks';
+  if (hash === '#quiniela' || hash === '#noviquiniela') return 'quiniela';
   if (hash === '#auditoria' || hash === '#clv-audit-heading') return 'auditoria';
   return 'senales';
 }
 
 function viewToHash(view: AppView): string {
   if (view === 'mispicks') return '#mis-picks';
+  if (view === 'quiniela') return '#quiniela';
   if (view === 'auditoria') return '#auditoria';
   return '#senales';
 }
@@ -66,10 +77,19 @@ function viewToHash(view: AppView): string {
 export default function App() {
   const [activeView, setActiveView] = useState<AppView>(() => parseHashView());
   const [sportFilter, setSportFilter] = useState<SportFilter>('ALL');
-  const [marketFilter, setMarketFilter] = useState<MarketFilter>('spreads');
+  const [baseMarket, setBaseMarket] = useState<BaseMarketFilter>('spreads');
+  const [periodFilter, setPeriodFilter] = useState<PeriodFilter>('full');
+  const marketFilter: MarketFilter =
+    periodFilter === '1h'
+      ? baseMarket === 'spreads'
+        ? 'spreads_1h'
+        : 'totals_1h'
+      : baseMarket;
   const [selectedDayKey, setSelectedDayKey] = useState<string | null>(null);
   const [activeData, setActiveData] = useState<ActiveSignalsResponse | null>(null);
   const [clvData, setClvData] = useState<ClvValidationResponse | null>(null);
+  const [clv1hData, setClv1hData] = useState<ClvValidationResponse | null>(null);
+  const [quinielaData, setQuinielaData] = useState<QuinielaResponse | null>(null);
   const [staticMode, setStaticMode] = useState<boolean>(FORCE_STATIC);
   const [loading, setLoading] = useState(true);
   const [syncing, setSyncing] = useState(false);
@@ -156,6 +176,8 @@ export default function App() {
         const res = await fetchStaticDashboard(sport, market, bustStaticCache);
         setActiveData(res.active);
         setClvData(res.clv);
+        setClv1hData(res.clv1h);
+        setQuinielaData(res.quiniela);
         setStaticMode(true);
         setLastUpdatedAt(res.exportedAt);
       };
@@ -169,9 +191,11 @@ export default function App() {
         if (sport !== 'ALL') {
           params.set('sport', sport);
         }
-        const [sigResp, clvResp] = await Promise.all([
+        const [sigResp, clvResp, clv1hResp, quinielaResp] = await Promise.all([
           fetch(`${API_BASE}/api/signals/active?${params.toString()}`),
-          fetch(`${API_BASE}/api/validation/clv`),
+          fetch(`${API_BASE}/api/validation/clv?market=spreads`),
+          fetch(`${API_BASE}/api/validation/clv?market=spreads_1h`).catch(() => null),
+          fetch(`${API_BASE}/api/quiniela/nfl`).catch(() => null),
         ]);
         const sigIsJson = (sigResp.headers.get('content-type') ?? '').includes('application/json');
         const clvIsJson = (clvResp.headers.get('content-type') ?? '').includes('application/json');
@@ -179,10 +203,30 @@ export default function App() {
           await loadStatic();
           return;
         }
-        const [sigJson, clvJson]: [ActiveSignalsResponse, ClvValidationResponse] =
-          await Promise.all([sigResp.json(), clvResp.json()]);
+        const clv1hOk =
+          clv1hResp &&
+          clv1hResp.ok &&
+          (clv1hResp.headers.get('content-type') ?? '').includes('application/json');
+        const quinielaOk =
+          quinielaResp &&
+          quinielaResp.ok &&
+          (quinielaResp.headers.get('content-type') ?? '').includes('application/json');
+
+        const [sigJson, clvJson, clv1hJson, quinielaJson]: [
+          ActiveSignalsResponse,
+          ClvValidationResponse,
+          ClvValidationResponse | null,
+          QuinielaResponse | null,
+        ] = await Promise.all([
+          sigResp.json(),
+          clvResp.json(),
+          clv1hOk ? clv1hResp.json() : Promise.resolve(null),
+          quinielaOk ? quinielaResp.json() : Promise.resolve(null),
+        ]);
         setActiveData(sigJson);
         setClvData(clvJson);
+        setClv1hData(clv1hJson);
+        setQuinielaData(quinielaJson);
         setStaticMode(false);
         setLastUpdatedAt(new Date().toISOString());
       } catch (err) {
@@ -422,6 +466,11 @@ export default function App() {
       badge: trackedPicks.length > 0 ? trackedPicks.length : undefined,
     },
     {
+      id: 'quiniela',
+      label: 'Quiniela',
+      desktopLabel: 'Quiniela',
+    },
+    {
       id: 'auditoria',
       label: 'Auditoría',
       desktopLabel: auditCount > 0 ? `Auditoría · n=${auditCount}` : 'Auditoría',
@@ -541,21 +590,21 @@ export default function App() {
         {activeView === 'senales' && (
           <div className="sticky top-0 z-30 border-b border-white/[0.08] bg-[#090A0D]/92 backdrop-blur-md">
             <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2 px-3.5 py-2 sm:px-8">
-              <div className="flex flex-wrap items-center gap-2">
+              <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
                 <div
                   role="group"
                   aria-label="Seleccionar mercado"
                   className="relative inline-flex rounded-full border border-white/[0.10] bg-[#12141A] p-0.5"
                 >
-                  {MARKET_TABS.map((tab) => {
-                    const isActive = marketFilter === tab.id;
+                  {BASE_MARKET_TABS.map((tab) => {
+                    const isActive = baseMarket === tab.id;
                     return (
                       <button
                         key={tab.id}
                         type="button"
                         aria-pressed={isActive}
-                        onClick={() => setMarketFilter(tab.id)}
-                        className={`relative z-10 inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full px-3 text-xs font-semibold transition-colors sm:px-3.5 ${
+                        onClick={() => setBaseMarket(tab.id)}
+                        className={`relative z-10 inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full px-2.5 text-xs font-semibold transition-colors sm:px-3.5 ${
                           isActive ? 'text-[#090A0D]' : 'text-[#D1D5DB] hover:text-[#F3F4F6]'
                         }`}
                       >
@@ -575,6 +624,36 @@ export default function App() {
 
                 <div
                   role="group"
+                  aria-label="Seleccionar periodo"
+                  className="relative inline-flex rounded-full border border-white/[0.10] bg-[#12141A] p-0.5"
+                >
+                  {PERIOD_TABS.map((tab) => {
+                    const isActive = periodFilter === tab.id;
+                    return (
+                      <button
+                        key={tab.id}
+                        type="button"
+                        aria-pressed={isActive}
+                        onClick={() => setPeriodFilter(tab.id)}
+                        className={`mono-nums relative z-10 inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full px-2.5 text-xs font-semibold transition-colors sm:px-3.5 ${
+                          isActive ? 'text-[#090A0D]' : 'text-[#D1D5DB] hover:text-[#F3F4F6]'
+                        }`}
+                      >
+                        {isActive && (
+                          <motion.span
+                            layoutId="periodFilterPill"
+                            transition={prefersReducedMotion ? { duration: 0 } : SPRING}
+                            className="absolute inset-0 -z-10 rounded-full bg-[#C8F135]"
+                          />
+                        )}
+                        <span>{tab.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div
+                  role="group"
                   aria-label="Seleccionar liga"
                   className="relative inline-flex rounded-full border border-white/[0.10] bg-[#12141A] p-0.5"
                 >
@@ -586,7 +665,7 @@ export default function App() {
                         type="button"
                         aria-pressed={isActive}
                         onClick={() => setSportFilter(tab.id)}
-                        className={`relative z-10 inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full px-3 text-xs font-semibold transition-colors sm:px-3.5 ${
+                        className={`relative z-10 inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full px-2.5 text-xs font-semibold transition-colors sm:px-3.5 ${
                           isActive ? 'text-[#090A0D]' : 'text-[#D1D5DB] hover:text-[#F3F4F6]'
                         }`}
                       >
@@ -745,6 +824,8 @@ export default function App() {
               {/* Slim KPI bar + Pick destacado (with inline Detalles) */}
               <HeroMetrics
                 clv={clvData}
+                clv1h={clv1hData}
+                periodFilter={periodFilter}
                 signals={dayFilteredSignals}
                 sportFilter={sportFilter}
                 nowMs={nowMs}
@@ -800,10 +881,23 @@ export default function App() {
             />
           )}
 
-          {/* VIEW 3: AUDITORÍA + ¿CÓMO FUNCIONA? */}
+          {/* VIEW 3: QUINIELA NFL (NOVIQUINIELA) */}
+          {activeView === 'quiniela' && (
+            <QuinielaSection
+              data={quinielaData}
+              nowMs={nowMs}
+              loading={loading}
+            />
+          )}
+
+          {/* VIEW 4: AUDITORÍA + ¿CÓMO FUNCIONA? */}
           {activeView === 'auditoria' && (
             <>
-              <ClvAuditSection clvData={clvData} sportFilter={sportFilter} />
+              <ClvAuditSection
+                clvData={clvData}
+                clv1hData={clv1hData}
+                sportFilter={sportFilter}
+              />
               <HowItWorksSection clv={clvData} sportFilter={sportFilter} />
             </>
           )}
@@ -841,11 +935,17 @@ export default function App() {
           aria-label="Navegación principal móvil"
           className="fixed inset-x-0 bottom-0 z-40 border-t border-white/[0.10] bg-[#090A0D]/95 pr-[env(safe-area-inset-right,0px)] pb-[env(safe-area-inset-bottom,0px)] pl-[env(safe-area-inset-left,0px)] backdrop-blur-md md:hidden"
         >
-          <div className="mx-auto grid max-w-md grid-cols-3">
+          <div className="mx-auto grid max-w-md grid-cols-4">
             {navItems.map((item) => {
               const isCurrent = activeView === item.id;
               const Icon =
-                item.id === 'senales' ? Zap : item.id === 'mispicks' ? Bookmark : BarChart3;
+                item.id === 'senales'
+                  ? Zap
+                  : item.id === 'mispicks'
+                    ? Bookmark
+                    : item.id === 'quiniela'
+                      ? Trophy
+                      : BarChart3;
               return (
                 <button
                   key={item.id}

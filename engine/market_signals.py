@@ -79,6 +79,7 @@ def evaluate_market_signals(
     snapshots: list[dict[str, Any]],
     latest_split: dict[str, Any] | None = None,
     bookmaker: str = "pinnacle",
+    period: str = "full",
 ) -> MarketSignalResult | None:
     """Compute RLM, Sharp Money discrepancy, and Injury Shock from ordered snapshots + splits."""
     valid = [s for s in snapshots if s.get("home_line") is not None]
@@ -94,8 +95,16 @@ def evaluate_market_signals(
     line_move = round(current_line - opening_line, 2)
 
     sport_upper = sport.upper()
-    key_crossed = crossed_nfl_key_number(opening_line, current_line) if sport_upper == "NFL" else None
-    injury_shock = detect_nba_injury_shock(ordered) if sport_upper == "NBA" else False
+    is_1h = period == "1h"
+    if sport_upper == "NFL":
+        if is_1h:
+            key_crossed = 3.0 if (min(opening_line, current_line) <= 3.0 <= max(opening_line, current_line) or min(opening_line, current_line) <= -3.0 <= max(opening_line, current_line)) and opening_line != current_line else None
+        else:
+            key_crossed = crossed_nfl_key_number(opening_line, current_line)
+    else:
+        key_crossed = None
+    shock_limit = settings.nba_1h_injury_shock_points if is_1h else settings.nba_injury_shock_points
+    injury_shock = detect_nba_injury_shock(ordered, threshold_points=shock_limit) if sport_upper == "NBA" else False
 
     home_bets = float(latest_split["home_bets_pct"]) if latest_split and latest_split.get("home_bets_pct") is not None else None
     away_bets = float(latest_split["away_bets_pct"]) if latest_split and latest_split.get("away_bets_pct") is not None else None
@@ -105,7 +114,10 @@ def evaluate_market_signals(
     # RLM Detection
     rlm_detected = False
     rlm_side: str | None = None
-    min_move = settings.rlm_nfl_min_move if sport_upper == "NFL" else settings.rlm_nba_min_move
+    if is_1h:
+        min_move = settings.rlm_nfl_1h_min_move if sport_upper == "NFL" else settings.rlm_nba_1h_min_move
+    else:
+        min_move = settings.rlm_nfl_min_move if sport_upper == "NFL" else settings.rlm_nba_min_move
     move_magnitude = abs(line_move)
     significant_move = (move_magnitude >= min_move) or (sport_upper == "NFL" and key_crossed is not None and move_magnitude >= 0.5)
 
@@ -172,7 +184,12 @@ def evaluate_market_signals(
     )
 
 
-def analyze_game_market(game_id: str, sport: str, db_path: Path | None = None) -> MarketSignalResult | None:
+def analyze_game_market(
+    game_id: str,
+    sport: str,
+    db_path: Path | None = None,
+    market: str = "spreads",
+) -> MarketSignalResult | None:
     """Load snapshots (preferring Pinnacle, then Circa, then any book) + latest public splits from SQLite."""
     with db_session(db_path=db_path, read_only=False) as conn:
         chosen_book = None
@@ -182,10 +199,10 @@ def analyze_game_market(game_id: str, sport: str, db_path: Path | None = None) -
             rows = conn.execute(
                 """
                 SELECT * FROM odds_snapshots
-                WHERE game_id = ? AND bookmaker = ? AND market = 'spreads'
+                WHERE game_id = ? AND bookmaker = ? AND market = ?
                 ORDER BY timestamp ASC, id ASC
                 """,
-                (game_id, candidate),
+                (game_id, candidate, market),
             ).fetchall()
             if rows:
                 chosen_book = candidate
@@ -196,10 +213,10 @@ def analyze_game_market(game_id: str, sport: str, db_path: Path | None = None) -
             rows = conn.execute(
                 """
                 SELECT * FROM odds_snapshots
-                WHERE game_id = ? AND market = 'spreads'
+                WHERE game_id = ? AND market = ?
                 ORDER BY timestamp ASC, id ASC
                 """,
-                (game_id,),
+                (game_id, market),
             ).fetchall()
             if rows:
                 chosen_book = str(rows[-1]["bookmaker"])
@@ -211,19 +228,29 @@ def analyze_game_market(game_id: str, sport: str, db_path: Path | None = None) -
         split_row = conn.execute(
             """
             SELECT * FROM public_splits
-            WHERE game_id = ? AND market = 'spreads'
+            WHERE game_id = ? AND market = ?
             ORDER BY timestamp DESC, id DESC
             LIMIT 1
             """,
-            (game_id,),
+            (game_id, market),
         ).fetchone()
         latest_split = dict(split_row) if split_row else None
 
+    period = "1h" if market.endswith("_1h") else "full"
+    if market in ("totals", "totals_1h"):
+        return evaluate_total_market_signals(
+            sport=sport,
+            snapshots=snapshots,
+            latest_split=latest_split,
+            bookmaker=chosen_book or "pinnacle",
+            period=period,
+        )
     return evaluate_market_signals(
         sport=sport,
         snapshots=snapshots,
         latest_split=latest_split,
         bookmaker=chosen_book or "pinnacle",
+        period=period,
     )
 
 
@@ -232,6 +259,7 @@ def evaluate_total_market_signals(
     snapshots: list[dict[str, Any]],
     latest_split: dict[str, Any] | None = None,
     bookmaker: str = "pinnacle",
+    period: str = "full",
 ) -> MarketSignalResult | None:
     """
     Evaluate Over/Under (totals) RLM, Sharp Money discrepancy, and Injury Shock.
@@ -254,8 +282,10 @@ def evaluate_total_market_signals(
     line_move = round(current_total - opening_total, 2)  # + => toward Over, - => toward Under
 
     sport_upper = sport.upper()
+    is_1h = period == "1h"
+    shock_limit = settings.nba_1h_total_injury_shock_points if is_1h else settings.nba_total_injury_shock_points
     injury_shock = (
-        detect_nba_injury_shock(ordered, threshold_points=settings.nba_total_injury_shock_points)
+        detect_nba_injury_shock(ordered, threshold_points=shock_limit)
         if sport_upper == "NBA"
         else False
     )
@@ -265,7 +295,10 @@ def evaluate_total_market_signals(
     over_money = float(latest_split["home_money_pct"]) if latest_split and latest_split.get("home_money_pct") is not None else None
     under_money = float(latest_split["away_money_pct"]) if latest_split and latest_split.get("away_money_pct") is not None else None
 
-    min_move = settings.rlm_nfl_total_min_move if sport_upper == "NFL" else settings.rlm_nba_total_min_move
+    if is_1h:
+        min_move = settings.rlm_nfl_1h_total_min_move if sport_upper == "NFL" else settings.rlm_nba_1h_total_min_move
+    else:
+        min_move = settings.rlm_nfl_total_min_move if sport_upper == "NFL" else settings.rlm_nba_total_min_move
     rlm_detected = False
     rlm_side: str | None = None
 

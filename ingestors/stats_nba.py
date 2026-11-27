@@ -129,6 +129,7 @@ def ingest_nba_stats(season: str | None = None, db_path: Path | None = None) -> 
     target_season = season or current_nba_season_str()
     season_df = None
     recent_df = None
+    first_half_df = None
     rest_map: dict[str, int] = {}
 
     try:
@@ -149,6 +150,19 @@ def ingest_nba_stats(season: str | None = None, db_path: Path | None = None) -> 
             timeout=30,
         )
         recent_df = recent_ep.get_data_frames()[0]
+
+        try:
+            time.sleep(0.75)
+            logger.info("Fetching NBA First Half Advanced stats for %s...", target_season)
+            fh_ep = LeagueDashTeamStats(
+                season=target_season,
+                measure_type_detailed_defense="Advanced",
+                game_segment_nullable="First Half",
+                timeout=30,
+            )
+            first_half_df = fh_ep.get_data_frames()[0]
+        except Exception as fh_exc:
+            logger.warning("NBA First Half stats fetch skipped (falling back to full-game scaling): %s", fh_exc)
 
         time.sleep(0.75)
         logger.info("Fetching NBA recent game dates for B2B/rest calculation...")
@@ -206,6 +220,39 @@ def ingest_nba_stats(season: str | None = None, db_path: Path | None = None) -> 
             """,
             records,
         )
+
+        if first_half_df is not None and not first_half_df.empty:
+            now_iso = datetime.now(timezone.utc).isoformat()
+            fh_records = []
+            for _, row in first_half_df.iterrows():
+                team = normalize_team_name("NBA", str(row["TEAM_NAME"]))
+                off_1h = float(row["OFF_RATING"])
+                def_1h = float(row["DEF_RATING"])
+                net_1h = float(row.get("NET_RATING", off_1h - def_1h))
+                pace_1h = float(row["PACE"])
+                fh_records.append(
+                    {
+                        "sport": "NBA",
+                        "team": team,
+                        "updated_at": now_iso,
+                        "off_1h": round(off_1h, 2),
+                        "def_1h": round(def_1h, 2),
+                        "net_1h": round(net_1h, 2),
+                        "pace_1h": round(pace_1h, 2),
+                    }
+                )
+            if fh_records:
+                conn.execute("DELETE FROM team_half_profiles WHERE sport = 'NBA'")
+                conn.executemany(
+                    """
+                    INSERT INTO team_half_profiles (
+                        sport, team, updated_at, off_1h, def_1h, net_1h, pace_1h
+                    ) VALUES (
+                        :sport, :team, :updated_at, :off_1h, :def_1h, :net_1h, :pace_1h
+                    )
+                    """,
+                    fh_records,
+                )
 
     logger.info("Inserted %d NBA team_stats rows.", len(records))
     return len(records)

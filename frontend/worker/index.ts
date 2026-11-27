@@ -32,7 +32,11 @@ interface WorkerExecutionContext {
 const ALLOWED_DATA_FILES = new Set([
   'spreads.json',
   'totals.json',
+  'spreads_1h.json',
+  'totals_1h.json',
   'clv.json',
+  'clv_1h.json',
+  'quiniela.json',
   'history.json',
   'meta.json',
 ]);

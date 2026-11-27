@@ -149,13 +149,16 @@ export function MyPicksSection({
               const oddsStr =
                 pick.side_odds > 0 ? `+${Math.round(pick.side_odds)}` : `${Math.round(pick.side_odds)}`;
 
+              const isSpread = pick.market === 'spreads' || pick.market === 'spreads_1h';
+              const isFirstHalf = pick.market === 'spreads_1h' || pick.market === 'totals_1h';
+
               return (
                 <li
                   key={pick.id}
                   className="flex flex-wrap items-center justify-between gap-3 py-3"
                 >
                   <div className="flex min-w-0 items-center gap-3">
-                    {pick.market === 'spreads' ? (
+                    {isSpread ? (
                       <TeamLogo sport={pick.sport} team={pick.recommended_team} size={34} />
                     ) : (() => {
                       const [awayTeam, homeTeam] = pick.matchup.split(' @ ');
@@ -164,8 +167,13 @@ export function MyPicksSection({
                       ) : null;
                     })()}
                     <div className="min-w-0">
-                      <p className="text-sm font-bold text-[#F3F4F6]">
-                        {pick.recommended_side}{' '}
+                      <p className="flex flex-wrap items-center gap-1.5 text-sm font-bold text-[#F3F4F6]">
+                        <span>{pick.recommended_side}</span>
+                        {isFirstHalf && (
+                          <span className="mono-nums rounded-full border border-sky-400/45 bg-sky-500/14 px-2 py-0.5 text-[11px] font-bold text-sky-300">
+                            1H
+                          </span>
+                        )}
                         <span className="mono-nums font-normal text-xs text-[#9CA3AF]">
                           ({pick.sport} · {oddsStr})
                         </span>

@@ -62,7 +62,12 @@ class Settings:
     rlm_nba_min_move: float = 1.0
     rlm_nfl_total_min_move: float = 1.5
     rlm_nba_total_min_move: float = 1.5
+    rlm_nfl_1h_min_move: float = 0.5
+    rlm_nba_1h_min_move: float = 0.5
+    rlm_nfl_1h_total_min_move: float = 1.0
+    rlm_nba_1h_total_min_move: float = 1.0
     nfl_key_numbers: tuple[float, ...] = (3.0, 7.0)
+    nfl_1h_key_numbers: tuple[float, ...] = (3.0,)
     sharp_money_diff_min_pct: float = float(os.getenv("SHARP_MONEY_DIFF_MIN_PCT", "10.0"))
     sharp_money_min_pct: float = float(os.getenv("SHARP_MONEY_MIN_PCT", "55.0"))
     sharp_tickets_max_pct: float = float(os.getenv("SHARP_TICKETS_MAX_PCT", "50.0"))
@@ -70,6 +75,8 @@ class Settings:
     # Anti-Noise Filter (NBA Injury Shock)
     nba_injury_shock_points: float = float(os.getenv("NBA_INJURY_SHOCK_POINTS", "2.5"))
     nba_total_injury_shock_points: float = 3.5
+    nba_1h_injury_shock_points: float = 1.5
+    nba_1h_total_injury_shock_points: float = 2.0
     nba_injury_shock_minutes: int = int(os.getenv("NBA_INJURY_SHOCK_MINUTES", "15"))
 
     # Evaluator Thresholds & Staking
@@ -77,6 +84,10 @@ class Settings:
     nba_edge_threshold: float = float(os.getenv("NBA_EDGE_THRESHOLD", "2.0"))
     nfl_total_edge_threshold: float = float(os.getenv("NFL_TOTAL_EDGE_THRESHOLD", "2.0"))
     nba_total_edge_threshold: float = float(os.getenv("NBA_TOTAL_EDGE_THRESHOLD", "3.0"))
+    nfl_1h_edge_threshold: float = float(os.getenv("NFL_1H_EDGE_THRESHOLD", "1.0"))
+    nba_1h_edge_threshold: float = float(os.getenv("NBA_1H_EDGE_THRESHOLD", "1.5"))
+    nfl_1h_total_edge_threshold: float = float(os.getenv("NFL_1H_TOTAL_EDGE_THRESHOLD", "1.5"))
+    nba_1h_total_edge_threshold: float = float(os.getenv("NBA_1H_TOTAL_EDGE_THRESHOLD", "2.0"))
     tier1_stake_units: float = 1.0
     tier2_stake_units: float = 0.5
     tier2_edge_multiplier: float = 1.5

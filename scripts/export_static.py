@@ -85,13 +85,13 @@ def run_cloud_sync(db_path: Path | None = None) -> dict[str, Any]:
         except Exception:
             return True
 
-    if _is_stale("team_stats", "NBA"):
+    if _is_stale("team_stats", "NBA") or _is_stale("team_half_profiles", "NBA"):
         try:
             summary["stats_nba"] = ingest_nba_stats(db_path=target_db)
         except Exception as exc:
             logger.warning("NBA stats refresh failed (keeping existing team_stats): %s", exc)
 
-    if _is_stale("team_stats", "NFL", max_hours=24.0):
+    if _is_stale("team_stats", "NFL", max_hours=24.0) or _is_stale("team_half_profiles", "NFL", max_hours=24.0):
         try:
             summary["stats_nfl"] = ingest_nfl_stats(db_path=target_db)
         except Exception as exc:
@@ -145,10 +145,19 @@ def build_static_bundle(
 
     spreads = client.get("/api/signals/active?market=spreads").json()
     totals = client.get("/api/signals/active?market=totals").json()
-    clv = client.get("/api/validation/clv").json()
+    spreads_1h = client.get("/api/signals/active?market=spreads_1h").json()
+    totals_1h = client.get("/api/signals/active?market=totals_1h").json()
+    clv = client.get("/api/validation/clv?market=spreads").json()
+    clv_1h = client.get("/api/validation/clv?market=spreads_1h").json()
+    quiniela = client.get("/api/quiniela/nfl").json()
 
     history_map: dict[str, Any] = {}
-    for market_key, payload in (("spreads", spreads), ("totals", totals)):
+    for market_key, payload in (
+        ("spreads", spreads),
+        ("totals", totals),
+        ("spreads_1h", spreads_1h),
+        ("totals_1h", totals_1h),
+    ):
         for sig in payload.get("signals", []):
             gid = sig["game_id"]
             r = client.get(f"/api/odds/history/{gid}?market={market_key}")
@@ -161,13 +170,21 @@ def build_static_bundle(
         "mode": mode,
         "spreads_count": spreads.get("count", 0),
         "totals_count": totals.get("count", 0),
+        "spreads_1h_count": spreads_1h.get("count", 0),
+        "totals_1h_count": totals_1h.get("count", 0),
         "clv_count": clv.get("overall", {}).get("count", 0),
+        "clv_1h_count": clv_1h.get("overall", {}).get("count", 0),
+        "quiniela_count": quiniela.get("count", 0),
     }
 
     files = {
         "spreads.json": spreads,
         "totals.json": totals,
+        "spreads_1h.json": spreads_1h,
+        "totals_1h.json": totals_1h,
         "clv.json": clv,
+        "clv_1h.json": clv_1h,
+        "quiniela.json": quiniela,
         "history.json": history_map,
         "meta.json": meta,
     }

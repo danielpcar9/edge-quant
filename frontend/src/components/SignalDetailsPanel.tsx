@@ -87,7 +87,7 @@ function extractBookQuotes(
   signal: ActiveSignal
 ): { quotes: BookQuote[]; bestBook: BookQuote | null } {
   if (!historyData) return { quotes: [], bestBook: null };
-  const isTotals = signal.market === 'totals';
+  const isTotals = signal.market === 'totals' || signal.market === 'totals_1h';
   const quotes: BookQuote[] = [];
 
   for (const [book, snaps] of Object.entries(historyData.by_bookmaker)) {
@@ -240,7 +240,8 @@ export function SignalDetailsPanel({
   const [loadingHistory, setLoadingHistory] = useState(true);
   const tabRefs = useRef<Partial<Record<DetailTabId, HTMLButtonElement | null>>>({});
 
-  const isTotals = signal.market === 'totals';
+  const isTotals = signal.market === 'totals' || signal.market === 'totals_1h';
+  const isFirstHalf = signal.market === 'spreads_1h' || signal.market === 'totals_1h';
   const formatLine = (val: number) => (isTotals ? val.toFixed(1) : formatSpread(val));
 
   const [myBook, setMyBook] = useState<'Novibet' | 'Playdoit' | 'Draftea'>('Novibet');
@@ -573,7 +574,13 @@ export function SignalDetailsPanel({
             >
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                 <span className="font-semibold text-[#D1D5DB]">
-                  {isTotals ? 'EV del total (el que decide)' : 'EV del spread (el que decide)'}
+                  {isTotals
+                    ? isFirstHalf
+                      ? 'EV del total 1H (el que decide)'
+                      : 'EV del total (el que decide)'
+                    : isFirstHalf
+                      ? 'EV del spread 1H (el que decide)'
+                      : 'EV del spread (el que decide)'}
                 </span>
                 <span className="text-[#9CA3AF]">estimado por el modelo</span>
               </div>
@@ -891,10 +898,13 @@ export function SignalDetailsPanel({
               <div className="border-t border-white/[0.08] pt-3 lg:border-t-0 lg:border-l lg:pt-0 lg:pl-4">
                 <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                   <span className="font-medium text-[#9CA3AF]">
-                    EV del moneyline (informativo) · Simulado 10,000 veces
+                    {isFirstHalf
+                      ? 'EV del moneyline 1H (informativo) · Simulado 10,000 veces'
+                      : 'EV del moneyline (informativo) · Simulado 10,000 veces'}
                   </span>
                   <span className="mono-nums text-[#9CA3AF]">
-                    Marcador est. {signal.moneyline.projected_away_pts.toFixed(0)}–
+                    {isFirstHalf ? 'Marcador est. 1H' : 'Marcador est.'}{' '}
+                    {signal.moneyline.projected_away_pts.toFixed(0)}–
                     {signal.moneyline.projected_home_pts.toFixed(0)}
                   </span>
                 </div>
@@ -1138,7 +1148,7 @@ export function SignalDetailsPanel({
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <p id={calcHeadingId} className="text-xs font-semibold text-[#D1D5DB]">
-              Calculadora de EV en tu casa (MX)
+              {isFirstHalf ? 'Calculadora de EV 1H en tu casa (MX)' : 'Calculadora de EV en tu casa (MX)'}
             </p>
             {signal.sides && signal.sides.length === 2 && (
               <div className="inline-flex rounded-lg border border-white/[0.12] bg-[#090A0D] p-0.5">
@@ -1263,7 +1273,13 @@ export function SignalDetailsPanel({
             let pLoss: number;
             let customEdge: number;
             if (isTotals) {
-              const sigma = signal.sport === 'NFL' ? 13.8 : 19.5;
+              const sigma = isFirstHalf
+                ? signal.sport === 'NFL'
+                  ? 9.8
+                  : 13.8
+                : signal.sport === 'NFL'
+                  ? 13.8
+                  : 19.5;
               if (calcKey === 'over') {
                 pWin = isWhole
                   ? 1 - normalCdf((parsedLine + 0.5 - calcFair) / sigma)
@@ -1278,7 +1294,13 @@ export function SignalDetailsPanel({
                 customEdge = parsedLine - calcFair;
               }
             } else {
-              const sigma = signal.sport === 'NFL' ? 13.5 : 11.8;
+              const sigma = isFirstHalf
+                ? signal.sport === 'NFL'
+                  ? 9.6
+                  : 8.4
+                : signal.sport === 'NFL'
+                  ? 13.5
+                  : 11.8;
               const expectedMargin = -calcFair;
               pWin = isWhole
                 ? 1 - normalCdf((-parsedLine + 0.5 - expectedMargin) / sigma)
@@ -1291,12 +1313,20 @@ export function SignalDetailsPanel({
             const fullKelly = Math.max(0, ev / oddsInfo.b);
             const qKelly = Math.min(1.5, Math.max(0, 0.25 * fullKelly * 100));
             const edgeMin = isTotals
-              ? signal.sport === 'NFL'
-                ? 2.0
-                : 3.0
-              : signal.sport === 'NFL'
-                ? 1.5
-                : 2.0;
+              ? isFirstHalf
+                ? signal.sport === 'NFL'
+                  ? 1.5
+                  : 2.0
+                : signal.sport === 'NFL'
+                  ? 2.0
+                  : 3.0
+              : isFirstHalf
+                ? signal.sport === 'NFL'
+                  ? 1.0
+                  : 1.5
+                : signal.sport === 'NFL'
+                  ? 1.5
+                  : 2.0;
             const calcFairOk = customEdge >= edgeMin;
             const calcScore = (calcFairOk ? 1 : 0) + (calcSharp ? 1 : 0) + (calcRlm ? 1 : 0);
             const customVerdict = signal.injury_shock
