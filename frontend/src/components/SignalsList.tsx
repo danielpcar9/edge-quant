@@ -83,9 +83,9 @@ function GroupHeader({ badgeText, badgeClass, description, count }: GroupHeaderP
 
   return (
     <div className="space-y-1.5">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-wrap items-center gap-2">
-          <span className={`rounded-full px-2.5 py-0.5 text-xs font-bold ${badgeClass}`}>
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+          <span className={`shrink-0 rounded-full px-2.5 py-0.5 text-xs font-bold ${badgeClass}`}>
             {badgeText}
           </span>
           <p className="text-xs font-medium text-[#D1D5DB] sm:text-sm">
@@ -101,7 +101,7 @@ function GroupHeader({ badgeText, badgeClass, description, count }: GroupHeaderP
           aria-expanded={showTip}
           aria-controls={tipId}
           aria-label={`Cómo se ordena el grupo ${badgeText}`}
-          className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1 rounded-full border border-white/[0.12] bg-white/[0.04] px-2.5 text-xs text-[#D1D5DB] transition-colors hover:border-[#C8F135]/50 hover:text-[#C8F135]"
+          className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center gap-1 rounded-full border border-white/[0.12] bg-white/[0.04] px-2.5 text-xs text-[#D1D5DB] transition-colors hover:border-[#C8F135]/50 hover:text-[#C8F135]"
         >
           <HelpCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
           <span className="hidden sm:inline">Orden</span>

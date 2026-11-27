@@ -105,10 +105,12 @@ export function InstallAppButton() {
           type="button"
           onClick={handleInstallClick}
           aria-disabled={busy ? 'true' : undefined}
-          className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-[#C8F135]/50 bg-[#C8F135]/12 px-3.5 text-xs font-semibold text-[#C8F135] transition-colors hover:bg-[#C8F135]/20"
+          aria-label="Instalar aplicación"
+          className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-[#C8F135]/50 bg-[#C8F135]/12 px-3 text-xs font-semibold text-[#C8F135] transition-colors hover:bg-[#C8F135]/20 sm:px-3.5"
         >
           <Download className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-          <span>Instalar app</span>
+          <span className="sm:hidden">Instalar</span>
+          <span className="hidden sm:inline">Instalar app</span>
         </button>
       )}
       {statusMsg && (

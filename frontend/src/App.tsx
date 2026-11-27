@@ -506,7 +506,7 @@ export default function App() {
             </nav>
 
             {/* Right Actions: Mobile/Tablet Freshness + Install + Refresh */}
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
               <span
                 role="status"
                 aria-live="polite"
@@ -524,7 +524,7 @@ export default function App() {
                 onClick={handleLiveSync}
                 disabled={syncing}
                 aria-label={refreshButtonLabel}
-                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-white/[0.14] bg-[#12141A] px-3.5 text-xs font-medium text-[#F3F4F6] transition-colors hover:border-[#C8F135]/50 hover:text-[#C8F135] disabled:cursor-wait disabled:opacity-70 xl:px-4"
+                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-white/[0.14] bg-[#12141A] px-3 text-xs font-medium text-[#F3F4F6] transition-colors hover:border-[#C8F135]/50 hover:text-[#C8F135] disabled:cursor-wait disabled:opacity-70 sm:px-3.5 xl:px-4"
               >
                 <RefreshCw
                   className={`h-3.5 w-3.5 shrink-0 ${syncing || loading ? 'animate-spin text-[#C8F135]' : ''}`}
@@ -690,53 +690,55 @@ export default function App() {
             <>
               {/* Mobile-only swipeable Day filter strip (non-sticky so sticky chrome stays compact) */}
               {dayOptions.length > 1 && (
-                <div
-                  role="group"
-                  aria-label="Filtrar partidos por día"
-                  className="game-chips-scroller -mx-1 mt-3 px-1 py-0.5 md:hidden"
-                >
-                  <button
-                    type="button"
-                    aria-pressed={activeDayKey === null}
-                    onClick={() => setSelectedDayKey(null)}
-                    className={`mono-nums inline-flex min-h-[44px] items-center rounded-xl border px-3.5 text-xs font-semibold transition-colors ${
-                      activeDayKey === null
-                        ? 'border-[#C8F135] bg-[#C8F135]/15 text-[#C8F135]'
-                        : 'border-white/[0.10] bg-[#12141A] text-[#D1D5DB]'
-                    }`}
+                <div className="mt-3 md:hidden">
+                  <div
+                    role="group"
+                    aria-label="Filtrar partidos por día"
+                    className="game-chips-scroller -mx-1 px-1 py-0.5"
                   >
-                    Todos ({activeData?.signals.length ?? 0})
-                  </button>
-                  {dayOptions.map((day) => {
-                    const isDayActive = activeDayKey === day.key;
-                    return (
-                      <button
-                        key={day.key}
-                        type="button"
-                        aria-pressed={isDayActive}
-                        onClick={(e) => {
-                          setSelectedDayKey(isDayActive ? null : day.key);
-                          e.currentTarget.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-                        }}
-                        className={`mono-nums inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border px-3.5 text-xs font-semibold transition-colors ${
-                          isDayActive
-                            ? 'border-[#C8F135] bg-[#C8F135]/15 text-[#C8F135]'
-                            : 'border-white/[0.10] bg-[#12141A] text-[#D1D5DB]'
-                        }`}
-                      >
-                        {day.hasPick && (
-                          <span
-                            className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#C8F135]"
-                            aria-hidden="true"
-                          />
-                        )}
-                        <span>{day.fullLabel}</span>
-                        <span className={isDayActive ? 'text-[#C8F135]/80' : 'text-[#9CA3AF]'}>
-                          ({day.count})
-                        </span>
-                      </button>
-                    );
-                  })}
+                    <button
+                      type="button"
+                      aria-pressed={activeDayKey === null}
+                      onClick={() => setSelectedDayKey(null)}
+                      className={`mono-nums inline-flex min-h-[44px] items-center rounded-xl border px-3.5 text-xs font-semibold transition-colors ${
+                        activeDayKey === null
+                          ? 'border-[#C8F135] bg-[#C8F135]/15 text-[#C8F135]'
+                          : 'border-white/[0.10] bg-[#12141A] text-[#D1D5DB]'
+                      }`}
+                    >
+                      Todos ({activeData?.signals.length ?? 0})
+                    </button>
+                    {dayOptions.map((day) => {
+                      const isDayActive = activeDayKey === day.key;
+                      return (
+                        <button
+                          key={day.key}
+                          type="button"
+                          aria-pressed={isDayActive}
+                          onClick={(e) => {
+                            setSelectedDayKey(isDayActive ? null : day.key);
+                            e.currentTarget.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+                          }}
+                          className={`mono-nums inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border px-3.5 text-xs font-semibold transition-colors ${
+                            isDayActive
+                              ? 'border-[#C8F135] bg-[#C8F135]/15 text-[#C8F135]'
+                              : 'border-white/[0.10] bg-[#12141A] text-[#D1D5DB]'
+                          }`}
+                        >
+                          {day.hasPick && (
+                            <span
+                              className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#C8F135]"
+                              aria-hidden="true"
+                            />
+                          )}
+                          <span>{day.fullLabel}</span>
+                          <span className={isDayActive ? 'text-[#C8F135]/80' : 'text-[#9CA3AF]'}>
+                            ({day.count})
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
               )}
 
@@ -850,7 +852,7 @@ export default function App() {
                   type="button"
                   aria-current={isCurrent ? 'page' : undefined}
                   onClick={() => handleSelectView(item.id)}
-                  className={`relative flex min-h-[56px] flex-col items-center justify-center gap-0.5 text-xs transition-colors ${
+                  className={`relative flex min-h-[60px] flex-col items-center justify-center gap-1 pt-2 pb-1.5 text-xs transition-colors ${
                     isCurrent ? 'font-bold text-[#C8F135]' : 'font-medium text-[#9CA3AF] hover:text-[#E5E7EB]'
                   }`}
                 >
@@ -858,11 +860,11 @@ export default function App() {
                   {isCurrent && (
                     <span
                       aria-hidden="true"
-                      className="absolute top-0 h-[2.5px] w-10 rounded-b-full bg-[#C8F135]"
+                      className="absolute top-0 h-[3px] w-10 rounded-b-full bg-[#C8F135]"
                     />
                   )}
                   <span
-                    className={`relative inline-flex items-center justify-center rounded-full px-3 py-0.5 ${
+                    className={`relative inline-flex items-center justify-center rounded-full px-3.5 py-0.5 ${
                       isCurrent ? 'bg-[#C8F135]/14' : ''
                     }`}
                   >
