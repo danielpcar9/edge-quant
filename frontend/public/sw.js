@@ -1,5 +1,5 @@
 // Minimal network-first Service Worker for PWA installability without ever caching live odds/CLV data
-const CACHE_NAME = 'edge-quant-shell-v1';
+const CACHE_NAME = 'oddslock-shell-v2';
 const SHELL_ASSETS = ['/manifest.webmanifest', '/favicon.svg', '/icons/icon-192.png', '/icons/icon-512.png'];
 
 self.addEventListener('install', (event) => {

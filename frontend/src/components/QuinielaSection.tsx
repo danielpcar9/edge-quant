@@ -590,7 +590,7 @@ export function QuinielaSection({ data, nowMs, loading = false }: QuinielaSectio
   const handleCopySummary = async () => {
     if (resolvedRows.length === 0) return;
     const lines = [
-      'EDGE.QUANT · Noviquiniela NFL',
+      'ODDSLOCK 利確 · Noviquiniela NFL',
       ...resolvedRows.map((row, idx) => {
         const away = row.game.away_team.split(' ').slice(-1)[0];
         const home = row.game.home_team.split(' ').slice(-1)[0];

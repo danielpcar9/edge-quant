@@ -48,6 +48,8 @@
   --divider-mid: rgba(255, 255, 255, 0.08);
   --accent-ink: #C8F135;
   --accent-focus: #C8F135;
+  --brand-ring: #F3F4F6;
+  --brand-check: #C8F135;
   --selection-bg: rgba(200, 241, 53, 0.22);
   --selection-text: #C8F135;
 
@@ -113,6 +115,8 @@
   --divider-mid: rgba(15, 23, 42, 0.11);
   --accent-ink: #3F6212;
   --accent-focus: #3F6212;
+  --brand-ring: #0F172A;
+  --brand-check: #4D7C0F;
   --selection-bg: rgba(163, 230, 53, 0.38);
   --selection-text: #0F172A;
 
@@ -161,6 +165,8 @@
     --text-muted: light-dark(#475569, #9CA3AF);
     --accent-ink: light-dark(#3F6212, #C8F135);
     --accent-focus: light-dark(#3F6212, #C8F135);
+    --brand-ring: light-dark(#0F172A, #F3F4F6);
+    --brand-check: light-dark(#4D7C0F, #C8F135);
     --chart-label: light-dark(#475569, #9CA3AF);
     --chart-pos: light-dark(#0D9488, #2DD4BF);
     --chart-neg: light-dark(#E11D48, #FB7185);

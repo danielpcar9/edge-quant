@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { MotionConfig, motion, useReducedMotion } from 'framer-motion';
 import { BarChart3, Bookmark, Pause, Play, RefreshCw, Trophy, Zap } from 'lucide-react';
 import { AmbientGrid } from './components/AmbientGrid';
+import { BrandLockup } from './components/BrandMark';
 import { ClvAuditSection } from './components/ClvAuditSection';
 import { HeroMetrics, HowItWorksSection } from './components/HeroMetrics';
 import { InstallAppButton } from './components/InstallAppButton';
@@ -497,18 +498,10 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => handleSelectView('senales')}
-                  className="inline-flex min-h-[44px] items-center gap-2 text-left sm:gap-2.5"
-                  aria-label="EDGE.QUANT · Ir a Señales"
+                  className="inline-flex min-h-[44px] items-center text-left"
+                  aria-label="ODDSLOCK · Ir a Señales"
                 >
-                  <span
-                    aria-hidden="true"
-                    className="flex h-7 w-7 shrink-0 items-center justify-center rounded-xl border border-[#C8F135]/40 bg-[#C8F135]/10 sm:h-8 sm:w-8"
-                  >
-                    <Zap className="h-3.5 w-3.5 text-[#C8F135] sm:h-4 sm:w-4" />
-                  </span>
-                  <span>
-                    EDGE<span className="text-[#C8F135]">.</span>QUANT
-                  </span>
+                  <BrandLockup />
                 </button>
               </h1>
 
@@ -908,7 +901,7 @@ export default function App() {
         <footer className="border-t border-white/[0.08] pt-6 pb-[calc(5.25rem+env(safe-area-inset-bottom,0px))] text-center text-xs text-[#9CA3AF] md:pb-8">
           <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-center gap-4 px-3.5 sm:justify-between sm:px-8">
             <p className="mono-nums">
-              EDGE.QUANT · Señales NFL y NBA con auditoría CLV
+              ODDSLOCK 利確 · Señales NFL y NBA con auditoría CLV
             </p>
             {!prefersReducedMotion && (
               <button

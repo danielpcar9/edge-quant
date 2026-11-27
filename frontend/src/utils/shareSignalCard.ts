@@ -535,33 +535,53 @@ function drawSignalCardLayout(
 
   let y = cardY + INNER_PAD;
 
-  // --- 1. Top Bar: Brand + Sport · Market · Kickoff ---
+  // --- 1. Top Bar: Brand (Pick Confirmado + ODDSLOCK + vertical 利確) + Sport · Market · Kickoff ---
   if (!dryRun) {
-    fillStrokeRounded(ctx, contentX, y, 26, 26, 8, pal.brandBoxBg, pal.brandBoxBorder, 1);
+    fillStrokeRounded(ctx, contentX, y - 1, 28, 28, 8, pal.brandBoxBg, pal.brandBoxBorder, 1);
+
+    // Pick Confirmado emblem (open precision ring + sharp checkmark)
     ctx.save();
-    ctx.fillStyle = pal.brandAccent;
+    ctx.translate(contentX + 4, y + 3);
+    ctx.scale(20 / 64, 20 / 64);
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
     ctx.beginPath();
-    ctx.moveTo(contentX + 14.5, y + 5.5);
-    ctx.lineTo(contentX + 8.5, y + 14);
-    ctx.lineTo(contentX + 13, y + 14);
-    ctx.lineTo(contentX + 11.5, y + 20.5);
-    ctx.lineTo(contentX + 17.5, y + 12);
-    ctx.lineTo(contentX + 13, y + 12);
-    ctx.closePath();
-    ctx.fill();
+    ctx.arc(30, 34, 20, (-5 * Math.PI) / 180, (285 * Math.PI) / 180, false);
+    ctx.strokeStyle = pal.textPrimary;
+    ctx.lineWidth = 5.6;
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.moveTo(21, 34);
+    ctx.lineTo(29.5, 42.5);
+    ctx.lineTo(54, 14);
+    ctx.strokeStyle = pal.brandAccent;
+    ctx.lineWidth = 6.6;
+    ctx.stroke();
     ctx.restore();
 
+    // ODDSLOCK wordmark + vertical 利確 kanji stamp
     ctx.textBaseline = 'middle';
     ctx.textAlign = 'left';
-    ctx.font = `700 15px ${DISPLAY_FONT}`;
+    ctx.font = `700 15.5px ${DISPLAY_FONT}`;
     ctx.fillStyle = pal.textPrimary;
-    const edgeW = ctx.measureText('EDGE').width;
-    ctx.fillText('EDGE', contentX + 34, y + 13.5);
+    const brandName = 'ODDSLOCK';
+    ctx.fillText(brandName, contentX + 36, y + 13.5);
+    const brandW = ctx.measureText(brandName).width;
+
+    const sepX = contentX + 36 + brandW + 7;
+    ctx.strokeStyle = pal.brandBoxBorder;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(sepX, y + 3.5);
+    ctx.lineTo(sepX, y + 22.5);
+    ctx.stroke();
+
+    ctx.font = `700 8.5px ${MONO_FONT}`;
     ctx.fillStyle = pal.brandAccent;
-    const dotW = ctx.measureText('.').width;
-    ctx.fillText('.', contentX + 34 + edgeW, y + 13.5);
-    ctx.fillStyle = pal.textPrimary;
-    ctx.fillText('QUANT', contentX + 34 + edgeW + dotW, y + 13.5);
+    ctx.textAlign = 'left';
+    ctx.fillText('利', sepX + 5, y + 8);
+    ctx.fillText('確', sepX + 5, y + 18.5);
 
     const marketTag = isTotals
       ? isFirstHalf
@@ -1226,7 +1246,7 @@ function drawSignalCardLayout(
     ctx.textAlign = 'left';
     ctx.font = `700 11px ${MONO_FONT}`;
     ctx.fillStyle = pal.brandAccent;
-    ctx.fillText('EDGE.QUANT', contentX, y + 20);
+    ctx.fillText('ODDSLOCK · 利確', contentX, y + 20);
 
     ctx.textAlign = 'right';
     ctx.font = `500 10.5px ${MONO_FONT}`;
@@ -1320,7 +1340,7 @@ export async function renderSignalCardBlob(signal: ActiveSignal): Promise<{
         : signal.market === 'totals'
           ? 'ou'
           : 'spread';
-  const filename = `edge-quant-${signal.sport.toLowerCase()}-${awaySlug}-vs-${homeSlug}-${marketSlug}.png`;
+  const filename = `oddslock-${signal.sport.toLowerCase()}-${awaySlug}-vs-${homeSlug}-${marketSlug}.png`;
 
   return { blob, filename };
 }
@@ -1340,7 +1360,7 @@ export async function shareOrDownloadSignalCard(
     try {
       await nav.share({
         files: [file],
-        title: `EDGE.QUANT · ${signal.recommended_side}`,
+        title: `ODDSLOCK · ${signal.recommended_side}`,
       });
       return 'shared';
     } catch (err) {

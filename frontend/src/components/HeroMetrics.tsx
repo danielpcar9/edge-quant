@@ -127,7 +127,7 @@ export function HeroMetrics({
           className="flex items-start justify-between gap-3 rounded-2xl border border-white/[0.10] bg-[#12141A]/90 px-3.5 py-2.5 text-xs text-[#D1D5DB] sm:items-center sm:px-4"
         >
           <p className="leading-snug">
-            <strong className="text-[#F3F4F6]">EDGE.QUANT</strong> compara el nivel real de cada equipo,
+            <strong className="text-[#F3F4F6]">ODDSLOCK</strong> compara el nivel real de cada equipo,
             bajas confirmadas y dinero profesional para detectar líneas mal ajustadas antes del cierre.
           </p>
           <button
@@ -432,7 +432,7 @@ export function HowItWorksSection({ clv, sportFilter }: HowItWorksSectionProps) 
     <section aria-label="Cómo funciona" className="mt-6 sm:mt-8">
       <details className="clv-guide-details elevated-card rounded-2xl px-4 py-2 sm:px-5 sm:py-3">
         <summary className="min-h-[44px] text-sm font-semibold text-[#F3F4F6] select-none hover:text-[#C8F135]">
-          ¿Cómo funciona EDGE.QUANT?
+          ¿Cómo funciona ODDSLOCK?
         </summary>
         <div className="mt-3 space-y-4 border-t border-white/[0.08] pt-4 text-xs leading-relaxed text-[#D1D5DB]">
           <ul className="grid grid-cols-1 gap-3 md:grid-cols-3">

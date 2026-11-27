@@ -45,7 +45,7 @@ export function InstallAppButton() {
     const handleAppInstalled = () => {
       deferredPromptRef.current = null;
       setCanInstall(false);
-      setStatusMsg('EDGE.QUANT instalada.');
+      setStatusMsg('ODDSLOCK instalada.');
     };
 
     window.addEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
@@ -70,7 +70,7 @@ export function InstallAppButton() {
       if (supportsWebInstall && nav.install) {
         // Call directly inside click handler to preserve transient user activation
         await nav.install();
-        setStatusMsg('EDGE.QUANT instalada.');
+        setStatusMsg('ODDSLOCK instalada.');
         setCanInstall(false);
       } else if (deferredPromptRef.current) {
         // Clear single-use prompt reference before awaiting user choice
@@ -80,7 +80,7 @@ export function InstallAppButton() {
         const { outcome } = await promptEvent.userChoice;
         setStatusMsg(
           outcome === 'accepted'
-            ? 'EDGE.QUANT instalada.'
+            ? 'ODDSLOCK instalada.'
             : 'Instalación cancelada.'
         );
         if (!deferredPromptRef.current) {

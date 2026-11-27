@@ -1,8 +1,8 @@
 {
   "id": "/",
-  "name": "EDGE.QUANT",
-  "short_name": "EDGE.QUANT",
-  "description": "Señales cuantitativas NFL y NBA con auditoría CLV.",
+  "name": "ODDSLOCK 利確",
+  "short_name": "ODDSLOCK",
+  "description": "Señales NFL y NBA con auditoría CLV y modelo calibrado.",
   "lang": "es-MX",
   "start_url": "/",
   "scope": "/",
