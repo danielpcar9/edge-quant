@@ -302,6 +302,17 @@ function SignalsGroupView({
                                 1H
                               </span>
                             )}
+                            {sched.relativeDay !== 'today' && (
+                              <span
+                                className={`mono-nums rounded-full border px-2 py-0.5 text-[11px] font-semibold ${
+                                  sched.relativeDay === 'tomorrow'
+                                    ? 'border-[#8B5CF6]/45 bg-[#8B5CF6]/18 text-[#DDD6FE]'
+                                    : 'border-white/15 bg-white/[0.05] text-[#D1D5DB]'
+                                }`}
+                              >
+                                {sched.dayTag}
+                              </span>
+                            )}
                             <span className="mono-nums text-xs text-[#9CA3AF]">{signal.sport}</span>
                           </div>
                           <p className="mt-0.5 text-xs text-[#9CA3AF]">
@@ -521,6 +532,17 @@ function SignalsGroupView({
                       {isFirstHalf && (
                         <span className="mono-nums rounded-full border border-sky-400/45 bg-sky-500/14 px-2 py-0.5 text-[11px] font-bold text-sky-300">
                           1H
+                        </span>
+                      )}
+                      {sched.relativeDay !== 'today' && (
+                        <span
+                          className={`mono-nums rounded-full border px-2 py-0.5 text-[11px] font-semibold ${
+                            sched.relativeDay === 'tomorrow'
+                              ? 'border-[#8B5CF6]/45 bg-[#8B5CF6]/18 text-[#DDD6FE]'
+                              : 'border-white/15 bg-white/[0.05] text-[#D1D5DB]'
+                          }`}
+                        >
+                          {sched.dayTag}
                         </span>
                       )}
                       <span className="mono-nums text-xs text-[#9CA3AF]">{signal.sport}</span>

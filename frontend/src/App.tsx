@@ -87,7 +87,7 @@ export default function App() {
         ? 'spreads_1h'
         : 'totals_1h'
       : baseMarket;
-  const [selectedDayKey, setSelectedDayKey] = useState<string | null>(null);
+  const [daySelection, setDaySelection] = useState<'auto' | 'all' | string>('auto');
   const [activeData, setActiveData] = useState<ActiveSignalsResponse | null>(null);
   const [clvData, setClvData] = useState<ClvValidationResponse | null>(null);
   const [clv1hData, setClv1hData] = useState<ClvValidationResponse | null>(null);
@@ -421,10 +421,20 @@ export default function App() {
       });
   }, [activeData, nowMs]);
 
-  const activeDayKey =
-    selectedDayKey && dayOptions.some((d) => d.key === selectedDayKey)
-      ? selectedDayKey
-      : null;
+  const todayKey = getLocalDayKey(new Date(nowMs));
+  const hasTodayGames = dayOptions.some((d) => d.key === todayKey);
+  const activeDayKey: string | null =
+    daySelection === 'all'
+      ? null
+      : daySelection === 'auto'
+        ? hasTodayGames
+          ? todayKey
+          : null
+        : dayOptions.some((d) => d.key === daySelection)
+          ? daySelection
+          : hasTodayGames
+            ? todayKey
+            : null;
 
   const dayFilteredSignals = useMemo(() => {
     const allSignals = activeData?.signals ?? [];
@@ -689,7 +699,7 @@ export default function App() {
                   <button
                     type="button"
                     aria-pressed={activeDayKey === null}
-                    onClick={() => setSelectedDayKey(null)}
+                    onClick={() => setDaySelection('all')}
                     className={`mono-nums inline-flex min-h-[44px] items-center rounded-xl border px-3 text-xs font-semibold transition-colors ${
                       activeDayKey === null
                         ? 'border-[#C8F135] bg-[#C8F135]/15 text-[#C8F135]'
@@ -706,7 +716,7 @@ export default function App() {
                         type="button"
                         aria-pressed={isDayActive}
                         title={`${day.fullLabel} (${day.count})`}
-                        onClick={() => setSelectedDayKey(isDayActive ? null : day.key)}
+                        onClick={() => setDaySelection(isDayActive ? 'all' : day.key)}
                         className={`mono-nums inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border px-3 text-xs font-semibold transition-colors ${
                           isDayActive
                             ? 'border-[#C8F135] bg-[#C8F135]/15 text-[#C8F135]'
@@ -773,7 +783,7 @@ export default function App() {
                     <button
                       type="button"
                       aria-pressed={activeDayKey === null}
-                      onClick={() => setSelectedDayKey(null)}
+                      onClick={() => setDaySelection('all')}
                       className={`mono-nums inline-flex min-h-[44px] items-center rounded-xl border px-3.5 text-xs font-semibold transition-colors ${
                         activeDayKey === null
                           ? 'border-[#C8F135] bg-[#C8F135]/15 text-[#C8F135]'
@@ -790,7 +800,7 @@ export default function App() {
                           type="button"
                           aria-pressed={isDayActive}
                           onClick={(e) => {
-                            setSelectedDayKey(isDayActive ? null : day.key);
+                            setDaySelection(isDayActive ? 'all' : day.key);
                             e.currentTarget.scrollIntoView({ block: 'nearest', inline: 'nearest' });
                           }}
                           className={`mono-nums inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border px-3.5 text-xs font-semibold transition-colors ${

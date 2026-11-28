@@ -182,6 +182,35 @@ def persist_odds_events(
     return inserted
 
 
+def _is_pregame_main_an_outcome(entry: dict[str, Any]) -> bool:
+    """Keep only pregame main-game outcomes; exclude in-game live lines, alt markets, and props."""
+    if bool(entry.get("is_live")):
+        return False
+    if bool(entry.get("is_alt_market")):
+        return False
+    event_type = entry.get("event_type")
+    if event_type not in (None, "", "game"):
+        return False
+    if int(entry.get("player_id") or 0) != 0:
+        return False
+    if int(entry.get("competitor_id") or 0) != 0:
+        return False
+    return True
+
+
+def _is_plausible_an_total(sport: str, period: str, total_line: float | None) -> bool:
+    """Reject corrupt bookmaker prop/quarter leaks (e.g. BetMGM NBA 19.5 full-game totals)."""
+    if total_line is None:
+        return False
+    sp = sport.upper()
+    is_1h = period == "firsthalf"
+    if sp == "NBA":
+        return (65.0 <= total_line <= 180.0) if is_1h else (140.0 <= total_line <= 320.0)
+    if sp == "NFL":
+        return (10.0 <= total_line <= 50.0) if is_1h else (20.0 <= total_line <= 85.0)
+    return total_line > 0.0
+
+
 def _parse_an_spread(
     market_obj: dict[str, Any],
     period: str = "event",
@@ -189,7 +218,7 @@ def _parse_an_spread(
     spreads = ((market_obj or {}).get(period) or {}).get("spread") or []
     home_line = home_odds = away_line = away_odds = None
     for s in spreads:
-        if not isinstance(s, dict):
+        if not isinstance(s, dict) or not _is_pregame_main_an_outcome(s):
             continue
         side = str(s.get("side", "")).lower()
         val = s.get("value")
@@ -214,7 +243,7 @@ def _parse_an_total(
     totals = ((market_obj or {}).get(period) or {}).get("total") or []
     over_line = over_odds = under_line = under_odds = None
     for t in totals:
-        if not isinstance(t, dict):
+        if not isinstance(t, dict) or not _is_pregame_main_an_outcome(t):
             continue
         side = str(t.get("side", "")).lower()
         val = t.get("value")
@@ -260,7 +289,7 @@ def _parse_an_moneyline(
     mls = ((market_obj or {}).get("event") or {}).get("moneyline") or []
     h_odds = a_odds = h_bets = a_bets = h_money = a_money = None
     for m in mls:
-        if not isinstance(m, dict):
+        if not isinstance(m, dict) or not _is_pregame_main_an_outcome(m):
             continue
         side = str(m.get("side", "")).lower()
         odds = m.get("odds")
@@ -405,6 +434,8 @@ def fetch_action_network_live_schedule_and_odds(
                 open_ov_l, open_ov_o, open_un_l, open_un_o = (
                     _parse_an_total(open_mkt, period=period_key) if open_mkt else (None, None, None, None)
                 )
+                if not _is_plausible_an_total(sport_upper, period_key, open_ov_l):
+                    open_ov_l = open_ov_o = open_un_l = open_un_o = None
 
                 for bid, book_name in AN_BOOK_ID_MAP.items():
                     bm_mkt = markets.get(bid)
@@ -482,7 +513,7 @@ def fetch_action_network_live_schedule_and_odds(
                             inserted += 1
 
                     ov_l, ov_o, un_l, un_o = _parse_an_total(bm_mkt, period=period_key)
-                    if ov_l is not None:
+                    if ov_l is not None and _is_plausible_an_total(sport_upper, period_key, ov_l):
                         has_tot_open = conn.execute(
                             "SELECT 1 FROM odds_snapshots WHERE game_id = ? AND bookmaker = ? AND market = ? AND is_opening = 1 LIMIT 1",
                             (game_id, book_name, total_mkt_name),

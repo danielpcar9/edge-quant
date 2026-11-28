@@ -141,7 +141,7 @@ def parse_action_network_next_data(sport: str, next_data: dict[str, Any]) -> lis
                 spreads = event_mkt.get("spread", []) if isinstance(event_mkt, dict) else []
                 cand_hb = cand_ab = cand_hm = cand_am = None
                 for side in spreads:
-                    if not isinstance(side, dict):
+                    if not isinstance(side, dict) or side.get("is_live") or side.get("is_alt_market"):
                         continue
                     bet_info = side.get("bet_info", {}) or {}
                     tickets = (bet_info.get("tickets") or {}).get("percent")
@@ -177,7 +177,7 @@ def parse_action_network_next_data(sport: str, next_data: dict[str, Any]) -> lis
                 totals = event_mkt.get("total", []) if isinstance(event_mkt, dict) else []
                 cand_ob = cand_ub = cand_om = cand_um = None
                 for side in totals:
-                    if not isinstance(side, dict):
+                    if not isinstance(side, dict) or side.get("is_live") or side.get("is_alt_market"):
                         continue
                     bet_info = side.get("bet_info", {}) or {}
                     tickets = (bet_info.get("tickets") or {}).get("percent")
@@ -228,7 +228,7 @@ def parse_action_network_next_data(sport: str, next_data: dict[str, Any]) -> lis
                     if not isinstance(period_mkt, dict):
                         continue
                     for side in period_mkt.get("spread", []) or []:
-                        if not isinstance(side, dict):
+                        if not isinstance(side, dict) or side.get("is_live") or side.get("is_alt_market"):
                             continue
                         bet_info = side.get("bet_info", {}) or {}
                         tickets = (bet_info.get("tickets") or {}).get("percent")
@@ -256,7 +256,7 @@ def parse_action_network_next_data(sport: str, next_data: dict[str, Any]) -> lis
                     if not isinstance(period_mkt, dict):
                         continue
                     for side in period_mkt.get("total", []) or []:
-                        if not isinstance(side, dict):
+                        if not isinstance(side, dict) or side.get("is_live") or side.get("is_alt_market"):
                             continue
                         bet_info = side.get("bet_info", {}) or {}
                         tickets = (bet_info.get("tickets") or {}).get("percent")

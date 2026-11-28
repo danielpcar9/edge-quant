@@ -787,6 +787,88 @@ def test_nfl_quiniela_probabilities_are_coherent() -> None:
     assert res["defaults"]["highest_quarter"][1] > res["defaults"]["highest_quarter"][0]
 
 
+def test_action_network_parsers_ignore_live_alt_and_corrupt_totals() -> None:
+    """In-game live odds, alt markets, and corrupt BetMGM prop totals must never overwrite pregame lines."""
+    from ingestors.odds_api import _is_plausible_an_total, _parse_an_moneyline, _parse_an_spread, _parse_an_total
+
+    mixed_market = {
+        "event": {
+            "spread": [
+                {"side": "away", "value": 10.0, "odds": -112, "is_live": False, "is_alt_market": False, "event_type": "game"},
+                {"side": "away", "value": 17.5, "odds": -110, "is_live": True, "is_alt_market": False, "event_type": "game"},
+                {"side": "home", "value": -10.0, "odds": -114, "is_live": False, "is_alt_market": False, "event_type": "game"},
+                {"side": "home", "value": -17.5, "odds": -120, "is_live": True, "is_alt_market": False, "event_type": "game"},
+                {"side": "home", "value": -6.5, "odds": -240, "is_live": False, "is_alt_market": True, "event_type": "game"},
+            ],
+            "total": [
+                {"side": "over", "value": 219.0, "odds": -110, "is_live": False, "is_alt_market": False, "event_type": "game"},
+                {"side": "under", "value": 212.5, "odds": -115, "is_live": True, "is_alt_market": False, "event_type": "game"},
+                {"side": "over", "value": 212.5, "odds": -105, "is_live": True, "is_alt_market": False, "event_type": "game"},
+                {"side": "under", "value": 219.0, "odds": -110, "is_live": False, "is_alt_market": False, "event_type": "game"},
+            ],
+            "moneyline": [
+                {"side": "home", "odds": -420, "is_live": False, "bet_info": {"tickets": {"percent": 80}, "money": {"percent": 85}}},
+                {"side": "home", "odds": -1800, "is_live": True, "bet_info": {"tickets": {"percent": 0}, "money": {"percent": 0}}},
+                {"side": "away", "odds": 330, "is_live": False, "bet_info": {"tickets": {"percent": 20}, "money": {"percent": 15}}},
+                {"side": "away", "odds": 950, "is_live": True, "bet_info": {"tickets": {"percent": 0}, "money": {"percent": 0}}},
+            ],
+        }
+    }
+
+    assert _parse_an_spread(mixed_market) == (-10.0, -114.0, 10.0, -112.0)
+    assert _parse_an_total(mixed_market) == (219.0, -110.0, 219.0, -110.0)
+    assert _parse_an_moneyline(mixed_market) == (-420.0, 330.0, 80.0, 20.0, 85.0, 15.0)
+
+    # Corrupt BetMGM prop leaks rejected while normal NFL/NBA totals pass
+    assert not _is_plausible_an_total("NBA", "event", 19.5)
+    assert not _is_plausible_an_total("NBA", "firsthalf", 8.5)
+    assert _is_plausible_an_total("NBA", "event", 221.5)
+    assert _is_plausible_an_total("NBA", "firsthalf", 107.5)
+    assert _is_plausible_an_total("NFL", "event", 44.5)
+    assert _is_plausible_an_total("NFL", "firsthalf", 21.5)
+
+    # Splits scraper must ignore live 0%/0% entries when game is inprogress
+    payload = {
+        "games": [
+            {
+                "id": 295228,
+                "home_team_id": 170,
+                "away_team_id": 172,
+                "teams": [
+                    {"id": 170, "full_name": "Detroit Pistons", "abbr": "DET"},
+                    {"id": 172, "full_name": "Milwaukee Bucks", "abbr": "MIL"},
+                ],
+                "markets": {
+                    "15": {
+                        "event": {
+                            "spread": [
+                                {"side": "home", "is_live": False, "bet_info": {"tickets": {"percent": 53}, "money": {"percent": 48}}},
+                                {"side": "home", "is_live": True, "bet_info": {"tickets": {"percent": 0}, "money": {"percent": 0}}},
+                                {"side": "away", "is_live": False, "bet_info": {"tickets": {"percent": 47}, "money": {"percent": 52}}},
+                                {"side": "away", "is_live": True, "bet_info": {"tickets": {"percent": 0}, "money": {"percent": 0}}},
+                            ],
+                            "total": [
+                                {"side": "over", "is_live": False, "bet_info": {"tickets": {"percent": 61}, "money": {"percent": 58}}},
+                                {"side": "over", "is_live": True, "bet_info": {"tickets": {"percent": 0}, "money": {"percent": 0}}},
+                                {"side": "under", "is_live": False, "bet_info": {"tickets": {"percent": 39}, "money": {"percent": 42}}},
+                                {"side": "under", "is_live": True, "bet_info": {"tickets": {"percent": 0}, "money": {"percent": 0}}},
+                            ],
+                        }
+                    }
+                },
+            }
+        ]
+    }
+    rows = parse_action_network_next_data("NBA", payload)
+    by_market = {r["market"]: r for r in rows}
+    assert set(by_market.keys()) == {"spreads", "totals"}
+    assert by_market["spreads"]["home_bets_pct"] == 53.0
+    assert by_market["spreads"]["home_money_pct"] == 48.0
+    assert by_market["totals"]["home_bets_pct"] == 61.0
+    assert by_market["totals"]["home_money_pct"] == 58.0
+
+
+
 
 
 

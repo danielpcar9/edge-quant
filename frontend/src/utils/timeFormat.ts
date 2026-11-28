@@ -30,20 +30,38 @@ export function useMinuteClock(): number {
 }
 
 /**
- * Format full date + live countdown in the browser's local timezone:
- * e.g. "jue 26 nov · en 14 h 20 min" or "jue 26 nov · en curso".
+ * Format full date + local 24h clock time + live countdown in the browser's local timezone:
+ * e.g. "Hoy · 20:30 · en 15 min", "Mañana · 19:00 · en 22 h", or "dom 29 nov · 12:00 · en 1 d 15 h".
  */
 export function formatGameSchedule(iso: string, nowMs: number): {
   fullLabel: string;
   dateLabel: string;
+  dayTag: string;
+  timeLabel: string;
+  relativeDay: 'today' | 'tomorrow' | 'future';
   countdownLabel: string;
   isLive: boolean;
 } {
   try {
     const dt = new Date(iso);
     if (Number.isNaN(dt.getTime())) {
-      return { fullLabel: iso, dateLabel: iso, countdownLabel: '', isLive: false };
+      return {
+        fullLabel: iso,
+        dateLabel: iso,
+        dayTag: iso,
+        timeLabel: '',
+        relativeDay: 'future',
+        countdownLabel: '',
+        isLive: false,
+      };
     }
+
+    const nowDate = new Date(nowMs);
+    const todayKey = getLocalDayKey(nowDate);
+    const tomorrowDate = new Date(nowDate);
+    tomorrowDate.setDate(tomorrowDate.getDate() + 1);
+    const tomorrowKey = getLocalDayKey(tomorrowDate);
+    const gameKey = getLocalDayKey(dt);
 
     const weekday = dt
       .toLocaleDateString('es-MX', { weekday: 'short' })
@@ -54,13 +72,27 @@ export function formatGameSchedule(iso: string, nowMs: number): {
       .toLocaleDateString('es-MX', { month: 'short' })
       .replace(/\.$/, '')
       .toLowerCase();
-    const dateLabel = `${weekday} ${day} ${month}`;
+    const calendarLabel = `${weekday} ${day} ${month}`;
+
+    const relativeDay: 'today' | 'tomorrow' | 'future' =
+      gameKey === todayKey ? 'today' : gameKey === tomorrowKey ? 'tomorrow' : 'future';
+    const dayTag =
+      relativeDay === 'today' ? 'Hoy' : relativeDay === 'tomorrow' ? 'Mañana' : calendarLabel;
+    const timeLabel = dt.toLocaleTimeString('es-MX', {
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false,
+    });
+    const dateLabel = `${dayTag} · ${timeLabel}`;
 
     const diffMs = dt.getTime() - nowMs;
     if (diffMs <= 0) {
       return {
-        fullLabel: `${dateLabel} · en curso`,
+        fullLabel: `${dayTag} · en curso`,
         dateLabel,
+        dayTag,
+        timeLabel,
+        relativeDay,
         countdownLabel: 'en curso',
         isLive: true,
       };
@@ -85,11 +117,22 @@ export function formatGameSchedule(iso: string, nowMs: number): {
     return {
       fullLabel: `${dateLabel} · ${countdownLabel}`,
       dateLabel,
+      dayTag,
+      timeLabel,
+      relativeDay,
       countdownLabel,
       isLive: false,
     };
   } catch {
-    return { fullLabel: iso, dateLabel: iso, countdownLabel: '', isLive: false };
+    return {
+      fullLabel: iso,
+      dateLabel: iso,
+      dayTag: iso,
+      timeLabel: '',
+      relativeDay: 'future',
+      countdownLabel: '',
+      isLive: false,
+    };
   }
 }
 
