@@ -380,6 +380,8 @@ export function HeroMetrics({
                 bookmaker={topPick.bookmaker}
                 market={topPick.market}
                 sideLabel={topPick.recommended_side}
+                handicapLine={topPick.sport === 'NHL' && topPick.market === 'spreads' ? topPick.side_market_line : null}
+                currentOdds={topPick.side_odds}
               />
             </div>
 

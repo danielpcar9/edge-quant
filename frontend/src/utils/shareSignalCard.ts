@@ -2,6 +2,7 @@ import type { ActiveSignal, Sport } from '../types';
 import {
   buildSignalSummaryContext,
   extractBookQuotes,
+  formatAxisMarker,
   formatEdgeValue,
   formatMarketLine,
   formatOdds,
@@ -469,8 +470,6 @@ function drawSignalCardLayout(
     marketRead,
   } = summary;
   const formatLine = (val: number) => formatMarketLine(val, isTotals, isMoneyline);
-  const formatAxisVal = (val: number) =>
-    axisValues.isProbAxis ? `${val.toFixed(1)}%` : formatLine(val);
   const isTier1 = signal.tier === 1 && !signal.injury_shock;
 
   const cardX = OUTER_PAD;
@@ -831,7 +830,8 @@ function drawSignalCardLayout(
   y += (pillsFitSameRow ? capsuleH : capsuleH * 2 + 7) + 14;
 
   // --- 4. Visual 3-Marker LineAxis (exact mirror of LineAxis.tsx) ---
-  const axisBoxH = 110;
+  const isNhlPuckLineAxis = axisValues.isProbAxis && !isMoneyline && signal.sport === 'NHL';
+  const axisBoxH = axisValues.isProbAxis ? 124 : 110;
   if (!dryRun) {
     fillStrokeRounded(ctx, contentX, y, contentW, axisBoxH, 14, pal.subSurface, pal.subSurfaceBorder, 1);
 
@@ -846,11 +846,15 @@ function drawSignalCardLayout(
     ctx.font = `600 11px ${DISPLAY_FONT}`;
     ctx.fillStyle = pal.textSecondary;
     ctx.fillText(
-      axisValues.isProbAxis
-        ? 'Probabilidad sin vig: apertura, actual y modelo'
-        : isFirstHalf
-          ? 'Línea 1H: apertura, momio actual y modelo'
-          : 'Línea: apertura, momio actual y modelo',
+      isMoneyline
+        ? 'Moneyline: apertura, momio actual y modelo'
+        : isNhlPuckLineAxis
+          ? 'Puck line: apertura, momio actual y modelo'
+          : axisValues.isProbAxis
+            ? 'Probabilidad sin vig: apertura, actual y modelo'
+            : isFirstHalf
+              ? 'Línea 1H: apertura, momio actual y modelo'
+              : 'Línea: apertura, momio actual y modelo',
       axX,
       y + 18
     );
@@ -945,6 +949,26 @@ function drawSignalCardLayout(
 
     // 3-column legend underneath
     const legY = y + 72;
+    const openDisp = formatAxisMarker({
+      val: axisValues.openingVal,
+      isProbAxis: axisValues.isProbAxis,
+      isTotals,
+      handicapLine: isNhlPuckLineAxis ? signal.side_market_line : null,
+    });
+    const currDisp = formatAxisMarker({
+      val: axisValues.currentVal,
+      isProbAxis: axisValues.isProbAxis,
+      isTotals,
+      handicapLine: isNhlPuckLineAxis ? signal.side_market_line : null,
+      explicitOdds: axisValues.isProbAxis ? signal.side_odds : null,
+    });
+    const modelDisp = formatAxisMarker({
+      val: axisValues.modelVal,
+      isProbAxis: axisValues.isProbAxis,
+      isTotals,
+      handicapLine: isNhlPuckLineAxis ? signal.side_market_line : null,
+    });
+
     // Col 1: Apertura
     ctx.beginPath();
     ctx.arc(axX + 4, legY + 5, 3.5, 0, Math.PI * 2);
@@ -960,7 +984,12 @@ function drawSignalCardLayout(
     ctx.fillText('Apertura', axX + 12, legY);
     ctx.font = `600 11.5px ${MONO_FONT}`;
     ctx.fillStyle = pal.textSecondary;
-    ctx.fillText(formatAxisVal(axisValues.openingVal), axX, legY + 15);
+    ctx.fillText(openDisp.primary, axX, legY + 15);
+    if (openDisp.secondary) {
+      ctx.font = `400 10px ${MONO_FONT}`;
+      ctx.fillStyle = pal.textMuted;
+      ctx.fillText(openDisp.secondary, axX, legY + 30);
+    }
 
     // Col 2: Momio actual
     const col2X = axX + axW * 0.34;
@@ -973,12 +1002,17 @@ function drawSignalCardLayout(
     ctx.fillText('Momio actual', col2X + 12, legY);
     ctx.font = `600 11.5px ${MONO_FONT}`;
     ctx.fillStyle = pal.textPrimary;
-    const currValTxt = formatAxisVal(axisValues.currentVal);
-    ctx.fillText(currValTxt, col2X, legY + 15);
-    const currValW = ctx.measureText(currValTxt).width;
-    ctx.font = `400 10px ${MONO_FONT}`;
-    ctx.fillStyle = pal.textMuted;
-    ctx.fillText(` (${signal.bookmaker})`, col2X + currValW, legY + 16);
+    ctx.fillText(currDisp.primary, col2X, legY + 15);
+    const currValW = ctx.measureText(currDisp.primary).width;
+    if (currDisp.secondary) {
+      ctx.font = `400 10px ${MONO_FONT}`;
+      ctx.fillStyle = pal.textMuted;
+      ctx.fillText(`${currDisp.secondary} (${signal.bookmaker})`, col2X, legY + 30);
+    } else {
+      ctx.font = `400 10px ${MONO_FONT}`;
+      ctx.fillStyle = pal.textMuted;
+      ctx.fillText(` (${signal.bookmaker})`, col2X + currValW, legY + 16);
+    }
 
     // Col 3: Modelo (right-aligned)
     const rightEdge = axX + axW;
@@ -993,7 +1027,12 @@ function drawSignalCardLayout(
     ctx.fillText('Modelo', rightEdge, legY);
     ctx.font = `700 11.5px ${MONO_FONT}`;
     ctx.fillStyle = isPos ? pal.teal.text : isNeg ? pal.rose.text : pal.textPrimary;
-    ctx.fillText(formatAxisVal(axisValues.modelVal), rightEdge, legY + 15);
+    ctx.fillText(modelDisp.primary, rightEdge, legY + 15);
+    if (modelDisp.secondary) {
+      ctx.font = `400 10px ${MONO_FONT}`;
+      ctx.fillStyle = pal.textMuted;
+      ctx.fillText(modelDisp.secondary, rightEdge, legY + 30);
+    }
   }
   y += axisBoxH + 12;
 

@@ -1,5 +1,5 @@
 import type { EdgeUnit, MarketFilter } from '../types';
-import { formatEdgeValue } from '../utils/signalSummary';
+import { formatAxisMarker, formatEdgeValue } from '../utils/signalSummary';
 
 interface LineAxisProps {
   openingLine: number;
@@ -10,14 +10,10 @@ interface LineAxisProps {
   bookmaker: string;
   market: MarketFilter;
   sideLabel: string;
+  handicapLine?: number | null;
+  currentOdds?: number | null;
   isSkip?: boolean;
   compact?: boolean;
-}
-
-function formatAxisVal(val: number, isTotals: boolean, isProbAxis: boolean): string {
-  if (isProbAxis) return `${val.toFixed(1)}%`;
-  if (isTotals) return val.toFixed(1);
-  return val > 0 ? `+${val.toFixed(1)}` : val.toFixed(1);
 }
 
 /**
@@ -34,13 +30,38 @@ export function LineAxis({
   bookmaker,
   market,
   sideLabel,
+  handicapLine = null,
+  currentOdds = null,
   isSkip = false,
   compact = false,
 }: LineAxisProps) {
   const isProbAxis = edgeUnit === 'prob_pct' || market === 'moneyline';
   const isTotals = market === 'totals' || market === 'totals_1h';
   const isFirstHalf = market === 'spreads_1h' || market === 'totals_1h';
-  const fmt = (v: number) => formatAxisVal(v, isTotals, isProbAxis);
+  const isPuckLine = isProbAxis && market !== 'moneyline' && handicapLine !== null;
+
+  const openDisplay = formatAxisMarker({
+    val: openingLine,
+    isProbAxis,
+    isTotals,
+    handicapLine: isPuckLine ? handicapLine : null,
+  });
+  const currDisplay = formatAxisMarker({
+    val: currentLine,
+    isProbAxis,
+    isTotals,
+    handicapLine: isPuckLine ? handicapLine : null,
+    explicitOdds: isProbAxis ? currentOdds : null,
+  });
+  const modelDisplay = formatAxisMarker({
+    val: modelLine,
+    isProbAxis,
+    isTotals,
+    handicapLine: isPuckLine ? handicapLine : null,
+  });
+
+  const fmtSr = (d: { primary: string; secondary?: string }) =>
+    d.secondary ? `${d.primary} (${d.secondary})` : d.primary;
 
   const values = [openingLine, currentLine, modelLine];
   const rawMin = Math.min(...values);
@@ -88,12 +109,17 @@ export function LineAxis({
   const compactCallout = isProbAxis
     ? `${edgePts >= 0 ? '+' : '−'}${Math.abs(edgePts).toFixed(1)}%`
     : `${edgePts >= 0 ? '+' : '−'}${Math.abs(edgePts).toFixed(edgeUnit === 'goals' ? 2 : 1)}`;
-  const axisTitle = isProbAxis
-    ? 'Probabilidad sin vig: apertura, actual y modelo'
-    : isFirstHalf
-      ? 'Línea 1H: apertura, momio actual y modelo'
-      : 'Línea: apertura, momio actual y modelo';
-  const srSummary = `${axisTitle} para ${sideLabel}: apertura ${fmt(openingLine)}, momio actual (${bookmaker}) ${fmt(currentLine)}, modelo ${fmt(modelLine)}. Brecha: ${edgeLabel}.`;
+  const axisTitle =
+    market === 'moneyline'
+      ? 'Moneyline: apertura, momio actual y modelo'
+      : isPuckLine
+        ? 'Puck line: apertura, momio actual y modelo'
+        : isProbAxis
+          ? 'Probabilidad sin vig: apertura, actual y modelo'
+          : isFirstHalf
+            ? 'Línea 1H: apertura, momio actual y modelo'
+            : 'Línea: apertura, momio actual y modelo';
+  const srSummary = `${axisTitle} para ${sideLabel}: apertura ${fmtSr(openDisplay)}, momio actual (${bookmaker}) ${fmtSr(currDisplay)}, modelo ${fmtSr(modelDisplay)}. Brecha: ${edgeLabel}.`;
 
   return (
     <div className={compact ? 'space-y-1.5' : 'space-y-2.5'}>
@@ -156,7 +182,14 @@ export function LineAxis({
             <span className="h-2 w-2 shrink-0 rounded-full border border-[#9CA3AF] bg-[#090A0D]" aria-hidden="true" />
             <span>Apertura</span>
           </dt>
-          <dd className="mt-0.5 font-semibold text-[#D1D5DB]">{fmt(openingLine)}</dd>
+          <dd className="mt-0.5 font-semibold text-[#D1D5DB]">
+            <span className="block">{openDisplay.primary}</span>
+            {openDisplay.secondary && (
+              <span className="block text-[11px] font-normal text-[#9CA3AF]">
+                {openDisplay.secondary}
+              </span>
+            )}
+          </dd>
         </div>
 
         <div className="min-w-0">
@@ -165,8 +198,15 @@ export function LineAxis({
             <span>Momio actual</span>
           </dt>
           <dd className="mt-0.5 font-semibold text-[#F3F4F6]">
-            {fmt(currentLine)}
-            {!compact && <span className="hidden font-normal text-[#9CA3AF] sm:inline"> ({bookmaker})</span>}
+            <span className="block">
+              {currDisplay.primary}
+              {!compact && <span className="hidden font-normal text-[#9CA3AF] sm:inline"> ({bookmaker})</span>}
+            </span>
+            {currDisplay.secondary && (
+              <span className="block text-[11px] font-normal text-[#9CA3AF]">
+                {currDisplay.secondary}
+              </span>
+            )}
           </dd>
         </div>
 
@@ -185,7 +225,12 @@ export function LineAxis({
               isPositive ? 'text-teal-300' : isNegative ? 'text-rose-400' : 'text-[#F3F4F6]'
             }`}
           >
-            {fmt(modelLine)}
+            <span className="block">{modelDisplay.primary}</span>
+            {modelDisplay.secondary && (
+              <span className="block text-[11px] font-normal text-[#9CA3AF]">
+                {modelDisplay.secondary}
+              </span>
+            )}
           </dd>
         </div>
       </dl>

@@ -637,6 +637,8 @@ export function SignalDetailsPanel({
                   bookmaker={signal.bookmaker}
                   market={signal.market}
                   sideLabel={signal.recommended_side}
+                  handicapLine={signal.sport === 'NHL' && signal.market === 'spreads' ? signal.side_market_line : null}
+                  currentOdds={signal.side_odds}
                   isSkip={isSkip}
                 />
               </div>

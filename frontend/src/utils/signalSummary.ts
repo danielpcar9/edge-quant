@@ -79,7 +79,51 @@ export function formatSpread(val: number): string {
 
 export function formatOdds(val: number): string {
   const rounded = Math.round(val);
+  if (rounded === -100) return '+100';
   return rounded > 0 ? `+${rounded}` : `${rounded}`;
+}
+
+export function probToFairAmericanOdds(probPct: number): number {
+  const p = Math.min(99, Math.max(1, probPct)) / 100;
+  if (p >= 0.5) {
+    const am = -Math.round((100 * p) / (1 - p));
+    return am === -100 ? 100 : am;
+  }
+  return Math.round((100 * (1 - p)) / p);
+}
+
+export interface AxisMarkerDisplay {
+  primary: string;
+  secondary?: string;
+}
+
+export function formatAxisMarker(params: {
+  val: number;
+  isProbAxis: boolean;
+  isTotals: boolean;
+  handicapLine?: number | null;
+  explicitOdds?: number | null;
+}): AxisMarkerDisplay {
+  const { val, isProbAxis, isTotals, handicapLine = null, explicitOdds = null } = params;
+  if (!isProbAxis) {
+    return { primary: isTotals ? val.toFixed(1) : formatSpread(val) };
+  }
+  const oddsNum =
+    explicitOdds !== null && Number.isFinite(explicitOdds) && explicitOdds !== 0
+      ? explicitOdds
+      : probToFairAmericanOdds(val);
+  const oddsStr = formatOdds(oddsNum);
+  const probStr = `${val.toFixed(1)}%`;
+  if (handicapLine !== null && Number.isFinite(handicapLine)) {
+    return {
+      primary: `${formatSpread(handicapLine)} (${oddsStr})`,
+      secondary: probStr,
+    };
+  }
+  return {
+    primary: oddsStr,
+    secondary: probStr,
+  };
 }
 
 export function formatMarketLine(val: number, isTotals: boolean, isMoneyline = false): string {
