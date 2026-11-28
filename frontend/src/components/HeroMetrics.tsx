@@ -476,7 +476,7 @@ export function HowItWorksSection({ clv, sportFilter }: HowItWorksSectionProps) 
             <li className="flex items-start gap-2">
               <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-teal-400" aria-hidden="true" />
               <span>
-                <strong className="text-[#F3F4F6]">3. Selección disciplinada:</strong> clasifica en Pick (2–3 pilares), Valor (1 pilar estadístico) o Skip cuando no hay ventaja clara.
+                <strong className="text-[#F3F4F6]">3. Selección disciplinada:</strong> clasifica en Pick (2–3 señales), Valor (1 señal estadística) o Skip cuando no hay ventaja clara.
               </span>
             </li>
           </ul>

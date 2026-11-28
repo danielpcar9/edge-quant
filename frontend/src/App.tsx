@@ -544,7 +544,7 @@ export default function App() {
         : 'bg-rose-400';
 
   const navItems: { id: AppView; label: string; desktopLabel: string; badge?: number }[] = [
-    { id: 'senales', label: 'Señales', desktopLabel: 'Señales' },
+    { id: 'senales', label: 'Partidos', desktopLabel: 'Partidos' },
     {
       id: 'mispicks',
       label: 'Mis picks',
@@ -585,7 +585,7 @@ export default function App() {
                   type="button"
                   onClick={() => handleSelectView('senales')}
                   className="inline-flex min-h-[44px] items-center text-left"
-                  aria-label="ODDSLOCK · Ir a Señales"
+                  aria-label="ODDSLOCK · Ir a Partidos"
                 >
                   <BrandLockup />
                 </button>

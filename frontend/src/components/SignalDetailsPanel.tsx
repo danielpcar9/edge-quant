@@ -779,21 +779,21 @@ export function SignalDetailsPanel({
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-1.5">
                 <span className="text-xs font-semibold text-[#D1D5DB]">
-                  Comparativa de 3 pilares (ambos lados)
+                  Comparativa de 3 señales (ambos lados)
                 </span>
                 <button
                   type="button"
                   onClick={() => setShowPillarInfo((v) => !v)}
                   aria-expanded={showPillarInfo}
                   aria-controls={pillarInfoId}
-                  aria-label="Explicación de los 3 pilares"
+                  aria-label="Explicación de las 3 señales"
                   className="icon-button inline-flex h-5 w-5 items-center justify-center rounded-full border border-white/15 bg-white/[0.04] text-[#D1D5DB] transition-colors hover:border-[#C8F135]/50 hover:text-[#C8F135]"
                 >
                   <Info className="h-3 w-3" aria-hidden="true" />
                 </button>
               </div>
               <span className="mono-nums text-xs text-[#9CA3AF]">
-                {signal.confluence_score}/3 pilares
+                {signal.confluence_score}/3 señales
               </span>
             </div>
 
@@ -1290,13 +1290,8 @@ export function SignalDetailsPanel({
           const calcKey = activeCalcSide?.key ?? signal.side_key;
           const calcFair = activeCalcSide?.fair_line ?? signal.side_fair_line;
           const calcMarketLine = activeCalcSide?.market_line ?? signal.side_market_line;
-          const calcOpeningLine =
-            activeCalcSide?.opening_line ??
-            (isTotals
-              ? signal.opening_line
-              : calcKey === 'away'
-                ? -signal.opening_line
-                : signal.opening_line);
+          // Anchor Bayesian market prior to the live consensus line (never stale opening lines after injuries/steam)
+          const calcOpeningLine = calcMarketLine;
           const calcSharp = activeCalcSide ? activeCalcSide.pillars.sharp_money : sharpConfirms;
           const calcRlm = activeCalcSide ? activeCalcSide.pillars.rlm : rlmConfirms;
           const activeOppSide =

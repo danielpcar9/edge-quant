@@ -1468,6 +1468,24 @@ def test_nba_model_audit_fixes_clv_injuries_ridge_and_thresholds(tmp_path: Path)
     assert ml_res["signals"][0]["verdict"] == "SKIP"
     assert ml_res["signals"][0]["stake_units"] == 0.0
 
+    # 6. Current-market prior coherence: after a large 6-pt drop in NBA totals (236.5 -> 230.5),
+    # anchoring Monte Carlo prior to current_line (not stale opening_line) ensures UNDER with fair < 230.5
+    # always has cover_prob > 50% (never inverted to ~42% / -20% EV).
+    with db_session(db_path=crash_db) as conn:
+        conn.executemany(
+            "INSERT INTO odds_snapshots (game_id, timestamp, bookmaker, market, home_line, home_odds, away_line, away_odds, is_opening) VALUES ('nba_crash', ?, 'consensus', 'totals', ?, -110, ?, -110, ?)",
+            [
+                ((now_u - timedelta(hours=6)).isoformat(), 236.5, 236.5, 1),
+                ((now_u - timedelta(minutes=2)).isoformat(), 230.5, 230.5, 0),
+            ],
+        )
+    tot_res = TestClient(create_app(db_path=crash_db)).get("/api/signals/active?sport=NBA&market=totals").json()
+    assert tot_res["count"] == 1
+    sig_tot = tot_res["signals"][0]
+    assert sig_tot["side_key"] == "under"
+    assert sig_tot["stat_edge"] > 0
+    assert sig_tot["cover_prob_pct"] > 50.0
+
 
 
 

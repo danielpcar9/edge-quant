@@ -20,7 +20,7 @@ export type SortField = 'edge' | 'time' | 'ev';
 export type SortDirection = 'asc' | 'desc';
 
 const GROUP_ORDER_TOOLTIP =
-  'El orden es primero por pilares confirmados y luego por edge. Más edge no siempre es más confianza.';
+  'El orden es primero por señales confirmadas y luego por edge. Más edge no siempre es más confianza.';
 
 interface SignalsListProps {
   signals: ActiveSignal[];
@@ -45,10 +45,12 @@ function getSkipReason(signal: ActiveSignal): string {
     signal.sharp_money_detected &&
     signal.sharp_side !== null &&
     signal.sharp_side !== signal.side_key;
-  if (rlmOpposes || sharpOpposes) return 'Dinero en contra';
-  if (signal.confluence_score === 1) return '1/3 pilares';
+  if (sharpOpposes && rlmOpposes) return 'Sharp + RLM en contra';
+  if (sharpOpposes) return 'Sharp en contra';
+  if (rlmOpposes) return 'Línea en contra (RLM)';
+  if (signal.confluence_score === 1) return '1/3 señales';
   if (signal.stat_edge <= 0) return 'Sin ventaja';
-  return '0/3 pilares';
+  return '0/3 señales';
 }
 
 function sortSignals(
@@ -235,7 +237,7 @@ function SignalsGroupView({
                 </button>
               </th>
               <th scope="col" className="px-2.5 py-3 text-center">
-                Pilares
+                Señales
               </th>
               <th scope="col" className="px-3.5 py-3 text-right">
                 Acciones
@@ -792,12 +794,12 @@ export function SignalsList({
           <GroupHeader
             badgeText={excludeId ? 'Más picks' : 'Pick'}
             badgeClass="bg-[#C8F135] text-[#090A0D]"
-            description="2 o 3 pilares confirmados"
+            description="2 o 3 señales confirmadas"
             count={remainingPicks.length}
           />
           <SignalsGroupView
             signals={remainingPicks}
-            caption="Picks confirmados adicionales (2 o 3 pilares)"
+            caption="Picks confirmados adicionales (2 o 3 señales)"
             sortField={sortField}
             sortDirection={sortDirection}
             onSort={handleSort}
@@ -819,12 +821,12 @@ export function SignalsList({
           <GroupHeader
             badgeText="Valor"
             badgeClass="border border-amber-300/45 bg-amber-400/14 text-amber-200"
-            description="Edge alto, pero con menos pilares confirmados que un Pick. Stake menor."
+            description="Edge alto, pero con menos señales confirmadas que un Pick. Stake menor."
             count={valorSignals.length}
           />
           <SignalsGroupView
             signals={valorSignals}
-            caption="Señales de valor (edge alto con menos pilares confirmados)"
+            caption="Jugadas de valor (edge alto con menos señales confirmadas)"
             sortField={sortField}
             sortDirection={sortDirection}
             onSort={handleSort}

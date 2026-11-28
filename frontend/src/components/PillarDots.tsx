@@ -40,8 +40,8 @@ export function PillarDots({ pillars, score, compact = false }: PillarDotsProps)
 
   return (
     <span
-      title={`Pilares (${score}/3): ${tooltip}`}
-      aria-label={`${score} de 3 pilares activos: ${tooltip}`}
+      title={`Señales (${score}/3): ${tooltip}`}
+      aria-label={`${score} de 3 señales activas: ${tooltip}`}
       className={`mono-nums inline-flex items-center gap-1.5 rounded-full border border-white/[0.12] bg-white/[0.04] text-xs font-semibold text-[#E5E7EB] ${
         compact ? 'px-2 py-0.5' : 'px-2.5 py-1'
       }`}

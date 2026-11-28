@@ -220,7 +220,7 @@ export function MyPicksSection({
                 onClick={onGoToSignals}
                 className="inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-full bg-[#C8F135] px-4 py-2 text-xs font-bold text-[#090A0D] transition-opacity hover:opacity-90"
               >
-                <span>Ver señales</span>
+                <span>Ver partidos</span>
                 <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
               </button>
             )}

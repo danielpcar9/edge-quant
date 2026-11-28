@@ -705,25 +705,25 @@ def create_app(db_path: Path | None = None) -> FastAPI:
                     )
                     if not mkt:
                         continue
-                    # Also pull opening spread/total if available for NFL/NBA gentle prior
-                    open_sp_row = conn.execute(
-                        "SELECT home_line FROM odds_snapshots WHERE game_id = ? AND market = 'spreads' AND is_opening = 1 LIMIT 1",
+                    # Pull current live spread/total for Bayesian market prior (never stale opening lines after injuries/steam)
+                    curr_sp_row = conn.execute(
+                        "SELECT home_line FROM odds_snapshots WHERE game_id = ? AND market = 'spreads' AND home_line IS NOT NULL ORDER BY timestamp DESC, id DESC LIMIT 1",
                         (gid,),
                     ).fetchone()
-                    open_tot_row = conn.execute(
-                        "SELECT home_line FROM odds_snapshots WHERE game_id = ? AND market = 'totals' AND is_opening = 1 LIMIT 1",
+                    curr_tot_row = conn.execute(
+                        "SELECT home_line FROM odds_snapshots WHERE game_id = ? AND market = 'totals' AND home_line IS NOT NULL ORDER BY timestamp DESC, id DESC LIMIT 1",
                         (gid,),
                     ).fetchone()
                     _, _, joint_sim = simulate_joint_scores(
                         sport=sp,
                         fair_home_spread=fair_sp_val,
                         fair_total=fair_tot_val,
-                        opening_home_spread=float(open_sp_row["home_line"]) if (open_sp_row and open_sp_row["home_line"] is not None and sp != "NHL") else None,
-                        opening_total=float(open_tot_row["home_line"]) if (open_tot_row and open_tot_row["home_line"] is not None) else None,
+                        opening_home_spread=float(curr_sp_row["home_line"]) if (curr_sp_row and curr_sp_row["home_line"] is not None and sp != "NHL") else None,
+                        opening_total=float(curr_tot_row["home_line"]) if (curr_tot_row and curr_tot_row["home_line"] is not None) else None,
                         period="full",
                         lambda_home=lam_h,
                         lambda_away=lam_a,
-                        opening_home_ml_prob=mkt.opening_home_prob if sp == "NHL" else None,
+                        opening_home_ml_prob=mkt.current_home_prob if sp == "NHL" else None,
                     )
 
                     edge_unit = "prob_pct"
@@ -918,7 +918,7 @@ def create_app(db_path: Path | None = None) -> FastAPI:
                             f_line,
                             m_line,
                             s_odds,
-                            opening_side_line=open_side if not is_nhl_pl else None,
+                            opening_side_line=m_line if not is_nhl_pl else None,
                             period=period,
                             fair_total=fair_tot_val if is_nhl_pl else None,
                             lambda_side=(lam_h if is_h else lam_a) if is_nhl_pl else None,
@@ -1027,7 +1027,7 @@ def create_app(db_path: Path | None = None) -> FastAPI:
                         side_odds=side_odds,
                         tier=rec_tier,
                         fair_edge_ok=fair_edge_ok,
-                        opening_side_line=lead["opening_line"] if not is_nhl_pl else None,
+                        opening_side_line=rec_line if not is_nhl_pl else None,
                         injury_shock=bool(mkt.injury_shock),
                         recommended_side_injured=rec_side_injured,
                         rlm_detected=lead["pillars"]["rlm"],
@@ -1068,7 +1068,7 @@ def create_app(db_path: Path | None = None) -> FastAPI:
                         sport=sp,
                         fair_home_spread=fair_sp_val if fair else mkt.current_home_line,
                         fair_total=fair_tot_val,
-                        opening_home_spread=mkt.opening_home_line if not is_nhl_pl else None,
+                        opening_home_spread=mkt.current_home_line if not is_nhl_pl else None,
                         opening_total=None,
                         period=period,
                         lambda_home=lam_h,
@@ -1110,7 +1110,7 @@ def create_app(db_path: Path | None = None) -> FastAPI:
                             m_line,
                             s_key,
                             s_odds,
-                            opening_total=mkt.opening_home_line,
+                            opening_total=m_line,
                             period=period,
                             lambda_home=lam_h,
                             lambda_away=lam_a,
@@ -1197,7 +1197,7 @@ def create_app(db_path: Path | None = None) -> FastAPI:
                         side_odds=side_odds,
                         tier=rec_tier,
                         fair_edge_ok=fair_edge_ok,
-                        opening_total=mkt.opening_home_line,
+                        opening_total=mkt.current_home_line,
                         injury_shock=bool(mkt.injury_shock),
                         any_team_injured=any_injured,
                         rlm_detected=rlm_confirms,
@@ -1228,7 +1228,7 @@ def create_app(db_path: Path | None = None) -> FastAPI:
                         fair_home_spread=fair_sp_val,
                         fair_total=fair_tot,
                         opening_home_spread=None,
-                        opening_total=mkt.opening_home_line,
+                        opening_total=mkt.current_home_line,
                         period=period,
                         lambda_home=lam_h,
                         lambda_away=lam_a,

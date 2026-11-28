@@ -1186,12 +1186,12 @@ function drawSignalCardLayout(
       ctx.textAlign = 'left';
       ctx.font = `600 11px ${DISPLAY_FONT}`;
       ctx.fillStyle = pal.textSecondary;
-      ctx.fillText('Comparativa de 3 pilares (ambos lados)', contentX + 14, y + 11);
+      ctx.fillText('Comparativa de 3 señales (ambos lados)', contentX + 14, y + 11);
 
       ctx.textAlign = 'right';
       ctx.font = `600 10.5px ${MONO_FONT}`;
       ctx.fillStyle = pal.textMuted;
-      ctx.fillText(`${signal.confluence_score}/3 pilares`, contentX + contentW - 14, y + 12);
+      ctx.fillText(`${signal.confluence_score}/3 señales`, contentX + contentW - 14, y + 12);
 
       let sy = y + 34;
       sides.forEach((side) => {
