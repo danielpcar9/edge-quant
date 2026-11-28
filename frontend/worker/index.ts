@@ -414,13 +414,23 @@ export default {
     env: WorkerEnv,
     ctx: WorkerExecutionContext
   ): Promise<void> {
-    const minute = new Date(controller.scheduledTime).getUTCMinutes();
-    const isSyncTick = minute === 10;
+    const scheduledDate = new Date(controller.scheduledTime);
+    const utcHour = scheduledDate.getUTCHours();
+    const minute = scheduledDate.getUTCMinutes();
+    // Active slate window: 09:00-23:59 CST (UTC-6) => UTC 15:00-05:59 -> sync every 20 min (:10, :30, :50)
+    // Overnight window:    00:00-08:59 CST (UTC-6) => UTC 06:00-14:59 -> sync hourly (:10)
+    // Total: 45 + 9 = 54 syncs/day (~540 KV puts/day, safely under Cloudflare's 1,000/day free KV cap).
+    const isActiveSlateWindow = utcHour >= 15 || utcHour < 6;
+    const isSyncTick = isActiveSlateWindow
+      ? minute === 10 || minute === 30 || minute === 50
+      : minute === 10;
     console.log(
       JSON.stringify({
         event: isSyncTick ? 'cron_triggered' : 'cron_keepalive',
         cron: controller.cron,
+        utc_hour: utcHour,
         minute,
+        active_window: isActiveSlateWindow,
         scheduled_time: controller.scheduledTime,
       })
     );

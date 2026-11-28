@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { MotionConfig, motion, useReducedMotion } from 'framer-motion';
 import { BarChart3, Bookmark, Pause, Play, RefreshCw, Trophy, Zap } from 'lucide-react';
 import { AmbientGrid } from './components/AmbientGrid';
@@ -170,9 +170,16 @@ export default function App() {
   }, []);
 
   const fetchDashboard = useCallback(
-    async (sport: SportFilter, market: MarketFilter, bustStaticCache = false) => {
-      setLoading(true);
-      setError(null);
+    async (
+      sport: SportFilter,
+      market: MarketFilter,
+      bustStaticCache = false,
+      silent = false
+    ) => {
+      if (!silent) {
+        setLoading(true);
+        setError(null);
+      }
 
       const loadStatic = async () => {
         const res = await fetchStaticDashboard(sport, market, bustStaticCache);
@@ -235,15 +242,19 @@ export default function App() {
         try {
           await loadStatic();
         } catch {
-          setSyncFailed(true);
-          setError(
-            err instanceof Error
-              ? err.message
-              : 'Error al consultar la API local de SQLite WAL'
-          );
+          if (!silent) {
+            setSyncFailed(true);
+            setError(
+              err instanceof Error
+                ? err.message
+                : 'Error al consultar la API local de SQLite WAL'
+            );
+          }
         }
       } finally {
-        setLoading(false);
+        if (!silent) {
+          setLoading(false);
+        }
       }
     },
     []
@@ -383,6 +394,65 @@ export default function App() {
   useEffect(() => {
     fetchDashboard(sportFilter, marketFilter);
   }, [sportFilter, marketFilter, fetchDashboard]);
+
+  const lastUpdatedAtRef = useRef<string | null>(null);
+  const syncingRef = useRef<boolean>(false);
+  const lastAutoCheckRef = useRef<number>(0);
+
+  useEffect(() => {
+    lastUpdatedAtRef.current = lastUpdatedAt;
+  }, [lastUpdatedAt]);
+
+  useEffect(() => {
+    syncingRef.current = syncing;
+  }, [syncing]);
+
+  // Silent auto-refresh: checks lightweight /data/meta.json on tab return/focus and every 5 min
+  // while visible, pulling fresh KV snapshots automatically when the cron publishes a new export.
+  useEffect(() => {
+    if (!staticMode) return;
+    let cancelled = false;
+
+    const checkForNewerSnapshot = async (force = false) => {
+      if (cancelled || syncingRef.current) return;
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      const now = Date.now();
+      if (!force && now - lastAutoCheckRef.current < 30_000) return;
+      lastAutoCheckRef.current = now;
+
+      try {
+        const resp = await fetch(`/data/meta.json?t=${now}`, { cache: 'no-store' });
+        if (!resp.ok || cancelled) return;
+        const meta = (await resp.json()) as { exported_at?: unknown };
+        const nextExportedAt = typeof meta.exported_at === 'string' ? meta.exported_at : null;
+        if (nextExportedAt && nextExportedAt !== lastUpdatedAtRef.current) {
+          clearStaticHistoryCache();
+          await fetchDashboard(sportFilter, marketFilter, true, true);
+        }
+      } catch {
+        // Ignore transient offline/network errors during silent background checks
+      }
+    };
+
+    const onVisibilityOrFocus = () => {
+      if (document.visibilityState === 'visible') {
+        void checkForNewerSnapshot(false);
+      }
+    };
+
+    document.addEventListener('visibilitychange', onVisibilityOrFocus);
+    window.addEventListener('focus', onVisibilityOrFocus);
+    const intervalId = window.setInterval(() => {
+      void checkForNewerSnapshot(true);
+    }, 5 * 60_000);
+
+    return () => {
+      cancelled = true;
+      document.removeEventListener('visibilitychange', onVisibilityOrFocus);
+      window.removeEventListener('focus', onVisibilityOrFocus);
+      window.clearInterval(intervalId);
+    };
+  }, [staticMode, sportFilter, marketFilter, fetchDashboard]);
 
   // Build chronological local-timezone day filter pills from current signals
   const dayOptions = useMemo(() => {
