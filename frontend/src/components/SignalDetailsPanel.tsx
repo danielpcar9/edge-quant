@@ -1043,16 +1043,11 @@ export function SignalDetailsPanel({
             >
               {/* Header + Side Toggle */}
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <p id={calcHeadingId} className="text-xs font-semibold text-[#D1D5DB]">
-                    {isFirstHalf
-                      ? 'Referencia rápida de EV+ 1H para casas MX'
-                      : 'Referencia rápida de EV+ para casas MX'}
-                  </p>
-                  <p className="mt-0.5 text-xs text-[#9CA3AF]">
-                    Se recalcula con cada actualización ({verifiedLabel}) · toca cualquier celda para ver el detalle
-                  </p>
-                </div>
+                <p id={calcHeadingId} className="text-xs font-semibold text-[#D1D5DB]">
+                  {isFirstHalf
+                    ? 'Referencia rápida de EV+ 1H para casas MX'
+                    : 'Referencia rápida de EV+ para casas MX'}
+                </p>
                 {signal.sides && signal.sides.length === 2 && (
                   <div className="inline-flex rounded-lg border border-white/[0.12] bg-[#090A0D] p-0.5">
                     {signal.sides.map((s, idx) => (
