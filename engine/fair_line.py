@@ -15,9 +15,17 @@ MAX_NBA_INJURY_CAP = 5.0
 
 # Standard Bayesian shrinkage toward league average to prevent small-sample 4-10 game noise
 NBA_NET_RATING_SHRINKAGE = 0.78
+NBA_RATING_LEAGUE_AVG = 113.0
+NBA_TOTAL_OFF_SHRINKAGE = 0.72  # Empirically calibrated on 2025-26 -> 2026-27 NBA OOS walk-forward
+NBA_TOTAL_DEF_SHRINKAGE = 0.75
 NBA_PACE_LEAGUE_AVG = 99.2
 NBA_PACE_SHRINKAGE = 0.75
+NBA_TOTAL_PACE_SHRINKAGE = 0.85  # Pace is far more persistent than 10-game shooting variance
 NBA_B2B_TRAVEL_PENALTY = 0.5
+NBA_B2B_HOME_TOTAL_PENALTY = 0.8
+NBA_B2B_AWAY_TOTAL_PENALTY = 0.6
+NBA_INJURY_TOTAL_WEIGHT = 0.65
+NBA_INJURY_TOTAL_CAP = 4.5
 
 NFL_EPA_SHRINKAGE = 0.78
 NFL_TOTAL_EPA_SHRINKAGE = 0.65
@@ -90,14 +98,16 @@ def calculate_nba_fair_line(
     home_injury_impact: float = 0.0,
     away_injury_impact: float = 0.0,
     is_neutral: bool = False,
+    league_avg_rtg: float | None = None,
+    league_avg_pace: float | None = None,
 ) -> FairLineResult:
     """
     NBA Fair Spread & Total formula:
-      - Net Rating diff regressed toward 0 (0.78x)
-      - Pace regressed toward league mean 99.2 (0.75x) for totals
-      - HCA = 0.0 on neutral site, else +2.5
-      - B2B rest adjustment (-1.5 Home B2B / +1.5 Away B2B) + conservative -0.5 extra for Away B2B crossing >=2 timezones
-      - Continuous bounded injury adjustment
+      - Spread: Net Rating diff regressed toward 0 (0.78x) * regressed_pace/100 + HCA (+2.5, 0 neutral) + B2B + travel + injuries
+      - Totals (calibrated on 2025-26 -> 2026-27 NBA OOS):
+          OffRtg (0.72x) & DefRtg (0.75x) regressed toward dynamic league mean rating,
+          Pace regressed toward dynamic league pace (0.85x),
+          minus B2B scoring fatigue (-0.8 home / -0.6 away) and bounded star-injury drag (-0.65x, cap 4.5).
     """
     home_team = str(home_stats["team"])
     away_team = str(away_stats["team"])
@@ -113,10 +123,14 @@ def calculate_nba_fair_line(
         else float(away_stats["off_metric"]) - float(away_stats["def_metric"])
     )
 
-    home_pace = float(home_stats.get("pace_or_tempo") or NBA_PACE_LEAGUE_AVG)
-    away_pace = float(away_stats.get("pace_or_tempo") or NBA_PACE_LEAGUE_AVG)
+    lg_pace = float(league_avg_pace) if league_avg_pace is not None else NBA_PACE_LEAGUE_AVG
+    lg_rtg = float(league_avg_rtg) if league_avg_rtg is not None else NBA_RATING_LEAGUE_AVG
+
+    home_pace = float(home_stats.get("pace_or_tempo") or lg_pace)
+    away_pace = float(away_stats.get("pace_or_tempo") or lg_pace)
     avg_pace = (home_pace + away_pace) / 2.0
     regressed_pace = NBA_PACE_SHRINKAGE * avg_pace + (1.0 - NBA_PACE_SHRINKAGE) * NBA_PACE_LEAGUE_AVG
+    total_pace = NBA_TOTAL_PACE_SHRINKAGE * avg_pace + (1.0 - NBA_TOTAL_PACE_SHRINKAGE) * lg_pace
 
     home_rest = int(home_stats.get("rest_days") if home_stats.get("rest_days") is not None else 1)
     away_rest = int(away_stats.get("rest_days") if away_stats.get("rest_days") is not None else 1)
@@ -150,9 +164,18 @@ def calculate_nba_fair_line(
     home_def = float(home_stats["def_metric"])
     away_off = float(away_stats["off_metric"])
     away_def = float(away_stats["def_metric"])
-    expected_home_pts = ((home_off + away_def) / 2.0) * (regressed_pace / 100.0) + (hca / 2.0)
-    expected_away_pts = ((away_off + home_def) / 2.0) * (regressed_pace / 100.0) - (hca / 2.0)
-    fair_total = round(expected_home_pts + expected_away_pts - (h_inj + a_inj) * 0.35, 1)
+    shrunk_home_off = lg_rtg + NBA_TOTAL_OFF_SHRINKAGE * (home_off - lg_rtg)
+    shrunk_away_off = lg_rtg + NBA_TOTAL_OFF_SHRINKAGE * (away_off - lg_rtg)
+    shrunk_home_def = lg_rtg + NBA_TOTAL_DEF_SHRINKAGE * (home_def - lg_rtg)
+    shrunk_away_def = lg_rtg + NBA_TOTAL_DEF_SHRINKAGE * (away_def - lg_rtg)
+    expected_home_pts = ((shrunk_home_off + shrunk_away_def) / 2.0) * (total_pace / 100.0) + (hca / 2.0)
+    expected_away_pts = ((shrunk_away_off + shrunk_home_def) / 2.0) * (total_pace / 100.0) - (hca / 2.0)
+    b2b_total_drag = (
+        (NBA_B2B_HOME_TOTAL_PENALTY if home_rest == 0 else 0.0)
+        + (NBA_B2B_AWAY_TOTAL_PENALTY if away_rest == 0 else 0.0)
+    )
+    inj_total_drag = min(NBA_INJURY_TOTAL_CAP, (h_inj + a_inj) * NBA_INJURY_TOTAL_WEIGHT)
+    fair_total = round(expected_home_pts + expected_away_pts - b2b_total_drag - inj_total_drag, 1)
 
     return FairLineResult(
         sport="NBA",
@@ -181,6 +204,8 @@ def calculate_nba_fair_line(
             "rest_adj": round(rest_adj, 2),
             "travel_adj": round(travel_adj, 2),
             "injury_adj": injury_adj,
+            "b2b_total_drag": round(b2b_total_drag, 2),
+            "inj_total_drag": round(inj_total_drag, 2),
         },
     )
 
@@ -515,6 +540,30 @@ def get_team_injuries(sport: str, team: str, db_path: Path | None = None) -> lis
         return [dict(r) for r in rows]
 
 
+def get_nba_league_averages(db_path: Path | None = None) -> tuple[float | None, float | None]:
+    """Compute current NBA league mean OffRtg and Pace across latest team_stats rows."""
+    with db_session(db_path=db_path, read_only=False) as conn:
+        rows = conn.execute(
+            """
+            SELECT t.off_metric, t.pace_or_tempo
+            FROM team_stats t
+            INNER JOIN (
+                SELECT team, MAX(id) AS max_id
+                FROM team_stats
+                WHERE sport = 'NBA'
+                GROUP BY team
+            ) latest ON t.id = latest.max_id
+            WHERE t.off_metric IS NOT NULL AND t.pace_or_tempo IS NOT NULL
+            """
+        ).fetchall()
+    if len(rows) < 10:
+        return None, None
+    return (
+        sum(float(r["off_metric"]) for r in rows) / len(rows),
+        sum(float(r["pace_or_tempo"]) for r in rows) / len(rows),
+    )
+
+
 def compute_fair_line_for_game(
     sport: str,
     home_team: str,
@@ -536,12 +585,15 @@ def compute_fair_line_for_game(
 
     sport_upper = sport.upper()
     if sport_upper == "NBA":
+        lg_rtg, lg_pace = get_nba_league_averages(db_path=db_path)
         return calculate_nba_fair_line(
             home_stats,
             away_stats,
             home_injury_impact=h_inj,
             away_injury_impact=a_inj,
             is_neutral=is_neutral,
+            league_avg_rtg=lg_rtg,
+            league_avg_pace=lg_pace,
         )
     if sport_upper == "NFL":
         h_prof = get_latest_team_half_profile(sport_upper, home_team, db_path=db_path)

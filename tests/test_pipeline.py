@@ -946,6 +946,32 @@ def test_nfl_calibrated_totals_open_meteo_weather_and_peak_rlm() -> None:
     assert mkt.rlm_side == "under"
 
 
+def test_nba_calibrated_totals_shrinkage_b2b_and_star_injury_drag() -> None:
+    """NBA totals must regress hot Off/Def streaks toward league mean, discount B2B fatigue, and apply star-injury drag."""
+    from engine.fair_line import calculate_nba_fair_line
+
+    hot_home = {"team": "Houston Rockets", "off_metric": 121.0, "def_metric": 115.0, "net_metric": 6.0, "pace_or_tempo": 97.5, "rest_days": 1}
+    hot_away = {"team": "Philadelphia 76ers", "off_metric": 118.0, "def_metric": 118.0, "net_metric": 0.0, "pace_or_tempo": 99.5, "rest_days": 1}
+    hot_away_b2b = {**hot_away, "rest_days": 0}
+
+    healthy_rested = calculate_nba_fair_line(
+        hot_home, hot_away, league_avg_rtg=113.0, league_avg_pace=99.0
+    )
+    b2b_injured = calculate_nba_fair_line(
+        hot_home,
+        hot_away_b2b,
+        home_injury_impact=0.1,
+        away_injury_impact=2.3,
+        league_avg_rtg=113.0,
+        league_avg_pace=99.0,
+    )
+    # Unshrunk naive total would be ~232.7; Bayesian shrinkage pulls rested total down meaningfully
+    assert healthy_rested.fair_total is not None and healthy_rested.fair_total <= 230.2
+    # Road B2B + star injury drops total by at least 2.0 pts
+    assert b2b_injured.fair_total is not None and b2b_injured.fair_total <= healthy_rested.fair_total - 2.0
+
+
+
 
 
 

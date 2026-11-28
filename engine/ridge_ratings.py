@@ -153,3 +153,106 @@ def solve_nba_bayesian_net_rating(
     ratings = beta[:n_teams] - float(np.mean(beta[:n_teams]))
 
     return {team: round(float(ratings[i]), 2) for i, team in enumerate(teams)}
+
+
+def solve_nba_bayesian_off_def_pace(
+    gamelog_df: pd.DataFrame,
+    alpha: float = 10.0,
+) -> dict[str, tuple[float, float, float]]:
+    """
+    Estimate opponent-adjusted (adj_off_rtg, adj_def_rtg, adj_pace) per NBA team via weighted Bayesian Ridge
+    directly from nba_api LeagueGameFinder regular-season game logs so totals also control for SOS.
+    """
+    if gamelog_df is None or gamelog_df.empty:
+        return {}
+
+    required = {"GAME_ID", "TEAM_NAME", "MATCHUP", "PTS", "FGA", "FTA", "OREB", "TOV", "MIN"}
+    if not required.issubset(set(gamelog_df.columns)):
+        return {}
+
+    df = gamelog_df.copy()
+    gid_str = df["GAME_ID"].astype(str)
+    if gid_str.str.startswith("002").any():
+        df = df[gid_str.str.startswith("002") | gid_str.str.startswith("004")].copy()
+    if "GAME_DATE" in df.columns:
+        df["_dt"] = pd.to_datetime(df["GAME_DATE"], errors="coerce")
+        df = df.sort_values("_dt")
+
+    df["_poss"] = (
+        df["FGA"].astype(float)
+        - df["OREB"].astype(float)
+        + df["TOV"].astype(float)
+        + 0.44 * df["FTA"].astype(float)
+    )
+
+    matchups: list[tuple[str, str, float, float, float, float]] = []
+    grouped = df.groupby("GAME_ID", sort=False)
+    total_games = max(1, len(grouped))
+
+    for g_idx, (_, grp) in enumerate(grouped):
+        if len(grp) != 2:
+            continue
+        home_rows = grp[grp["MATCHUP"].astype(str).str.contains(" vs. ", regex=False)]
+        away_rows = grp[grp["MATCHUP"].astype(str).str.contains(" @ ", regex=False)]
+        if len(home_rows) != 1 or len(away_rows) != 1:
+            continue
+        h_row = home_rows.iloc[0]
+        a_row = away_rows.iloc[0]
+        game_poss = (float(h_row["_poss"]) + float(a_row["_poss"])) / 2.0
+        mins = max(200.0, float(h_row["MIN"] or 240.0))
+        if game_poss < 70.0:
+            continue
+        pace_48 = game_poss * (240.0 / mins)
+        h_off = 100.0 * float(h_row["PTS"]) / game_poss
+        a_off = 100.0 * float(a_row["PTS"]) / game_poss
+        wt = 1.6 if (g_idx / total_games) >= 0.55 else 1.0
+        matchups.append((str(h_row["TEAM_NAME"]), str(a_row["TEAM_NAME"]), h_off, a_off, pace_48, wt))
+
+    if len(matchups) < 20:
+        return {}
+
+    teams = sorted({m[0] for m in matchups} | {m[1] for m in matchups})
+    n = len(teams)
+    idx_map = {t: i for i, t in enumerate(teams)}
+    lg_rtg = float(np.mean([v for m in matchups for v in (m[2], m[3])]))
+    lg_pace = float(np.mean([m[4] for m in matchups]))
+
+    X_r = np.zeros((len(matchups) * 2, 2 * n), dtype=np.float64)
+    y_r = np.zeros(len(matchups) * 2, dtype=np.float64)
+    w_r = np.ones(len(matchups) * 2, dtype=np.float64)
+
+    X_p = np.zeros((len(matchups), n), dtype=np.float64)
+    y_p = np.zeros(len(matchups), dtype=np.float64)
+    w_p = np.ones(len(matchups), dtype=np.float64)
+
+    for k, (ht, at, h_off, a_off, pace_48, wt) in enumerate(matchups):
+        hi, ai = idx_map[ht], idx_map[at]
+        X_r[2 * k, hi] = 1.0
+        X_r[2 * k, n + ai] = 1.0
+        y_r[2 * k] = h_off - lg_rtg
+        w_r[2 * k] = wt
+
+        X_r[2 * k + 1, ai] = 1.0
+        X_r[2 * k + 1, n + hi] = 1.0
+        y_r[2 * k + 1] = a_off - lg_rtg
+        w_r[2 * k + 1] = wt
+
+        X_p[k, hi] = 0.5
+        X_p[k, ai] = 0.5
+        y_p[k] = pace_48 - lg_pace
+        w_p[k] = wt
+
+    Aw_r = X_r * np.sqrt(w_r)[:, None]
+    sol_r = np.linalg.solve(Aw_r.T @ Aw_r + alpha * np.eye(2 * n), Aw_r.T @ (y_r * np.sqrt(w_r)))
+
+    Aw_p = X_p * np.sqrt(w_p)[:, None]
+    sol_p = np.linalg.solve(Aw_p.T @ Aw_p + alpha * np.eye(n), Aw_p.T @ (y_p * np.sqrt(w_p)))
+
+    off_vals = sol_r[:n] - float(np.mean(sol_r[:n])) + lg_rtg
+    def_vals = sol_r[n:] - float(np.mean(sol_r[n:])) + lg_rtg
+    pace_vals = sol_p - float(np.mean(sol_p)) + lg_pace
+
+    return {
+        team: (round(float(off_vals[i]), 2), round(float(def_vals[i]), 2), round(float(pace_vals[i]), 2))
+        for i, team in enumerate(teams)
+    }

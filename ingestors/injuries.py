@@ -35,8 +35,60 @@ def _normalize_player_key(name: str) -> str:
     return "".join(ch for ch in name.lower() if ch.isalnum())
 
 
+ESPN_NBA_PLAYER_STATS_URL = (
+    "https://site.web.api.espn.com/apis/common/v3/sports/basketball/nba/statistics/byathlete"
+    "?region=us&lang=en&contentorigin=espn&isqualified=false&page=1&limit=500&sort=general.avgMinutes:desc"
+)
+
+
+def _fetch_espn_nba_player_usage() -> dict[str, dict[str, float]]:
+    """Cloud-IP-safe fallback fetching live NBA per-game MIN/PTS for all players via ESPN."""
+    try:
+        resp = cffi_requests.get(ESPN_NBA_PLAYER_STATS_URL, impersonate="chrome", timeout=15)
+        resp.raise_for_status()
+        data = resp.json()
+        cat_names = {
+            c["name"]: c["names"]
+            for c in data.get("categories", [])
+            if isinstance(c, dict) and c.get("name") and c.get("names")
+        }
+        lookup: dict[str, dict[str, float]] = {}
+        for item in data.get("athletes", []):
+            name = str((item.get("athlete") or {}).get("displayName") or "")
+            key = _normalize_player_key(name)
+            if not key:
+                continue
+            cmap: dict[str, dict[str, str]] = {}
+            for cat in item.get("categories", []):
+                cname = cat.get("name")
+                totals = cat.get("totals")
+                if cname in cat_names and totals:
+                    cmap[cname] = dict(zip(cat_names[cname], totals))
+            gen = cmap.get("general", {})
+            off = cmap.get("offensive", {})
+            if "avgMinutes" not in gen or "avgPoints" not in off:
+                continue
+            try:
+                mins = float(str(gen["avgMinutes"]).replace(",", ""))
+                pts = float(str(off["avgPoints"]).replace(",", ""))
+                gp = float(str(gen.get("gamesPlayed", "0")).replace(",", ""))
+            except (TypeError, ValueError):
+                continue
+            lookup[key] = {
+                "min": mins,
+                "pts": pts,
+                "plus_minus": 0.0,
+                "gp": gp,
+            }
+        logger.info("Loaded ESPN cloud-safe NBA player usage metrics for %d players.", len(lookup))
+        return lookup
+    except Exception as exc:
+        logger.warning("ESPN NBA player usage fallback failed: %s", exc)
+        return {}
+
+
 def _fetch_nba_player_usage(season: str | None = None) -> dict[str, dict[str, float]]:
-    """Fetch current NBA season per-game MIN and PTS via nba_api to weight star vs bench injuries."""
+    """Fetch current NBA season per-game MIN and PTS (nba_api primary, ESPN cloud-safe fallback)."""
     try:
         from nba_api.stats.endpoints import LeagueDashPlayerStats
 
@@ -44,7 +96,7 @@ def _fetch_nba_player_usage(season: str | None = None) -> dict[str, dict[str, fl
         ep = LeagueDashPlayerStats(
             season=target_season,
             per_mode_detailed="PerGame",
-            timeout=20,
+            timeout=8,
         )
         df = ep.get_data_frames()[0]
         lookup: dict[str, dict[str, float]] = {}
@@ -57,11 +109,12 @@ def _fetch_nba_player_usage(season: str | None = None) -> dict[str, dict[str, fl
                     "plus_minus": float(row.get("PLUS_MINUS") or 0.0),
                     "gp": float(row.get("GP") or 0.0),
                 }
-        logger.info("Loaded NBA player usage metrics for %d players (%s).", len(lookup), target_season)
-        return lookup
+        if lookup:
+            logger.info("Loaded NBA player usage metrics for %d players (%s).", len(lookup), target_season)
+            return lookup
     except Exception as exc:
-        logger.warning("Could not load NBA player usage stats (falling back to flat weights): %s", exc)
-        return {}
+        logger.warning("nba_api player usage failed (falling back to ESPN cloud-safe feed): %s", exc)
+    return _fetch_espn_nba_player_usage()
 
 
 def estimate_nfl_injury_impact(

@@ -147,6 +147,56 @@ def create_app(db_path: Path | None = None) -> FastAPI:
         except Exception:
             return None
 
+    def _get_nba_league_avgs_ro(conn: Any) -> tuple[float | None, float | None]:
+        rows = conn.execute(
+            """
+            SELECT t.off_metric, t.pace_or_tempo
+            FROM team_stats t
+            INNER JOIN (
+                SELECT team, MAX(id) AS max_id
+                FROM team_stats
+                WHERE sport = 'NBA'
+                GROUP BY team
+            ) latest ON t.id = latest.max_id
+            WHERE t.off_metric IS NOT NULL AND t.pace_or_tempo IS NOT NULL
+            """
+        ).fetchall()
+        if len(rows) < 10:
+            return None, None
+        avg_rtg = sum(float(r["off_metric"]) for r in rows) / len(rows)
+        avg_pace = sum(float(r["pace_or_tempo"]) for r in rows) / len(rows)
+        return avg_rtg, avg_pace
+
+    def _get_nba_game_rest_days_ro(
+        conn: Any, team: str, commence_time: str | None, fallback_rest: int
+    ) -> int:
+        """Compute exact per-game NBA rest_days from scheduled/played games so tomorrow's B2Bs are always caught."""
+        if not commence_time:
+            return fallback_rest
+        try:
+            et_tz = ZoneInfo("America/New_York")
+            game_et_date = datetime.fromisoformat(str(commence_time).replace("Z", "+00:00")).astimezone(et_tz).date()
+        except Exception:
+            return fallback_rest
+        rows = conn.execute(
+            """
+            SELECT commence_time FROM games
+            WHERE sport = 'NBA' AND (home_team = ? OR away_team = ?) AND commence_time < ?
+            ORDER BY commence_time DESC
+            LIMIT 5
+            """,
+            (team, team, commence_time),
+        ).fetchall()
+        for r in rows:
+            try:
+                prev_et_date = datetime.fromisoformat(str(r["commence_time"]).replace("Z", "+00:00")).astimezone(et_tz).date()
+                delta_days = (game_et_date - prev_et_date).days
+                if delta_days >= 1:
+                    return max(0, min(delta_days - 1, 7))
+            except Exception:
+                continue
+        return fallback_rest
+
     def _compute_fair_ro(
         conn: Any,
         sport: str,
@@ -156,6 +206,7 @@ def create_app(db_path: Path | None = None) -> FastAPI:
         is_indoor: bool = False,
         weather_condition: str | None = None,
         period: str = "full",
+        commence_time: str | None = None,
     ) -> tuple[Any | None, list[dict[str, Any]], list[dict[str, Any]]]:
         hs = _get_latest_team_stats_ro(conn, sport, home_team)
         as_ = _get_latest_team_stats_ro(conn, sport, away_team)
@@ -166,12 +217,23 @@ def create_app(db_path: Path | None = None) -> FastAPI:
         sport_upper = sport.upper()
         h_prof = _get_team_half_profile_ro(conn, sport_upper, home_team) if (sport_upper == "NFL" or period == "1h") else None
         a_prof = _get_team_half_profile_ro(conn, sport_upper, away_team) if (sport_upper == "NFL" or period == "1h") else None
-        fair = (
-            calculate_nba_fair_line(
-                hs, as_, home_injury_impact=h_imp, away_injury_impact=a_imp, is_neutral=is_neutral
+        if sport_upper == "NBA":
+            hs = dict(hs)
+            as_ = dict(as_)
+            hs["rest_days"] = _get_nba_game_rest_days_ro(conn, home_team, commence_time, int(hs.get("rest_days") or 1))
+            as_["rest_days"] = _get_nba_game_rest_days_ro(conn, away_team, commence_time, int(as_.get("rest_days") or 1))
+            lg_rtg, lg_pace = _get_nba_league_avgs_ro(conn)
+            fair = calculate_nba_fair_line(
+                hs,
+                as_,
+                home_injury_impact=h_imp,
+                away_injury_impact=a_imp,
+                is_neutral=is_neutral,
+                league_avg_rtg=lg_rtg,
+                league_avg_pace=lg_pace,
             )
-            if sport_upper == "NBA"
-            else calculate_nfl_fair_line(
+        else:
+            fair = calculate_nfl_fair_line(
                 hs,
                 as_,
                 home_injury_impact=h_imp,
@@ -184,7 +246,6 @@ def create_app(db_path: Path | None = None) -> FastAPI:
                 home_injuries=h_injs_all,
                 away_injuries=a_injs_all,
             )
-        )
         if period == "1h":
             fair = calculate_first_half_fair_line(fair, h_prof, a_prof)
         return fair, h_injs, a_injs
@@ -431,6 +492,7 @@ def create_app(db_path: Path | None = None) -> FastAPI:
                     is_indoor=bool(game.get("is_indoor", 0)),
                     weather_condition=game.get("weather_condition"),
                     period=period,
+                    commence_time=game.get("commence_time"),
                 )
                 book, snaps = _load_game_snapshots_ro(conn, gid, market=market)
                 if not snaps:

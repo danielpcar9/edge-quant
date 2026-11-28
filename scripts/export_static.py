@@ -85,7 +85,7 @@ def run_cloud_sync(db_path: Path | None = None) -> dict[str, Any]:
         except Exception:
             return True
 
-    if _is_stale("team_stats", "NBA") or _is_stale("team_half_profiles", "NBA"):
+    if _is_stale("team_stats", "NBA"):
         try:
             summary["stats_nba"] = ingest_nba_stats(db_path=target_db)
         except Exception as exc:
