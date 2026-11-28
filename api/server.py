@@ -1262,6 +1262,18 @@ def create_app(db_path: Path | None = None) -> FastAPI:
                     nhl_ctx["projected_home_goals"] = joint_sim.projected_home_pts
                     nhl_ctx["projected_away_goals"] = joint_sim.projected_away_pts
 
+                is_primary_side = side_key in ("home", "over")
+                nhl_pl_flipped = (
+                    sp == "NHL"
+                    and is_spread_market
+                    and abs(mkt.opening_home_line - mkt.current_home_line) > 1e-6
+                )
+                side_opening_odds = (
+                    None
+                    if nhl_pl_flipped
+                    else (mkt.opening_home_odds if is_primary_side else mkt.opening_away_odds)
+                )
+
                 items.append(
                     {
                         "game_id": gid,
@@ -1288,6 +1300,7 @@ def create_app(db_path: Path | None = None) -> FastAPI:
                         "side_fair_line": rec_fair,
                         "side_market_line": rec_line,
                         "side_odds": prob.side_odds,
+                        "side_opening_odds": side_opening_odds,
                         "simulations": prob.simulations,
                         "cover_prob_pct": prob.cover_prob_pct,
                         "push_prob_pct": prob.push_prob_pct,

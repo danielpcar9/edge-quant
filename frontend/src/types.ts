@@ -106,6 +106,7 @@ export interface ActiveSignal {
   side_fair_line: number;
   side_market_line: number;
   side_odds: number;
+  side_opening_odds?: number | null;
   simulations: number;
   cover_prob_pct: number;
   push_prob_pct: number;

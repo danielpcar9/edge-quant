@@ -381,6 +381,7 @@ export function HeroMetrics({
                 market={topPick.market}
                 sideLabel={topPick.recommended_side}
                 handicapLine={topPick.sport === 'NHL' && topPick.market === 'spreads' ? topPick.side_market_line : null}
+                openingOdds={topPick.side_opening_odds ?? null}
                 currentOdds={topPick.side_odds}
               />
             </div>

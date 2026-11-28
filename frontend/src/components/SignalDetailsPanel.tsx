@@ -638,6 +638,7 @@ export function SignalDetailsPanel({
                   market={signal.market}
                   sideLabel={signal.recommended_side}
                   handicapLine={signal.sport === 'NHL' && signal.market === 'spreads' ? signal.side_market_line : null}
+                  openingOdds={signal.side_opening_odds ?? null}
                   currentOdds={signal.side_odds}
                   isSkip={isSkip}
                 />
@@ -925,9 +926,22 @@ export function SignalDetailsPanel({
                 {marketRead.badge}
               </span>
               <span className="mono-nums text-xs text-[#9CA3AF]">
-                {isMoneyline
-                  ? `Mov. prob. ${(signal.prob_move_pct ?? signal.line_move) >= 0 ? `+${(signal.prob_move_pct ?? signal.line_move).toFixed(1)}` : `−${Math.abs(signal.prob_move_pct ?? signal.line_move).toFixed(1)}%`}`
-                  : `Mov. línea ${signal.line_move >= 0 ? `+${signal.line_move.toFixed(1)}` : `−${Math.abs(signal.line_move).toFixed(1)}`} ${signal.sport === 'NHL' ? 'g' : 'pts'}`}
+                {(() => {
+                  const hasJuiceShift =
+                    !isMoneyline &&
+                    Math.abs(signal.line_move) < 0.05 &&
+                    signal.side_opening_odds !== undefined &&
+                    signal.side_opening_odds !== null &&
+                    Math.round(signal.side_opening_odds) !== Math.round(signal.side_odds);
+                  if (isMoneyline) {
+                    const pm = signal.prob_move_pct ?? signal.line_move;
+                    return `Mov. prob. ${pm >= 0 ? `+${pm.toFixed(1)}%` : `−${Math.abs(pm).toFixed(1)}%`}`;
+                  }
+                  if (hasJuiceShift && signal.side_opening_odds != null) {
+                    return `Mov. momio ${formatOdds(signal.side_opening_odds)} → ${formatOdds(signal.side_odds)}`;
+                  }
+                  return `Mov. línea ${signal.line_move >= 0 ? `+${signal.line_move.toFixed(1)}` : `−${Math.abs(signal.line_move).toFixed(1)}`} ${signal.sport === 'NHL' ? 'g' : 'pts'}`;
+                })()}
               </span>
             </div>
             <p className="mt-1.5 text-xs leading-relaxed text-[#E5E7EB]">

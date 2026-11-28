@@ -11,6 +11,7 @@ interface LineAxisProps {
   market: MarketFilter;
   sideLabel: string;
   handicapLine?: number | null;
+  openingOdds?: number | null;
   currentOdds?: number | null;
   isSkip?: boolean;
   compact?: boolean;
@@ -31,6 +32,7 @@ export function LineAxis({
   market,
   sideLabel,
   handicapLine = null,
+  openingOdds = null,
   currentOdds = null,
   isSkip = false,
   compact = false,
@@ -45,13 +47,14 @@ export function LineAxis({
     isProbAxis,
     isTotals,
     handicapLine: isPuckLine ? handicapLine : null,
+    explicitOdds: openingOdds,
   });
   const currDisplay = formatAxisMarker({
     val: currentLine,
     isProbAxis,
     isTotals,
     handicapLine: isPuckLine ? handicapLine : null,
-    explicitOdds: isProbAxis ? currentOdds : null,
+    explicitOdds: currentOdds,
   });
   const modelDisplay = formatAxisMarker({
     val: modelLine,

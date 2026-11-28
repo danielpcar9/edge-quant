@@ -105,13 +105,19 @@ export function formatAxisMarker(params: {
   explicitOdds?: number | null;
 }): AxisMarkerDisplay {
   const { val, isProbAxis, isTotals, handicapLine = null, explicitOdds = null } = params;
+  const hasExplicitOdds =
+    explicitOdds !== null && Number.isFinite(explicitOdds) && explicitOdds !== 0;
+
   if (!isProbAxis) {
-    return { primary: isTotals ? val.toFixed(1) : formatSpread(val) };
+    const baseStr = isTotals ? val.toFixed(1) : formatSpread(val);
+    if (hasExplicitOdds) {
+      return {
+        primary: `${baseStr} (${formatOdds(explicitOdds)})`,
+      };
+    }
+    return { primary: baseStr };
   }
-  const oddsNum =
-    explicitOdds !== null && Number.isFinite(explicitOdds) && explicitOdds !== 0
-      ? explicitOdds
-      : probToFairAmericanOdds(val);
+  const oddsNum = hasExplicitOdds ? explicitOdds : probToFairAmericanOdds(val);
   const oddsStr = formatOdds(oddsNum);
   const probStr = `${val.toFixed(1)}%`;
   if (handicapLine !== null && Number.isFinite(handicapLine)) {
@@ -251,6 +257,8 @@ export function buildMarketNarrative(params: {
   oppBets: number | null;
   oppMoney: number | null;
   lineMove: number;
+  openingOdds?: number | null;
+  currentOdds?: number | null;
   sharpConfirms: boolean;
   sharpOpposes: boolean;
   rlmConfirms: boolean;
@@ -264,6 +272,8 @@ export function buildMarketNarrative(params: {
     oppBets,
     oppMoney,
     lineMove,
+    openingOdds = null,
+    currentOdds = null,
     sharpConfirms,
     sharpOpposes,
     rlmConfirms,
@@ -271,6 +281,15 @@ export function buildMarketNarrative(params: {
   } = params;
 
   const flatLine = Math.abs(lineMove) < 0.25;
+  const hasOddsShift =
+    openingOdds !== null &&
+    currentOdds !== null &&
+    Number.isFinite(openingOdds) &&
+    Number.isFinite(currentOdds) &&
+    Math.round(openingOdds) !== Math.round(currentOdds);
+  const oddsShiftStr = hasOddsShift
+    ? `${formatOdds(openingOdds)} → ${formatOdds(currentOdds)}`
+    : null;
   const sideMoneyDiff =
     sideMoney !== null && sideBets !== null ? Math.round(sideMoney - sideBets) : null;
 
@@ -278,7 +297,7 @@ export function buildMarketNarrative(params: {
     return {
       badge: 'Sharp + RLM a favor',
       tone: 'purple',
-      text: `${sideLabel} concentra ${sideMoney?.toFixed(0) ?? '—'}% del dinero con ${sideBets?.toFixed(0) ?? '—'}% de los tickets${sideMoneyDiff !== null ? ` (+${sideMoneyDiff}%)` : ''} y la línea se movió en su dirección. Doble confirmación de dinero profesional.`,
+      text: `${sideLabel} concentra ${sideMoney?.toFixed(0) ?? '—'}% del dinero con ${sideBets?.toFixed(0) ?? '—'}% de los tickets${sideMoneyDiff !== null ? ` (+${sideMoneyDiff}%)` : ''} y ${flatLine && oddsShiftStr ? `el momio se ajustó a su favor (${oddsShiftStr})` : 'la línea se movió en su dirección'}. Doble confirmación de dinero profesional.`,
     };
   }
   if (sharpConfirms) {
@@ -292,7 +311,10 @@ export function buildMarketNarrative(params: {
     return {
       badge: 'Movimiento inverso (RLM)',
       tone: 'teal',
-      text: `Aunque solo ${sideBets?.toFixed(0) ?? '—'}% de los tickets apoyan a ${sideLabel}, la línea se ajustó a su favor. Suele reflejar respeto de la casa hacia dinero profesional.`,
+      text:
+        flatLine && oddsShiftStr
+          ? `Aunque solo ${sideBets?.toFixed(0) ?? '—'}% de los tickets apoyan a ${sideLabel}, el momio se ajustó a su favor (${oddsShiftStr} sin cambiar el número de la línea). Suele reflejar respeto de la casa hacia dinero profesional.`
+          : `Aunque solo ${sideBets?.toFixed(0) ?? '—'}% de los tickets apoyan a ${sideLabel}, la línea se ajustó a su favor. Suele reflejar respeto de la casa hacia dinero profesional.`,
     };
   }
   if (
@@ -331,8 +353,8 @@ export function buildMarketNarrative(params: {
       tone: 'rose',
       text:
         sideBets !== null && sideMoney !== null && oppBets !== null && oppMoney !== null
-          ? `Aunque ${sideLabel} tiene ${sideBets.toFixed(0)}% de tickets y ${sideMoney.toFixed(0)}% del dinero (vs ${oppBets.toFixed(0)}% / ${oppMoney.toFixed(0)}% en ${opponentLabel}), la línea se movió hacia ${opponentLabel}. Suele reflejar dinero profesional reciente o noticia de lesión que supera el handle acumulado.`
-          : `La línea se movió hacia ${opponentLabel} en sentido inverso a los tickets públicos (RLM). Conviene cautela o esperar mejor precio.`,
+          ? `Aunque ${sideLabel} tiene ${sideBets.toFixed(0)}% de tickets y ${sideMoney.toFixed(0)}% del dinero (vs ${oppBets.toFixed(0)}% / ${oppMoney.toFixed(0)}% en ${opponentLabel}), ${flatLine && oddsShiftStr ? `el momio se movió en contra (${oddsShiftStr})` : `la línea se movió hacia ${opponentLabel}`}. Suele reflejar dinero profesional reciente o noticia de lesión que supera el handle acumulado.`
+          : `${flatLine && oddsShiftStr ? `El momio se movió en contra (${oddsShiftStr})` : `La línea se movió hacia ${opponentLabel}`} en sentido inverso a los tickets públicos (RLM). Conviene cautela o esperar mejor precio.`,
     };
   }
   if (
@@ -472,6 +494,8 @@ export function buildSignalSummaryContext(signal: ActiveSignal): SignalSummaryCo
     oppBets,
     oppMoney,
     lineMove: isMoneyline ? (signal.prob_move_pct ?? signal.line_move) : signal.line_move,
+    openingOdds: signal.side_opening_odds ?? null,
+    currentOdds: signal.side_odds,
     sharpConfirms,
     sharpOpposes,
     rlmConfirms,

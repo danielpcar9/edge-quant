@@ -954,13 +954,14 @@ function drawSignalCardLayout(
       isProbAxis: axisValues.isProbAxis,
       isTotals,
       handicapLine: isNhlPuckLineAxis ? signal.side_market_line : null,
+      explicitOdds: signal.side_opening_odds ?? null,
     });
     const currDisp = formatAxisMarker({
       val: axisValues.currentVal,
       isProbAxis: axisValues.isProbAxis,
       isTotals,
       handicapLine: isNhlPuckLineAxis ? signal.side_market_line : null,
-      explicitOdds: axisValues.isProbAxis ? signal.side_odds : null,
+      explicitOdds: signal.side_odds,
     });
     const modelDisp = formatAxisMarker({
       val: axisValues.modelVal,
