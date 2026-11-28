@@ -12,7 +12,7 @@ import { getTeamBranding } from './teamLogos';
 import type { ThemeMode } from './theme';
 import { formatGameSchedule } from './timeFormat';
 
-export type ShareCardOutcome = 'shared' | 'downloaded' | 'cancelled';
+export type ShareCardOutcome = 'shared' | 'copied' | 'downloaded' | 'cancelled';
 
 const CARD_WIDTH = 560;
 const SCALE = 2;
@@ -1345,10 +1345,76 @@ export async function renderSignalCardBlob(signal: ActiveSignal): Promise<{
   return { blob, filename };
 }
 
+function isMobileShareTarget(): boolean {
+  if (typeof window === 'undefined' || typeof navigator === 'undefined') return false;
+  const ua = navigator.userAgent || '';
+  const coarsePointer = window.matchMedia?.('(pointer: coarse)').matches ?? false;
+  const mobileUa = /Android|iPhone|iPad|iPod|Mobile/i.test(ua);
+  return coarsePointer || mobileUa;
+}
+
+async function tryCopyPngBlob(blobOrPromise: Blob | Promise<Blob>): Promise<boolean> {
+  if (
+    typeof navigator === 'undefined' ||
+    !navigator.clipboard ||
+    typeof navigator.clipboard.write !== 'function' ||
+    typeof ClipboardItem === 'undefined'
+  ) {
+    return false;
+  }
+  try {
+    // Passing Promise<Blob> synchronously inside the click handler preserves user activation
+    // in Safari & Chrome even while logos/fonts finish loading asynchronously.
+    await navigator.clipboard.write([new ClipboardItem({ 'image/png': blobOrPromise })]);
+    return true;
+  } catch {
+    // Older Chromium builds only accept a resolved Blob in ClipboardItem
+    if (blobOrPromise instanceof Promise) {
+      try {
+        const resolved = await blobOrPromise;
+        await navigator.clipboard.write([new ClipboardItem({ 'image/png': resolved })]);
+        return true;
+      } catch {
+        return false;
+      }
+    }
+    return false;
+  }
+}
+
+function downloadPngBlob(blob: Blob, filename: string): void {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  link.rel = 'noopener';
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  window.setTimeout(() => URL.revokeObjectURL(url), 1500);
+}
+
 export async function shareOrDownloadSignalCard(
   signal: ActiveSignal
 ): Promise<ShareCardOutcome> {
-  const { blob, filename } = await renderSignalCardBlob(signal);
+  // Kick off rendering immediately so desktop clipboard write can attach the Promise synchronously
+  const renderPromise = renderSignalCardBlob(signal);
+  const useNativeMobileShare = isMobileShareTarget();
+
+  // Desktop (macOS/Windows/Linux): copy actual PNG pixels directly to clipboard (1-click Cmd+V).
+  // Avoids macOS Chrome's WebShare temp-file sheet, whose "Copy" action copies a local file path.
+  if (!useNativeMobileShare) {
+    const copied = await tryCopyPngBlob(renderPromise.then((res) => res.blob));
+    if (copied) {
+      return 'copied';
+    }
+    const { blob, filename } = await renderPromise;
+    downloadPngBlob(blob, filename);
+    return 'downloaded';
+  }
+
+  // Mobile / touch devices: prefer native OS share sheet (WhatsApp, Messages, AirDrop, etc.)
+  const { blob, filename } = await renderPromise;
   const file = new File([blob], filename, { type: 'image/png' });
   const nav = navigator as Navigator & { canShare?: (data: ShareData) => boolean };
 
@@ -1367,20 +1433,14 @@ export async function shareOrDownloadSignalCard(
       if (err instanceof DOMException && err.name === 'AbortError') {
         return 'cancelled';
       }
-      // Fall through to PNG download if native share sheet isn't permitted
+      // Fall through to clipboard / PNG download if native share sheet isn't permitted
     }
   }
 
-  // Fallback (desktop or browsers without file sharing): download the PNG directly
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = filename;
-  link.rel = 'noopener';
-  document.body.appendChild(link);
-  link.click();
-  document.body.removeChild(link);
-  window.setTimeout(() => URL.revokeObjectURL(url), 1500);
+  if (await tryCopyPngBlob(blob)) {
+    return 'copied';
+  }
 
+  downloadPngBlob(blob, filename);
   return 'downloaded';
 }
