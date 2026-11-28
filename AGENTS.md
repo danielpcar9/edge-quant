@@ -48,7 +48,7 @@
 - **Frontend & Worker Verification:**
   - Inside `frontend/`: `npm run lint && npx tsc -b && VITE_STATIC_MODE=true npm run build`
   - When modifying `frontend/worker/index.ts`: `npx tsc --ignoreConfig --noEmit --target es2022 --module esnext --moduleResolution bundler --strict worker/index.ts`
-  - For UI/layout edits: visually verify Dark mode, Light mode, and mobile `360px` (`overflowX: false`) with headless Chrome (`/Applications/Google Chrome.app/Contents/MacOS/Google Chrome` + `puppeteer-core` via `NODE_PATH=".../frontend/node_modules"`).
+  - For UI/layout edits: visually verify Dark mode, Light mode, and mobile `360px` (`overflowX: false`) using headless Chrome directly (`/Applications/Google Chrome.app/Contents/MacOS/Google Chrome --headless --screenshot=...`, see `.agents/skills/ui-qa/SKILL.md`).
 - **Git Commits & Deploy:**
   - Never stage untracked/local scratch outputs (`reports/clv_report_*.csv`, `screenshots/`).
   - Use concise conventional commits (`feat(...)`, `fix(...)`, `chore(...)`) and push to `origin/main` so Cloudflare Workers and Render deploy automatically.
