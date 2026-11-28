@@ -70,16 +70,23 @@ const MX_ODDS_PRESETS: { am: number; dec: string }[] = [
   { am: -120, dec: '1.83' },
 ];
 
+const OPENING_PRIOR_WEIGHT = 0.15;
+
 function evaluateLineOdds(params: {
   line: number;
   oddsMultiplier: { b: number; impliedPct: number };
   calcKey: string;
   calcFair: number;
+  openingLine?: number | null;
   sport: 'NFL' | 'NBA';
   isTotals: boolean;
   isFirstHalf: boolean;
 }): { pWin: number; pLoss: number; ev: number; evPct: number; customEdge: number } {
-  const { line, oddsMultiplier, calcKey, calcFair, sport, isTotals, isFirstHalf } = params;
+  const { line, oddsMultiplier, calcKey, calcFair, openingLine, sport, isTotals, isFirstHalf } = params;
+  const effectiveFair =
+    openingLine !== undefined && openingLine !== null && Number.isFinite(openingLine)
+      ? (1 - OPENING_PRIOR_WEIGHT) * calcFair + OPENING_PRIOR_WEIGHT * openingLine
+      : calcFair;
   const isWhole = Math.abs(line - Math.round(line)) < 1e-6;
   let pWin: number;
   let pLoss: number;
@@ -95,15 +102,15 @@ function evaluateLineOdds(params: {
         : 19.5;
     if (calcKey === 'over') {
       pWin = isWhole
-        ? 1 - normalCdf((line + 0.5 - calcFair) / sigma)
-        : 1 - normalCdf((line - calcFair) / sigma);
-      pLoss = isWhole ? normalCdf((line - 0.5 - calcFair) / sigma) : 1 - pWin;
+        ? 1 - normalCdf((line + 0.5 - effectiveFair) / sigma)
+        : 1 - normalCdf((line - effectiveFair) / sigma);
+      pLoss = isWhole ? normalCdf((line - 0.5 - effectiveFair) / sigma) : 1 - pWin;
       customEdge = calcFair - line;
     } else {
       pWin = isWhole
-        ? normalCdf((line - 0.5 - calcFair) / sigma)
-        : normalCdf((line - calcFair) / sigma);
-      pLoss = isWhole ? 1 - normalCdf((line + 0.5 - calcFair) / sigma) : 1 - pWin;
+        ? normalCdf((line - 0.5 - effectiveFair) / sigma)
+        : normalCdf((line - effectiveFair) / sigma);
+      pLoss = isWhole ? 1 - normalCdf((line + 0.5 - effectiveFair) / sigma) : 1 - pWin;
       customEdge = line - calcFair;
     }
   } else {
@@ -114,7 +121,7 @@ function evaluateLineOdds(params: {
       : sport === 'NFL'
         ? 13.5
         : 11.8;
-    const expectedMargin = -calcFair;
+    const expectedMargin = -effectiveFair;
     pWin = isWhole
       ? 1 - normalCdf((-line + 0.5 - expectedMargin) / sigma)
       : 1 - normalCdf((-line - expectedMargin) / sigma);
@@ -142,11 +149,12 @@ function findTightestPlayableLine(params: {
   marketLine: number;
   calcKey: string;
   calcFair: number;
+  openingLine?: number | null;
   sport: 'NFL' | 'NBA';
   isTotals: boolean;
   isFirstHalf: boolean;
 }): number | null {
-  const { marketLine, calcKey, calcFair, sport, isTotals, isFirstHalf } = params;
+  const { marketLine, calcKey, calcFair, openingLine, sport, isTotals, isFirstHalf } = params;
   const stdOdds = { b: 100 / 110, impliedPct: (110 / 210) * 100 };
   const baseHalf = Math.round(marketLine * 2) / 2;
   const isOver = isTotals && calcKey === 'over';
@@ -161,6 +169,7 @@ function findTightestPlayableLine(params: {
       oddsMultiplier: stdOdds,
       calcKey,
       calcFair,
+      openingLine,
       sport,
       isTotals,
       isFirstHalf,
@@ -998,8 +1007,21 @@ export function SignalDetailsPanel({
           const calcKey = activeCalcSide?.key ?? signal.side_key;
           const calcFair = activeCalcSide?.fair_line ?? signal.side_fair_line;
           const calcMarketLine = activeCalcSide?.market_line ?? signal.side_market_line;
+          const calcOpeningLine =
+            activeCalcSide?.opening_line ??
+            (isTotals
+              ? signal.opening_line
+              : calcKey === 'away'
+                ? -signal.opening_line
+                : signal.opening_line);
           const calcSharp = activeCalcSide ? activeCalcSide.pillars.sharp_money : sharpConfirms;
           const calcRlm = activeCalcSide ? activeCalcSide.pillars.rlm : rlmConfirms;
+          const activeOppSide =
+            signal.sides?.length === 2 ? signal.sides[calcSideIdx === 0 ? 1 : 0] : null;
+          const oppHasMarketSignal = activeOppSide
+            ? activeOppSide.pillars.sharp_money || activeOppSide.pillars.rlm
+            : (signal.rlm_detected && signal.rlm_side !== null && signal.rlm_side !== calcKey) ||
+              (signal.sharp_money_detected && signal.sharp_side !== null && signal.sharp_side !== calcKey);
           const calcTeamShort = isTotals
             ? (activeCalcSide?.team ?? signal.recommended_team)
             : (activeCalcSide?.team ?? signal.recommended_team).split(' ').slice(-1)[0];
@@ -1011,6 +1033,7 @@ export function SignalDetailsPanel({
             oddsMultiplier: stdOdds,
             calcKey,
             calcFair,
+            openingLine: calcOpeningLine,
             sport: signal.sport,
             isTotals,
             isFirstHalf,
@@ -1020,6 +1043,7 @@ export function SignalDetailsPanel({
             marketLine: calcMarketLine,
             calcKey,
             calcFair,
+            openingLine: calcOpeningLine,
             sport: signal.sport,
             isTotals,
             isFirstHalf,
@@ -1164,6 +1188,7 @@ export function SignalDetailsPanel({
                               oddsMultiplier: { b, impliedPct: (1 / (1 + b)) * 100 },
                               calcKey,
                               calcFair,
+                              openingLine: calcOpeningLine,
                               sport: signal.sport,
                               isTotals,
                               isFirstHalf,
@@ -1307,12 +1332,13 @@ export function SignalDetailsPanel({
                     oddsMultiplier: oddsInfo,
                     calcKey,
                     calcFair,
+                    openingLine: calcOpeningLine,
                     sport: signal.sport,
                     isTotals,
                     isFirstHalf,
                   });
                   const fullKelly = Math.max(0, custom.ev / oddsInfo.b);
-                  const qKelly = Math.min(1.5, Math.max(0, 0.25 * fullKelly * 100));
+                  const rawQuarterKelly = Math.max(0, 0.25 * fullKelly * 100);
                   const edgeMin = isTotals
                     ? isFirstHalf
                       ? signal.sport === 'NFL'
@@ -1328,17 +1354,67 @@ export function SignalDetailsPanel({
                       : signal.sport === 'NFL'
                         ? 1.5
                         : 2.0;
-                  const calcFairOk = custom.customEdge >= edgeMin;
+                  const tier2EdgeMin = Number((edgeMin * 1.5).toFixed(2));
+                  const adverseMoveLimit = isTotals
+                    ? isFirstHalf
+                      ? 1.0
+                      : 1.5
+                    : isFirstHalf
+                      ? 0.5
+                      : 1.0;
+                  const marketAgainst = isTotals
+                    ? (calcKey === 'over' && signal.line_move <= -adverseMoveLimit) ||
+                      (calcKey === 'under' && signal.line_move >= adverseMoveLimit)
+                    : (calcKey === 'home' && signal.line_move >= adverseMoveLimit) ||
+                      (calcKey === 'away' && signal.line_move <= -adverseMoveLimit);
+                  const roundedCustomEdge = Math.round(custom.customEdge * 100) / 100;
+                  const calcFairOk = roundedCustomEdge >= edgeMin;
                   const calcScore = (calcFairOk ? 1 : 0) + (calcSharp ? 1 : 0) + (calcRlm ? 1 : 0);
-                  const customVerdict = signal.injury_shock
-                    ? 'Skip'
-                    : calcScore === 3 && custom.evPct > 0
-                      ? 'Pick'
-                      : calcScore === 2 && (custom.evPct > 0 || !calcFairOk)
-                        ? 'Pick'
-                        : custom.evPct > 0 && calcScore >= 1
-                          ? 'Valor'
-                          : 'Skip';
+
+                  let customVerdict: 'Pick' | 'Valor' | 'Skip';
+                  let suggestedStake: number;
+                  if (signal.injury_shock || oppHasMarketSignal) {
+                    customVerdict = 'Skip';
+                    suggestedStake = 0;
+                  } else if (calcScore === 3 && custom.evPct > 0) {
+                    customVerdict = 'Pick';
+                    suggestedStake = Math.min(1.0, rawQuarterKelly);
+                  } else if (calcScore === 2) {
+                    if (!calcFairOk) {
+                      customVerdict = 'Pick';
+                      suggestedStake = 0.5;
+                    } else if (custom.evPct > 0) {
+                      customVerdict = 'Pick';
+                      suggestedStake = Math.min(0.75, rawQuarterKelly);
+                    } else {
+                      customVerdict = 'Skip';
+                      suggestedStake = 0;
+                    }
+                  } else if (
+                    calcFairOk &&
+                    roundedCustomEdge >= tier2EdgeMin &&
+                    !marketAgainst &&
+                    custom.evPct > 0
+                  ) {
+                    customVerdict = 'Valor';
+                    suggestedStake = Math.min(0.5, rawQuarterKelly);
+                  } else {
+                    customVerdict = 'Skip';
+                    suggestedStake = 0;
+                  }
+
+                  const skipReason =
+                    customVerdict === 'Skip' && custom.evPct > 0
+                      ? signal.injury_shock
+                        ? 'Sin stake: bloqueado por Injury Shock (movimiento brusco en <15 min).'
+                        : oppHasMarketSignal
+                          ? 'Sin stake: hay Sharp Money o RLM en contra de este lado.'
+                          : calcFairOk && marketAgainst && calcScore < 2
+                            ? 'Sin stake: la línea se mueve en contra sin apoyo de Sharp/RLM.'
+                            : calcScore < 2
+                              ? `Sin stake: sin Sharp/RLM se requiere ventaja ≥ ${tier2EdgeMin.toFixed(1)} pts.`
+                              : null
+                      : null;
 
                   return (
                     <div className="mt-3 grid grid-cols-2 gap-2.5 border-t border-white/[0.08] pt-2.5 text-xs sm:grid-cols-3">
@@ -1376,9 +1452,14 @@ export function SignalDetailsPanel({
                                 : 'text-[#9CA3AF]'
                           }`}
                         >
-                          {customVerdict} · {qKelly.toFixed(2)}u
+                          {customVerdict} · {suggestedStake.toFixed(2)}u
                         </p>
                       </div>
+                      {skipReason && (
+                        <p className="col-span-2 text-[11px] text-[#9CA3AF] sm:col-span-3">
+                          {skipReason}
+                        </p>
+                      )}
                     </div>
                   );
                 })()}
