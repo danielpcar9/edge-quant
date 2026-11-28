@@ -1,0 +1,55 @@
+# ODDSLOCK `利確` — Project Instructions & Agent Workflow
+
+## 1. Identity & Production Stack (\$0/month Architecture)
+- **Brand:** **ODDSLOCK `利確`** (never use the legacy name `EDGE.QUANT` in UI or user-facing copy).
+- **Repository:** `/Users/danielpcar/PROYECTOS PERSONALES/sports_mvp` · GitHub `danielpcar9/edge-quant` · branch `main`.
+- **Frontend & Edge Worker (Cloudflare Workers + Assets + KV):** `https://edge-quant.eldanypalomo.workers.dev`
+  - Auto-deploys on push to `origin/main` (~3–5 min).
+  - KV namespace `EDGE_DATA` (`9f1c6c9941094e7c8aa92cfa3ea6d462`) stores `/data/*.json` and `db:sports_mvp.db.gz`.
+  - Cron (`frontend/worker/index.ts`, `*/10 * * * *`): runs full sync every **20 min** (`:10, :30, :50`) during active slate hours `09:00–23:59` CST (`15:00–05:59 UTC`) and hourly (`:10`) overnight (~540 KV puts/day, safely under Cloudflare's 1,000/day free KV cap); non-sync ticks ping Render `/api/health` to keep it warm.
+- **Sync Backend (Render Free FastAPI):** `https://edge-quant-api-bu23.onrender.com` (auto-deploys on push to `origin/main`).
+- **Constraints:** Keep total hosting/data cost at **\$0/month** unless the user explicitly approves a paid API. Never bypass anti-bot/WAF/CAPTCHA gates.
+
+## 2. Backend Architecture & Invariants (`ingestors/`, `engine/`, `api/`, `scripts/`)
+- **Live Odds & Splits (`ingestors/odds_api.py`, `ingestors/splits_scraper.py`):**
+  - Source: Action Network v2 (`event` + `firsthalf`).
+  - Always exclude `is_live: True`, `is_alt_market: True`, non-game props (`event_type != "game"`, `player_id != 0`, `competitor_id != 0`), and implausible totals (e.g. BetMGM NBA `19.5` prop leaks).
+  - Treat `0%/0%` unpublished ticket/money splits as missing (`None`) across scraper, RLM guard, and UI.
+- **NFL Context, Weather & Totals (`ingestors/game_context.py`, `engine/fair_line.py`, `api/server.py`):**
+  - ESPN scoreboard provides `is_neutral` and `is_indoor`; `NFL_STADIUMS` marks all 32 home venues (including SoFi Stadium roofed canopy).
+  - Scheduled outdoor non-neutral NFL games are batch-enriched with real 3-hour kickoff-window weather (temp, rain/snow, sustained wind, gusts) via **Open-Meteo** (1 HTTP call, no API key).
+  - Full-game NFL totals use the empirically calibrated asymmetric formula (`43.6` outdoor + `1.9` indoor, `off_epa * 17.5 + def_epa * 6.5`, pace, `team_half_profiles.rz_td_rate`, position-aware offensive vs. defensive injuries, continuous weather drag). Do not reintroduce flat `45.0` or symmetric 1:1 off/def weights.
+- **NBA Stats, Injuries & Totals (`ingestors/stats_nba.py`, `ingestors/injuries.py`, `engine/ridge_ratings.py`, `engine/fair_line.py`):**
+  - **Critical cloud rule:** `stats.nba.com` blocks Render's cloud IPs. Always keep the cloud-safe **ESPN** fallbacks (`_fetch_espn_nba_team_stats` via `byteam` and `_fetch_espn_nba_player_usage` via `byathlete`) working and fast (`nba_api` timeout <= 10s).
+  - Opponent-adjusted Bayesian Ridge solves both NetRtg and `(OffRtg, DefRtg, Pace)`.
+  - Per-game NBA `rest_days` (B2B detection) is calculated dynamically from prior `games` rows in `api/server.py` so tomorrow's B2B matchups are always accurate.
+  - NBA totals apply calibrated Bayesian shrinkage (`0.72` off / `0.75` def toward dynamic league mean, `0.85` pace), B2B scoring fatigue (`-0.8` home / `-0.6` away), and star-injury drag (`-0.65x`, cap `4.5`). Keep NBA spread math (`NBA_NET_RATING_SHRINKAGE = 0.78`, `NBA_PACE_SHRINKAGE = 0.75`) intact.
+- **Market Signals (`engine/market_signals.py`):**
+  - RLM checks both opening-to-current movement and confirmed post-opening peak/trough reversals (`>= min_move + 0.5` across `>= 3` snapshots).
+- **Quiniela NFL (`engine/quiniela.py`, `scripts/train_quiniela_models.py`):** Calibrated no-vig market-anchored Monte Carlo models.
+
+## 3. Frontend Architecture & UI Invariants (`frontend/src/`)
+- **Stack:** React + Vite + TypeScript + Tailwind CSS (PWA with `sw.js`, `manifest.webmanifest`, `_headers`).
+- **Themes:** Dark mode (default) + Light mode (`ThemeToggle.tsx`, `utils/theme.ts`, `index.css` light-theme overrides). Any new color/border/ring utility must have readable contrast in **both** Dark and Light themes.
+- **Preserve `localStorage` keys:** Never rename `edge_quant_theme`, `edge_quant_tracked_picks_v1`, `edge_quant_bankroll_v1`, or `edge_quant_welcome_dismissed_v2` so user preferences and saved picks persist.
+- **Shared Signal Summary & Share PNG (`utils/signalSummary.ts`, `utils/shareSignalCard.ts`):** Keep both `Detalles → Resumen` and exported share PNG cards synchronized through `signalSummary.ts` (including active theme and outlier book quote filtering).
+- **Schedule UX (`App.tsx`, `utils/timeFormat.ts`, `SignalsList.tsx`, `HeroMetrics.tsx`):**
+  - Day filter opens on `Hoy` automatically when today has scheduled games, falling back smoothly to `Todos` otherwise.
+  - Non-today games show distinct `Mañana` / calendar-date badges and 24h local kickoff times.
+- **`Calc. MX` (`SignalDetailsPanel.tsx`):** Automatic breakeven price limits + tappable 5×4 EV+ matrix (`-105 / 1.95` to `-120 / 1.83`) that fits all 4 columns cleanly at `360px` width without horizontal clipping + manual custom override below.
+- **Silent Auto-Refresh (`App.tsx`):** Checks `/data/meta.json` on `visibilitychange`, `focus`, and 5-min visible intervals (0 KV writes) and refreshes silently when `exported_at` changes.
+
+## 4. Verification, Testing & Git Workflow (Mandatory)
+- **macOS Environment:**
+  - Prefix Node/npm commands with: `export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"`
+  - Python venv: `.venv/bin/python` and `.venv/bin/pytest`
+- **Backend Verification:** Run `.venv/bin/pytest -q` (must pass 100%). Add regression tests in `tests/test_pipeline.py` for every model/parser/signal change.
+- **Model Calibration Rule:** Never guess new scoring/total weights arbitrarily — validate changes chronologically (walk-forward out-of-sample) against real historical NFL/NBA data before shipping.
+- **Frontend & Worker Verification:**
+  - Inside `frontend/`: `npm run lint && npx tsc -b && VITE_STATIC_MODE=true npm run build`
+  - When modifying `frontend/worker/index.ts`: `npx tsc --ignoreConfig --noEmit --target es2022 --module esnext --moduleResolution bundler --strict worker/index.ts`
+  - For UI/layout edits: visually verify Dark mode, Light mode, and mobile `360px` (`overflowX: false`) with headless Chrome (`/Applications/Google Chrome.app/Contents/MacOS/Google Chrome` + `puppeteer-core` via `NODE_PATH=".../frontend/node_modules"`).
+- **Git Commits & Deploy:**
+  - Never stage untracked/local scratch outputs (`reports/clv_report_*.csv`, `screenshots/`).
+  - Use concise conventional commits (`feat(...)`, `fix(...)`, `chore(...)`) and push to `origin/main` so Cloudflare Workers and Render deploy automatically.
+- **Communication:** Respond concisely in Spanish; link referenced files with clickable `file://` links; back technical findings and pick comparisons with actual live/DB numbers.
