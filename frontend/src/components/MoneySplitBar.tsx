@@ -1,26 +1,45 @@
 import { motion, useReducedMotion } from 'framer-motion';
-import { AlertTriangle, Banknote, Users } from 'lucide-react';
+import { AlertTriangle, Banknote, TrendingDown, Users } from 'lucide-react';
+import type { Sport } from '../types';
+import { TeamLogo } from './TeamLogo';
 
 interface MoneySplitBarProps {
+  sport: Sport;
+  isTotals?: boolean;
   sideTeam: string;
   opponentTeam: string;
   betsPct: number | null;
   moneyPct: number | null;
   sharpOnThisSide: boolean;
   sharpOnOpponent: boolean;
+  rlmOnOpponent?: boolean;
   opponentBetsPct: number | null;
   opponentMoneyPct: number | null;
 }
 
 const SPRING = { type: 'spring' as const, stiffness: 280, damping: 28 };
 
+function shortTeamLabel(name: string, isTotals: boolean): string {
+  if (isTotals) return name;
+  return name.split(' ').slice(-1)[0] || name;
+}
+
+function formatDiff(val: number): string {
+  if (val > 0) return `+${val}%`;
+  if (val < 0) return `−${Math.abs(val)}%`;
+  return '0%';
+}
+
 export function MoneySplitBar({
+  sport,
+  isTotals = false,
   sideTeam,
   opponentTeam,
   betsPct,
   moneyPct,
   sharpOnThisSide,
   sharpOnOpponent,
+  rlmOnOpponent = false,
   opponentBetsPct,
   opponentMoneyPct,
 }: MoneySplitBarProps) {
@@ -34,102 +53,193 @@ export function MoneySplitBar({
     );
   }
 
-  const safeBets = betsPct ?? 50;
-  const safeMoney = moneyPct ?? safeBets;
-  const diff = Number((safeMoney - safeBets).toFixed(1));
-  const hasMoneyLead = diff > 0;
-  const oppShort = opponentTeam.split(' ').slice(-1)[0];
-  const oppDiff =
-    opponentMoneyPct !== null && opponentBetsPct !== null
-      ? Number((opponentMoneyPct - opponentBetsPct).toFixed(0))
-      : null;
+  const safeSideBets = Math.min(100, Math.max(0, betsPct ?? 50));
+  const safeOppBets = Math.min(100, Math.max(0, opponentBetsPct ?? 100 - safeSideBets));
+  const safeSideMoney = Math.min(100, Math.max(0, moneyPct ?? safeSideBets));
+  const safeOppMoney = Math.min(100, Math.max(0, opponentMoneyPct ?? 100 - safeSideMoney));
+
+  const sideDiff = Math.round(safeSideMoney - safeSideBets);
+  const oppDiff = Math.round(safeOppMoney - safeOppBets);
+  const sideShort = shortTeamLabel(sideTeam, isTotals);
+  const oppShort = shortTeamLabel(opponentTeam, isTotals);
+
+  const betsTotal = safeSideBets + safeOppBets;
+  const sideBetsW = betsTotal > 0 ? (safeSideBets / betsTotal) * 100 : 50;
+  const oppBetsW = 100 - sideBetsW;
+
+  const moneyTotal = safeSideMoney + safeOppMoney;
+  const sideMoneyW = moneyTotal > 0 ? (safeSideMoney / moneyTotal) * 100 : 50;
+  const oppMoneyW = 100 - sideMoneyW;
 
   return (
     <div className="space-y-2.5">
+      {/* Header + Sharp/RLM indicator */}
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-        <span className="font-semibold text-[#D1D5DB]">
-          Consenso en {sideTeam.split(' ').slice(-1)[0]}
-        </span>
+        <span className="font-semibold text-[#D1D5DB]">Consenso público vs dinero</span>
         {sharpOnThisSide ? (
           <span className="mono-nums inline-flex items-center gap-1 rounded-md bg-[#8B5CF6]/20 px-2 py-0.5 text-xs font-semibold text-[#C4B5FD] ring-1 ring-[#8B5CF6]/50">
             <Banknote className="h-3.5 w-3.5 text-[#A78BFA]" aria-hidden="true" />
-            <span>+{diff.toFixed(0)}% sharp a favor</span>
+            <span>
+              Sharp en {sideShort} ({formatDiff(sideDiff)})
+            </span>
           </span>
         ) : sharpOnOpponent ? (
           <span className="mono-nums inline-flex items-center gap-1 rounded-md border border-rose-400/35 bg-rose-500/12 px-2 py-0.5 text-xs font-semibold text-rose-200">
             <AlertTriangle className="h-3.5 w-3.5 text-rose-300" aria-hidden="true" />
             <span>
-              Sharp en {oppShort} ({oppDiff !== null ? `+${oppDiff}%` : 'en contra'})
+              Sharp en {oppShort} ({formatDiff(oppDiff)})
             </span>
           </span>
-        ) : hasMoneyLead ? (
-          <span className="mono-nums text-xs text-[#D1D5DB]">
-            +{diff.toFixed(0)}% dinero vs tickets
+        ) : rlmOnOpponent ? (
+          <span className="mono-nums inline-flex items-center gap-1 rounded-md border border-rose-400/35 bg-rose-500/12 px-2 py-0.5 text-xs font-semibold text-rose-200">
+            <TrendingDown className="h-3.5 w-3.5 text-rose-300" aria-hidden="true" />
+            <span>RLM en {oppShort}</span>
           </span>
         ) : (
           <span className="mono-nums text-xs text-[#9CA3AF]">
-            {diff.toFixed(0)}% dinero vs tickets
+            {sideShort} {formatDiff(sideDiff)} · {oppShort} {formatDiff(oppDiff)}
           </span>
         )}
       </div>
 
-      {/* % Tickets */}
-      <div className="space-y-1">
-        <div className="flex items-center justify-between text-xs">
-          <span className="inline-flex items-center gap-1.5 text-[#9CA3AF]">
-            <Users className="h-3.5 w-3.5 text-[#9CA3AF]" aria-hidden="true" />
-            Tickets (público)
-          </span>
-          <span className="mono-nums font-medium text-[#F3F4F6]">{safeBets.toFixed(0)}%</span>
+      {/* Head-to-head team/side legend (left = recommended side, right = opponent) */}
+      <div className="grid grid-cols-2 items-center gap-2 text-xs">
+        <div className="flex min-w-0 items-center gap-1.5">
+          {!isTotals && <TeamLogo sport={sport} team={sideTeam} size={18} priority="low" />}
+          <span
+            className={`h-2 w-2 shrink-0 rounded-full ${
+              sharpOnThisSide ? 'bg-[#8B5CF6]' : 'bg-[#38BDF8]'
+            }`}
+            aria-hidden="true"
+          />
+          <span className="truncate font-semibold text-[#F3F4F6]">{sideShort}</span>
         </div>
-        <div className="h-2 w-full overflow-hidden rounded-full bg-white/[0.10]">
+        <div className="flex min-w-0 items-center justify-end gap-1.5 text-right">
+          <span className="truncate font-semibold text-[#D1D5DB]">{oppShort}</span>
+          <span
+            className={`h-2 w-2 shrink-0 rounded-full ${
+              sharpOnOpponent ? 'bg-rose-400' : 'bg-[#FB923C]'
+            }`}
+            aria-hidden="true"
+          />
+          {!isTotals && <TeamLogo sport={sport} team={opponentTeam} size={18} priority="low" />}
+        </div>
+      </div>
+
+      {/* Bar 1: % Tickets (head-to-head 100%) */}
+      <div className="space-y-1">
+        <div className="grid grid-cols-[auto_1fr_auto] items-center gap-2 text-xs">
+          <span className="mono-nums font-bold text-[#38BDF8]">{safeSideBets.toFixed(0)}%</span>
+          <span className="inline-flex items-center justify-center gap-1 text-[#9CA3AF]">
+            <Users className="h-3.5 w-3.5 shrink-0 text-[#9CA3AF]" aria-hidden="true" />
+            <span>Tickets (público)</span>
+          </span>
+          <span className="mono-nums font-bold text-[#FB923C]">{safeOppBets.toFixed(0)}%</span>
+        </div>
+        <div
+          role="img"
+          aria-label={`Tickets: ${sideTeam} ${safeSideBets.toFixed(0)}%, ${opponentTeam} ${safeOppBets.toFixed(0)}%`}
+          className="flex h-2 w-full gap-[2px] overflow-hidden rounded-full bg-[#090A0D]"
+        >
           <motion.div
-            className="h-full rounded-full bg-[#9CA3AF]"
-            initial={{ width: prefersReducedMotion ? `${safeBets}%` : '0%' }}
-            animate={{ width: `${Math.min(100, Math.max(0, safeBets))}%` }}
+            className={`h-full rounded-l-full ${
+              safeSideBets >= safeOppBets ? 'bg-[#38BDF8]' : 'bg-[#38BDF8]/75'
+            }`}
+            initial={{ width: prefersReducedMotion ? `${sideBetsW}%` : '50%' }}
+            animate={{ width: `${sideBetsW}%` }}
+            transition={prefersReducedMotion ? { duration: 0 } : SPRING}
+          />
+          <motion.div
+            className={`h-full rounded-r-full ${
+              safeOppBets > safeSideBets ? 'bg-[#FB923C]' : 'bg-[#FB923C]/75'
+            }`}
+            initial={{ width: prefersReducedMotion ? `${oppBetsW}%` : '50%' }}
+            animate={{ width: `${oppBetsW}%` }}
             transition={prefersReducedMotion ? { duration: 0 } : SPRING}
           />
         </div>
       </div>
 
-      {/* % Dinero (Handle) */}
+      {/* Bar 2: % Dinero / Handle (head-to-head 100%) */}
       <div className="space-y-1">
-        <div className="flex items-center justify-between text-xs">
-          <span className="inline-flex items-center gap-1.5 text-[#F3F4F6]">
-            <Banknote
-              className={`h-3.5 w-3.5 ${sharpOnThisSide ? 'text-[#A78BFA]' : 'text-[#9CA3AF]'}`}
-              aria-hidden="true"
-            />
-            Dinero (handle)
-          </span>
+        <div className="grid grid-cols-[auto_1fr_auto] items-center gap-2 text-xs">
           <span
-            className={`mono-nums font-semibold ${
-              sharpOnThisSide ? 'text-[#C4B5FD]' : 'text-[#F3F4F6]'
+            className={`mono-nums font-bold ${
+              sharpOnThisSide ? 'text-[#C4B5FD]' : 'text-[#38BDF8]'
             }`}
           >
-            {safeMoney.toFixed(0)}%
+            {safeSideMoney.toFixed(0)}%
+          </span>
+          <span className="inline-flex items-center justify-center gap-1 text-[#F3F4F6]">
+            <Banknote
+              className={`h-3.5 w-3.5 shrink-0 ${
+                sharpOnThisSide
+                  ? 'text-[#A78BFA]'
+                  : sharpOnOpponent
+                    ? 'text-rose-300'
+                    : 'text-[#9CA3AF]'
+              }`}
+              aria-hidden="true"
+            />
+            <span>Dinero (handle)</span>
+          </span>
+          <span
+            className={`mono-nums font-bold ${
+              sharpOnOpponent ? 'text-rose-300' : 'text-[#FB923C]'
+            }`}
+          >
+            {safeOppMoney.toFixed(0)}%
           </span>
         </div>
-        <div className="h-2 w-full overflow-hidden rounded-full bg-white/[0.10]">
+        <div
+          role="img"
+          aria-label={`Dinero (handle): ${sideTeam} ${safeSideMoney.toFixed(0)}%, ${opponentTeam} ${safeOppMoney.toFixed(0)}%`}
+          className="flex h-2 w-full gap-[2px] overflow-hidden rounded-full bg-[#090A0D]"
+        >
           <motion.div
-            className={`h-full rounded-full ${
+            className={`h-full rounded-l-full ${
               sharpOnThisSide
                 ? 'bg-gradient-to-r from-[#8B5CF6] to-[#A78BFA]'
-                : 'bg-[#F3F4F6]/70'
+                : safeSideMoney >= safeOppMoney
+                  ? 'bg-[#38BDF8]'
+                  : 'bg-[#38BDF8]/75'
             }`}
-            initial={{ width: prefersReducedMotion ? `${safeMoney}%` : '0%' }}
-            animate={{ width: `${Math.min(100, Math.max(0, safeMoney))}%` }}
-            transition={prefersReducedMotion ? { duration: 0 } : { ...SPRING, delay: 0.06 }}
+            initial={{ width: prefersReducedMotion ? `${sideMoneyW}%` : '50%' }}
+            animate={{ width: `${sideMoneyW}%` }}
+            transition={prefersReducedMotion ? { duration: 0 } : { ...SPRING, delay: 0.05 }}
+          />
+          <motion.div
+            className={`h-full rounded-r-full ${
+              sharpOnOpponent
+                ? 'bg-rose-400'
+                : safeOppMoney > safeSideMoney
+                  ? 'bg-[#FB923C]'
+                  : 'bg-[#FB923C]/75'
+            }`}
+            initial={{ width: prefersReducedMotion ? `${oppMoneyW}%` : '50%' }}
+            animate={{ width: `${oppMoneyW}%` }}
+            transition={prefersReducedMotion ? { duration: 0 } : { ...SPRING, delay: 0.05 }}
           />
         </div>
       </div>
 
-      {sharpOnOpponent && opponentBetsPct !== null && opponentMoneyPct !== null && (
-        <p className="mono-nums border-t border-white/[0.08] pt-2 text-xs text-rose-200">
-          Dinero profesional en {opponentTeam}: {opponentBetsPct.toFixed(0)}% tickets ·{' '}
-          {opponentMoneyPct.toFixed(0)}% dinero
-        </p>
-      )}
+      {/* Brecha dinero vs tickets para ambos equipos */}
+      <p className="mono-nums flex flex-wrap items-center justify-between gap-2 border-t border-white/[0.08] pt-2 text-[11px] text-[#9CA3AF]">
+        <span>
+          {sideShort}:{' '}
+          <strong className={sharpOnThisSide ? 'text-[#C4B5FD]' : 'text-[#D1D5DB]'}>
+            {formatDiff(sideDiff)}
+          </strong>{' '}
+          handle vs tkts
+        </span>
+        <span>
+          {oppShort}:{' '}
+          <strong className={sharpOnOpponent ? 'text-rose-300' : 'text-[#D1D5DB]'}>
+            {formatDiff(oppDiff)}
+          </strong>{' '}
+          handle vs tkts
+        </span>
+      </p>
     </div>
   );
 }

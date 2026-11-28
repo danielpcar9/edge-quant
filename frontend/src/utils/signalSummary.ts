@@ -264,11 +264,31 @@ export function buildMarketNarrative(params: {
       text: `${opponentLabel} recibe ${oppMoney.toFixed(0)}% del dinero y ${oppBets.toFixed(0)}% de los tickets, pero la línea no se movió. Cuando la casa aguanta el precio sin moverlo, suele ser acción pública.`,
     };
   }
-  if (sharpOpposes || rlmOpposes) {
+  const oppMoneyDiff =
+    oppMoney !== null && oppBets !== null ? Math.round(oppMoney - oppBets) : null;
+
+  if (sharpOpposes && rlmOpposes) {
     return {
-      badge: 'Dinero profesional en contra',
+      badge: 'Sharp + RLM en contra',
       tone: 'rose',
-      text: `El flujo profesional apunta hacia ${opponentLabel}${oppMoney !== null && oppBets !== null ? ` (${oppMoney.toFixed(0)}% del dinero con ${oppBets.toFixed(0)}% de tickets)` : ''}. Conviene cautela o esperar mejor precio.`,
+      text: `${opponentLabel} concentra ${oppMoney?.toFixed(0) ?? '—'}% del dinero con ${oppBets?.toFixed(0) ?? '—'}% de los tickets${oppMoneyDiff !== null ? ` (+${oppMoneyDiff}%)` : ''} y la línea se movió en su favor. Doble señal profesional en contra.`,
+    };
+  }
+  if (sharpOpposes) {
+    return {
+      badge: 'Dinero sharp en contra',
+      tone: 'rose',
+      text: `${opponentLabel} concentra ${oppMoney?.toFixed(0) ?? '—'}% del dinero con solo ${oppBets?.toFixed(0) ?? '—'}% de los tickets${oppMoneyDiff !== null ? ` (+${oppMoneyDiff}% de brecha)` : ''}. Las apuestas grandes respaldan al rival.`,
+    };
+  }
+  if (rlmOpposes) {
+    return {
+      badge: 'Línea en contra (RLM)',
+      tone: 'rose',
+      text:
+        sideBets !== null && sideMoney !== null && oppBets !== null && oppMoney !== null
+          ? `Aunque ${sideLabel} tiene ${sideBets.toFixed(0)}% de tickets y ${sideMoney.toFixed(0)}% del dinero (vs ${oppBets.toFixed(0)}% / ${oppMoney.toFixed(0)}% en ${opponentLabel}), la línea se movió hacia ${opponentLabel}. Suele reflejar dinero profesional reciente o noticia de lesión que supera el handle acumulado.`
+          : `La línea se movió hacia ${opponentLabel} en sentido inverso a los tickets públicos (RLM). Conviene cautela o esperar mejor precio.`,
     };
   }
   if (
@@ -288,7 +308,10 @@ export function buildMarketNarrative(params: {
     return {
       badge: 'Flujo equilibrado',
       tone: 'neutral',
-      text: `Mercado repartido (${sideBets.toFixed(0)}% tickets · ${sideMoney.toFixed(0)}% dinero en ${sideLabel}) sin señal sharp marcada. La decisión se apoya principalmente en el edge del modelo.`,
+      text:
+        oppBets !== null && oppMoney !== null
+          ? `Mercado repartido: ${sideLabel} (${sideBets.toFixed(0)}% tickets · ${sideMoney.toFixed(0)}% dinero) vs ${opponentLabel} (${oppBets.toFixed(0)}% · ${oppMoney.toFixed(0)}%), sin señal sharp marcada.`
+          : `Mercado repartido (${sideBets.toFixed(0)}% tickets · ${sideMoney.toFixed(0)}% dinero en ${sideLabel}) sin señal sharp marcada. La decisión se apoya principalmente en el edge del modelo.`,
     };
   }
   return {

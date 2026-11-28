@@ -443,6 +443,7 @@ export function SignalDetailsPanel({
     oppMoney,
     opponentTeam,
     rlmConfirms,
+    rlmOpposes,
     sharpConfirms,
     sharpOpposes,
     awayAbbr,
@@ -933,15 +934,18 @@ export function SignalDetailsPanel({
           </div>
 
           <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-            {/* Public vs Money Splits */}
+            {/* Public vs Money Splits (both sides head-to-head) */}
             <div>
               <MoneySplitBar
+                sport={signal.sport}
+                isTotals={isTotals}
                 sideTeam={signal.recommended_team}
                 opponentTeam={opponentTeam}
                 betsPct={sideBets}
                 moneyPct={sideMoney}
                 sharpOnThisSide={sharpConfirms}
                 sharpOnOpponent={sharpOpposes}
+                rlmOnOpponent={rlmOpposes}
                 opponentBetsPct={oppBets}
                 opponentMoneyPct={oppMoney}
               />
