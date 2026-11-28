@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import logging
-from datetime import datetime, timedelta
+import re
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -19,6 +20,49 @@ ESPN_SCOREBOARD_URLS: dict[str, str] = {
     "NFL": "https://site.api.espn.com/apis/site/v2/sports/football/nfl/scoreboard",
     "NBA": "https://site.api.espn.com/apis/site/v2/sports/basketball/nba/scoreboard",
 }
+
+OPEN_METEO_FORECAST_URL = "https://api.open-meteo.com/v1/forecast"
+
+# Exact home stadium coordinates & roof/dome status for all 32 NFL teams
+# (latitude, longitude, is_roofed_or_indoor)
+NFL_STADIUMS: dict[str, tuple[float, float, bool]] = {
+    "Arizona Cardinals": (33.5276, -112.2626, True),
+    "Atlanta Falcons": (33.7554, -84.4008, True),
+    "Baltimore Ravens": (39.2780, -76.6227, False),
+    "Buffalo Bills": (42.7738, -78.7870, False),
+    "Carolina Panthers": (35.2258, -80.8528, False),
+    "Chicago Bears": (41.8623, -87.6167, False),
+    "Cincinnati Bengals": (39.0954, -84.5160, False),
+    "Cleveland Browns": (41.5061, -81.6995, False),
+    "Dallas Cowboys": (32.7473, -97.0945, True),
+    "Denver Broncos": (39.7439, -105.0201, False),
+    "Detroit Lions": (42.3400, -83.0456, True),
+    "Green Bay Packers": (44.5013, -88.0622, False),
+    "Houston Texans": (29.6847, -95.4107, True),
+    "Indianapolis Colts": (39.7601, -86.1639, True),
+    "Jacksonville Jaguars": (30.3239, -81.6373, False),
+    "Kansas City Chiefs": (39.0489, -94.4839, False),
+    "Las Vegas Raiders": (36.0909, -115.1833, True),
+    "Los Angeles Chargers": (33.9535, -118.3392, True),  # SoFi Stadium roofed canopy
+    "Los Angeles Rams": (33.9535, -118.3392, True),      # SoFi Stadium roofed canopy
+    "Miami Dolphins": (25.9580, -80.2389, False),
+    "Minnesota Vikings": (44.9739, -93.2575, True),
+    "New England Patriots": (42.0909, -71.2643, False),
+    "New Orleans Saints": (29.9511, -90.0812, True),
+    "New York Giants": (40.8128, -74.0742, False),
+    "New York Jets": (40.8128, -74.0742, False),
+    "Philadelphia Eagles": (39.9008, -75.1675, False),
+    "Pittsburgh Steelers": (40.4468, -80.0158, False),
+    "San Francisco 49ers": (37.4033, -121.9694, False),
+    "Seattle Seahawks": (47.5952, -122.3316, False),
+    "Tampa Bay Buccaneers": (27.9759, -82.5033, False),
+    "Tennessee Titans": (36.1665, -86.7713, False),
+    "Washington Commanders": (38.9076, -76.8645, False),
+}
+
+_WMO_SNOW_CODES = {71, 73, 75, 77, 85, 86}
+_WMO_RAIN_CODES = {51, 53, 55, 56, 57, 61, 63, 65, 66, 67, 80, 81, 82, 95, 96, 99}
+_WMO_HEAVY_CODES = {65, 75, 82, 86, 95, 96, 99}
 
 # Standard UTC offsets (winter standard time) for NBA cities to detect >=2 timezone B2B travel
 NBA_TEAM_TZ_OFFSET: dict[str, int] = {
@@ -66,31 +110,171 @@ def nba_timezone_delta(away_team: str, home_team: str) -> int:
 
 def compute_nfl_extreme_weather_total_adj(is_indoor: bool, weather_condition: str | None) -> float:
     """
-    Extreme-only NFL outdoor weather total adjustment (negative lowers expected total).
-    Indoor/domed games always return 0.0. Only extreme thresholds (rain, snow, heavy wind, extreme cold) trigger.
+    Outdoor NFL weather total adjustment (negative lowers expected total, capped at -4.5 pts).
+    Indoor/roofed games always return 0.0. Supports both rich Open-Meteo kickoff forecasts
+    (e.g. 'Rain (50°F · 13 mph, gusts 32 mph, 100% precip)') and legacy ESPN weather strings.
     """
     if is_indoor or not weather_condition:
         return 0.0
     w = weather_condition.lower()
+    adj = 0.0
 
-    # Severe outdoor weather: blizzard, thunderstorm, heavy snow/rain, high wind (>15 mph)
-    if any(tok in w for tok in ("blizzard", "thunderstorm", "heavy snow", "heavy rain", "high wind", "windy", "gale")):
-        return -2.5
+    # Parse structured wind / gusts / precip probability when present (Open-Meteo format)
+    wind_match = re.search(r"(\d+(?:\.\d+)?)\s*mph", w)
+    gust_match = re.search(r"gusts?\s*(\d+(?:\.\d+)?)\s*mph", w)
+    precip_match = re.search(r"(\d+)\s*%\s*precip", w)
+    temp_match = re.search(r"(-?\d+(?:\.\d+)?)\s*°\s*f", w)
 
-    # Moderate-to-heavy precipitation or freezing cold (<25F)
-    if any(tok in w for tok in ("rain", "snow", "sleet", "freezing", "showers")):
-        return -1.5
+    wind_mph = float(wind_match.group(1)) if wind_match else None
+    gust_mph = float(gust_match.group(1)) if gust_match else None
+    precip_pct = int(precip_match.group(1)) if precip_match else None
+    temp_f = float(temp_match.group(1)) if temp_match else None
 
-    # Check encoded temperature if format includes "°F" e.g. "18°F"
-    if "°f" in w:
+    if wind_mph is not None and wind_mph > 10.0:
+        adj -= min(2.5, (wind_mph - 10.0) * 0.25)
+    if gust_mph is not None and gust_mph >= 25.0:
+        adj -= min(1.0, (gust_mph - 25.0) * 0.08)
+
+    # Precipitation / storm terms
+    has_severe_storm = any(tok in w for tok in ("blizzard", "thunderstorm", "heavy snow", "heavy rain", "gale"))
+    has_snow = any(tok in w for tok in ("snow", "sleet", "freezing"))
+    has_rain = any(tok in w for tok in ("rain", "showers"))
+
+    if has_severe_storm:
+        adj -= 2.5
+    elif has_snow:
+        adj -= 2.0
+    elif has_rain:
+        adj -= 1.8 if (precip_pct is not None and precip_pct >= 75) else 1.5
+    elif wind_mph is None and any(tok in w for tok in ("high wind", "windy")):
+        adj -= 2.5
+
+    if temp_f is not None and temp_f <= 22.0:
+        adj -= 1.0
+
+    return round(max(-4.5, min(0.0, adj)), 1)
+
+
+def _format_open_meteo_kickoff_weather(hourly: dict[str, Any], commence_utc: datetime) -> str | None:
+    """Summarize Open-Meteo 3-hour kickoff window (kickoff, +1h, +2h) into a structured string."""
+    times = hourly.get("time") or []
+    temps = hourly.get("temperature_2m") or []
+    pprobs = hourly.get("precipitation_probability") or []
+    precips = hourly.get("precipitation") or []
+    winds = hourly.get("windspeed_10m") or []
+    gusts = hourly.get("windgusts_10m") or []
+    codes = hourly.get("weathercode") or []
+    if not times:
+        return None
+
+    # Floor kickoff to nearest hour and take 3-hour game window
+    base_ts = int(commence_utc.timestamp() // 3600) * 3600
+    target_hours = {
+        datetime.fromtimestamp(base_ts + h * 3600, tz=timezone.utc).strftime("%Y-%m-%dT%H:00")
+        for h in (0, 1, 2)
+    }
+    idxs = [i for i, t in enumerate(times) if t in target_hours]
+    if not idxs:
+        return None
+
+    def _safe_vals(arr: list[Any]) -> list[float]:
+        return [float(arr[i]) for i in idxs if i < len(arr) and arr[i] is not None]
+
+    temp_vals = _safe_vals(temps)
+    pprob_vals = _safe_vals(pprobs)
+    precip_vals = _safe_vals(precips)
+    wind_vals = _safe_vals(winds)
+    gust_vals = _safe_vals(gusts)
+    code_vals = [int(codes[i]) for i in idxs if i < len(codes) and codes[i] is not None]
+    if not temp_vals:
+        return None
+
+    avg_temp = sum(temp_vals) / len(temp_vals)
+    max_pprob = int(round(max(pprob_vals))) if pprob_vals else 0
+    avg_precip = sum(precip_vals) / len(precip_vals) if precip_vals else 0.0
+    avg_wind = sum(wind_vals) / len(wind_vals) if wind_vals else 0.0
+    max_gust = max(gust_vals) if gust_vals else avg_wind
+
+    has_heavy = any(c in _WMO_HEAVY_CODES for c in code_vals) and max_pprob >= 55
+    has_snow = (
+        (any(c in _WMO_SNOW_CODES for c in code_vals) and max_pprob >= 45)
+        or (max_pprob >= 50 and avg_precip >= 0.25 and avg_temp <= 34.0)
+    )
+    has_rain = (
+        not has_snow
+        and (
+            (max_pprob >= 50 and avg_precip >= 0.25)
+            or (any(c in _WMO_RAIN_CODES for c in code_vals) and max_pprob >= 60)
+        )
+    )
+
+    if has_snow:
+        label = "Heavy Snow" if has_heavy else "Snow"
+    elif has_rain:
+        label = "Heavy Rain" if has_heavy else "Rain"
+    elif avg_wind >= 15.0 or max_gust >= 28.0:
+        label = "Windy"
+    else:
+        label = "Cloudy" if any(c in (2, 3, 45, 48) for c in code_vals) else "Clear"
+
+    parts = [f"{avg_temp:.0f}°F", f"{avg_wind:.0f} mph"]
+    if max_gust >= 22.0:
+        parts.append(f"gusts {max_gust:.0f} mph")
+    if has_rain or has_snow or max_pprob >= 40:
+        parts.append(f"{max_pprob}% precip")
+    return f"{label} ({' · '.join(parts)})"
+
+
+def fetch_open_meteo_nfl_weather(
+    outdoor_games: list[dict[str, Any]],
+) -> dict[str, str]:
+    """
+    Batch-fetch real kickoff-window weather for scheduled outdoor non-neutral NFL games
+    in ONE single Open-Meteo HTTP call (free, no API key). Returns {game_id: weather_str}.
+    """
+    now = datetime.now(timezone.utc)
+    eligible: list[tuple[str, float, float, datetime]] = []
+    for g in outdoor_games:
+        if g.get("is_indoor") or g.get("is_neutral"):
+            continue
+        stadium = NFL_STADIUMS.get(str(g.get("home_team", "")))
+        if not stadium or stadium[2]:
+            continue
         try:
-            temp_part = w.split("°f")[0].strip().split()[-1]
-            if float(temp_part) <= 22.0:
-                return -1.5
+            dt = datetime.fromisoformat(str(g["commence_time"]).replace("Z", "+00:00")).astimezone(timezone.utc)
         except Exception:
-            pass
+            continue
+        delta_days = (dt - now).total_seconds() / 86400.0
+        if -0.25 <= delta_days <= 6.8:
+            eligible.append((str(g["game_id"]), stadium[0], stadium[1], dt))
 
-    return 0.0
+    if not eligible:
+        return {}
+
+    lats = ",".join(f"{lat:.4f}" for _, lat, _, _ in eligible)
+    lons = ",".join(f"{lon:.4f}" for _, _, lon, _ in eligible)
+    url = (
+        f"{OPEN_METEO_FORECAST_URL}?latitude={lats}&longitude={lons}"
+        "&hourly=temperature_2m,precipitation_probability,precipitation,windspeed_10m,windgusts_10m,weathercode"
+        "&temperature_unit=fahrenheit&windspeed_unit=mph&timezone=UTC&forecast_days=7"
+    )
+    try:
+        resp = cffi_requests.get(url, impersonate="chrome", timeout=15)
+        resp.raise_for_status()
+        raw = resp.json()
+    except Exception as exc:
+        logger.warning("Open-Meteo NFL weather fetch failed (keeping ESPN weather): %s", exc)
+        return {}
+
+    payloads = raw if isinstance(raw, list) else [raw]
+    out: dict[str, str] = {}
+    for (gid, _, _, dt), loc_data in zip(eligible, payloads):
+        if not isinstance(loc_data, dict):
+            continue
+        wx = _format_open_meteo_kickoff_weather(loc_data.get("hourly") or {}, dt)
+        if wx:
+            out[gid] = wx
+    return out
 
 
 def parse_espn_game_context(sport: str, payload: dict[str, Any]) -> list[dict[str, Any]]:
@@ -176,6 +360,11 @@ def sync_game_context(sport: str | None = None, db_path: Path | None = None) -> 
 
         with db_session(db_path=db_path) as conn:
             for item in entries:
+                is_indoor = item["is_indoor"]
+                if sp == "NFL" and not item["is_neutral"]:
+                    stadium = NFL_STADIUMS.get(item["home_team"])
+                    if stadium and stadium[2]:
+                        is_indoor = 1
                 cur = conn.execute(
                     """
                     UPDATE games
@@ -184,7 +373,7 @@ def sync_game_context(sport: str | None = None, db_path: Path | None = None) -> 
                     """,
                     (
                         item["is_neutral"],
-                        item["is_indoor"],
+                        is_indoor,
                         item["weather_condition"],
                         sp,
                         item["home_team"],
@@ -192,6 +381,29 @@ def sync_game_context(sport: str | None = None, db_path: Path | None = None) -> 
                     ),
                 )
                 updated += cur.rowcount
+
+        # Enrich scheduled outdoor non-neutral NFL games with real kickoff-window Open-Meteo weather
+        if sp == "NFL":
+            with db_session(db_path=db_path, read_only=True) as conn:
+                outdoor_rows = [
+                    dict(r)
+                    for r in conn.execute(
+                        """
+                        SELECT game_id, home_team, commence_time, is_indoor, is_neutral
+                        FROM games
+                        WHERE sport = 'NFL' AND status = 'scheduled' AND COALESCE(is_indoor, 0) = 0 AND COALESCE(is_neutral, 0) = 0
+                        """
+                    ).fetchall()
+                ]
+            om_weather = fetch_open_meteo_nfl_weather(outdoor_rows)
+            if om_weather:
+                with db_session(db_path=db_path) as conn:
+                    for gid, wx_str in om_weather.items():
+                        conn.execute(
+                            "UPDATE games SET weather_condition = ? WHERE game_id = ?",
+                            (wx_str, gid),
+                        )
+                logger.info("Enriched %d outdoor NFL games with Open-Meteo kickoff weather.", len(om_weather))
 
     logger.info("Updated situational context (neutral/indoor/weather) for %d scheduled games.", updated)
     return updated

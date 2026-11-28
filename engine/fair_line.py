@@ -22,6 +22,45 @@ NBA_B2B_TRAVEL_PENALTY = 0.5
 NFL_EPA_SHRINKAGE = 0.78
 NFL_TOTAL_EPA_SHRINKAGE = 0.65
 
+# Empirically calibrated NFL Full-Game Total model (walk-forward Ridge on 2023-2025 nflverse PBP -> 2026 OOS)
+NFL_TOTAL_OUTDOOR_BASE = 43.6
+NFL_TOTAL_INDOOR_BOOST = 1.9
+NFL_TOTAL_OFF_EPA_WEIGHT = 17.5  # Offense drives totals ~2.7x more strongly than defense
+NFL_TOTAL_DEF_EPA_WEIGHT = 6.5
+NFL_TOTAL_PACE_BASE = 62.0
+NFL_TOTAL_PACE_WEIGHT = 0.22
+NFL_TOTAL_RZ_LEAGUE_AVG = 0.56
+NFL_TOTAL_RZ_OFF_WEIGHT = 12.0
+NFL_TOTAL_RZ_DEF_WEIGHT = 2.5
+
+_NFL_OFFENSIVE_POSITIONS = {"QB", "RB", "FB", "WR", "TE", "OT", "OG", "OL", "C", "G", "T"}
+_NFL_DEFENSIVE_POSITIONS = {"DE", "DT", "DL", "NT", "LB", "ILB", "OLB", "MLB", "EDGE", "CB", "S", "FS", "SS", "DB"}
+
+
+def compute_nfl_injury_total_adjustment(
+    home_injuries: list[dict[str, Any]] | None,
+    away_injuries: list[dict[str, Any]] | None,
+) -> float:
+    """
+    Position-aware NFL injury adjustment for game totals:
+      - Offensive injuries (QB/WR/TE/RB/OL) reduce expected scoring (-0.55x)
+      - Defensive injuries (DL/LB/CB/S) slightly lift expected scoring (+0.30x)
+    Bounded to [-3.5, +2.0] pts so stacked minor injuries never distort the total.
+    """
+    off_imp = 0.0
+    def_imp = 0.0
+    for inj in [*(home_injuries or []), *(away_injuries or [])]:
+        pts = float(inj.get("impact_points") or 0.0)
+        if pts <= 0.0:
+            continue
+        pos = str(inj.get("position") or "").strip().upper()
+        if pos in _NFL_OFFENSIVE_POSITIONS:
+            off_imp += pts
+        elif pos in _NFL_DEFENSIVE_POSITIONS:
+            def_imp += pts
+    raw_adj = -0.55 * off_imp + 0.30 * def_imp
+    return round(max(-3.5, min(2.0, raw_adj)), 2)
+
 
 @dataclass(frozen=True)
 class FairLineResult:
@@ -154,22 +193,35 @@ def calculate_nfl_fair_line(
     is_neutral: bool = False,
     is_indoor: bool = False,
     weather_condition: str | None = None,
+    home_half_profile: dict[str, Any] | None = None,
+    away_half_profile: dict[str, Any] | None = None,
+    home_injuries: list[dict[str, Any]] | None = None,
+    away_injuries: list[dict[str, Any]] | None = None,
 ) -> FairLineResult:
     """
     NFL Fair Spread & Total formula:
-      - Net EPA diff regressed toward 0 (0.78x) over (effective_plays / 2.0)
-      - HFA = 0.0 on neutral site (e.g. Mexico City / London), else +1.8
-      - Totals: 45.0 baseline + 0.25 * combined_epa * effective_plays * 0.65 - QB drag + extreme outdoor weather adj
+      - Spread: Net EPA diff regressed toward 0 (0.78x) over (effective_plays / 2.0) + HFA (+1.8, 0.0 neutral) + injury adj
+      - Totals (calibrated on 2023-2025 nflverse PBP, validated OOS on 2026):
+          43.6 outdoor baseline (+1.9 indoor/roofed)
+          + 17.5 * (home_off_epa + away_off_epa) + 6.5 * (home_def_epa + away_def_epa)
+          + 0.22 * (effective_plays - 62.0)
+          + red-zone TD efficiency adjustment (when team_half_profiles available)
+          + position-aware injury total adjustment + outdoor weather drag
     """
+    home_off_epa = float(home_stats["off_metric"])
+    home_def_epa = float(home_stats["def_metric"])
+    away_off_epa = float(away_stats["off_metric"])
+    away_def_epa = float(away_stats["def_metric"])
+
     home_net_epa = float(
         home_stats["net_metric"]
         if home_stats.get("net_metric") is not None
-        else float(home_stats["off_metric"]) - float(home_stats["def_metric"])
+        else home_off_epa - home_def_epa
     )
     away_net_epa = float(
         away_stats["net_metric"]
         if away_stats.get("net_metric") is not None
-        else float(away_stats["off_metric"]) - float(away_stats["def_metric"])
+        else away_off_epa - away_def_epa
     )
 
     home_plays = float(home_stats.get("pace_or_tempo") or settings.nfl_avg_plays_per_game)
@@ -190,16 +242,40 @@ def calculate_nfl_fair_line(
     )
     fair_home_spread = round(-expected_margin, 2)
 
-    combined_epa = (
-        float(home_stats["off_metric"])
-        + float(away_stats["off_metric"])
-        + float(home_stats["def_metric"])
-        + float(away_stats["def_metric"])
-    )
-    qb_total_drag = 1.5 if (h_inj >= 3.0 or a_inj >= 3.0) else 0.0
+    # Calibrated asymmetric NFL Total model (offense weighted ~2.7x stronger than defense)
+    off_epa_sum = home_off_epa + away_off_epa
+    def_epa_sum = home_def_epa + away_def_epa
+    indoor_adj = NFL_TOTAL_INDOOR_BOOST if is_indoor else 0.0
+    pace_adj = (effective_plays - NFL_TOTAL_PACE_BASE) * NFL_TOTAL_PACE_WEIGHT
+
+    rz_adj = 0.0
+    if home_half_profile and away_half_profile:
+        h_rz_o = home_half_profile.get("rz_td_rate")
+        a_rz_o = away_half_profile.get("rz_td_rate")
+        h_rz_d = home_half_profile.get("def_rz_td_rate")
+        a_rz_d = away_half_profile.get("def_rz_td_rate")
+        if h_rz_o is not None and a_rz_o is not None:
+            off_rz_delta = ((float(h_rz_o) + float(a_rz_o)) / 2.0) - NFL_TOTAL_RZ_LEAGUE_AVG
+            rz_adj += max(-2.5, min(2.5, off_rz_delta * NFL_TOTAL_RZ_OFF_WEIGHT))
+        if h_rz_d is not None and a_rz_d is not None:
+            def_rz_delta = ((float(h_rz_d) + float(a_rz_d)) / 2.0) - NFL_TOTAL_RZ_LEAGUE_AVG
+            rz_adj += max(-1.0, min(1.0, def_rz_delta * NFL_TOTAL_RZ_DEF_WEIGHT))
+
+    if home_injuries is not None or away_injuries is not None:
+        inj_total_adj = compute_nfl_injury_total_adjustment(home_injuries, away_injuries)
+    else:
+        inj_total_adj = -1.5 if (h_inj >= 3.0 or a_inj >= 3.0) else 0.0
+
     weather_adj = compute_nfl_extreme_weather_total_adj(is_indoor=is_indoor, weather_condition=weather_condition)
     fair_total = round(
-        45.0 + combined_epa * (effective_plays * 0.25) * NFL_TOTAL_EPA_SHRINKAGE - qb_total_drag + weather_adj,
+        NFL_TOTAL_OUTDOOR_BASE
+        + indoor_adj
+        + off_epa_sum * NFL_TOTAL_OFF_EPA_WEIGHT
+        + def_epa_sum * NFL_TOTAL_DEF_EPA_WEIGHT
+        + pace_adj
+        + rz_adj
+        + inj_total_adj
+        + weather_adj,
         1,
     )
 
@@ -227,6 +303,10 @@ def calculate_nfl_fair_line(
             "effective_plays": round(effective_plays, 2),
             "hfa": hfa,
             "injury_adj": injury_adj,
+            "indoor_adj": round(indoor_adj, 2),
+            "pace_adj": round(pace_adj, 2),
+            "rz_adj": round(rz_adj, 2),
+            "inj_total_adj": round(inj_total_adj, 2),
             "weather_adj": round(weather_adj, 2),
         },
     )
@@ -421,6 +501,20 @@ def get_latest_team_stats(sport: str, team: str, db_path: Path | None = None) ->
         return dict(row) if row else None
 
 
+def get_team_injuries(sport: str, team: str, db_path: Path | None = None) -> list[dict[str, Any]]:
+    """Return active team_injuries rows (position & impact_points) for a team."""
+    with db_session(db_path=db_path, read_only=False) as conn:
+        rows = conn.execute(
+            """
+            SELECT player_name, position, status, impact_points
+            FROM team_injuries
+            WHERE sport = ? AND team = ?
+            """,
+            (sport.upper(), team),
+        ).fetchall()
+        return [dict(r) for r in rows]
+
+
 def compute_fair_line_for_game(
     sport: str,
     home_team: str,
@@ -431,7 +525,7 @@ def compute_fair_line_for_game(
     is_indoor: bool = False,
     weather_condition: str | None = None,
 ) -> FairLineResult | None:
-    """Load latest team stats & injury impacts from SQLite and calculate the fair spread/total."""
+    """Load latest team stats, half profiles & injury impacts from SQLite and calculate the fair spread/total."""
     home_stats = get_latest_team_stats(sport, home_team, db_path=db_path)
     away_stats = get_latest_team_stats(sport, away_team, db_path=db_path)
     if not home_stats or not away_stats:
@@ -450,6 +544,10 @@ def compute_fair_line_for_game(
             is_neutral=is_neutral,
         )
     if sport_upper == "NFL":
+        h_prof = get_latest_team_half_profile(sport_upper, home_team, db_path=db_path)
+        a_prof = get_latest_team_half_profile(sport_upper, away_team, db_path=db_path)
+        h_inj_rows = get_team_injuries(sport_upper, home_team, db_path=db_path) if apply_injuries else []
+        a_inj_rows = get_team_injuries(sport_upper, away_team, db_path=db_path) if apply_injuries else []
         return calculate_nfl_fair_line(
             home_stats,
             away_stats,
@@ -458,5 +556,9 @@ def compute_fair_line_for_game(
             is_neutral=is_neutral,
             is_indoor=is_indoor,
             weather_condition=weather_condition,
+            home_half_profile=h_prof,
+            away_half_profile=a_prof,
+            home_injuries=h_inj_rows,
+            away_injuries=a_inj_rows,
         )
     raise ValueError(f"Unsupported sport: {sport}")

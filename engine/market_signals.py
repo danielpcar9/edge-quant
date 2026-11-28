@@ -134,6 +134,19 @@ def evaluate_market_signals(
             # Line moved toward AWAY despite <=40% public tickets on AWAY
             rlm_detected = True
             rlm_side = "away"
+    elif len(ordered) >= 3:
+        # Peak/trough reversal RLM: detects strong post-opening reversal (>= min_move + 0.5)
+        # even when current line happens to return near book 30's early opener.
+        post_lines = [float(s["home_line"]) for s in ordered[1:]]
+        swing_min = min_move + 0.5
+        drop_from_high = current_line - max(post_lines)  # negative => moved toward HOME
+        rise_from_low = current_line - min(post_lines)   # positive => moved toward AWAY
+        if drop_from_high <= -swing_min and home_bets is not None and home_bets <= settings.rlm_public_max_pct:
+            rlm_detected = True
+            rlm_side = "home"
+        elif rise_from_low >= swing_min and away_bets is not None and away_bets <= settings.rlm_public_max_pct:
+            rlm_detected = True
+            rlm_side = "away"
 
     # Sharp Money Discrepancy (% Money - % Bets >= 10% AND % Money >= 55% AND % Bets <= 50%)
     sharp_money_detected = False
@@ -319,6 +332,18 @@ def evaluate_total_market_signals(
             # Total moved DOWN (toward UNDER) despite <=40% public tickets on UNDER
             rlm_detected = True
             rlm_side = "under"
+    elif len(ordered) >= 3:
+        # Peak/trough reversal RLM (e.g., total peaked at 41.5 then fell to 39.5 vs 78% OVER tickets)
+        post_totals = [float(s["home_line"]) for s in ordered[1:]]
+        swing_min = min_move + 0.5
+        drop_from_peak = current_total - max(post_totals)    # negative => sharp push toward UNDER
+        rise_from_trough = current_total - min(post_totals)  # positive => sharp push toward OVER
+        if drop_from_peak <= -swing_min and under_bets is not None and under_bets <= settings.rlm_public_max_pct:
+            rlm_detected = True
+            rlm_side = "under"
+        elif rise_from_trough >= swing_min and over_bets is not None and over_bets <= settings.rlm_public_max_pct:
+            rlm_detected = True
+            rlm_side = "over"
 
     sharp_money_detected = False
     sharp_side: str | None = None

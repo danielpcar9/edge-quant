@@ -98,7 +98,9 @@ def create_app(db_path: Path | None = None) -> FastAPI:
         ).fetchone()
         return dict(row) if row else None
 
-    def _get_team_injuries_ro(conn: Any, sport: str, team: str) -> tuple[float, list[dict[str, Any]]]:
+    def _get_team_injuries_ro(
+        conn: Any, sport: str, team: str
+    ) -> tuple[float, list[dict[str, Any]], list[dict[str, Any]]]:
         rows = conn.execute(
             """
             SELECT player_name, position, status, injury_type, short_comment, impact_points, is_recent
@@ -111,8 +113,8 @@ def create_app(db_path: Path | None = None) -> FastAPI:
         inj_list = [dict(r) for r in rows]
         cap = 4.5 if sport.upper() == "NFL" else 5.0
         total = round(min(sum(float(r["impact_points"]) for r in inj_list), cap), 2)
-        # Return top 6 most impactful injuries for UI readability
-        return total, inj_list[:6]
+        # Return (capped impact, top 6 injuries for UI, all injuries for position-aware total drag)
+        return total, inj_list[:6], inj_list
 
     def _get_team_defensive_context_ro(conn: Any, sport: str, team: str) -> list[dict[str, Any]]:
         try:
@@ -157,15 +159,18 @@ def create_app(db_path: Path | None = None) -> FastAPI:
     ) -> tuple[Any | None, list[dict[str, Any]], list[dict[str, Any]]]:
         hs = _get_latest_team_stats_ro(conn, sport, home_team)
         as_ = _get_latest_team_stats_ro(conn, sport, away_team)
-        h_imp, h_injs = _get_team_injuries_ro(conn, sport, home_team)
-        a_imp, a_injs = _get_team_injuries_ro(conn, sport, away_team)
+        h_imp, h_injs, h_injs_all = _get_team_injuries_ro(conn, sport, home_team)
+        a_imp, a_injs, a_injs_all = _get_team_injuries_ro(conn, sport, away_team)
         if not hs or not as_:
             return None, h_injs, a_injs
+        sport_upper = sport.upper()
+        h_prof = _get_team_half_profile_ro(conn, sport_upper, home_team) if (sport_upper == "NFL" or period == "1h") else None
+        a_prof = _get_team_half_profile_ro(conn, sport_upper, away_team) if (sport_upper == "NFL" or period == "1h") else None
         fair = (
             calculate_nba_fair_line(
                 hs, as_, home_injury_impact=h_imp, away_injury_impact=a_imp, is_neutral=is_neutral
             )
-            if sport.upper() == "NBA"
+            if sport_upper == "NBA"
             else calculate_nfl_fair_line(
                 hs,
                 as_,
@@ -174,11 +179,13 @@ def create_app(db_path: Path | None = None) -> FastAPI:
                 is_neutral=is_neutral,
                 is_indoor=is_indoor,
                 weather_condition=weather_condition,
+                home_half_profile=h_prof,
+                away_half_profile=a_prof,
+                home_injuries=h_injs_all,
+                away_injuries=a_injs_all,
             )
         )
         if period == "1h":
-            h_prof = _get_team_half_profile_ro(conn, sport, home_team)
-            a_prof = _get_team_half_profile_ro(conn, sport, away_team)
             fair = calculate_first_half_fair_line(fair, h_prof, a_prof)
         return fair, h_injs, a_injs
 

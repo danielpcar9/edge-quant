@@ -868,6 +868,85 @@ def test_action_network_parsers_ignore_live_alt_and_corrupt_totals() -> None:
     assert by_market["totals"]["home_money_pct"] == 58.0
 
 
+def test_nfl_calibrated_totals_open_meteo_weather_and_peak_rlm() -> None:
+    """Verify calibrated NFL totals (off/def EPA asymmetry, indoor, RZ, injury roles, Open-Meteo) and peak RLM."""
+    from datetime import datetime, timezone
+    from engine.fair_line import calculate_nfl_fair_line
+    from engine.market_signals import evaluate_total_market_signals
+    from ingestors.game_context import _format_open_meteo_kickoff_weather, compute_nfl_extreme_weather_total_adj
+
+    # 1. Open-Meteo kickoff formatter + weather drag
+    hourly = {
+        "time": ["2026-11-30T01:00", "2026-11-30T02:00", "2026-11-30T03:00"],
+        "temperature_2m": [49.3, 49.7, 49.8],
+        "precipitation_probability": [100, 100, 100],
+        "precipitation": [1.2, 0.3, 1.0],
+        "windspeed_10m": [13.6, 14.6, 11.9],
+        "windgusts_10m": [31.3, 31.8, 29.5],
+        "weathercode": [55, 51, 55],
+    }
+    wx = _format_open_meteo_kickoff_weather(hourly, datetime(2026, 11, 30, 1, 20, tzinfo=timezone.utc))
+    assert wx is not None and wx.startswith("Rain")
+    adj_outdoor = compute_nfl_extreme_weather_total_adj(is_indoor=False, weather_condition=wx)
+    adj_indoor = compute_nfl_extreme_weather_total_adj(is_indoor=True, weather_condition=wx)
+    assert -4.5 <= adj_outdoor <= -2.5
+    assert adj_indoor == 0.0
+
+    # Trace drizzle with only 6% precip prob must NOT be flagged as rain
+    dry_hourly = {
+        "time": ["2026-11-29T18:00", "2026-11-29T19:00", "2026-11-29T20:00"],
+        "temperature_2m": [65.0, 66.0, 65.0],
+        "precipitation_probability": [6, 6, 4],
+        "precipitation": [0.0, 0.0, 0.0],
+        "windspeed_10m": [7.0, 7.0, 6.0],
+        "windgusts_10m": [15.0, 16.0, 14.0],
+        "weathercode": [51, 3, 2],
+    }
+    dry_wx = _format_open_meteo_kickoff_weather(dry_hourly, datetime(2026, 11, 29, 18, 0, tzinfo=timezone.utc))
+    assert dry_wx is not None and not dry_wx.startswith("Rain")
+    assert compute_nfl_extreme_weather_total_adj(is_indoor=False, weather_condition=dry_wx) == 0.0
+
+    # 2. Calibrated NFL total: Raiders @ Browns rain/wind + poor offenses + poor CLE RZ -> well below 39.5
+    cle = {"team": "Cleveland Browns", "off_metric": -0.039, "def_metric": 0.001, "pace_or_tempo": 61.3, "rest_days": 14}
+    lv = {"team": "Las Vegas Raiders", "off_metric": -0.072, "def_metric": 0.130, "pace_or_tempo": 60.8, "rest_days": 7}
+    cle_prof = {"rz_td_rate": 0.33, "def_rz_td_rate": 0.54}
+    lv_prof = {"rz_td_rate": 0.50, "def_rz_td_rate": 0.61}
+    res_outdoor = calculate_nfl_fair_line(
+        cle,
+        lv,
+        is_indoor=False,
+        weather_condition=wx,
+        home_half_profile=cle_prof,
+        away_half_profile=lv_prof,
+        home_injuries=[{"position": "RB", "impact_points": 0.35}],
+        away_injuries=[{"position": "DT", "impact_points": 1.0}],
+    )
+    res_indoor = calculate_nfl_fair_line(
+        cle,
+        lv,
+        is_indoor=True,
+        weather_condition=wx,
+        home_half_profile=cle_prof,
+        away_half_profile=lv_prof,
+    )
+    assert res_outdoor.fair_total is not None and res_outdoor.fair_total < 39.5
+    assert res_indoor.fair_total is not None and res_indoor.fair_total > res_outdoor.fair_total + 4.0
+
+    # 3. Peak-to-current RLM reversal on totals (39.5 open -> 41.5 peak -> 39.5 current vs 78% OVER bets)
+    snaps = [
+        {"timestamp": "2026-11-23T18:00:00+00:00", "home_line": 39.5, "is_opening": 1},
+        {"timestamp": "2026-11-24T18:00:00+00:00", "home_line": 41.5, "is_opening": 0},
+        {"timestamp": "2026-11-25T18:00:00+00:00", "home_line": 40.5, "is_opening": 0},
+        {"timestamp": "2026-11-27T18:00:00+00:00", "home_line": 39.5, "is_opening": 0},
+    ]
+    split = {"home_bets_pct": 78.0, "away_bets_pct": 22.0, "home_money_pct": 76.0, "away_money_pct": 24.0}
+    mkt = evaluate_total_market_signals("NFL", snaps, split, bookmaker="consensus")
+    assert mkt is not None
+    assert mkt.rlm_detected is True
+    assert mkt.rlm_side == "under"
+
+
+
 
 
 
