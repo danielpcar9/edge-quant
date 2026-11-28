@@ -1118,28 +1118,34 @@ export function SignalDetailsPanel({
               </div>
 
               {/* 5x4 Precomputed EV+ Matrix (zero typing; 1 tap selects into custom summary) */}
-              <div className="overflow-x-auto rounded-xl border border-white/[0.10] bg-[#090A0D]/60">
-                <table className="w-full min-w-[320px] border-collapse text-xs">
-                  <caption className="visually-hidden">
+              <div
+                tabIndex={0}
+                role="region"
+                aria-labelledby={`${idPrefix}-mx-matrix-caption`}
+                className="overflow-x-auto rounded-xl border border-white/[0.10] bg-[#090A0D]/60"
+              >
+                <table className="w-full border-separate border-spacing-0 text-xs">
+                  <caption id={`${idPrefix}-mx-matrix-caption`} className="visually-hidden">
                     Matriz rápida de EV estimado para {calcTeamShort} según línea y momio en casas de México
                   </caption>
                   <thead>
-                    <tr className="border-b border-white/[0.08] text-[#9CA3AF]">
-                      <th scope="col" className="px-2.5 py-2 text-left font-medium">
+                    <tr className="text-[#9CA3AF]">
+                      <th scope="col" className="border-b border-white/[0.08] px-1.5 py-2 text-left font-medium sm:px-2.5">
                         {isTotals ? 'Total' : 'Línea'}
                       </th>
                       {MX_ODDS_PRESETS.map((preset) => (
-                        <th key={preset.am} scope="col" className="mono-nums px-1.5 py-2 text-center font-medium">
-                          <span className="block font-semibold text-[#D1D5DB]">{preset.am}</span>
-                          <span className="text-[11px] font-normal text-[#9CA3AF]">{preset.dec}</span>
+                        <th key={preset.am} scope="col" className="mono-nums border-b border-white/[0.08] px-0.5 py-2 text-center font-medium sm:px-1.5">
+                          <span className="block text-[11px] font-semibold text-[#D1D5DB] sm:text-xs">{preset.am}</span>
+                          <span className="text-[10px] font-normal text-[#9CA3AF] sm:text-[11px]">{preset.dec}</span>
                         </th>
                       ))}
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-white/[0.06]">
-                    {matrixLines.map((rowLine) => {
+                  <tbody>
+                    {matrixLines.map((rowLine, rowIdx) => {
                       const isCurrentRow = Math.abs(rowLine - calcMarketLine) < 1e-6;
                       const rowLineStr = formatLine(rowLine);
+                      const rowBorderCls = rowIdx > 0 ? 'border-t border-white/[0.06]' : '';
                       return (
                         <tr
                           key={rowLine}
@@ -1147,11 +1153,11 @@ export function SignalDetailsPanel({
                         >
                           <th
                             scope="row"
-                            className="mono-nums whitespace-nowrap px-2.5 py-1.5 text-left font-semibold text-[#F3F4F6]"
+                            className={`mono-nums whitespace-nowrap px-1.5 py-1.5 text-left text-[11px] font-semibold text-[#F3F4F6] sm:px-2.5 sm:text-xs ${rowBorderCls}`}
                           >
                             <span>{rowLineStr}</span>
                             {isCurrentRow && (
-                              <span className="ml-1.5 rounded bg-[#C8F135]/15 px-1.5 py-0.5 text-[10px] font-bold text-[#C8F135]">
+                              <span className="mt-0.5 block w-fit rounded bg-[#C8F135]/15 px-1 py-0.5 text-[9px] leading-none font-bold text-[#C8F135] sm:mt-0 sm:ml-1.5 sm:inline-block sm:px-1.5 sm:text-[10px]">
                                 Actual
                               </span>
                             )}
@@ -1184,7 +1190,7 @@ export function SignalDetailsPanel({
                                   : 'border-transparent bg-transparent text-[#9CA3AF] font-medium';
 
                             return (
-                              <td key={preset.am} className="p-1 text-center">
+                              <td key={preset.am} className={`p-0.5 text-center sm:p-1 ${rowBorderCls}`}>
                                 <button
                                   type="button"
                                   onClick={() => {
@@ -1193,7 +1199,7 @@ export function SignalDetailsPanel({
                                   }}
                                   aria-label={`Línea ${rowLineStr} con momio ${preset.am} (${preset.dec}): EV ${evStr}`}
                                   aria-pressed={isSelected}
-                                  className={`mono-nums inline-flex min-h-[44px] w-full items-center justify-center rounded-lg border px-1.5 text-xs transition-colors hover:border-[#C8F135]/50 ${toneCls} ${
+                                  className={`mono-nums inline-flex min-h-[44px] w-full items-center justify-center rounded-lg border px-0.5 text-[11px] transition-colors hover:border-[#C8F135]/50 sm:px-1.5 sm:text-xs ${toneCls} ${
                                     isSelected ? 'ring-1 ring-[#C8F135]' : ''
                                   }`}
                                 >
