@@ -889,6 +889,9 @@ th[aria-sort="descending"] .sort-indicator {
   .border-\[\#C8F135\]\/60 {
     border-color: rgba(77, 124, 15, 0.45);
   }
+  .ring-\[\#C8F135\] {
+    --tw-ring-color: #65A30D;
+  }
   .ring-\[\#C8F135\]\/30 {
     --tw-ring-color: rgba(77, 124, 15, 0.32);
   }
@@ -915,6 +918,7 @@ th[aria-sort="descending"] .sort-indicator {
   .bg-teal-500\/18 {
     background-color: rgba(13, 148, 136, 0.11);
   }
+  .border-teal-400\/20,
   .border-teal-400\/35,
   .border-teal-400\/40,
   .border-teal-400\/45,

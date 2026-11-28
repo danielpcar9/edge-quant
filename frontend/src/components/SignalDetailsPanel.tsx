@@ -63,6 +63,123 @@ function parseOddsToProfitMultiplier(raw: string): { b: number; impliedPct: numb
   return { b, impliedPct: (1 / (1 + b)) * 100 };
 }
 
+const MX_ODDS_PRESETS: { am: number; dec: string }[] = [
+  { am: -105, dec: '1.95' },
+  { am: -110, dec: '1.91' },
+  { am: -115, dec: '1.87' },
+  { am: -120, dec: '1.83' },
+];
+
+function evaluateLineOdds(params: {
+  line: number;
+  oddsMultiplier: { b: number; impliedPct: number };
+  calcKey: string;
+  calcFair: number;
+  sport: 'NFL' | 'NBA';
+  isTotals: boolean;
+  isFirstHalf: boolean;
+}): { pWin: number; pLoss: number; ev: number; evPct: number; customEdge: number } {
+  const { line, oddsMultiplier, calcKey, calcFair, sport, isTotals, isFirstHalf } = params;
+  const isWhole = Math.abs(line - Math.round(line)) < 1e-6;
+  let pWin: number;
+  let pLoss: number;
+  let customEdge: number;
+
+  if (isTotals) {
+    const sigma = isFirstHalf
+      ? sport === 'NFL'
+        ? 9.8
+        : 13.8
+      : sport === 'NFL'
+        ? 13.8
+        : 19.5;
+    if (calcKey === 'over') {
+      pWin = isWhole
+        ? 1 - normalCdf((line + 0.5 - calcFair) / sigma)
+        : 1 - normalCdf((line - calcFair) / sigma);
+      pLoss = isWhole ? normalCdf((line - 0.5 - calcFair) / sigma) : 1 - pWin;
+      customEdge = calcFair - line;
+    } else {
+      pWin = isWhole
+        ? normalCdf((line - 0.5 - calcFair) / sigma)
+        : normalCdf((line - calcFair) / sigma);
+      pLoss = isWhole ? 1 - normalCdf((line + 0.5 - calcFair) / sigma) : 1 - pWin;
+      customEdge = line - calcFair;
+    }
+  } else {
+    const sigma = isFirstHalf
+      ? sport === 'NFL'
+        ? 9.6
+        : 8.4
+      : sport === 'NFL'
+        ? 13.5
+        : 11.8;
+    const expectedMargin = -calcFair;
+    pWin = isWhole
+      ? 1 - normalCdf((-line + 0.5 - expectedMargin) / sigma)
+      : 1 - normalCdf((-line - expectedMargin) / sigma);
+    pLoss = isWhole ? normalCdf((-line - 0.5 - expectedMargin) / sigma) : 1 - pWin;
+    customEdge = line - calcFair;
+  }
+
+  const ev = pWin * oddsMultiplier.b - pLoss;
+  return { pWin, pLoss, ev, evPct: ev * 100, customEdge };
+}
+
+function formatBreakevenOdds(pWin: number, pLoss: number): { american: string; decimal: string } | null {
+  if (pWin <= 0.02 || pLoss <= 0.02) return null;
+  const bMin = pLoss / pWin;
+  const dec = 1 + bMin;
+  if (!Number.isFinite(dec) || dec < 1.02 || dec > 50) return null;
+  const am = bMin < 1 ? -Math.round(100 / bMin) : Math.round(bMin * 100);
+  return {
+    american: am > 0 ? `+${am}` : `${am}`,
+    decimal: dec.toFixed(2),
+  };
+}
+
+function findTightestPlayableLine(params: {
+  marketLine: number;
+  calcKey: string;
+  calcFair: number;
+  sport: 'NFL' | 'NBA';
+  isTotals: boolean;
+  isFirstHalf: boolean;
+}): number | null {
+  const { marketLine, calcKey, calcFair, sport, isTotals, isFirstHalf } = params;
+  const stdOdds = { b: 100 / 110, impliedPct: (110 / 210) * 100 };
+  const baseHalf = Math.round(marketLine * 2) / 2;
+  const isOver = isTotals && calcKey === 'over';
+
+  // Walk from tighter lines to easier lines or vice-versa to find the exact boundary where EV > 0% at -110
+  let bestBoundary: number | null = null;
+  for (let step = -30; step <= 30; step += 1) {
+    const candidate = Number((baseHalf + step * 0.5).toFixed(1));
+    if (isTotals && candidate <= 0) continue;
+    const res = evaluateLineOdds({
+      line: candidate,
+      oddsMultiplier: stdOdds,
+      calcKey,
+      calcFair,
+      sport,
+      isTotals,
+      isFirstHalf,
+    });
+    if (res.evPct > 0.05) {
+      if (bestBoundary === null) {
+        bestBoundary = candidate;
+      } else if (isOver) {
+        // Higher total is tighter for OVER
+        if (candidate > bestBoundary) bestBoundary = candidate;
+      } else {
+        // Lower line is tighter for Spreads and UNDER
+        if (candidate < bestBoundary) bestBoundary = candidate;
+      }
+    }
+  }
+  return bestBoundary;
+}
+
 export function SignalDetailsPanel({
   signal,
   apiBaseUrl,
@@ -871,246 +988,403 @@ export function SignalDetailsPanel({
         </div>
       </div>
 
-      {/* TAB 4: CALC. MX (Novibet / Playdoit / Draftea EV + Capped ¼ Kelly Calculator) */}
+      {/* TAB 4: CALC. MX (Precomputed MX EV+ Matrix + Price Limits + Custom Override) */}
       <div
         role="tabpanel"
         aria-labelledby={`${idPrefix}-tab-calc`}
         hidden={activeTab !== 'calc'}
       >
-        <div
-          role="group"
-          aria-labelledby={calcHeadingId}
-          className="pt-3.5"
-        >
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <p id={calcHeadingId} className="text-xs font-semibold text-[#D1D5DB]">
-              {isFirstHalf ? 'Calculadora de EV 1H en tu casa (MX)' : 'Calculadora de EV en tu casa (MX)'}
-            </p>
-            {signal.sides && signal.sides.length === 2 && (
-              <div className="inline-flex rounded-lg border border-white/[0.12] bg-[#090A0D] p-0.5">
-                {signal.sides.map((s, idx) => (
-                  <button
-                    key={s.key}
-                    type="button"
-                    onClick={() => handleSelectCalcSide(idx)}
-                    className={`mono-nums inline-flex min-h-[44px] items-center rounded-md px-3 text-xs font-semibold transition-colors ${
-                      calcSideIdx === idx
-                        ? 'bg-[#C8F135] text-[#090A0D]'
-                        : 'text-[#D1D5DB] hover:text-[#F3F4F6]'
-                    }`}
-                  >
-                    {isTotals ? s.team : s.team.split(' ').slice(-1)[0]} ({s.score}/3)
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
+        {(() => {
+          const calcKey = activeCalcSide?.key ?? signal.side_key;
+          const calcFair = activeCalcSide?.fair_line ?? signal.side_fair_line;
+          const calcMarketLine = activeCalcSide?.market_line ?? signal.side_market_line;
+          const calcSharp = activeCalcSide ? activeCalcSide.pillars.sharp_money : sharpConfirms;
+          const calcRlm = activeCalcSide ? activeCalcSide.pillars.rlm : rlmConfirms;
+          const calcTeamShort = isTotals
+            ? (activeCalcSide?.team ?? signal.recommended_team)
+            : (activeCalcSide?.team ?? signal.recommended_team).split(' ').slice(-1)[0];
+          const isOver = isTotals && calcKey === 'over';
 
-          <div className="mt-2.5 grid grid-cols-1 gap-2.5 sm:grid-cols-3">
-            <div>
-              <label htmlFor={bookSelectId} className="block text-xs text-[#9CA3AF]">
-                Casa
-              </label>
-              <select
-                id={bookSelectId}
-                name="bookmaker"
-                value={myBook}
-                onChange={(e) => setMyBook(e.target.value as 'Novibet' | 'Playdoit' | 'Draftea')}
-                className="mono-nums mt-1 min-h-[44px] w-full rounded-lg border border-white/[0.14] bg-[#090A0D]/80 px-2.5 py-2 text-base text-[#F3F4F6] sm:text-xs"
-              >
-                <option value="Novibet">Novibet</option>
-                <option value="Playdoit">Playdoit</option>
-                <option value="Draftea">Draftea</option>
-              </select>
-            </div>
-            <div>
-              <label htmlFor={lineInputId} className="block text-xs text-[#9CA3AF]">
-                {isTotals
-                  ? `Total (${activeCalcSide?.team ?? signal.recommended_team})`
-                  : `Spread (${(activeCalcSide?.team ?? signal.recommended_team).split(' ').slice(-1)[0]})`}
-              </label>
-              <div className="mt-1 flex items-center gap-1.5">
-                <input
-                  id={lineInputId}
-                  name="line"
-                  type="text"
-                  inputMode="text"
-                  autoCorrect="off"
-                  autoCapitalize="none"
-                  spellCheck={false}
-                  enterKeyHint="next"
-                  value={myLineInput}
-                  onChange={(e) => setMyLineInput(e.target.value)}
-                  placeholder={isTotals ? '48.5' : '+1.5 o -3.5'}
-                  className="mono-nums min-h-[44px] min-w-0 flex-1 rounded-lg border border-white/[0.14] bg-[#090A0D]/80 px-2.5 py-2 text-base text-[#F3F4F6] sm:text-xs"
-                />
-                {!isTotals && (
-                  <button
-                    type="button"
-                    onClick={() => setMyLineInput((v) => toggleNumericSign(v))}
-                    aria-label="Cambiar signo del spread"
-                    className="mono-nums inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-lg border border-white/[0.14] bg-[#090A0D]/80 text-xs font-bold text-[#D1D5DB] hover:border-[#C8F135]/50 hover:text-[#C8F135]"
-                  >
-                    ±
-                  </button>
+          const stdOdds = { b: 100 / 110, impliedPct: (110 / 210) * 100 };
+          const currentEval = evaluateLineOdds({
+            line: calcMarketLine,
+            oddsMultiplier: stdOdds,
+            calcKey,
+            calcFair,
+            sport: signal.sport,
+            isTotals,
+            isFirstHalf,
+          });
+          const breakevenCurrent = formatBreakevenOdds(currentEval.pWin, currentEval.pLoss);
+          const limitLineAt110 = findTightestPlayableLine({
+            marketLine: calcMarketLine,
+            calcKey,
+            calcFair,
+            sport: signal.sport,
+            isTotals,
+            isFirstHalf,
+          });
+
+          // 5 neighboring half-point lines ordered from most favorable (top) to tightest (bottom)
+          const offsets = isOver ? [-1, -0.5, 0, 0.5, 1] : [1, 0.5, 0, -0.5, -1];
+          const matrixLines = offsets
+            .map((delta) => Number((calcMarketLine + delta).toFixed(1)))
+            .filter((val) => !isTotals || val > 0);
+
+          const parsedLine = parseFloat(myLineInput);
+          const oddsInfo = parseOddsToProfitMultiplier(myOddsInput);
+          const parsedOddsNum = Number(myOddsInput.trim());
+
+          return (
+            <div
+              role="group"
+              aria-labelledby={calcHeadingId}
+              className="space-y-3.5 pt-3.5"
+            >
+              {/* Header + Side Toggle */}
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <p id={calcHeadingId} className="text-xs font-semibold text-[#D1D5DB]">
+                    {isFirstHalf
+                      ? 'Referencia rápida de EV+ 1H para casas MX'
+                      : 'Referencia rápida de EV+ para casas MX'}
+                  </p>
+                  <p className="mt-0.5 text-xs text-[#9CA3AF]">
+                    Se recalcula con cada actualización ({verifiedLabel}) · toca cualquier celda para ver el detalle
+                  </p>
+                </div>
+                {signal.sides && signal.sides.length === 2 && (
+                  <div className="inline-flex rounded-lg border border-white/[0.12] bg-[#090A0D] p-0.5">
+                    {signal.sides.map((s, idx) => (
+                      <button
+                        key={s.key}
+                        type="button"
+                        onClick={() => handleSelectCalcSide(idx)}
+                        className={`mono-nums inline-flex min-h-[44px] items-center rounded-md px-3 text-xs font-semibold transition-colors ${
+                          calcSideIdx === idx
+                            ? 'bg-[#C8F135] text-[#090A0D]'
+                            : 'text-[#D1D5DB] hover:text-[#F3F4F6]'
+                        }`}
+                      >
+                        {isTotals ? s.team : s.team.split(' ').slice(-1)[0]} ({s.score}/3)
+                      </button>
+                    ))}
+                  </div>
                 )}
               </div>
-            </div>
-            <div>
-              <label htmlFor={oddsInputId} className="block text-xs text-[#9CA3AF]">
-                Momio ({myBook})
-              </label>
-              <div className="mt-1 flex items-center gap-1.5">
-                <input
-                  id={oddsInputId}
-                  name="odds"
-                  type="text"
-                  autoCorrect="off"
-                  autoCapitalize="none"
-                  spellCheck={false}
-                  enterKeyHint="done"
-                  aria-describedby={oddsHelpId}
-                  value={myOddsInput}
-                  onChange={(e) => setMyOddsInput(e.target.value)}
-                  placeholder="-110 o 1.91"
-                  className="mono-nums min-h-[44px] min-w-0 flex-1 rounded-lg border border-white/[0.14] bg-[#090A0D]/80 px-2.5 py-2 text-base text-[#F3F4F6] sm:text-xs"
-                />
-                <button
-                  type="button"
-                  onClick={() => setMyOddsInput((v) => toggleNumericSign(v))}
-                  aria-label="Cambiar signo del momio"
-                  className="mono-nums inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-lg border border-white/[0.14] bg-[#090A0D]/80 text-xs font-bold text-[#D1D5DB] hover:border-[#C8F135]/50 hover:text-[#C8F135]"
-                >
-                  ±
-                </button>
-              </div>
-              <p id={oddsHelpId} className="mt-1 text-xs text-[#9CA3AF]">
-                Americano (-110, +105) o decimal (1.91)
-              </p>
-            </div>
-          </div>
 
-          {(() => {
-            const parsedLine = parseFloat(myLineInput);
-            const oddsInfo = parseOddsToProfitMultiplier(myOddsInput);
-            if (Number.isNaN(parsedLine) || !oddsInfo) {
-              return (
-                <p className="mt-2 text-xs text-[#9CA3AF]">
-                  Ingresa una línea válida y un momio americano (ej. -110, +105) o decimal (ej. 1.91).
+              {/* Price Limit Banner (instant 1-second Novibet / Playdoit / Draftea decision) */}
+              <div
+                className={`rounded-xl border px-3.5 py-2.5 text-xs ${
+                  currentEval.evPct > 0
+                    ? 'border-teal-400/35 bg-teal-500/10'
+                    : 'border-white/[0.10] bg-[#090A0D]/70'
+                }`}
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-semibold text-[#F3F4F6]">
+                    Precio límite · {calcTeamShort} (Novibet / Playdoit / Draftea)
+                  </span>
+                  <span
+                    className={`mono-nums font-bold ${
+                      currentEval.evPct > 0 ? 'text-teal-300' : 'text-rose-300'
+                    }`}
+                  >
+                    {currentEval.evPct > 0
+                      ? `EV+ en ${formatLine(calcMarketLine)} (${currentEval.evPct >= 0 ? '+' : ''}${currentEval.evPct.toFixed(1)}% a -110)`
+                      : `Sin EV+ en ${formatLine(calcMarketLine)} a -110`}
+                  </span>
+                </div>
+                <div className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-[#D1D5DB]">
+                  {breakevenCurrent && (
+                    <span className="mono-nums">
+                      En <strong>{formatLine(calcMarketLine)}</strong>:{' '}
+                      {currentEval.evPct > 0 ? 'conviene hasta ' : 'necesitas al menos '}
+                      <strong className={currentEval.evPct > 0 ? 'text-teal-300' : 'text-[#F3F4F6]'}>
+                        {breakevenCurrent.american} ({breakevenCurrent.decimal})
+                      </strong>
+                    </span>
+                  )}
+                  {limitLineAt110 !== null && (
+                    <span className="mono-nums">
+                      A <strong>-110 (1.91)</strong>:{' '}
+                      {currentEval.evPct > 0 ? 'aguanta hasta ' : 'necesitas al menos '}
+                      <strong className={currentEval.evPct > 0 ? 'text-teal-300' : 'text-[#F3F4F6]'}>
+                        {formatLine(limitLineAt110)}
+                      </strong>
+                    </span>
+                  )}
+                </div>
+              </div>
+
+              {/* 5x4 Precomputed EV+ Matrix (zero typing; 1 tap selects into custom summary) */}
+              <div className="overflow-x-auto rounded-xl border border-white/[0.10] bg-[#090A0D]/60">
+                <table className="w-full min-w-[320px] border-collapse text-xs">
+                  <caption className="visually-hidden">
+                    Matriz rápida de EV estimado para {calcTeamShort} según línea y momio en casas de México
+                  </caption>
+                  <thead>
+                    <tr className="border-b border-white/[0.08] text-[#9CA3AF]">
+                      <th scope="col" className="px-2.5 py-2 text-left font-medium">
+                        {isTotals ? 'Total' : 'Línea'}
+                      </th>
+                      {MX_ODDS_PRESETS.map((preset) => (
+                        <th key={preset.am} scope="col" className="mono-nums px-1.5 py-2 text-center font-medium">
+                          <span className="block font-semibold text-[#D1D5DB]">{preset.am}</span>
+                          <span className="text-[11px] font-normal text-[#9CA3AF]">{preset.dec}</span>
+                        </th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-white/[0.06]">
+                    {matrixLines.map((rowLine) => {
+                      const isCurrentRow = Math.abs(rowLine - calcMarketLine) < 1e-6;
+                      const rowLineStr = formatLine(rowLine);
+                      return (
+                        <tr
+                          key={rowLine}
+                          className={isCurrentRow ? 'bg-white/[0.04]' : undefined}
+                        >
+                          <th
+                            scope="row"
+                            className="mono-nums whitespace-nowrap px-2.5 py-1.5 text-left font-semibold text-[#F3F4F6]"
+                          >
+                            <span>{rowLineStr}</span>
+                            {isCurrentRow && (
+                              <span className="ml-1.5 rounded bg-[#C8F135]/15 px-1.5 py-0.5 text-[10px] font-bold text-[#C8F135]">
+                                Actual
+                              </span>
+                            )}
+                          </th>
+                          {MX_ODDS_PRESETS.map((preset) => {
+                            const b = 100 / Math.abs(preset.am);
+                            const cell = evaluateLineOdds({
+                              line: rowLine,
+                              oddsMultiplier: { b, impliedPct: (1 / (1 + b)) * 100 },
+                              calcKey,
+                              calcFair,
+                              sport: signal.sport,
+                              isTotals,
+                              isFirstHalf,
+                            });
+                            const isSelected =
+                              !Number.isNaN(parsedLine) &&
+                              Math.abs(parsedLine - rowLine) < 1e-6 &&
+                              Number.isFinite(parsedOddsNum) &&
+                              Math.abs(parsedOddsNum - preset.am) < 1e-6;
+                            const evStr =
+                              cell.evPct >= 0
+                                ? `+${cell.evPct.toFixed(1)}%`
+                                : `−${Math.abs(cell.evPct).toFixed(1)}%`;
+                            const toneCls =
+                              cell.evPct >= 5
+                                ? 'border-teal-400/35 bg-teal-500/14 text-teal-300 font-bold'
+                                : cell.evPct > 0
+                                  ? 'border-teal-400/20 bg-teal-500/10 text-teal-200 font-semibold'
+                                  : 'border-transparent bg-transparent text-[#9CA3AF] font-medium';
+
+                            return (
+                              <td key={preset.am} className="p-1 text-center">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setMyLineInput(rowLineStr);
+                                    setMyOddsInput(`${preset.am}`);
+                                  }}
+                                  aria-label={`Línea ${rowLineStr} con momio ${preset.am} (${preset.dec}): EV ${evStr}`}
+                                  aria-pressed={isSelected}
+                                  className={`mono-nums inline-flex min-h-[44px] w-full items-center justify-center rounded-lg border px-1.5 text-xs transition-colors hover:border-[#C8F135]/50 ${toneCls} ${
+                                    isSelected ? 'ring-1 ring-[#C8F135]' : ''
+                                  }`}
+                                >
+                                  {evStr}
+                                </button>
+                              </td>
+                            );
+                          })}
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+
+              {/* Manual Custom Override (for any unusual line or odds outside the quick matrix) */}
+              <div className="border-t border-white/[0.08] pt-3">
+                <p className="text-xs font-medium text-[#9CA3AF]">
+                  ¿Otro momio o línea exacta? Ajústalo aquí:
                 </p>
-              );
-            }
-            const calcKey = activeCalcSide?.key ?? signal.side_key;
-            const calcFair = activeCalcSide?.fair_line ?? signal.side_fair_line;
-            const calcSharp = activeCalcSide ? activeCalcSide.pillars.sharp_money : sharpConfirms;
-            const calcRlm = activeCalcSide ? activeCalcSide.pillars.rlm : rlmConfirms;
-            const isWhole = Math.abs(parsedLine - Math.round(parsedLine)) < 1e-6;
-            let pWin: number;
-            let pLoss: number;
-            let customEdge: number;
-            if (isTotals) {
-              const sigma = isFirstHalf
-                ? signal.sport === 'NFL'
-                  ? 9.8
-                  : 13.8
-                : signal.sport === 'NFL'
-                  ? 13.8
-                  : 19.5;
-              if (calcKey === 'over') {
-                pWin = isWhole
-                  ? 1 - normalCdf((parsedLine + 0.5 - calcFair) / sigma)
-                  : 1 - normalCdf((parsedLine - calcFair) / sigma);
-                pLoss = isWhole ? normalCdf((parsedLine - 0.5 - calcFair) / sigma) : 1 - pWin;
-                customEdge = calcFair - parsedLine;
-              } else {
-                pWin = isWhole
-                  ? normalCdf((parsedLine - 0.5 - calcFair) / sigma)
-                  : normalCdf((parsedLine - calcFair) / sigma);
-                pLoss = isWhole ? 1 - normalCdf((parsedLine + 0.5 - calcFair) / sigma) : 1 - pWin;
-                customEdge = parsedLine - calcFair;
-              }
-            } else {
-              const sigma = isFirstHalf
-                ? signal.sport === 'NFL'
-                  ? 9.6
-                  : 8.4
-                : signal.sport === 'NFL'
-                  ? 13.5
-                  : 11.8;
-              const expectedMargin = -calcFair;
-              pWin = isWhole
-                ? 1 - normalCdf((-parsedLine + 0.5 - expectedMargin) / sigma)
-                : 1 - normalCdf((-parsedLine - expectedMargin) / sigma);
-              pLoss = isWhole ? normalCdf((-parsedLine - 0.5 - expectedMargin) / sigma) : 1 - pWin;
-              customEdge = parsedLine - calcFair;
-            }
-            const ev = pWin * oddsInfo.b - pLoss;
-            const evPct = ev * 100;
-            const fullKelly = Math.max(0, ev / oddsInfo.b);
-            const qKelly = Math.min(1.5, Math.max(0, 0.25 * fullKelly * 100));
-            const edgeMin = isTotals
-              ? isFirstHalf
-                ? signal.sport === 'NFL'
-                  ? 1.5
-                  : 2.0
-                : signal.sport === 'NFL'
-                  ? 2.0
-                  : 3.0
-              : isFirstHalf
-                ? signal.sport === 'NFL'
-                  ? 1.0
-                  : 1.5
-                : signal.sport === 'NFL'
-                  ? 1.5
-                  : 2.0;
-            const calcFairOk = customEdge >= edgeMin;
-            const calcScore = (calcFairOk ? 1 : 0) + (calcSharp ? 1 : 0) + (calcRlm ? 1 : 0);
-            const customVerdict = signal.injury_shock
-              ? 'Skip'
-              : calcScore === 3 && evPct > 0
-                ? 'Pick'
-                : calcScore === 2 && (evPct > 0 || !calcFairOk)
-                  ? 'Pick'
-                  : evPct > 0 && calcScore >= 1
-                    ? 'Valor'
-                    : 'Skip';
+                <div className="mt-2 grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+                  <div>
+                    <label htmlFor={bookSelectId} className="block text-xs text-[#9CA3AF]">
+                      Casa
+                    </label>
+                    <select
+                      id={bookSelectId}
+                      name="bookmaker"
+                      value={myBook}
+                      onChange={(e) => setMyBook(e.target.value as 'Novibet' | 'Playdoit' | 'Draftea')}
+                      className="mono-nums mt-1 min-h-[44px] w-full rounded-lg border border-white/[0.14] bg-[#090A0D]/80 px-2.5 py-2 text-base text-[#F3F4F6] sm:text-xs"
+                    >
+                      <option value="Novibet">Novibet</option>
+                      <option value="Playdoit">Playdoit</option>
+                      <option value="Draftea">Draftea</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label htmlFor={lineInputId} className="block text-xs text-[#9CA3AF]">
+                      {isTotals ? `Total (${calcTeamShort})` : `Spread (${calcTeamShort})`}
+                    </label>
+                    <div className="mt-1 flex items-center gap-1.5">
+                      <input
+                        id={lineInputId}
+                        name="line"
+                        type="text"
+                        inputMode="text"
+                        autoCorrect="off"
+                        autoCapitalize="none"
+                        spellCheck={false}
+                        enterKeyHint="next"
+                        value={myLineInput}
+                        onChange={(e) => setMyLineInput(e.target.value)}
+                        placeholder={isTotals ? '48.5' : '+1.5 o -3.5'}
+                        className="mono-nums min-h-[44px] min-w-0 flex-1 rounded-lg border border-white/[0.14] bg-[#090A0D]/80 px-2.5 py-2 text-base text-[#F3F4F6] sm:text-xs"
+                      />
+                      {!isTotals && (
+                        <button
+                          type="button"
+                          onClick={() => setMyLineInput((v) => toggleNumericSign(v))}
+                          aria-label="Cambiar signo del spread"
+                          className="mono-nums inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-lg border border-white/[0.14] bg-[#090A0D]/80 text-xs font-bold text-[#D1D5DB] hover:border-[#C8F135]/50 hover:text-[#C8F135]"
+                        >
+                          ±
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                  <div>
+                    <label htmlFor={oddsInputId} className="block text-xs text-[#9CA3AF]">
+                      Momio ({myBook})
+                    </label>
+                    <div className="mt-1 flex items-center gap-1.5">
+                      <input
+                        id={oddsInputId}
+                        name="odds"
+                        type="text"
+                        autoCorrect="off"
+                        autoCapitalize="none"
+                        spellCheck={false}
+                        enterKeyHint="done"
+                        aria-describedby={oddsHelpId}
+                        value={myOddsInput}
+                        onChange={(e) => setMyOddsInput(e.target.value)}
+                        placeholder="-110 o 1.91"
+                        className="mono-nums min-h-[44px] min-w-0 flex-1 rounded-lg border border-white/[0.14] bg-[#090A0D]/80 px-2.5 py-2 text-base text-[#F3F4F6] sm:text-xs"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setMyOddsInput((v) => toggleNumericSign(v))}
+                        aria-label="Cambiar signo del momio"
+                        className="mono-nums inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-lg border border-white/[0.14] bg-[#090A0D]/80 text-xs font-bold text-[#D1D5DB] hover:border-[#C8F135]/50 hover:text-[#C8F135]"
+                      >
+                        ±
+                      </button>
+                    </div>
+                    <p id={oddsHelpId} className="mt-1 text-xs text-[#9CA3AF]">
+                      Americano (-110, +105) o decimal (1.91)
+                    </p>
+                  </div>
+                </div>
 
-            return (
-              <div className="mt-3 grid grid-cols-2 gap-2.5 border-t border-white/[0.08] pt-2.5 text-xs sm:grid-cols-3">
-                <div>
-                  <p className="text-[#9CA3AF]">Prob. vs impl.</p>
-                  <p className="mono-nums font-semibold text-[#F3F4F6]">
-                    {(pWin * 100).toFixed(1)}% / {oddsInfo.impliedPct.toFixed(1)}%
+                {Number.isNaN(parsedLine) || !oddsInfo ? (
+                  <p className="mt-2 text-xs text-[#9CA3AF]">
+                    Ingresa una línea válida y un momio americano (ej. -110, +105) o decimal (ej. 1.91).
                   </p>
-                </div>
-                <div className="text-right sm:text-left">
-                  <p className="text-[#9CA3AF]">EV ({myBook})</p>
-                  <p
-                    className={`mono-nums font-bold ${
-                      evPct > 0 ? 'text-teal-300' : evPct < 0 ? 'text-rose-400' : 'text-[#9CA3AF]'
-                    }`}
-                  >
-                    {evPct >= 0 ? `+${evPct.toFixed(1)}%` : `−${Math.abs(evPct).toFixed(1)}%`} ({customEdge >= 0 ? `+${customEdge.toFixed(1)}` : `−${Math.abs(customEdge).toFixed(1)}`} pts)
-                  </p>
-                </div>
-                <div className="col-span-2 flex items-center justify-between border-t border-white/[0.08] pt-2 sm:col-span-1 sm:block sm:border-t-0 sm:pt-0 sm:text-right">
-                  <p className="text-[#9CA3AF]">Stake sugerido</p>
-                  <p
-                    className={`mono-nums font-bold ${
-                      customVerdict === 'Pick'
-                        ? 'text-teal-300'
-                        : customVerdict === 'Valor'
-                          ? 'text-amber-200'
-                          : 'text-[#9CA3AF]'
-                    }`}
-                  >
-                    {customVerdict} · {qKelly.toFixed(2)}u
-                  </p>
-                </div>
+                ) : (() => {
+                  const custom = evaluateLineOdds({
+                    line: parsedLine,
+                    oddsMultiplier: oddsInfo,
+                    calcKey,
+                    calcFair,
+                    sport: signal.sport,
+                    isTotals,
+                    isFirstHalf,
+                  });
+                  const fullKelly = Math.max(0, custom.ev / oddsInfo.b);
+                  const qKelly = Math.min(1.5, Math.max(0, 0.25 * fullKelly * 100));
+                  const edgeMin = isTotals
+                    ? isFirstHalf
+                      ? signal.sport === 'NFL'
+                        ? 1.5
+                        : 2.0
+                      : signal.sport === 'NFL'
+                        ? 2.0
+                        : 3.0
+                    : isFirstHalf
+                      ? signal.sport === 'NFL'
+                        ? 1.0
+                        : 1.5
+                      : signal.sport === 'NFL'
+                        ? 1.5
+                        : 2.0;
+                  const calcFairOk = custom.customEdge >= edgeMin;
+                  const calcScore = (calcFairOk ? 1 : 0) + (calcSharp ? 1 : 0) + (calcRlm ? 1 : 0);
+                  const customVerdict = signal.injury_shock
+                    ? 'Skip'
+                    : calcScore === 3 && custom.evPct > 0
+                      ? 'Pick'
+                      : calcScore === 2 && (custom.evPct > 0 || !calcFairOk)
+                        ? 'Pick'
+                        : custom.evPct > 0 && calcScore >= 1
+                          ? 'Valor'
+                          : 'Skip';
+
+                  return (
+                    <div className="mt-3 grid grid-cols-2 gap-2.5 border-t border-white/[0.08] pt-2.5 text-xs sm:grid-cols-3">
+                      <div>
+                        <p className="text-[#9CA3AF]">Prob. vs impl.</p>
+                        <p className="mono-nums font-semibold text-[#F3F4F6]">
+                          {(custom.pWin * 100).toFixed(1)}% / {oddsInfo.impliedPct.toFixed(1)}%
+                        </p>
+                      </div>
+                      <div className="text-right sm:text-left">
+                        <p className="text-[#9CA3AF]">EV ({myBook})</p>
+                        <p
+                          className={`mono-nums font-bold ${
+                            custom.evPct > 0
+                              ? 'text-teal-300'
+                              : custom.evPct < 0
+                                ? 'text-rose-400'
+                                : 'text-[#9CA3AF]'
+                          }`}
+                        >
+                          {custom.evPct >= 0
+                            ? `+${custom.evPct.toFixed(1)}%`
+                            : `−${Math.abs(custom.evPct).toFixed(1)}%`}{' '}
+                          ({custom.customEdge >= 0 ? `+${custom.customEdge.toFixed(1)}` : `−${Math.abs(custom.customEdge).toFixed(1)}`} pts)
+                        </p>
+                      </div>
+                      <div className="col-span-2 flex items-center justify-between border-t border-white/[0.08] pt-2 sm:col-span-1 sm:block sm:border-t-0 sm:pt-0 sm:text-right">
+                        <p className="text-[#9CA3AF]">Stake sugerido</p>
+                        <p
+                          className={`mono-nums font-bold ${
+                            customVerdict === 'Pick'
+                              ? 'text-teal-300'
+                              : customVerdict === 'Valor'
+                                ? 'text-amber-200'
+                                : 'text-[#9CA3AF]'
+                          }`}
+                        >
+                          {customVerdict} · {qKelly.toFixed(2)}u
+                        </p>
+                      </div>
+                    </div>
+                  );
+                })()}
               </div>
-            );
-          })()}
-        </div>
+            </div>
+          );
+        })()}
       </div>
     </div>
   );
