@@ -72,10 +72,12 @@ def solve_nba_bayesian_net_rating(
     gamelog_df: pd.DataFrame,
     alpha: float = 1.5,
     recent_games: int = 10,
+    three_pt_luck_weight: float = 0.60,
 ) -> dict[str, float]:
     """
     Estimate opponent-adjusted NBA Net Rating (points per ~100 possessions) via weighted Bayesian Ridge
-    directly from nba_api LeagueGameFinder regular-season game logs (controlling for HCA and SOS).
+    directly from nba_api LeagueGameFinder regular-season game logs (controlling for HCA, SOS,
+    and 3PT shooting-luck variance — validated OOS across 2024-27 regular seasons).
     """
     if gamelog_df is None or gamelog_df.empty:
         return {}
@@ -92,6 +94,18 @@ def solve_nba_bayesian_net_rating(
     if "GAME_DATE" in df.columns:
         df["_dt"] = pd.to_datetime(df["GAME_DATE"], errors="coerce")
         df = df.sort_values("_dt")
+
+    # Compute league-wide 3PT% for shooting-luck regression when FG3M & FG3A are available
+    use_3pt_luck = (
+        three_pt_luck_weight > 0.0
+        and {"FG3M", "FG3A"}.issubset(set(df.columns))
+        and float(pd.to_numeric(df["FG3A"], errors="coerce").fillna(0.0).sum()) > 100.0
+    )
+    lg_3p_pct = 0.36
+    if use_3pt_luck:
+        fg3m_sum = float(pd.to_numeric(df["FG3M"], errors="coerce").fillna(0.0).sum())
+        fg3a_sum = float(pd.to_numeric(df["FG3A"], errors="coerce").fillna(0.0).sum())
+        lg_3p_pct = max(0.30, min(0.42, fg3m_sum / max(1.0, fg3a_sum)))
 
     # Pair home & away rows by GAME_ID while preserving chronological GAME_DATE order (NBA Cup IDs can be out of date order)
     matchups: list[tuple[str, str, float, float]] = []
@@ -110,6 +124,13 @@ def solve_nba_bayesian_net_rating(
         a_row = away_rows.iloc[0]
         if pd.isna(h_row["PLUS_MINUS"]):
             continue
+        margin = float(h_row["PLUS_MINUS"])
+        if use_3pt_luck and not (
+            pd.isna(h_row["FG3M"]) or pd.isna(h_row["FG3A"]) or pd.isna(a_row["FG3M"]) or pd.isna(a_row["FG3A"])
+        ):
+            h_luck = 3.0 * (float(h_row["FG3M"]) - lg_3p_pct * float(h_row["FG3A"]))
+            a_luck = 3.0 * (float(a_row["FG3M"]) - lg_3p_pct * float(a_row["FG3A"]))
+            margin -= three_pt_luck_weight * (h_luck - a_luck)
         # Recency weight: games in the most recent third of the season get up to 2.0x weight
         recency_ratio = g_idx / total_games
         weight = 2.0 if recency_ratio >= 0.55 else 1.0
@@ -117,7 +138,7 @@ def solve_nba_bayesian_net_rating(
             (
                 str(h_row["TEAM_NAME"]),
                 str(a_row["TEAM_NAME"]),
-                float(h_row["PLUS_MINUS"]),
+                margin,
                 weight,
             )
         )

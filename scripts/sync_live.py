@@ -4,15 +4,13 @@ from __future__ import annotations
 
 import argparse
 import logging
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from config.settings import settings
-from db.database import db_session, init_db
-from engine.evaluator import evaluate_matchup, persist_signal, run_signal_evaluation
-from engine.fair_line import compute_fair_line_for_game
-from engine.market_signals import MarketSignalResult
+from db.database import init_db
+from engine.evaluator import run_signal_evaluation
 from ingestors.game_context import sync_game_context
 from ingestors.injuries import ingest_injuries
 from ingestors.odds_api import fetch_action_network_live_schedule_and_odds, fetch_and_store_odds
@@ -29,85 +27,22 @@ logging.basicConfig(
 logger = logging.getLogger("sports_mvp.sync_live")
 
 
-def _backfill_recent_completed_games(db_path: Path, nba_days_back: int = 3) -> int:
+def _backfill_recent_completed_games(db_path: Path, nba_days_back: int = 5) -> int:
     """
-    Pull real completed NBA games from the last N days + current NFL week's completed games
-    and audit what our statistical model would have signaled at opening vs real closing lines.
+    Refresh recent completed NBA & NHL slates so final scores and closing lines are recorded
+    for genuinely pre-game signals in signals_log. Never generates retroactive post-game signals
+    (which would introduce look-ahead bias from post-game team_stats / injuries).
     """
     et_today = datetime.now(ZoneInfo("America/New_York")).date()
+    refreshed = 0
     for offset in range(1, nba_days_back + 1):
         d_str = (et_today - timedelta(days=offset)).strftime("%Y%m%d")
         for sp_bf in ("NBA", "NHL"):
             try:
-                fetch_action_network_live_schedule_and_odds(sp_bf, date_str=d_str, db_path=db_path)
+                refreshed += fetch_action_network_live_schedule_and_odds(sp_bf, date_str=d_str, db_path=db_path)
             except Exception as exc:
-                logger.warning("Could not backfill %s date %s: %s", sp_bf, d_str, exc)
-
-    # Evaluate completed games using their real opening line vs fair line, then let clv_tracker compare to closing line
-    audited = 0
-    with db_session(db_path=db_path) as conn:
-        final_games = conn.execute(
-            "SELECT * FROM games WHERE status = 'final' ORDER BY commence_time ASC"
-        ).fetchall()
-
-        for g_row in final_games:
-            game = dict(g_row)
-            gid = game["game_id"]
-            already = conn.execute("SELECT 1 FROM signals_log WHERE game_id = ? LIMIT 1", (gid,)).fetchone()
-            if already:
-                continue
-
-            fair = compute_fair_line_for_game(game["sport"], game["home_team"], game["away_team"], db_path=db_path)
-            if not fair:
-                continue
-
-            open_row = conn.execute(
-                """
-                SELECT home_line, bookmaker FROM odds_snapshots
-                WHERE game_id = ? AND market = 'spreads' AND is_opening = 1
-                ORDER BY CASE bookmaker WHEN 'pinnacle' THEN 0 WHEN 'consensus' THEN 1 ELSE 2 END
-                LIMIT 1
-                """,
-                (gid,),
-            ).fetchone()
-            close_row = conn.execute(
-                """
-                SELECT home_line FROM odds_snapshots
-                WHERE game_id = ? AND market = 'spreads' AND is_closing = 1
-                ORDER BY CASE bookmaker WHEN 'pinnacle' THEN 0 WHEN 'consensus' THEN 1 ELSE 2 END
-                LIMIT 1
-                """,
-                (gid,),
-            ).fetchone()
-            if not open_row or not close_row:
-                continue
-
-            open_line = float(open_row["home_line"])
-            close_line = float(close_row["home_line"])
-            # Evaluate at opening line with no lookahead
-            market = MarketSignalResult(
-                bookmaker=str(open_row["bookmaker"]),
-                opening_home_line=open_line,
-                current_home_line=open_line,
-                line_move=0.0,
-                rlm_detected=False,
-                rlm_side=None,
-                sharp_money_detected=False,
-                sharp_side=None,
-                home_bets_pct=None,
-                away_bets_pct=None,
-                home_money_pct=None,
-                away_money_pct=None,
-                money_diff_pct=None,
-                injury_shock=False,
-                key_number_crossed=None,
-            )
-            sig = evaluate_matchup(game, fair, market)
-            if sig and not sig.injury_shock_blocked:
-                persist_signal(sig, db_path=db_path)
-                audited += 1
-
-    return audited
+                logger.warning("Could not refresh %s scores/closing lines for %s: %s", sp_bf, d_str, exc)
+    return refreshed
 
 
 def run_live_sync(db_path: Path | None = None, reset: bool = True) -> None:

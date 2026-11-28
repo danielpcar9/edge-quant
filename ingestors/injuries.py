@@ -166,8 +166,10 @@ def estimate_nba_injury_impact(
     is_recent: bool,
     short_comment: str = "",
     today_et: date | None = None,
+    report_age_days: float | None = None,
+    league_games_played: float | None = None,
 ) -> float:
-    """Estimate point-spread impact of an NBA player injury weighted by current-season MIN/PTS."""
+    """Estimate incremental point-spread impact of an NBA player injury without double-counting old/GP=0 absences."""
     st = (status or "").strip()
     if st not in NBA_ACTIVE_STATUSES:
         return 0.0
@@ -179,16 +181,30 @@ def estimate_nba_injury_impact(
 
     stats = usage_lookup.get(_normalize_player_key(player_name))
 
-    # Detect stale single-game notes from yesterday/2 days ago (e.g. "Saturday's game" when today is Sunday)
+    # Players with GP=0 (or absent from a populated season usage table) have never played in the
+    # team's season/L10 Net Rating — their absence is already 100% baked into team stats.
+    if usage_lookup:
+        if not stats or float(stats.get("gp", 0.0)) <= 0.0:
+            return 0.0
+
+    # Detect stale single-game weekday notes (yesterday/2d ago, or any non-today weekday when report >= 1.5d old)
     ref_day = today_et or datetime.now(ZoneInfo("America/New_York")).date()
     weekdays = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
     today_name = weekdays[ref_day.weekday()]
     yday_name = weekdays[(ref_day.weekday() - 1) % 7]
     two_days_ago_name = weekdays[(ref_day.weekday() - 2) % 7]
-    refers_to_past_game = (
-        (f"{yday_name}'s game" in comment_lower or f"on {yday_name}" in comment_lower or f"for {yday_name}" in comment_lower)
-        or (f"{two_days_ago_name}'s game" in comment_lower or f"for {two_days_ago_name}" in comment_lower)
-    ) and (today_name not in comment_lower)
+
+    def _mentions_day(day_name: str) -> bool:
+        return (
+            f"{day_name}'s game" in comment_lower
+            or f"on {day_name}" in comment_lower
+            or f"for {day_name}" in comment_lower
+        )
+
+    stale_weekday_hit = _mentions_day(yday_name) or _mentions_day(two_days_ago_name)
+    if not stale_weekday_hit and report_age_days is not None and report_age_days >= 1.5:
+        stale_weekday_hit = any(_mentions_day(d) for d in weekdays if d != today_name)
+    refers_to_past_game = stale_weekday_hit and (today_name not in comment_lower)
 
     # ESPN often tags NBA Out/Doubtful players as "Day-To-Day" with explicit wording in shortComment
     explicit_out = (
@@ -199,32 +215,54 @@ def estimate_nba_injury_impact(
     is_out = explicit_out and not refers_to_past_game
 
     if stats:
-        mins = stats["min"]
-        pts = stats["pts"]
+        mins = float(stats["min"])
+        pts = float(stats["pts"])
         pm = float(stats.get("plus_minus", 0.0))
+        gp = float(stats.get("gp", 0.0))
+
+        # Discount/zero players who have missed most of the season (already baked into Season & L10 ratings)
+        gp_scale = 1.0
+        if league_games_played is not None and league_games_played >= 10.0 and gp > 0.0:
+            gp_ratio = gp / league_games_played
+            if gp_ratio < 0.25:
+                return 0.0
+            if gp_ratio < 0.50:
+                gp_scale = (gp_ratio - 0.25) / 0.25
+
         if mins < 14.0:
             # Deep bench outside top 6-8 rotation -> minimal spread impact
             base = 0.12 if is_out else 0.05
         else:
-            # Smooth continuous player impact with strong 0.65 shrinkage on PLUS_MINUS and hard 4.0 pt cap
-            pm_shrunk = 0.65 * max(-6.0, min(10.0, pm))
+            # Smooth continuous player impact with sample-size + 0.65 shrinkage on PLUS_MINUS and hard 4.0 pt cap
+            pm_sample_weight = min(1.0, gp / 10.0) if gp > 0.0 else 0.0
+            pm_shrunk = 0.65 * pm_sample_weight * max(-6.0, min(10.0, pm))
             out_value = (mins / 36.0) * (0.11 * pts + 0.10 * max(0.0, pm_shrunk))
             out_value = min(4.0, max(0.20, out_value))
             base = out_value if is_out else (out_value * 0.42)
+        base *= gp_scale
     else:
-        # Player hasn't played yet this season (e.g. preseason/long-term injury) -> already priced in stats
-        base = 0.25 if (is_out and is_recent) else 0.1
+        # Fallback only when usage_lookup itself is unavailable (API outage / minimal test)
+        base = 0.25 if (is_out and is_recent) else 0.0
 
     # Rested yesterday on a B2B usually means the player IS playing today -> small residual risk only
     if refers_to_past_game:
+        if report_age_days is not None and report_age_days >= 3.0:
+            return 0.0
         base *= 0.25 if "(rest)" in comment_lower or "rest" in comment_lower else 0.55
 
-    # Discount ongoing multi-week absences or older reports since recent 10-game NetRtg already prices much of it
+    # Continuous decay for older/ongoing absences: after >=12 days (~6 games) the absence is already priced in L10
     is_ongoing_absence = any(
         tok in comment_lower
         for tok in ("more weeks", "at least", "weeks", "re-evaluated", "surgery", "months", "indefinitely", "remain out", "six-to-eight", "four-to-six")
     )
-    if not is_recent or is_ongoing_absence:
+    if report_age_days is not None:
+        if report_age_days >= 12.0 or (is_ongoing_absence and report_age_days >= 7.0):
+            return 0.0
+        if report_age_days > 3.0:
+            base *= max(0.0, 1.0 - (report_age_days - 3.0) / 9.0)
+        if is_ongoing_absence:
+            base *= 0.45
+    elif not is_recent or is_ongoing_absence:
         base *= 0.45
 
     return round(base, 2)
@@ -339,6 +377,13 @@ def parse_espn_injuries(
     recent_cutoff = ref_now - timedelta(days=14 if sport_upper in ("NFL", "NHL") else 7)
     usage = usage_lookup or {}
 
+    # Derive current NBA season team games played (90th pct GP across populated league usage table)
+    league_games_played: float | None = None
+    if sport_upper == "NBA" and len(usage) >= 50:
+        gps = sorted(float(v.get("gp", 0.0)) for v in usage.values() if float(v.get("gp", 0.0)) > 0.0)
+        if gps:
+            league_games_played = gps[int(0.90 * (len(gps) - 1))]
+
     records: list[dict[str, Any]] = []
     team_totals: dict[str, dict[str, Any]] = {}
 
@@ -376,9 +421,12 @@ def parse_espn_injuries(
             reported_raw = str(inj.get("date") or "")
 
             is_recent = True
+            report_age_days: float | None = None
             if reported_raw:
                 try:
-                    is_recent = parse_utc(reported_raw) >= recent_cutoff
+                    rep_dt = parse_utc(reported_raw)
+                    is_recent = rep_dt >= recent_cutoff
+                    report_age_days = max(0.0, (ref_now - rep_dt).total_seconds() / 86400.0)
                 except Exception:
                     is_recent = True
 
@@ -397,7 +445,14 @@ def parse_espn_injuries(
                 )
             else:
                 impact = estimate_nba_injury_impact(
-                    player_name, status, usage, is_recent, short_comment=short_comment, today_et=today_et
+                    player_name,
+                    status,
+                    usage,
+                    is_recent,
+                    short_comment=short_comment,
+                    today_et=today_et,
+                    report_age_days=report_age_days,
+                    league_games_played=league_games_played,
                 )
 
             if impact <= 0.0:

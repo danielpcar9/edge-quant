@@ -163,13 +163,13 @@ def test_step3_odds_opening_closing_and_splits_parser(tmp_path: Path) -> None:
 
 
 def test_step4_fair_line_rlm_sharp_and_injury_shock() -> None:
-    # NBA Fair Line with Away B2B penalty (+1.5 to home) and 0.78 NetRtg shrinkage
+    # NBA Fair Line with Away B2B penalty (+1.5 to home), HCA (+1.7), and 0.78 NetRtg shrinkage
     fair = calculate_nba_fair_line(
         {"team": "Oklahoma City Thunder", "off_metric": 119.0, "def_metric": 106.0, "net_metric": 13.0, "pace_or_tempo": 100.0, "rest_days": 2},
         {"team": "Denver Nuggets", "off_metric": 117.0, "def_metric": 114.0, "net_metric": 3.0, "pace_or_tempo": 100.0, "rest_days": 0},
     )
-    # (13 - 3) * 0.78 * (99.8/100) + 2.5 + 1.5 = +11.78 => fair_home_spread = -11.78
-    assert fair.fair_home_spread == -11.78
+    # (13 - 3) * 0.78 * (99.8/100) + 1.7 + 1.5 = +10.98 => fair_home_spread = -10.98
+    assert fair.fair_home_spread == -10.98
 
     # NFL Key Number #3 check
     assert crossed_nfl_key_number(-2.5, -3.5) == 3.0
@@ -186,8 +186,8 @@ def test_step4_fair_line_rlm_sharp_and_injury_shock() -> None:
     # Tier 1 confirmation
     game = {"game_id": "g1", "sport": "NBA", "home_team": "Oklahoma City Thunder", "away_team": "Denver Nuggets", "commence_time": t0.isoformat()}
     normal_snaps = [
-        {"timestamp": (t0 - timedelta(hours=5)).isoformat(), "home_line": -7.5, "is_opening": 1},
-        {"timestamp": t0.isoformat(), "home_line": -9.0, "is_opening": 0},
+        {"timestamp": (t0 - timedelta(hours=5)).isoformat(), "home_line": -7.0, "is_opening": 1},
+        {"timestamp": t0.isoformat(), "home_line": -8.5, "is_opening": 0},
     ]
     market = evaluate_market_signals(
         sport="NBA",
@@ -203,7 +203,7 @@ def test_step4_fair_line_rlm_sharp_and_injury_shock() -> None:
     assert sig is not None
     assert sig.tier == 1
     assert sig.stake_units == 1.0
-    assert sig.stat_edge == 2.78
+    assert sig.stat_edge == 2.48
 
 
 def test_step5_clv_calculation(tmp_path: Path) -> None:
@@ -1247,6 +1247,187 @@ def test_api_moneyline_and_nhl_endpoints_and_static_export(tmp_path: Path) -> No
     meta = export_static_json(db_path=db_file, out_dir=out_dir)
     assert meta["moneyline_count"] == 1
     assert (out_dir / "moneyline.json").exists()
+
+
+def test_nba_model_audit_fixes_clv_injuries_ridge_and_thresholds(tmp_path: Path) -> None:
+    from engine.evaluator import run_signal_evaluation
+    from engine.ridge_ratings import solve_nba_bayesian_net_rating
+    from validation.clv_tracker import compute_clv_summary
+
+    # 1. CLV integrity: post-tipoff backfill rows (timestamp >= commence_time) are excluded from CLV audit
+    db_file = tmp_path / "clv_integrity.db"
+    init_db(db_path=db_file)
+    commence_past = datetime(2026, 11, 25, 23, 0, tzinfo=timezone.utc)
+    with db_session(db_path=db_file) as conn:
+        conn.executemany(
+            "INSERT INTO games (game_id, sport, home_team, away_team, commence_time, status, home_score, away_score) VALUES (?, 'NBA', ?, ?, ?, 'final', 110, 105)",
+            [
+                ("nba_pre", "Orlando Magic", "Washington Wizards", commence_past.isoformat()),
+                ("nba_post", "Boston Celtics", "Miami Heat", commence_past.isoformat()),
+            ],
+        )
+        conn.executemany(
+            """
+            INSERT INTO odds_snapshots (game_id, timestamp, bookmaker, market, home_line, home_odds, away_line, away_odds, is_opening, is_closing)
+            VALUES (?, ?, 'consensus', 'spreads', -4.0, -110, 4.0, -110, 0, 1)
+            """,
+            [
+                ("nba_pre", (commence_past - timedelta(minutes=5)).isoformat()),
+                ("nba_post", (commence_past - timedelta(minutes=5)).isoformat()),
+            ],
+        )
+        conn.executemany(
+            """
+            INSERT INTO signals_log (
+                game_id, timestamp, fair_line, market_line_at_signal,
+                stat_edge, rlm_detected, sharp_money_detected,
+                recommended_side, stake_units, tier, bookmaker, injury_shock_blocked, market
+            ) VALUES (?, ?, -7.0, -3.0, 4.0, 0, 0, ?, 0.5, 2, 'consensus', 0, 'spreads')
+            """,
+            [
+                ("nba_pre", (commence_past - timedelta(hours=3)).isoformat(), "Orlando Magic -3.0"),
+                ("nba_post", (commence_past + timedelta(hours=5)).isoformat(), "Boston Celtics -3.0"),
+            ],
+        )
+    updated = update_clv_records(db_path=db_file, now=commence_past + timedelta(hours=8))
+    assert updated == 1  # Only the genuinely pre-game signal is audited
+    summary = compute_clv_summary(db_path=db_file, market="spreads")
+    assert summary["by_sport"]["NBA"]["count"] == 1
+    assert summary["records"][0]["game_id"] == "nba_pre"
+    clv_api = TestClient(create_app(db_path=db_file)).get("/api/validation/clv?market=spreads").json()
+    assert clv_api["by_sport"]["NBA"]["count"] == 1
+    assert [r["game_id"] for r in clv_api["recent_signals"]] == ["nba_pre"]
+
+    # run_signal_evaluation never evaluates already-started games even if status is still 'scheduled'
+    with db_session(db_path=db_file) as conn:
+        conn.execute(
+            "INSERT INTO games (game_id, sport, home_team, away_team, commence_time, status) VALUES ('nba_started', 'NBA', 'Orlando Magic', 'Washington Wizards', ?, 'scheduled')",
+            ((datetime.now(timezone.utc) - timedelta(hours=1)).isoformat(),),
+        )
+        conn.executemany(
+            "INSERT INTO team_stats (sport, team, off_metric, def_metric, net_metric, pace_or_tempo, rest_days, injury_flag, updated_at) VALUES ('NBA', ?, 112.0, 114.0, -2.0, 99.0, 1, 0, ?)",
+            [
+                ("Orlando Magic", datetime.now(timezone.utc).isoformat()),
+                ("Washington Wizards", datetime.now(timezone.utc).isoformat()),
+            ],
+        )
+        conn.execute(
+            "INSERT INTO odds_snapshots (game_id, timestamp, bookmaker, market, home_line, home_odds, away_line, away_odds, is_opening) VALUES ('nba_started', ?, 'consensus', 'spreads', 5.0, -110, -5.0, -110, 1)",
+            ((datetime.now(timezone.utc) - timedelta(hours=3)).isoformat(),),
+        )
+    assert run_signal_evaluation(sport="NBA", send_alerts=False, db_path=db_file) == []
+
+    # 2. NBA injuries: GP=0, GP/league_GP < 0.25, stale weekday notes (>=3d old), and >=12d reports => 0.0 impact
+    ref_now = datetime(2026, 11, 28, 19, 0, tzinfo=timezone.utc)
+    # Build populated league usage table (>=50 entries with ~19 GP)
+    usage = {f"player{i}": {"min": 25.0, "pts": 12.0, "plus_minus": 0.0, "gp": 19.0} for i in range(60)}
+    usage["paolobanchero"] = {"min": 36.0, "pts": 29.0, "plus_minus": 5.0, "gp": 2.0}  # 2/19 = 10.5% GP -> priced in
+    usage["anthonyblack"] = {"min": 32.7, "pts": 15.3, "plus_minus": 1.2, "gp": 14.0}  # active rotation -> real impact
+    usage["jonathanisaac"] = {"min": 18.0, "pts": 6.0, "plus_minus": 2.0, "gp": 0.0}  # GP=0 -> priced in
+    inj_payload = {
+        "injuries": [
+            {
+                "displayName": "Orlando Magic",
+                "injuries": [
+                    {
+                        "status": "Out",
+                        "date": "2026-10-24T18:00Z",
+                        "shortComment": "Banchero (oblique) remains out indefinitely.",
+                        "details": {"type": "Oblique"},
+                        "athlete": {"displayName": "Paolo Banchero", "position": {"abbreviation": "PF"}},
+                    },
+                    {
+                        "status": "Out",
+                        "date": "2026-11-27T18:00Z",
+                        "shortComment": "Porter Jr. (knee) is out.",
+                        "details": {"type": "Knee"},
+                        "athlete": {"displayName": "Kevin Porter Jr.", "position": {"abbreviation": "PG"}},
+                    },
+                    {
+                        "status": "Out",
+                        "date": "2026-11-21T21:00Z",
+                        "shortComment": "Isaac is out for Sunday's game.",
+                        "details": {"type": "Hip"},
+                        "athlete": {"displayName": "Jonathan Isaac", "position": {"abbreviation": "PF"}},
+                    },
+                    {
+                        "status": "Day-To-Day",
+                        "date": "2026-11-28T15:00Z",
+                        "shortComment": "Black (back) is questionable for Saturday's game.",
+                        "details": {"type": "Back"},
+                        "athlete": {"displayName": "Anthony Black", "position": {"abbreviation": "PG"}},
+                    },
+                ],
+            }
+        ]
+    }
+    recs, team_sum = parse_espn_injuries("NBA", inj_payload, usage_lookup=usage, now=ref_now)
+    assert [r["player_name"] for r in recs] == ["Anthony Black"]
+    assert 0.5 <= team_sum["Orlando Magic"]["impact_points"] <= 0.8
+
+    # 3. NBA Ridge 3PT-luck regression (0.6x): unlucky 3PT defense is lifted relative to raw PLUS_MINUS
+    teams = ["TeamA", "TeamB", "TeamC", "TeamD"]
+    rows = []
+    gid_num = 1
+    for rep in range(3):
+        for i in range(len(teams)):
+            for j in range(len(teams)):
+                if i == j:
+                    continue
+                h_t, a_t = teams[i], teams[j]
+                # TeamA suffers extreme opponent 3PT shooting luck (opponents hit 18/35 = 51% vs 12/35 normal)
+                h_fg3m, h_fg3a = 12, 35
+                a_fg3m, a_fg3a = (18, 35) if h_t == "TeamA" else (12, 35)
+                margin = -10.0 if h_t == "TeamA" else (10.0 if a_t == "TeamA" else 0.0)
+                gid = f"002260{gid_num:04d}"
+                gid_num += 1
+                rows.append({"GAME_ID": gid, "GAME_DATE": f"2026-11-{1 + rep:02d}", "TEAM_NAME": h_t, "MATCHUP": f"{h_t} vs. {a_t}", "PLUS_MINUS": margin, "FG3M": h_fg3m, "FG3A": h_fg3a})
+                rows.append({"GAME_ID": gid, "GAME_DATE": f"2026-11-{1 + rep:02d}", "TEAM_NAME": a_t, "MATCHUP": f"{a_t} @ {h_t}", "PLUS_MINUS": -margin, "FG3M": a_fg3m, "FG3A": a_fg3a})
+    gl_df = pd.DataFrame(rows)
+    raw_ridge = solve_nba_bayesian_net_rating(gl_df, three_pt_luck_weight=0.0)
+    adj_ridge = solve_nba_bayesian_net_rating(gl_df, three_pt_luck_weight=0.60)
+    assert adj_ridge["TeamA"] > raw_ridge["TeamA"] + 2.0
+
+    # 4. NBA Tier 2 threshold (4.0 pts) + calibrated NBA prior (0.65) & sigma (13.8)
+    t_game = datetime(2026, 11, 29, 0, 0, tzinfo=timezone.utc)
+    fair_35 = calculate_nba_fair_line(
+        {"team": "Washington Wizards", "off_metric": 110.0, "def_metric": 115.0, "net_metric": -5.0, "pace_or_tempo": 100.0, "rest_days": 1},
+        {"team": "Orlando Magic", "off_metric": 111.0, "def_metric": 114.0, "net_metric": -3.0, "pace_or_tempo": 100.0, "rest_days": 1},
+    )
+    # fair_home_spread = -( (-5 - -3)*0.78*0.998 + 1.7 ) = -0.14 => vs market +3.5, edge = 3.64 < 4.0 => SKIP
+    mkt_35 = evaluate_market_signals(
+        sport="NBA",
+        snapshots=[
+            {"timestamp": (t_game - timedelta(hours=6)).isoformat(), "home_line": 3.5, "is_opening": 1},
+            {"timestamp": (t_game - timedelta(hours=1)).isoformat(), "home_line": 3.5, "is_opening": 0},
+        ],
+    )
+    assert mkt_35 is not None
+    game_35 = {"game_id": "g_nba_t2", "sport": "NBA", "home_team": "Washington Wizards", "away_team": "Orlando Magic", "commence_time": t_game.isoformat()}
+    assert evaluate_matchup(game_35, fair_35, mkt_35) is None
+
+    # With +4.5 market line, edge = 4.64 >= 4.0 => Tier 2
+    mkt_45 = evaluate_market_signals(
+        sport="NBA",
+        snapshots=[
+            {"timestamp": (t_game - timedelta(hours=6)).isoformat(), "home_line": 4.5, "is_opening": 1},
+            {"timestamp": (t_game - timedelta(hours=1)).isoformat(), "home_line": 4.5, "is_opening": 0},
+        ],
+    )
+    assert mkt_45 is not None
+    sig_45 = evaluate_matchup(game_35, fair_35, mkt_45)
+    assert sig_45 is not None and sig_45.tier == 2 and sig_45.stake_units == 0.5
+
+    # Calibrated NBA prior (0.65) + sigma (13.8) keeps EV realistic (not +30% phantom EV)
+    cover_p, _, _, ev_pct, _ = simulate_spread_probability(
+        "NBA",
+        side_fair_line=-0.14,
+        side_market_line=3.5,
+        side_odds=-105,
+        opening_side_line=3.5,
+    )
+    assert 52.0 <= cover_p <= 58.0
+    assert 0.0 < ev_pct < 12.0
 
 
 

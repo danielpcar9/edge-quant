@@ -46,7 +46,8 @@ class Settings:
     odds_markets: tuple[str, ...] = ("spreads", "totals")
 
     # Model Parameters (Fair Line)
-    nba_home_court_advantage: float = 2.5
+    # Empirically calibrated NBA HCA (+1.683 across 2024-27 regular season, n=2,730)
+    nba_home_court_advantage: float = 1.7
     nba_b2b_penalty: float = 1.5
     nfl_avg_plays_per_game: float = 65.0
     nfl_home_field_advantage: float = 1.8
@@ -95,6 +96,8 @@ class Settings:
     # Evaluator Thresholds & Staking
     nfl_edge_threshold: float = float(os.getenv("NFL_EDGE_THRESHOLD", "1.5"))
     nba_edge_threshold: float = float(os.getenv("NBA_EDGE_THRESHOLD", "2.0"))
+    # NBA stats-only Tier 2 threshold (>= model RMSE vs close to avoid Early-Season false positives)
+    nba_tier2_edge_threshold: float = float(os.getenv("NBA_TIER2_EDGE_THRESHOLD", "4.0"))
     nhl_puckline_edge_prob_threshold: float = float(os.getenv("NHL_PUCKLINE_EDGE_PROB_THRESHOLD", "3.0"))
     nhl_total_edge_threshold: float = float(os.getenv("NHL_TOTAL_EDGE_THRESHOLD", "0.35"))
     ml_edge_prob_threshold: float = float(os.getenv("ML_EDGE_PROB_THRESHOLD", "3.0"))

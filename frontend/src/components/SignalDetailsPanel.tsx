@@ -72,7 +72,11 @@ const MX_ODDS_PRESETS: { am: number; dec: string }[] = [
   { am: -120, dec: '1.83' },
 ];
 
-const OPENING_PRIOR_WEIGHT = 0.15;
+const OPENING_PRIOR_WEIGHT_BY_SPORT: Record<Sport, number> = {
+  NFL: 0.15,
+  NBA: 0.65,
+  NHL: 0.15,
+};
 const NHL_TIE_BOOST = 0.42;
 const NHL_EMPTY_NET_RATE = 0.35;
 const NHL_OT_LAMBDA_TILT = 0.08;
@@ -231,9 +235,10 @@ function evaluateLineOdds(params: {
     });
   }
 
+  const priorWeight = OPENING_PRIOR_WEIGHT_BY_SPORT[sport] ?? 0.15;
   const effectiveFair =
     openingLine !== undefined && openingLine !== null && Number.isFinite(openingLine)
-      ? (1 - OPENING_PRIOR_WEIGHT) * calcFair + OPENING_PRIOR_WEIGHT * openingLine
+      ? (1 - priorWeight) * calcFair + priorWeight * openingLine
       : calcFair;
   const isWhole = Math.abs(line - Math.round(line)) < 1e-6;
   let pWin: number;
@@ -265,10 +270,10 @@ function evaluateLineOdds(params: {
     const sigma = isFirstHalf
       ? sport === 'NFL'
         ? 9.6
-        : 8.4
+        : 9.8
       : sport === 'NFL'
         ? 13.5
-        : 11.8;
+        : 13.8;
     const expectedMargin = -effectiveFair;
     pWin = isWhole
       ? 1 - normalCdf((-line + 0.5 - expectedMargin) / sigma)
@@ -1642,7 +1647,10 @@ export function SignalDetailsPanel({
                           : signal.sport === 'NFL'
                             ? 1.5
                             : 2.0;
-                  const tier2EdgeMin = Number((edgeMin * 1.5).toFixed(2));
+                  const tier2EdgeMin =
+                    !isMoneyline && !isTotals && !isFirstHalf && signal.sport === 'NBA'
+                      ? 4.0
+                      : Number((edgeMin * 1.5).toFixed(2));
                   const adverseMoveLimit = isMoneyline || isNhlPuckLine
                     ? 3.5
                     : isTotals

@@ -15,9 +15,10 @@ NHL_OT_LAMBDA_TILT = 0.08
 NHL_MAX_REG_GOALS = 12
 
 # Empirical long-term standard deviations (out-of-sample constants, never fit to current data)
+# NBA calibrated to 2024-27 regular-season OOS margin RMSE (~13.5-14.4 pts)
 MARGIN_STD_BY_SPORT: dict[str, float] = {
     "NFL": 13.5,
-    "NBA": 11.8,
+    "NBA": 13.8,
 }
 
 TOTAL_STD_BY_SPORT: dict[str, float] = {
@@ -28,7 +29,7 @@ TOTAL_STD_BY_SPORT: dict[str, float] = {
 # Empirical First-Half (1H) standard deviations (~sigma_full / sqrt(2))
 MARGIN_STD_1H_BY_SPORT: dict[str, float] = {
     "NFL": 9.6,
-    "NBA": 8.4,
+    "NBA": 9.8,
 }
 
 TOTAL_STD_1H_BY_SPORT: dict[str, float] = {
@@ -45,8 +46,14 @@ STUDENT_T_DF_BY_SPORT: dict[str, float] = {
 DEFAULT_SIMULATIONS = 10_000
 QUARTER_KELLY_MULTIPLIER = 0.25
 MAX_KELLY_UNITS = 1.5
-# Gentle Bayesian prior anchored strictly to the OPENING line (never current line) for Monte Carlo probability smoothing
+# Bayesian prior anchored strictly to the OPENING line (never current line) for Monte Carlo probability smoothing.
+# NBA uses a stronger market prior (0.65) calibrated to empirical model-vs-market convergence so EV% and Kelly stay honest.
 OPENING_PRIOR_WEIGHT = 0.15
+OPENING_PRIOR_WEIGHT_BY_SPORT: dict[str, float] = {
+    "NFL": 0.15,
+    "NBA": 0.65,
+    "NHL": 0.15,
+}
 
 
 @dataclass(frozen=True)
@@ -306,13 +313,14 @@ def simulate_joint_scores(
         else TOTAL_STD_BY_SPORT.get(sport_upper, 16.0)
     )
 
+    prior_w = OPENING_PRIOR_WEIGHT_BY_SPORT.get(sport_upper, OPENING_PRIOR_WEIGHT)
     eff_spread = (
-        (1.0 - OPENING_PRIOR_WEIGHT) * float(fair_home_spread) + OPENING_PRIOR_WEIGHT * float(opening_home_spread)
+        (1.0 - prior_w) * float(fair_home_spread) + prior_w * float(opening_home_spread)
         if opening_home_spread is not None
         else float(fair_home_spread)
     )
     eff_total = (
-        (1.0 - OPENING_PRIOR_WEIGHT) * float(fair_total) + OPENING_PRIOR_WEIGHT * float(opening_total)
+        (1.0 - prior_w) * float(fair_total) + prior_w * float(opening_total)
         if opening_total is not None
         else float(fair_total)
     )
@@ -391,8 +399,9 @@ def simulate_spread_probability(
     )
     df = STUDENT_T_DF_BY_SPORT.get(sport_upper, 10.0)
 
+    prior_w = OPENING_PRIOR_WEIGHT_BY_SPORT.get(sport_upper, OPENING_PRIOR_WEIGHT)
     effective_fair = (
-        (1.0 - OPENING_PRIOR_WEIGHT) * float(side_fair_line) + OPENING_PRIOR_WEIGHT * float(opening_side_line)
+        (1.0 - prior_w) * float(side_fair_line) + prior_w * float(opening_side_line)
         if opening_side_line is not None
         else float(side_fair_line)
     )
@@ -452,8 +461,9 @@ def simulate_total_probability(
     )
     df = STUDENT_T_DF_BY_SPORT.get(sport_upper, 10.0)
 
+    prior_w = OPENING_PRIOR_WEIGHT_BY_SPORT.get(sport_upper, OPENING_PRIOR_WEIGHT)
     effective_fair = (
-        (1.0 - OPENING_PRIOR_WEIGHT) * float(fair_total) + OPENING_PRIOR_WEIGHT * float(opening_total)
+        (1.0 - prior_w) * float(fair_total) + prior_w * float(opening_total)
         if opening_total is not None
         else float(fair_total)
     )

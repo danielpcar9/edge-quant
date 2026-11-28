@@ -10,7 +10,7 @@ from typing import Any
 
 from config.settings import settings
 from db.database import db_session
-from ingestors.odds_api import finalize_closing_lines
+from ingestors.odds_api import finalize_closing_lines, parse_utc
 
 logger = logging.getLogger(__name__)
 
@@ -80,7 +80,7 @@ def update_clv_records(db_path: Path | None = None, now: datetime | None = None)
     with db_session(db_path=db_path) as conn:
         pending = conn.execute(
             """
-            SELECT s.id, s.game_id, s.market_line_at_signal, s.recommended_side,
+            SELECT s.id, s.game_id, s.timestamp, s.market_line_at_signal, s.recommended_side,
                    COALESCE(s.market, 'spreads') AS market,
                    g.sport, g.home_team, g.away_team, g.commence_time
             FROM signals_log s
@@ -94,6 +94,12 @@ def update_clv_records(db_path: Path | None = None, now: datetime | None = None)
         ).fetchall()
 
         for sig in pending:
+            # Strict pre-game guard: never audit signals recorded at or after tipoff/kickoff (zero look-ahead)
+            try:
+                if parse_utc(str(sig["timestamp"])) >= parse_utc(str(sig["commence_time"])):
+                    continue
+            except Exception:
+                continue
             sig_market = str(sig["market"] or "spreads")
             # Prefer Pinnacle closing line as absolute market truth, fallback to Circa/Consensus/retail
             closing = None
@@ -167,6 +173,12 @@ def compute_clv_summary(db_path: Path | None = None, market: str = "spreads") ->
         records: list[dict[str, Any]] = []
         seen_games: set[str] = set()
         for row in rows:
+            # Strict pre-game guard: exclude any retroactive/post-tipoff backfill rows from CLV audit
+            try:
+                if parse_utc(str(row["timestamp"])) >= parse_utc(str(row["commence_time"])):
+                    continue
+            except Exception:
+                continue
             gid = str(row["game_id"])
             if gid in seen_games:
                 continue

@@ -20,6 +20,7 @@ from engine.fair_line import (
 )
 from engine.market_signals import MarketSignalResult, analyze_game_market
 from engine.probability import no_vig_implied_probs, simulate_spread_probability
+from ingestors.odds_api import parse_utc
 
 logger = logging.getLogger(__name__)
 
@@ -175,6 +176,12 @@ def evaluate_matchup(
     stake = 0.0
     notes_parts: list[str] = []
 
+    tier2_threshold = (
+        settings.nba_tier2_edge_threshold
+        if (sport == "NBA" and not is_1h)
+        else round(threshold * settings.tier2_edge_multiplier, 2)
+    )
+
     if stat_edge >= threshold and (rlm_confirms or sharp_confirms):
         tier = 1
         stake = settings.tier1_stake_units
@@ -184,7 +191,7 @@ def evaluate_matchup(
             notes_parts.append(f"Sharp Money +{market.money_diff_pct:.0f}%" if market.money_diff_pct else "Sharp Money confirmed")
         if market.key_number_crossed:
             notes_parts.append(f"Crossed NFL Key #{int(market.key_number_crossed)}")
-    elif stat_edge >= round(threshold * settings.tier2_edge_multiplier, 2) and not market_moving_against:
+    elif stat_edge >= tier2_threshold and not market_moving_against:
         tier = 2
         stake = settings.tier2_stake_units
         notes_parts.append("Pure Statistical Edge (no adverse market move)")
@@ -335,18 +342,33 @@ def run_signal_evaluation(
     send_alerts: bool = True,
     db_path: Path | None = None,
 ) -> list[EvaluatedSignal]:
-    """Evaluate all scheduled games for NFL and/or NBA (full-game spreads + 1H spreads), persist new signals."""
+    """Evaluate all upcoming pre-tipoff games for NFL/NBA/NHL (full-game spreads + 1H spreads), persist new signals."""
+    now_utc = datetime.now(timezone.utc)
+    now_iso = now_utc.isoformat()
     with db_session(db_path=db_path, read_only=False) as conn:
         if sport:
             rows = conn.execute(
-                "SELECT * FROM games WHERE sport = ? AND status = 'scheduled' ORDER BY commence_time ASC",
-                (sport.upper(),),
+                """
+                SELECT * FROM games
+                WHERE sport = ? AND status = 'scheduled' AND commence_time > ?
+                ORDER BY commence_time ASC
+                """,
+                (sport.upper(), now_iso),
             ).fetchall()
         else:
             rows = conn.execute(
-                "SELECT * FROM games WHERE status = 'scheduled' ORDER BY commence_time ASC"
+                """
+                SELECT * FROM games
+                WHERE status = 'scheduled' AND commence_time > ?
+                ORDER BY commence_time ASC
+                """,
+                (now_iso,),
             ).fetchall()
-        games = [dict(r) for r in rows]
+        games = [
+            dict(r)
+            for r in rows
+            if parse_utc(str(r["commence_time"])) > now_utc
+        ]
 
     generated: list[EvaluatedSignal] = []
     for game in games:

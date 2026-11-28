@@ -45,7 +45,7 @@ from engine.quiniela import compute_nfl_quiniela_game, get_quiniela_model_meta
 from ingestors.defensive_context import ingest_defensive_context
 from ingestors.game_context import sync_game_context
 from ingestors.injuries import ingest_injuries
-from ingestors.odds_api import fetch_action_network_live_schedule_and_odds, fetch_and_store_odds
+from ingestors.odds_api import fetch_action_network_live_schedule_and_odds, fetch_and_store_odds, parse_utc
 from ingestors.splits_scraper import scrape_public_splits
 from ingestors.stats_nba import ingest_nba_stats
 from ingestors.stats_nhl import fetch_nhl_confirmed_goalies, ingest_nhl_stats
@@ -445,14 +445,39 @@ def create_app(db_path: Path | None = None) -> FastAPI:
             odds_nfl = fetch_and_store_odds("NFL", db_path=target_db)
             odds_nba = fetch_and_store_odds("NBA", db_path=target_db)
             odds_nhl = fetch_and_store_odds("NHL", db_path=target_db)
-            # Also refresh yesterday's ET NBA & NHL slates so finished games update scores/status & CLV
+            # Also refresh yesterday's ET NBA & NHL slates + any recent past dates missing final scores (up to 7d back)
             if not settings.odds_api_key or settings.odds_api_key == "your_the_odds_api_key_here":
-                yday_et = (datetime.now(ZoneInfo("America/New_York")).date() - timedelta(days=1)).strftime("%Y%m%d")
-                for sp_yday in ("NBA", "NHL"):
+                et_tz = ZoneInfo("America/New_York")
+                now_utc = datetime.now(timezone.utc)
+                et_now_date = now_utc.astimezone(et_tz).date()
+                dates_to_refresh: dict[str, set[str]] = {
+                    "NBA": {(et_now_date - timedelta(days=1)).strftime("%Y%m%d")},
+                    "NHL": {(et_now_date - timedelta(days=1)).strftime("%Y%m%d")},
+                }
+                cutoff_7d = (now_utc - timedelta(days=7)).isoformat()
+                with db_session(db_path=target_db, read_only=True) as conn:
+                    missing_rows = conn.execute(
+                        """
+                        SELECT sport, commence_time FROM games
+                        WHERE sport IN ('NBA', 'NHL')
+                          AND (home_score IS NULL OR status != 'final')
+                          AND commence_time < ? AND commence_time >= ?
+                        """,
+                        (now_utc.isoformat(), cutoff_7d),
+                    ).fetchall()
+                for mr in missing_rows:
                     try:
-                        fetch_action_network_live_schedule_and_odds(sp_yday, date_str=yday_et, db_path=target_db)
+                        et_d = datetime.fromisoformat(str(mr["commence_time"]).replace("Z", "+00:00")).astimezone(et_tz).date()
+                        if et_d < et_now_date:
+                            dates_to_refresh[str(mr["sport"])].add(et_d.strftime("%Y%m%d"))
                     except Exception:
                         pass
+                for sp_yday, date_set in dates_to_refresh.items():
+                    for d_str in sorted(date_set):
+                        try:
+                            fetch_action_network_live_schedule_and_odds(sp_yday, date_str=d_str, db_path=target_db)
+                        except Exception:
+                            pass
             # Auto-refresh NBA & NHL team stats & B2B rest_days whenever the ET calendar rolls to a new gameday
             et_today = datetime.now(ZoneInfo("America/New_York")).date()
 
@@ -1589,6 +1614,12 @@ def create_app(db_path: Path | None = None) -> FastAPI:
             records: list[dict[str, Any]] = []
             seen_games: set[str] = set()
             for r in rows:
+                # Strict pre-game guard: exclude any retroactive/post-tipoff backfill rows from CLV audit
+                try:
+                    if parse_utc(str(r["timestamp"])) >= parse_utc(str(r["commence_time"])):
+                        continue
+                except Exception:
+                    continue
                 gid = str(r["game_id"])
                 if gid in seen_games:
                     continue
