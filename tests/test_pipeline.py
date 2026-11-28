@@ -1429,6 +1429,45 @@ def test_nba_model_audit_fixes_clv_injuries_ridge_and_thresholds(tmp_path: Path)
     assert 52.0 <= cover_p <= 58.0
     assert 0.0 < ev_pct < 12.0
 
+    # 5. Cross-market adverse crash guard: stale Sharp Money (2/3) on ML MUST downgrade to SKIP
+    # when the spread crashes +2.0 pts (+3.5 -> +5.5) and ML drops intraday (+140 -> +164)
+    crash_db = tmp_path / "ml_crash.db"
+    init_db(db_path=crash_db)
+    now_u = datetime.now(timezone.utc)
+    commence_fut = (now_u + timedelta(hours=2)).isoformat()
+    with db_session(db_path=crash_db) as conn:
+        conn.execute(
+            "INSERT INTO games (game_id, sport, home_team, away_team, commence_time, status) VALUES ('nba_crash', 'NBA', 'Washington Wizards', 'Orlando Magic', ?, 'scheduled')",
+            (commence_fut,),
+        )
+        conn.executemany(
+            "INSERT INTO team_stats (sport, team, off_metric, def_metric, net_metric, pace_or_tempo, rest_days, injury_flag, updated_at) VALUES ('NBA', ?, 110.0, 114.0, -4.0, 100.0, 1, 0, ?)",
+            [("Washington Wizards", now_u.isoformat()), ("Orlando Magic", now_u.isoformat())],
+        )
+        conn.executemany(
+            "INSERT INTO odds_snapshots (game_id, timestamp, bookmaker, market, home_line, home_odds, away_line, away_odds, is_opening) VALUES ('nba_crash', ?, 'consensus', 'spreads', ?, -110, ?, -110, ?)",
+            [
+                ((now_u - timedelta(hours=6)).isoformat(), 3.5, -3.5, 1),
+                ((now_u - timedelta(minutes=2)).isoformat(), 5.5, -5.5, 0),
+            ],
+        )
+        conn.executemany(
+            "INSERT INTO moneyline_odds (game_id, timestamp, bookmaker, home_odds, away_odds, is_opening) VALUES ('nba_crash', ?, 'consensus', ?, ?, ?)",
+            [
+                ((now_u - timedelta(hours=6)).isoformat(), 152.0, -182.0, 1),
+                ((now_u - timedelta(minutes=12)).isoformat(), 140.0, -170.0, 0),
+                ((now_u - timedelta(minutes=2)).isoformat(), 164.0, -196.0, 0),
+            ],
+        )
+        conn.execute(
+            "INSERT INTO public_splits (game_id, timestamp, source, market, home_bets_pct, away_bets_pct, home_money_pct, away_money_pct) VALUES ('nba_crash', ?, 'action_network', 'moneyline', 48.0, 52.0, 59.0, 41.0)",
+            ((now_u - timedelta(minutes=2)).isoformat(),),
+        )
+    ml_res = TestClient(create_app(db_path=crash_db)).get("/api/signals/active?sport=NBA&market=moneyline").json()
+    assert ml_res["count"] == 1
+    assert ml_res["signals"][0]["verdict"] == "SKIP"
+    assert ml_res["signals"][0]["stake_units"] == 0.0
+
 
 
 

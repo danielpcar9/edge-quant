@@ -489,10 +489,10 @@ def create_app(db_path: Path | None = None) -> FastAPI:
                 if not last_ts:
                     return True
                 try:
-                    last_et = datetime.fromisoformat(str(last_ts).replace("Z", "+00:00")).astimezone(
-                        ZoneInfo("America/New_York")
-                    ).date()
-                    return last_et < et_today
+                    last_dt = parse_utc(str(last_ts))
+                    last_et = last_dt.astimezone(ZoneInfo("America/New_York")).date()
+                    age_hours = (datetime.now(timezone.utc) - last_dt).total_seconds() / 3600.0
+                    return last_et < et_today or age_hours >= 2.0
                 except Exception:
                     return True
 
@@ -796,13 +796,33 @@ def create_app(db_path: Path | None = None) -> FastAPI:
                         )
                         if cond
                     ]
+                    # Cross-market anti-trap guard: check spreads shock & sharp intraday moves against our ML side
+                    _, sp_snaps_ml = _load_game_snapshots_ro(conn, gid, market="spreads")
+                    sp_mkt_ml = (
+                        evaluate_market_signals(sport=sp, snapshots=sp_snaps_ml, latest_split=None, bookmaker=book, period="full")
+                        if sp_snaps_ml
+                        else None
+                    )
+                    ml_injury_shock = bool(mkt.injury_shock or (sp_mkt_ml and sp_mkt_ml.injury_shock))
+
                     ml_adverse = settings.rlm_ml_prob_min_move
                     pm = mkt.prob_move_pct or 0.0
-                    market_against = (side_key == "home" and pm <= -ml_adverse) or (
-                        side_key == "away" and pm >= ml_adverse
+                    # Detect intraday ML crash from peak/trough (e.g., breaking injury scratch moving +140 -> +164)
+                    ml_probs_series = [
+                        p
+                        for p in (no_vig_implied_probs(s["home_odds"], s["away_odds"])[0] for s in ml_snaps)
+                        if p is not None
+                    ]
+                    intraday_drop_home = (curr_hp - max(ml_probs_series)) if ml_probs_series else 0.0
+                    intraday_rise_home = (curr_hp - min(ml_probs_series)) if ml_probs_series else 0.0
+                    sp_move = sp_mkt_ml.line_move if (sp_mkt_ml and sp != "NHL") else 0.0
+                    sp_adverse_limit = 1.5 if sp in ("NBA", "NFL") else 99.0
+                    market_against = (
+                        (side_key == "home" and (pm <= -ml_adverse or intraday_drop_home <= -3.0 or sp_move >= sp_adverse_limit))
+                        or (side_key == "away" and (pm >= ml_adverse or intraday_rise_home >= 3.0 or sp_move <= -sp_adverse_limit))
                     )
 
-                    if mkt.injury_shock or opp_labels:
+                    if ml_injury_shock or opp_labels or (market_against and not lead["pillars"]["rlm"]):
                         rec_tier = 0
                         stake_units = 0.0
                     elif lead["score"] == 3:
@@ -818,17 +838,20 @@ def create_app(db_path: Path | None = None) -> FastAPI:
                         rec_tier = 0
                         stake_units = 0.0
 
+                    ml_opp_signals = " + ".join(opp_labels) if opp_labels else (
+                        "movimiento adverso de mercado" if (market_against and not lead["pillars"]["rlm"]) else None
+                    )
                     prob = compute_moneyline_verdict(
                         win_prob_pct=lead["cover_prob_pct"],
                         side_odds=side_odds,
                         tier=rec_tier,
                         fair_edge_ok=fair_edge_ok,
-                        injury_shock=bool(mkt.injury_shock),
+                        injury_shock=ml_injury_shock,
                         recommended_side_injured=rec_side_injured,
                         rlm_detected=lead["pillars"]["rlm"],
                         sharp_money_detected=lead["pillars"]["sharp_money"],
-                        opposing_market_team=opp["team"] if opp_labels else None,
-                        opposing_signals_label=" + ".join(opp_labels) if opp_labels else None,
+                        opposing_market_team=opp["team"] if ml_opp_signals else None,
+                        opposing_signals_label=ml_opp_signals,
                     )
                     recommended_side_str = lead["label"]
                     fair_display_line = joint_sim.home_win_prob_pct
@@ -968,7 +991,17 @@ def create_app(db_path: Path | None = None) -> FastAPI:
                         if cond
                     ]
 
-                    if mkt.injury_shock:
+                    sp_adverse_crash = (
+                        not is_nhl_pl
+                        and not is_1h
+                        and not lead["pillars"]["rlm"]
+                        and (
+                            (side_key == "home" and mkt.line_move >= 1.5)
+                            or (side_key == "away" and mkt.line_move <= -1.5)
+                        )
+                    )
+
+                    if mkt.injury_shock or (sp_adverse_crash and lead["score"] < 3):
                         rec_tier = 0
                         stake_units = 0.0
                     elif lead["score"] == 3:
@@ -984,6 +1017,9 @@ def create_app(db_path: Path | None = None) -> FastAPI:
                         rec_tier = 0
                         stake_units = 0.0
 
+                    sp_opp_signals = " + ".join(opp_labels) if opp_labels else (
+                        "movimiento adverso de mercado" if sp_adverse_crash else None
+                    )
                     prob = compute_signal_verdict(
                         sport=sp,
                         side_fair_line=rec_fair,
@@ -996,8 +1032,8 @@ def create_app(db_path: Path | None = None) -> FastAPI:
                         recommended_side_injured=rec_side_injured,
                         rlm_detected=lead["pillars"]["rlm"],
                         sharp_money_detected=lead["pillars"]["sharp_money"],
-                        opposing_market_team=opp["team"] if opp_labels else None,
-                        opposing_signals_label=" + ".join(opp_labels) if opp_labels else None,
+                        opposing_market_team=opp["team"] if sp_opp_signals else None,
+                        opposing_signals_label=sp_opp_signals,
                         period=period,
                         fair_total=fair_tot_val if is_nhl_pl else None,
                         lambda_side=(lam_h if side_key == "home" else lam_a) if is_nhl_pl else None,

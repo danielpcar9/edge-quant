@@ -52,7 +52,7 @@ def _fetch_espn_nba_team_stats(rest_map: dict[str, int] | None = None) -> list[d
 
     now_iso = datetime.now(timezone.utc).isoformat()
     rest_lookup = rest_map or {}
-    records: list[dict[str, Any]] = []
+    parsed_rows: list[dict[str, Any]] = []
     for tb in data.get("teams", []):
         raw_name = str((tb.get("team") or {}).get("displayName") or "")
         team = normalize_team_name("NBA", raw_name)
@@ -83,23 +83,66 @@ def _fetch_espn_nba_team_stats(rest_map: dict[str, int] | None = None) -> list[d
         pace = (t_poss + o_poss) / 2.0
         if pace < 70.0:
             continue
-        off_rtg = 100.0 * pts / pace
-        def_rtg = 100.0 * opts / pace
+
+        tm_3pm = opp_3pm = tm_3pa = opp_3pa = None
+        try:
+            tm_3pm = _pf(tm_off["avgThreePointFieldGoalsMade"])
+            tm_3pa = _pf(tm_off["avgThreePointFieldGoalsAttempted"])
+            opp_3pm = _pf(opp_off["avgThreePointFieldGoalsMade"])
+            opp_3pa = _pf(opp_off["avgThreePointFieldGoalsAttempted"])
+        except (KeyError, TypeError, ValueError):
+            pass
+
+        parsed_rows.append(
+            {
+                "team": team,
+                "pace": pace,
+                "off_rtg": 100.0 * pts / pace,
+                "def_rtg": 100.0 * opts / pace,
+                "tm_3pm": tm_3pm,
+                "tm_3pa": tm_3pa,
+                "opp_3pm": opp_3pm,
+                "opp_3pa": opp_3pa,
+            }
+        )
+
+    # Apply OOS-validated 0.60x 3PT shooting-luck regression on cloud ESPN fallback (matching local Ridge)
+    total_3pa = sum(r["tm_3pa"] for r in parsed_rows if r["tm_3pa"] is not None)
+    total_3pm = sum(r["tm_3pm"] for r in parsed_rows if r["tm_3pm"] is not None)
+    lg_3p_pct = max(0.30, min(0.42, total_3pm / total_3pa)) if total_3pa > 100.0 else None
+
+    records: list[dict[str, Any]] = []
+    for r in parsed_rows:
+        off_rtg = r["off_rtg"]
+        def_rtg = r["def_rtg"]
+        pace = r["pace"]
+        if (
+            lg_3p_pct is not None
+            and r["tm_3pm"] is not None
+            and r["tm_3pa"] is not None
+            and r["opp_3pm"] is not None
+            and r["opp_3pa"] is not None
+        ):
+            off_3pt_luck = 3.0 * (r["tm_3pm"] - lg_3p_pct * r["tm_3pa"]) * (100.0 / pace)
+            def_3pt_luck = 3.0 * (r["opp_3pm"] - lg_3p_pct * r["opp_3pa"]) * (100.0 / pace)
+            off_rtg -= 0.60 * off_3pt_luck
+            def_rtg -= 0.60 * def_3pt_luck
+
         records.append(
             {
                 "sport": "NBA",
-                "team": team,
+                "team": r["team"],
                 "updated_at": now_iso,
                 "off_metric": round(off_rtg, 2),
                 "def_metric": round(def_rtg, 2),
                 "net_metric": round(off_rtg - def_rtg, 2),
                 "pace_or_tempo": round(pace, 2),
-                "rest_days": rest_lookup.get(team, 1),
+                "rest_days": rest_lookup.get(r["team"], 1),
                 "injury_flag": 0,
                 "success_rate": None,
             }
         )
-    logger.info("Loaded ESPN cloud-safe NBA team stats for %d teams.", len(records))
+    logger.info("Loaded ESPN cloud-safe NBA team stats for %d teams (3PT-luck adjusted=%s).", len(records), lg_3p_pct is not None)
     return records
 
 

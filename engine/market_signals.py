@@ -592,7 +592,7 @@ def evaluate_moneyline_market_signals(
         else:
             money_diff_pct = round(max(home_diff, away_diff), 1)
 
-    # Anti-noise NBA injury shock: >12% no-vig win prob swing within <=15 minutes
+    # Anti-noise NBA injury shock: >6.5% no-vig win prob swing within <=15 minutes (~2.5 pts spread equivalent)
     injury_shock = False
     if sport.upper() == "NBA" and len(ordered) >= 2:
         latest_ts = parse_utc(str(ordered[-1]["timestamp"]))
@@ -601,7 +601,7 @@ def evaluate_moneyline_market_signals(
             prev_ts = parse_utc(str(prev["timestamp"]))
             if latest_ts - prev_ts <= window:
                 prev_hp, _ = no_vig_implied_probs(prev["home_odds"], prev["away_odds"])
-                if prev_hp is not None and abs(curr_hp - prev_hp) > 12.0:
+                if prev_hp is not None and abs(curr_hp - prev_hp) > 6.5:
                     injury_shock = True
                     break
             else:
