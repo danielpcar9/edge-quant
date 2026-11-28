@@ -14,7 +14,7 @@ PRAGMA foreign_keys = ON;
 
 CREATE TABLE IF NOT EXISTS games (
     game_id TEXT PRIMARY KEY,
-    sport TEXT NOT NULL CHECK (sport IN ('NFL', 'NBA')),
+    sport TEXT NOT NULL CHECK (sport IN ('NFL', 'NBA', 'NHL')),
     home_team TEXT NOT NULL,
     away_team TEXT NOT NULL,
     commence_time TEXT NOT NULL,
@@ -48,7 +48,7 @@ CREATE TABLE IF NOT EXISTS public_splits (
     game_id TEXT NOT NULL,
     timestamp TEXT NOT NULL,
     source TEXT NOT NULL,
-    market TEXT NOT NULL DEFAULT 'spreads' CHECK (market IN ('spreads', 'totals', 'spreads_1h', 'totals_1h')),
+    market TEXT NOT NULL DEFAULT 'spreads' CHECK (market IN ('spreads', 'totals', 'spreads_1h', 'totals_1h', 'moneyline')),
     home_bets_pct REAL,
     away_bets_pct REAL,
     home_money_pct REAL,
@@ -58,7 +58,7 @@ CREATE TABLE IF NOT EXISTS public_splits (
 
 CREATE TABLE IF NOT EXISTS team_stats (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
-    sport TEXT NOT NULL CHECK (sport IN ('NFL', 'NBA')),
+    sport TEXT NOT NULL CHECK (sport IN ('NFL', 'NBA', 'NHL')),
     team TEXT NOT NULL,
     updated_at TEXT NOT NULL,
     off_metric REAL NOT NULL,
@@ -72,7 +72,7 @@ CREATE TABLE IF NOT EXISTS team_stats (
 
 CREATE TABLE IF NOT EXISTS team_half_profiles (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
-    sport TEXT NOT NULL CHECK (sport IN ('NFL', 'NBA')),
+    sport TEXT NOT NULL CHECK (sport IN ('NFL', 'NBA', 'NHL')),
     team TEXT NOT NULL,
     updated_at TEXT NOT NULL,
     off_1h REAL,
@@ -118,7 +118,7 @@ CREATE TABLE IF NOT EXISTS signals_log (
 
 CREATE TABLE IF NOT EXISTS team_injuries (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
-    sport TEXT NOT NULL CHECK (sport IN ('NFL', 'NBA')),
+    sport TEXT NOT NULL CHECK (sport IN ('NFL', 'NBA', 'NHL')),
     team TEXT NOT NULL,
     player_name TEXT NOT NULL,
     position TEXT,
@@ -139,6 +139,7 @@ CREATE TABLE IF NOT EXISTS moneyline_odds (
     home_odds REAL,
     away_odds REAL,
     is_opening INTEGER NOT NULL DEFAULT 0 CHECK (is_opening IN (0, 1)),
+    is_closing INTEGER NOT NULL DEFAULT 0 CHECK (is_closing IN (0, 1)),
     home_bets_pct REAL,
     away_bets_pct REAL,
     home_money_pct REAL,
@@ -148,7 +149,7 @@ CREATE TABLE IF NOT EXISTS moneyline_odds (
 
 CREATE TABLE IF NOT EXISTS team_defensive_context (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
-    sport TEXT NOT NULL CHECK (sport IN ('NFL', 'NBA')),
+    sport TEXT NOT NULL CHECK (sport IN ('NFL', 'NBA', 'NHL')),
     team TEXT NOT NULL,
     category TEXT NOT NULL CHECK (category IN ('vulnerability', 'strength')),
     metric_key TEXT NOT NULL,
@@ -159,7 +160,37 @@ CREATE TABLE IF NOT EXISTS team_defensive_context (
     updated_at TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS nhl_game_goalies (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    game_id TEXT NOT NULL,
+    team TEXT NOT NULL,
+    goalie_name TEXT NOT NULL,
+    is_confirmed INTEGER NOT NULL DEFAULT 0 CHECK (is_confirmed IN (0, 1)),
+    gsax_per_60 REAL NOT NULL DEFAULT 0.0,
+    save_pct REAL,
+    games_played INTEGER DEFAULT 0,
+    updated_at TEXT NOT NULL,
+    UNIQUE(game_id, team),
+    FOREIGN KEY (game_id) REFERENCES games(game_id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS nhl_team_goalies (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    team TEXT NOT NULL,
+    goalie_name TEXT NOT NULL,
+    is_starter INTEGER NOT NULL DEFAULT 0 CHECK (is_starter IN (0, 1)),
+    games_played INTEGER NOT NULL DEFAULT 0,
+    icetime_sec REAL NOT NULL DEFAULT 0.0,
+    gsax_per_60 REAL NOT NULL DEFAULT 0.0,
+    save_pct REAL,
+    updated_at TEXT NOT NULL
+);
+
 -- Indexes for fast time-series and signal lookups
+CREATE INDEX IF NOT EXISTS idx_nhl_game_goalies_game
+    ON nhl_game_goalies (game_id, team);
+CREATE INDEX IF NOT EXISTS idx_nhl_team_goalies_team
+    ON nhl_team_goalies (team, icetime_sec DESC);
 CREATE INDEX IF NOT EXISTS idx_team_def_ctx_sport_team
     ON team_defensive_context (sport, team, rank ASC);
 CREATE INDEX IF NOT EXISTS idx_moneyline_game_book_ts
@@ -314,6 +345,192 @@ def _migrate_market_check_constraints(conn: sqlite3.Connection) -> None:
         conn.execute("PRAGMA foreign_keys = ON;")
 
 
+def _migrate_sport_and_market_constraints(conn: sqlite3.Connection) -> None:
+    """Losslessly expand CHECK constraints on existing DBs to allow NHL and moneyline splits."""
+    # 1. Expand public_splits market CHECK to include 'moneyline'
+    splits_sql_row = conn.execute(
+        "SELECT sql FROM sqlite_master WHERE type='table' AND name='public_splits';"
+    ).fetchone()
+    if splits_sql_row and "'moneyline'" not in str(splits_sql_row[0]):
+        split_cols = {row[1] for row in conn.execute("PRAGMA table_info(public_splits);").fetchall()}
+        market_expr = "market" if "market" in split_cols else "'spreads'"
+        conn.execute("PRAGMA foreign_keys = OFF;")
+        conn.executescript(
+            f"""
+            CREATE TABLE public_splits_migrated_ml (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                game_id TEXT NOT NULL,
+                timestamp TEXT NOT NULL,
+                source TEXT NOT NULL,
+                market TEXT NOT NULL DEFAULT 'spreads' CHECK (market IN ('spreads', 'totals', 'spreads_1h', 'totals_1h', 'moneyline')),
+                home_bets_pct REAL,
+                away_bets_pct REAL,
+                home_money_pct REAL,
+                away_money_pct REAL,
+                FOREIGN KEY (game_id) REFERENCES games(game_id) ON DELETE CASCADE
+            );
+            INSERT INTO public_splits_migrated_ml (
+                id, game_id, timestamp, source, market,
+                home_bets_pct, away_bets_pct, home_money_pct, away_money_pct
+            )
+            SELECT id, game_id, timestamp, source, {market_expr},
+                   home_bets_pct, away_bets_pct, home_money_pct, away_money_pct
+            FROM public_splits;
+            DROP TABLE public_splits;
+            ALTER TABLE public_splits_migrated_ml RENAME TO public_splits;
+            CREATE INDEX IF NOT EXISTS idx_splits_game_ts
+                ON public_splits (game_id, timestamp DESC);
+            CREATE INDEX IF NOT EXISTS idx_splits_game_market_ts
+                ON public_splits (game_id, market, timestamp DESC);
+            """
+        )
+        conn.execute("PRAGMA foreign_keys = ON;")
+
+    # 2. Expand sport CHECK IN ('NFL', 'NBA') -> ('NFL', 'NBA', 'NHL') on all sport-keyed tables
+    sport_tables = [
+        (
+            "games",
+            """
+            CREATE TABLE games_migrated_nhl (
+                game_id TEXT PRIMARY KEY,
+                sport TEXT NOT NULL CHECK (sport IN ('NFL', 'NBA', 'NHL')),
+                home_team TEXT NOT NULL,
+                away_team TEXT NOT NULL,
+                commence_time TEXT NOT NULL,
+                status TEXT NOT NULL DEFAULT 'scheduled' CHECK (status IN ('scheduled', 'live', 'final')),
+                home_score INTEGER,
+                away_score INTEGER,
+                home_score_1h INTEGER,
+                away_score_1h INTEGER,
+                is_neutral INTEGER NOT NULL DEFAULT 0 CHECK (is_neutral IN (0, 1)),
+                is_indoor INTEGER NOT NULL DEFAULT 0 CHECK (is_indoor IN (0, 1)),
+                weather_condition TEXT
+            )
+            """,
+            [
+                "CREATE INDEX IF NOT EXISTS idx_games_sport_commence ON games (sport, commence_time);",
+                "CREATE INDEX IF NOT EXISTS idx_games_status ON games (status, commence_time);",
+            ],
+        ),
+        (
+            "team_stats",
+            """
+            CREATE TABLE team_stats_migrated_nhl (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                sport TEXT NOT NULL CHECK (sport IN ('NFL', 'NBA', 'NHL')),
+                team TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                off_metric REAL NOT NULL,
+                def_metric REAL NOT NULL,
+                pace_or_tempo REAL,
+                rest_days INTEGER DEFAULT 2,
+                injury_flag INTEGER NOT NULL DEFAULT 0 CHECK (injury_flag IN (0, 1)),
+                net_metric REAL,
+                success_rate REAL
+            )
+            """,
+            [
+                "CREATE INDEX IF NOT EXISTS idx_team_stats_sport_team_updated ON team_stats (sport, team, updated_at DESC);"
+            ],
+        ),
+        (
+            "team_half_profiles",
+            """
+            CREATE TABLE team_half_profiles_migrated_nhl (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                sport TEXT NOT NULL CHECK (sport IN ('NFL', 'NBA', 'NHL')),
+                team TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                off_1h REAL,
+                def_1h REAL,
+                net_1h REAL,
+                pace_1h REAL,
+                q1_share REAL,
+                q2_share REAL,
+                q3_share REAL,
+                q4_share REAL,
+                td_per_game REAL,
+                td_drive_share REAL,
+                fg_drive_share REAL,
+                first_score_rate REAL,
+                off_sr REAL,
+                def_sr REAL,
+                off_explosive REAL,
+                def_explosive REAL,
+                rz_td_rate REAL,
+                def_rz_td_rate REAL
+            )
+            """,
+            [
+                "CREATE INDEX IF NOT EXISTS idx_team_half_profiles_sport_team_updated ON team_half_profiles (sport, team, updated_at DESC);"
+            ],
+        ),
+        (
+            "team_injuries",
+            """
+            CREATE TABLE team_injuries_migrated_nhl (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                sport TEXT NOT NULL CHECK (sport IN ('NFL', 'NBA', 'NHL')),
+                team TEXT NOT NULL,
+                player_name TEXT NOT NULL,
+                position TEXT,
+                status TEXT NOT NULL,
+                injury_type TEXT,
+                short_comment TEXT,
+                reported_at TEXT,
+                impact_points REAL NOT NULL DEFAULT 0.0,
+                is_recent INTEGER NOT NULL DEFAULT 1 CHECK (is_recent IN (0, 1)),
+                updated_at TEXT NOT NULL
+            )
+            """,
+            [
+                "CREATE INDEX IF NOT EXISTS idx_team_injuries_sport_team ON team_injuries (sport, team, impact_points DESC);"
+            ],
+        ),
+        (
+            "team_defensive_context",
+            """
+            CREATE TABLE team_defensive_context_migrated_nhl (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                sport TEXT NOT NULL CHECK (sport IN ('NFL', 'NBA', 'NHL')),
+                team TEXT NOT NULL,
+                category TEXT NOT NULL CHECK (category IN ('vulnerability', 'strength')),
+                metric_key TEXT NOT NULL,
+                rank INTEGER NOT NULL,
+                value REAL NOT NULL,
+                unit_label TEXT NOT NULL,
+                label_es TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            )
+            """,
+            [
+                "CREATE INDEX IF NOT EXISTS idx_team_def_ctx_sport_team ON team_defensive_context (sport, team, rank ASC);"
+            ],
+        ),
+    ]
+
+    for tbl, create_sql, idx_stmts in sport_tables:
+        sql_row = conn.execute(
+            "SELECT sql FROM sqlite_master WHERE type='table' AND name=?;",
+            (tbl,),
+        ).fetchone()
+        if not sql_row or "'NHL'" in str(sql_row[0]):
+            continue
+        existing_cols = [row[1] for row in conn.execute(f"PRAGMA table_info({tbl});").fetchall()]
+        tmp_tbl = f"{tbl}_migrated_nhl"
+        conn.execute("PRAGMA foreign_keys = OFF;")
+        conn.execute(create_sql)
+        target_cols = {row[1] for row in conn.execute(f"PRAGMA table_info({tmp_tbl});").fetchall()}
+        common_cols = [c for c in existing_cols if c in target_cols]
+        col_list = ", ".join(common_cols)
+        conn.execute(f"INSERT INTO {tmp_tbl} ({col_list}) SELECT {col_list} FROM {tbl};")
+        conn.execute(f"DROP TABLE {tbl};")
+        conn.execute(f"ALTER TABLE {tmp_tbl} RENAME TO {tbl};")
+        for idx_sql in idx_stmts:
+            conn.execute(idx_sql)
+        conn.execute("PRAGMA foreign_keys = ON;")
+
+
 def init_db(db_path: Path | None = None) -> dict[str, object]:
     """Initialize database file in WAL mode and create all tables and indexes."""
     target = Path(db_path or settings.db_path)
@@ -321,6 +538,7 @@ def init_db(db_path: Path | None = None) -> dict[str, object]:
         conn.executescript(SCHEMA_SQL)
         # Lightweight migrations for existing DBs
         _migrate_market_check_constraints(conn)
+        _migrate_sport_and_market_constraints(conn)
         game_cols = {row[1] for row in conn.execute("PRAGMA table_info(games);").fetchall()}
         if "home_score_1h" not in game_cols:
             conn.execute("ALTER TABLE games ADD COLUMN home_score_1h INTEGER;")
@@ -332,6 +550,9 @@ def init_db(db_path: Path | None = None) -> dict[str, object]:
             conn.execute("ALTER TABLE games ADD COLUMN is_indoor INTEGER NOT NULL DEFAULT 0 CHECK (is_indoor IN (0, 1));")
         if "weather_condition" not in game_cols:
             conn.execute("ALTER TABLE games ADD COLUMN weather_condition TEXT;")
+        ml_cols = {row[1] for row in conn.execute("PRAGMA table_info(moneyline_odds);").fetchall()}
+        if "is_closing" not in ml_cols:
+            conn.execute("ALTER TABLE moneyline_odds ADD COLUMN is_closing INTEGER NOT NULL DEFAULT 0 CHECK (is_closing IN (0, 1));")
         sig_cols = {row[1] for row in conn.execute("PRAGMA table_info(signals_log);").fetchall()}
         if "market" not in sig_cols:
             conn.execute("ALTER TABLE signals_log ADD COLUMN market TEXT NOT NULL DEFAULT 'spreads';")

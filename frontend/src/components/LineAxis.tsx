@@ -1,10 +1,12 @@
-import type { MarketFilter } from '../types';
+import type { EdgeUnit, MarketFilter } from '../types';
+import { formatEdgeValue } from '../utils/signalSummary';
 
 interface LineAxisProps {
   openingLine: number;
   currentLine: number;
   modelLine: number;
   edgePts: number;
+  edgeUnit?: EdgeUnit;
   bookmaker: string;
   market: MarketFilter;
   sideLabel: string;
@@ -12,35 +14,39 @@ interface LineAxisProps {
   compact?: boolean;
 }
 
-function formatAxisVal(val: number, isTotals: boolean): string {
+function formatAxisVal(val: number, isTotals: boolean, isProbAxis: boolean): string {
+  if (isProbAxis) return `${val.toFixed(1)}%`;
   if (isTotals) return val.toFixed(1);
   return val > 0 ? `+${val.toFixed(1)}` : val.toFixed(1);
 }
 
 /**
- * Horizontal 3-marker line comparison axis (Apertura, Momio actual, Modelo)
- * shading the gap between current market line and model fair line.
- * Works identically for Spreads and Over/Under with a full screen-reader text alternative.
+ * Horizontal 3-marker line/probability comparison axis (Apertura, Momio actual, Modelo)
+ * shading the gap between current market price and model fair projection.
+ * Works across Moneyline, Spreads/Puck Line, and Over/Under with a full screen-reader text alternative.
  */
 export function LineAxis({
   openingLine,
   currentLine,
   modelLine,
   edgePts,
+  edgeUnit = 'pts',
   bookmaker,
   market,
   sideLabel,
   isSkip = false,
   compact = false,
 }: LineAxisProps) {
+  const isProbAxis = edgeUnit === 'prob_pct' || market === 'moneyline';
   const isTotals = market === 'totals' || market === 'totals_1h';
   const isFirstHalf = market === 'spreads_1h' || market === 'totals_1h';
-  const fmt = (v: number) => formatAxisVal(v, isTotals);
+  const fmt = (v: number) => formatAxisVal(v, isTotals, isProbAxis);
 
   const values = [openingLine, currentLine, modelLine];
   const rawMin = Math.min(...values);
   const rawMax = Math.max(...values);
-  const rawSpan = Math.max(2.0, rawMax - rawMin);
+  const minSpan = isProbAxis ? 8.0 : edgeUnit === 'goals' ? 1.0 : 2.0;
+  const rawSpan = Math.max(minSpan, rawMax - rawMin);
   const pad = rawSpan * 0.16;
   const minVal = rawMin - pad;
   const maxVal = rawMax + pad;
@@ -78,16 +84,22 @@ export function LineAxis({
       ? 'bg-rose-400 ring-2 ring-rose-400/35'
       : 'bg-[#D1D5DB] ring-2 ring-white/20';
 
-  const edgeLabel = `${edgePts >= 0 ? '+' : '−'}${Math.abs(edgePts).toFixed(1)} pts`;
-  const srSummary = `Eje de línea para ${sideLabel}: apertura ${fmt(openingLine)}, momio actual (${bookmaker}) ${fmt(currentLine)}, modelo ${fmt(modelLine)}. Brecha entre momio actual y modelo: ${edgeLabel}.`;
+  const edgeLabel = formatEdgeValue(edgePts, edgeUnit);
+  const compactCallout = isProbAxis
+    ? `${edgePts >= 0 ? '+' : '−'}${Math.abs(edgePts).toFixed(1)}%`
+    : `${edgePts >= 0 ? '+' : '−'}${Math.abs(edgePts).toFixed(edgeUnit === 'goals' ? 2 : 1)}`;
+  const axisTitle = isProbAxis
+    ? 'Probabilidad sin vig: apertura, actual y modelo'
+    : isFirstHalf
+      ? 'Línea 1H: apertura, momio actual y modelo'
+      : 'Línea: apertura, momio actual y modelo';
+  const srSummary = `${axisTitle} para ${sideLabel}: apertura ${fmt(openingLine)}, momio actual (${bookmaker}) ${fmt(currentLine)}, modelo ${fmt(modelLine)}. Brecha: ${edgeLabel}.`;
 
   return (
     <div className={compact ? 'space-y-1.5' : 'space-y-2.5'}>
       {!compact && (
         <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-          <span className="font-semibold text-[#D1D5DB]">
-            {isFirstHalf ? 'Línea 1H: apertura, momio actual y modelo' : 'Línea: apertura, momio actual y modelo'}
-          </span>
+          <span className="font-semibold text-[#D1D5DB]">{axisTitle}</span>
           <span className={`mono-nums rounded-full border px-2 py-0.5 text-xs font-bold ${gapBadgeClass}`}>
             {edgeLabel}
           </span>
@@ -133,7 +145,7 @@ export function LineAxis({
           }`}
           style={{ left: `${Math.min(82, Math.max(18, gapCenter))}%` }}
         >
-          {compact ? edgeLabel : edgePts >= 0 ? `+${edgePts.toFixed(1)}` : `−${Math.abs(edgePts).toFixed(1)}`}
+          {compact ? edgeLabel : compactCallout}
         </span>
       </div>
 

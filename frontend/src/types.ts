@@ -1,7 +1,9 @@
-export type SportFilter = 'ALL' | 'NFL' | 'NBA';
-export type BaseMarketFilter = 'spreads' | 'totals';
+export type Sport = 'NFL' | 'NBA' | 'NHL';
+export type SportFilter = 'ALL' | Sport;
+export type BaseMarketFilter = 'moneyline' | 'spreads' | 'totals';
 export type PeriodFilter = 'full' | '1h';
-export type MarketFilter = 'spreads' | 'totals' | 'spreads_1h' | 'totals_1h';
+export type MarketFilter = 'moneyline' | 'spreads' | 'totals' | 'spreads_1h' | 'totals_1h';
+export type EdgeUnit = 'pts' | 'goals' | 'prob_pct';
 
 export interface InjuryItem {
   player_name: string;
@@ -29,6 +31,9 @@ export interface SideComparison {
   market_line: number;
   opening_line?: number;
   fair_line: number;
+  market_prob?: number;
+  opening_prob?: number;
+  fair_prob?: number;
   odds: number;
   edge_pts: number;
   bets_pct: number | null;
@@ -41,6 +46,19 @@ export interface SideComparison {
   score: number;
   cover_prob_pct: number;
   ev_pct: number;
+}
+
+export interface NhlContextSummary {
+  home_goalie: string | null;
+  away_goalie: string | null;
+  home_goalie_confirmed: boolean;
+  away_goalie_confirmed: boolean;
+  home_goalie_gsax: number | null;
+  away_goalie_gsax: number | null;
+  lambda_home?: number | null;
+  lambda_away?: number | null;
+  projected_home_goals?: number | null;
+  projected_away_goals?: number | null;
 }
 
 export interface MoneylineSummary {
@@ -66,7 +84,8 @@ export interface SparklinePoint {
 export interface ActiveSignal {
   game_id: string;
   market: MarketFilter;
-  sport: 'NFL' | 'NBA';
+  edge_unit?: EdgeUnit;
+  sport: Sport;
   home_team: string;
   away_team: string;
   commence_time: string;
@@ -75,9 +94,11 @@ export interface ActiveSignal {
   opening_line: number;
   current_line: number;
   line_move: number;
+  prob_move_pct?: number | null;
   fair_line: number;
   fair_total: number | null;
   moneyline?: MoneylineSummary;
+  nhl_context?: NhlContextSummary | null;
   stat_edge: number;
   recommended_side: string;
   recommended_team: string;
@@ -170,7 +191,7 @@ export interface OddsSnapshotPoint {
 export interface OddsHistoryResponse {
   game: {
     game_id: string;
-    sport: 'NFL' | 'NBA';
+    sport: Sport;
     home_team: string;
     away_team: string;
     commence_time: string;
@@ -200,7 +221,7 @@ export interface ClvBucket {
 
 export interface AuditedSignalRow {
   id: number;
-  sport: 'NFL' | 'NBA';
+  sport: Sport;
   game_id: string;
   matchup: string;
   recommended_side: string;
@@ -226,6 +247,7 @@ export interface ClvValidationResponse {
   by_sport: {
     NFL: ClvBucket;
     NBA: ClvBucket;
+    NHL?: ClvBucket;
   };
   breakdown: {
     stats_only: ClvBucket;
@@ -236,6 +258,7 @@ export interface ClvValidationResponse {
     positive_clv_pct_target: number;
     nfl_avg_clv_target: number;
     nba_avg_clv_target: number;
+    nhl_avg_clv_target?: number;
   };
   recent_signals: AuditedSignalRow[];
 }

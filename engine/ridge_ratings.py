@@ -256,3 +256,66 @@ def solve_nba_bayesian_off_def_pace(
         team: (round(float(off_vals[i]), 2), round(float(def_vals[i]), 2), round(float(pace_vals[i]), 2))
         for i, team in enumerate(teams)
     }
+
+
+def solve_nhl_bayesian_goal_ratings(
+    matchups: list[dict[str, object]],
+    alpha: float = 8.0,
+) -> dict[str, tuple[float, float]]:
+    """
+    Estimate opponent-adjusted NHL (adj_off_goals_60, adj_def_goals_60) per team via weighted Bayesian Ridge:
+        home_goals ~ mu + off_home + def_away + hia/2
+        away_goals ~ mu + off_away + def_home - hia/2
+    where higher off is better and lower def (goals allowed) is better.
+    """
+    if len(matchups) < 15:
+        return {}
+
+    teams = sorted(
+        {str(m["home_team"]) for m in matchups} | {str(m["away_team"]) for m in matchups}
+    )
+    n = len(teams)
+    if n < 4:
+        return {}
+
+    idx_map = {t: i for i, t in enumerate(teams)}
+    all_goals = [float(v) for m in matchups for v in (m["home_goals"], m["away_goals"])]
+    lg_avg = float(np.mean(all_goals))
+
+    # Parameters: [off_0..off_{n-1}, def_0..def_{n-1}, hia_half]
+    p = 2 * n + 1
+    X = np.zeros((len(matchups) * 2, p), dtype=np.float64)
+    y = np.zeros(len(matchups) * 2, dtype=np.float64)
+    w = np.ones(len(matchups) * 2, dtype=np.float64)
+
+    for k, m in enumerate(matchups):
+        hi = idx_map[str(m["home_team"])]
+        ai = idx_map[str(m["away_team"])]
+        wt = float(m.get("weight", 1.0))
+
+        X[2 * k, hi] = 1.0
+        X[2 * k, n + ai] = 1.0
+        X[2 * k, -1] = 1.0
+        y[2 * k] = float(m["home_goals"]) - lg_avg
+        w[2 * k] = wt
+
+        X[2 * k + 1, ai] = 1.0
+        X[2 * k + 1, n + hi] = 1.0
+        X[2 * k + 1, -1] = -1.0
+        y[2 * k + 1] = float(m["away_goals"]) - lg_avg
+        w[2 * k + 1] = wt
+
+    Xw = X * w[:, None]
+    A = Xw.T @ X
+    reg = np.full(p, alpha, dtype=np.float64)
+    reg[-1] = 1e-4
+    A += np.diag(reg)
+    sol = np.linalg.solve(A, Xw.T @ y)
+
+    off_vals = sol[:n] - float(np.mean(sol[:n])) + lg_avg
+    def_vals = sol[n : 2 * n] - float(np.mean(sol[n : 2 * n])) + lg_avg
+
+    return {
+        team: (round(float(off_vals[i]), 3), round(float(def_vals[i]), 3))
+        for i, team in enumerate(teams)
+    }

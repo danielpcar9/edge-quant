@@ -48,9 +48,11 @@ const SPORT_TABS: { id: SportFilter; label: string; shortLabel: string }[] = [
   { id: 'ALL', label: 'Todos', shortLabel: 'Todo' },
   { id: 'NFL', label: 'NFL', shortLabel: 'NFL' },
   { id: 'NBA', label: 'NBA', shortLabel: 'NBA' },
+  { id: 'NHL', label: 'NHL', shortLabel: 'NHL' },
 ];
 
 const BASE_MARKET_TABS: { id: BaseMarketFilter; label: string; shortLabel: string }[] = [
+  { id: 'moneyline', label: 'Moneyline', shortLabel: 'ML' },
   { id: 'spreads', label: 'Spreads', shortLabel: 'Spreads' },
   { id: 'totals', label: 'Over / Under', shortLabel: 'O/U' },
 ];
@@ -81,12 +83,16 @@ export default function App() {
   const [sportFilter, setSportFilter] = useState<SportFilter>('ALL');
   const [baseMarket, setBaseMarket] = useState<BaseMarketFilter>('spreads');
   const [periodFilter, setPeriodFilter] = useState<PeriodFilter>('full');
+  const canUseFirstHalf = baseMarket !== 'moneyline' && sportFilter !== 'NHL';
+  const effectivePeriod: PeriodFilter = canUseFirstHalf ? periodFilter : 'full';
   const marketFilter: MarketFilter =
-    periodFilter === '1h'
-      ? baseMarket === 'spreads'
-        ? 'spreads_1h'
-        : 'totals_1h'
-      : baseMarket;
+    baseMarket === 'moneyline'
+      ? 'moneyline'
+      : effectivePeriod === '1h'
+        ? baseMarket === 'spreads'
+          ? 'spreads_1h'
+          : 'totals_1h'
+        : baseMarket;
   const [daySelection, setDaySelection] = useState<'auto' | 'all' | string>('auto');
   const [activeData, setActiveData] = useState<ActiveSignalsResponse | null>(null);
   const [clvData, setClvData] = useState<ClvValidationResponse | null>(null);
@@ -697,35 +703,37 @@ export default function App() {
                   })}
                 </div>
 
-                <div
-                  role="group"
-                  aria-label="Seleccionar periodo"
-                  className="relative inline-flex rounded-full border border-white/[0.10] bg-[#12141A] p-0.5"
-                >
-                  {PERIOD_TABS.map((tab) => {
-                    const isActive = periodFilter === tab.id;
-                    return (
-                      <button
-                        key={tab.id}
-                        type="button"
-                        aria-pressed={isActive}
-                        onClick={() => setPeriodFilter(tab.id)}
-                        className={`mono-nums relative z-10 inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full px-2.5 text-xs font-semibold transition-colors sm:px-3.5 ${
-                          isActive ? 'text-[#090A0D]' : 'text-[#D1D5DB] hover:text-[#F3F4F6]'
-                        }`}
-                      >
-                        {isActive && (
-                          <motion.span
-                            layoutId="periodFilterPill"
-                            transition={prefersReducedMotion ? { duration: 0 } : SPRING}
-                            className="absolute inset-0 -z-10 rounded-full bg-[#C8F135]"
-                          />
-                        )}
-                        <span>{tab.label}</span>
-                      </button>
-                    );
-                  })}
-                </div>
+                {canUseFirstHalf && (
+                  <div
+                    role="group"
+                    aria-label="Seleccionar periodo"
+                    className="relative inline-flex rounded-full border border-white/[0.10] bg-[#12141A] p-0.5"
+                  >
+                    {PERIOD_TABS.map((tab) => {
+                      const isActive = effectivePeriod === tab.id;
+                      return (
+                        <button
+                          key={tab.id}
+                          type="button"
+                          aria-pressed={isActive}
+                          onClick={() => setPeriodFilter(tab.id)}
+                          className={`mono-nums relative z-10 inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full px-2.5 text-xs font-semibold transition-colors sm:px-3.5 ${
+                            isActive ? 'text-[#090A0D]' : 'text-[#D1D5DB] hover:text-[#F3F4F6]'
+                          }`}
+                        >
+                          {isActive && (
+                            <motion.span
+                              layoutId="periodFilterPill"
+                              transition={prefersReducedMotion ? { duration: 0 } : SPRING}
+                              className="absolute inset-0 -z-10 rounded-full bg-[#C8F135]"
+                            />
+                          )}
+                          <span>{tab.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
 
                 <div
                   role="group"
@@ -900,7 +908,7 @@ export default function App() {
               <HeroMetrics
                 clv={clvData}
                 clv1h={clv1hData}
-                periodFilter={periodFilter}
+                periodFilter={effectivePeriod}
                 signals={dayFilteredSignals}
                 sportFilter={sportFilter}
                 nowMs={nowMs}
@@ -981,7 +989,7 @@ export default function App() {
         <footer className="border-t border-white/[0.08] pt-6 pb-[calc(5.25rem+env(safe-area-inset-bottom,0px))] text-center text-xs text-[#9CA3AF] md:pb-8">
           <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-center gap-4 px-3.5 sm:justify-between sm:px-8">
             <p className="mono-nums">
-              ODDSLOCK 利確 · Señales NFL y NBA con auditoría CLV
+              ODDSLOCK 利確 · Señales NFL, NBA y NHL con auditoría CLV
             </p>
             {!prefersReducedMotion && (
               <button

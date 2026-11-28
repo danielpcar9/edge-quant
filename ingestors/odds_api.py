@@ -208,6 +208,8 @@ def _is_plausible_an_total(sport: str, period: str, total_line: float | None) ->
         return (65.0 <= total_line <= 180.0) if is_1h else (140.0 <= total_line <= 320.0)
     if sp == "NFL":
         return (10.0 <= total_line <= 50.0) if is_1h else (20.0 <= total_line <= 85.0)
+    if sp == "NHL":
+        return False if is_1h else (3.5 <= total_line <= 10.5)
     return total_line > 0.0
 
 
@@ -319,11 +321,11 @@ def fetch_action_network_live_schedule_and_odds(
     db_path: Path | None = None,
 ) -> int:
     """
-    Fetch real live NFL / NBA schedule + opening (book 30) & current lines across major books
-    from Action Network v2 API via curl_cffi (matches official nba.com/schedule and nfl.com/schedules).
+    Fetch real live NFL / NBA / NHL schedule + opening (book 30) & current lines across major books
+    from Action Network v2 API via curl_cffi.
     """
     sport_upper = sport.upper()
-    if sport_upper == "NBA":
+    if sport_upper in ("NBA", "NHL"):
         if not date_str:
             # Fetch today + tomorrow US Eastern slates so next-day lines appear as soon as books post them
             et_today = datetime.now(ZoneInfo("America/New_York")).date()
@@ -337,9 +339,12 @@ def fetch_action_network_live_schedule_and_odds(
                         db_path=db_path,
                     )
                 except Exception as exc:
-                    logger.warning("Action Network NBA fetch failed for %s (continuing): %s", target_d, exc)
+                    logger.warning("Action Network %s fetch failed for %s (continuing): %s", sport_upper, target_d, exc)
             return total_inserted
-        url = f"https://api.actionnetwork.com/web/v2/scoreboard/nba?date={date_str}&periods=event,firsthalf"
+        if sport_upper == "NBA":
+            url = f"https://api.actionnetwork.com/web/v2/scoreboard/nba?date={date_str}&periods=event,firsthalf"
+        else:
+            url = f"https://api.actionnetwork.com/web/v2/scoreboard/nhl?date={date_str}&periods=event"
     elif sport_upper == "NFL":
         url = "https://api.actionnetwork.com/web/v2/scoreboard/nfl?periods=event,firsthalf"
     else:
@@ -575,25 +580,61 @@ def fetch_action_network_live_schedule_and_odds(
                             )
                             inserted += 1
 
-                    # Full-game moneyline snapshot (consensus / retail books)
+                    # Full-game moneyline snapshot (Book 30 opening + current retail/consensus books)
                     if period_key == "event":
+                        open_ml_ho, open_ml_ao, _, _, _, _ = (
+                            _parse_an_moneyline(open_mkt) if open_mkt else (None, None, None, None, None, None)
+                        )
                         ml_ho, ml_ao, ml_hb, ml_ab, ml_hm, ml_am = _parse_an_moneyline(bm_mkt)
                         if ml_ho is not None or ml_ao is not None:
+                            has_ml_open = conn.execute(
+                                """
+                                SELECT 1 FROM moneyline_odds
+                                WHERE game_id = ? AND bookmaker = ? AND is_opening = 1
+                                LIMIT 1
+                                """,
+                                (game_id, book_name),
+                            ).fetchone()
+                            if not has_ml_open and (open_ml_ho is not None or open_ml_ao is not None):
+                                conn.execute(
+                                    """
+                                    INSERT INTO moneyline_odds (
+                                        game_id, timestamp, bookmaker, home_odds, away_odds,
+                                        is_opening, is_closing, home_bets_pct, away_bets_pct, home_money_pct, away_money_pct
+                                    ) VALUES (?, ?, ?, ?, ?, 1, 0, NULL, NULL, NULL, NULL)
+                                    """,
+                                    (game_id, open_ts, book_name, open_ml_ho, open_ml_ao),
+                                )
+                                has_ml_open = True
+
                             last_ml = conn.execute(
                                 """
-                                SELECT home_odds, away_odds FROM moneyline_odds
+                                SELECT home_odds, away_odds, is_closing FROM moneyline_odds
                                 WHERE game_id = ? AND bookmaker = ?
                                 ORDER BY timestamp DESC, id DESC LIMIT 1
                                 """,
                                 (game_id, book_name),
                             ).fetchone()
-                            if not (last_ml and last_ml["home_odds"] == ml_ho and last_ml["away_odds"] == ml_ao):
+                            if not (
+                                last_ml
+                                and last_ml["home_odds"] == ml_ho
+                                and last_ml["away_odds"] == ml_ao
+                                and int(last_ml["is_closing"] or 0) == is_close_flag
+                            ):
+                                if is_close_flag:
+                                    conn.execute(
+                                        """
+                                        UPDATE moneyline_odds SET is_closing = 0
+                                        WHERE game_id = ? AND bookmaker = ? AND is_closing = 1
+                                        """,
+                                        (game_id, book_name),
+                                    )
                                 conn.execute(
                                     """
                                     INSERT INTO moneyline_odds (
                                         game_id, timestamp, bookmaker, home_odds, away_odds,
-                                        is_opening, home_bets_pct, away_bets_pct, home_money_pct, away_money_pct
-                                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                                        is_opening, is_closing, home_bets_pct, away_bets_pct, home_money_pct, away_money_pct
+                                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                                     """,
                                     (
                                         game_id,
@@ -601,7 +642,8 @@ def fetch_action_network_live_schedule_and_odds(
                                         book_name,
                                         ml_ho,
                                         ml_ao,
-                                        0 if last_ml else 1,
+                                        0 if has_ml_open else 1,
+                                        is_close_flag,
                                         ml_hb,
                                         ml_ab,
                                         ml_hm,
@@ -610,7 +652,8 @@ def fetch_action_network_live_schedule_and_odds(
                                 )
 
             _upsert_market_pair("event", "spreads", "totals")
-            _upsert_market_pair("firsthalf", "spreads_1h", "totals_1h")
+            if sport_upper != "NHL":
+                _upsert_market_pair("firsthalf", "spreads_1h", "totals_1h")
 
     logger.info(
         "Synced live %s schedule & odds from Action Network (%d games, %d snapshots).",
@@ -715,6 +758,6 @@ def finalize_closing_lines(db_path: Path | None = None, now: datetime | None = N
 
 if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(name)s: %(message)s")
-    for s in ("NFL", "NBA"):
+    for s in ("NFL", "NBA", "NHL"):
         n = fetch_and_store_odds(s)
         print(f"{s} snapshots stored: {n}")

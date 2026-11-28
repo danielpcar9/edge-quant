@@ -19,6 +19,7 @@ from engine.fair_line import (
     get_latest_team_half_profile,
 )
 from engine.market_signals import MarketSignalResult, analyze_game_market
+from engine.probability import no_vig_implied_probs, simulate_spread_probability
 
 logger = logging.getLogger(__name__)
 
@@ -64,30 +65,75 @@ def evaluate_matchup(
     """
     sport = str(game["sport"]).upper()
     is_1h = market_type == "spreads_1h"
-    if is_1h:
-        threshold = settings.nfl_1h_edge_threshold if sport == "NFL" else settings.nba_1h_edge_threshold
-        adverse_move_limit = 0.5
-    else:
-        threshold = settings.nfl_edge_threshold if sport == "NFL" else settings.nba_edge_threshold
-        adverse_move_limit = 1.0
 
-    diff = market.current_home_line - fair.fair_home_spread
-    stat_edge = round(abs(diff), 2)
-    if stat_edge < threshold:
-        return None
+    if sport == "NHL":
+        # NHL Puck Line (±1.5): evaluate edge in no-vig probability % (model cover prob - no-vig market prob)
+        if is_1h:
+            return None
+        threshold = settings.nhl_puckline_edge_prob_threshold
+        home_m_line = market.current_home_line
+        away_m_line = round(-home_m_line, 2)
+        h_odds = market.current_home_odds if market.current_home_odds is not None else -110.0
+        a_odds = market.current_away_odds if market.current_away_odds is not None else -110.0
+        mkt_hp, mkt_ap = no_vig_implied_probs(h_odds, a_odds)
+        if mkt_hp is None or mkt_ap is None:
+            mkt_hp, mkt_ap = 50.0, 50.0
 
-    if diff > 0:
-        side_key = "home"
-        side_team = str(game["home_team"])
-        side_market_line = market.current_home_line
-        side_fair_line = fair.fair_home_spread
-        market_moving_against = market.line_move >= adverse_move_limit  # Moving away from home
+        lam_h = fair.components.get("lambda_home")
+        lam_a = fair.components.get("lambda_away")
+        h_cov, _, _, _, _ = simulate_spread_probability(
+            "NHL", fair.fair_home_spread, home_m_line, h_odds,
+            fair_total=fair.fair_total, lambda_side=lam_h, lambda_opp=lam_a,
+        )
+        a_cov, _, _, _, _ = simulate_spread_probability(
+            "NHL", round(-fair.fair_home_spread, 2), away_m_line, a_odds,
+            fair_total=fair.fair_total, lambda_side=lam_a, lambda_opp=lam_h,
+        )
+        h_edge = round(h_cov - mkt_hp, 2)
+        a_edge = round(a_cov - mkt_ap, 2)
+
+        if h_edge >= a_edge:
+            side_key = "home"
+            side_team = str(game["home_team"])
+            side_market_line = home_m_line
+            side_fair_line = fair.fair_home_spread
+            stat_edge = h_edge
+            market_moving_against = (market.prob_move_pct is not None and market.prob_move_pct <= -settings.rlm_nhl_prob_min_move) or market.line_move >= 1.0
+        else:
+            side_key = "away"
+            side_team = str(game["away_team"])
+            side_market_line = away_m_line
+            side_fair_line = round(-fair.fair_home_spread, 2)
+            stat_edge = a_edge
+            market_moving_against = (market.prob_move_pct is not None and market.prob_move_pct >= settings.rlm_nhl_prob_min_move) or market.line_move <= -1.0
+
+        if stat_edge < threshold:
+            return None
     else:
-        side_key = "away"
-        side_team = str(game["away_team"])
-        side_market_line = round(-market.current_home_line, 2)
-        side_fair_line = round(-fair.fair_home_spread, 2)
-        market_moving_against = market.line_move <= -adverse_move_limit  # Moving toward home (against away)
+        if is_1h:
+            threshold = settings.nfl_1h_edge_threshold if sport == "NFL" else settings.nba_1h_edge_threshold
+            adverse_move_limit = 0.5
+        else:
+            threshold = settings.nfl_edge_threshold if sport == "NFL" else settings.nba_edge_threshold
+            adverse_move_limit = 1.0
+
+        diff = market.current_home_line - fair.fair_home_spread
+        stat_edge = round(abs(diff), 2)
+        if stat_edge < threshold:
+            return None
+
+        if diff > 0:
+            side_key = "home"
+            side_team = str(game["home_team"])
+            side_market_line = market.current_home_line
+            side_fair_line = fair.fair_home_spread
+            market_moving_against = market.line_move >= adverse_move_limit  # Moving away from home
+        else:
+            side_key = "away"
+            side_team = str(game["away_team"])
+            side_market_line = round(-market.current_home_line, 2)
+            side_fair_line = round(-fair.fair_home_spread, 2)
+            market_moving_against = market.line_move <= -adverse_move_limit  # Moving toward home (against away)
 
     rlm_confirms = market.rlm_detected and market.rlm_side == side_key
     sharp_confirms = market.sharp_money_detected and market.sharp_side == side_key
@@ -327,17 +373,18 @@ def run_signal_evaluation(
                     if send_alerts and not sig.injury_shock_blocked:
                         send_telegram_alert(sig)
 
-        # 2. First-half (1H) spreads evaluation
-        market_1h = analyze_game_market(game["game_id"], game["sport"], db_path=db_path, market="spreads_1h")
-        if market_1h:
-            h_prof = get_latest_team_half_profile(game["sport"], game["home_team"], db_path=db_path)
-            a_prof = get_latest_team_half_profile(game["sport"], game["away_team"], db_path=db_path)
-            fair_1h = calculate_first_half_fair_line(fair, h_prof, a_prof)
-            sig_1h = evaluate_matchup(game, fair_1h, market_1h, market_type="spreads_1h")
-            if sig_1h:
-                row_id_1h = persist_signal(sig_1h, db_path=db_path)
-                if row_id_1h is not None:
-                    generated.append(sig_1h)
+        # 2. First-half (1H) spreads evaluation (NFL & NBA only — NHL has 3 periods)
+        if str(game["sport"]).upper() != "NHL":
+            market_1h = analyze_game_market(game["game_id"], game["sport"], db_path=db_path, market="spreads_1h")
+            if market_1h:
+                h_prof = get_latest_team_half_profile(game["sport"], game["home_team"], db_path=db_path)
+                a_prof = get_latest_team_half_profile(game["sport"], game["away_team"], db_path=db_path)
+                fair_1h = calculate_first_half_fair_line(fair, h_prof, a_prof)
+                sig_1h = evaluate_matchup(game, fair_1h, market_1h, market_type="spreads_1h")
+                if sig_1h:
+                    row_id_1h = persist_signal(sig_1h, db_path=db_path)
+                    if row_id_1h is not None:
+                        generated.append(sig_1h)
 
     logger.info("Signal evaluation complete. New signals logged: %d", len(generated))
     return generated

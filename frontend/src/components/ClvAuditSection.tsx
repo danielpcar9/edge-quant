@@ -52,7 +52,9 @@ function getModelHealthSummary(clvData: ClvValidationResponse | null, sportFilte
       ? clvData?.by_sport.NFL
       : sportFilter === 'NBA'
         ? clvData?.by_sport.NBA
-        : clvData?.overall;
+        : sportFilter === 'NHL'
+          ? clvData?.by_sport.NHL
+          : clvData?.overall;
   const targets = clvData?.targets;
   if (!bucket || !targets || bucket.count === 0) {
     return null;
@@ -63,7 +65,9 @@ function getModelHealthSummary(clvData: ClvValidationResponse | null, sportFilte
       ? targets.nfl_avg_clv_target
       : sportFilter === 'NBA'
         ? targets.nba_avg_clv_target
-        : 0.5;
+        : sportFilter === 'NHL'
+          ? (targets.nhl_avg_clv_target ?? 0.15)
+          : 0.5;
   const minSample = targets.min_sample_size;
   const remaining = Math.max(0, minSample - bucket.count);
   const samplePct = Math.min(100, Math.round((bucket.count / minSample) * 100));
@@ -251,6 +255,7 @@ export function ClvAuditSection({
 
   const nflBucket = activeClvData?.by_sport.NFL ?? null;
   const nbaBucket = activeClvData?.by_sport.NBA ?? null;
+  const nhlBucket = activeClvData?.by_sport.NHL ?? null;
 
   return (
     <section aria-labelledby="clv-audit-heading" className="mt-4 sm:mt-6">
@@ -408,12 +413,13 @@ export function ClvAuditSection({
             </div>
           </div>
 
-          {/* CLV breakdown by league (NFL vs NBA) with honest empty states, separated by hairline */}
-          <div className="mt-4 grid grid-cols-1 gap-3 border-t border-white/[0.08] pt-4 sm:grid-cols-2">
+          {/* CLV breakdown by league (NFL vs NBA vs NHL) with honest empty states, separated by hairline */}
+          <div className="mt-4 grid grid-cols-1 gap-3 border-t border-white/[0.08] pt-4 sm:grid-cols-3">
             {(
               [
                 { sport: 'NFL' as const, bucket: nflBucket },
                 { sport: 'NBA' as const, bucket: nbaBucket },
+                { sport: 'NHL' as const, bucket: nhlBucket },
               ]
             ).map(({ sport, bucket }) => (
               <div
@@ -462,7 +468,9 @@ export function ClvAuditSection({
               ? 'Sin picks NFL auditados todavía.'
               : activeLeague === 'NBA'
                 ? 'Sin picks NBA auditados todavía.'
-                : 'Sin picks auditados todavía.'}
+                : activeLeague === 'NHL'
+                  ? 'Sin picks NHL auditados todavía.'
+                  : 'Sin picks auditados todavía.'}
         </div>
       )}
 
@@ -513,6 +521,7 @@ export function ClvAuditSection({
                 { id: 'ALL', label: `Todas (${allRows.length})` },
                 { id: 'NFL', label: `NFL (${nflBucket?.count ?? 0})` },
                 { id: 'NBA', label: `NBA (${nbaBucket?.count ?? 0})` },
+                { id: 'NHL', label: `NHL (${nhlBucket?.count ?? 0})` },
               ] as const
             ).map((tab) => {
               const active = activeLeague === tab.id;

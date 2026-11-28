@@ -29,6 +29,7 @@ from ingestors.odds_api import fetch_action_network_live_schedule_and_odds, fetc
 from ingestors.splits_scraper import scrape_public_splits
 from ingestors.stats_nba import ingest_nba_stats
 from ingestors.stats_nfl import ingest_nfl_stats
+from ingestors.stats_nhl import fetch_nhl_confirmed_goalies, ingest_nhl_stats
 from validation.clv_tracker import update_clv_records
 
 logger = logging.getLogger(__name__)
@@ -51,6 +52,7 @@ def run_cloud_sync(db_path: Path | None = None) -> dict[str, Any]:
     for label, fn in (
         ("odds_nfl", lambda: fetch_and_store_odds("NFL", db_path=target_db)),
         ("odds_nba", lambda: fetch_and_store_odds("NBA", db_path=target_db)),
+        ("odds_nhl", lambda: fetch_and_store_odds("NHL", db_path=target_db)),
     ):
         try:
             summary[label] = fn()
@@ -58,13 +60,14 @@ def run_cloud_sync(db_path: Path | None = None) -> dict[str, Any]:
             logger.warning("Cloud sync step %s failed (continuing): %s", label, exc)
             summary[label] = 0
 
-    # Refresh yesterday's ET NBA slate so finished games record final scores & CLV
+    # Refresh yesterday's ET NBA & NHL slates so finished games record final scores & CLV
     if not settings.odds_api_key or settings.odds_api_key == "your_the_odds_api_key_here":
         yday_et = (datetime.now(ZoneInfo("America/New_York")).date() - timedelta(days=1)).strftime("%Y%m%d")
-        try:
-            fetch_action_network_live_schedule_and_odds("NBA", date_str=yday_et, db_path=target_db)
-        except Exception as exc:
-            logger.warning("Yesterday NBA scoreboard sync skipped: %s", exc)
+        for sp_yday in ("NBA", "NHL"):
+            try:
+                fetch_action_network_live_schedule_and_odds(sp_yday, date_str=yday_et, db_path=target_db)
+            except Exception as exc:
+                logger.warning("Yesterday %s scoreboard sync skipped: %s", sp_yday, exc)
 
     # Refresh NBA / NFL team stats & defensive context at most once per ET gameday
     et_today = datetime.now(ZoneInfo("America/New_York")).date()
@@ -91,6 +94,17 @@ def run_cloud_sync(db_path: Path | None = None) -> dict[str, Any]:
         except Exception as exc:
             logger.warning("NBA stats refresh failed (keeping existing team_stats): %s", exc)
 
+    if _is_stale("team_stats", "NHL"):
+        try:
+            summary["stats_nhl"] = ingest_nhl_stats(db_path=target_db)
+        except Exception as exc:
+            logger.warning("NHL stats refresh failed (keeping existing team_stats): %s", exc)
+
+    try:
+        summary["nhl_goalies"] = fetch_nhl_confirmed_goalies(db_path=target_db)
+    except Exception as exc:
+        logger.warning("NHL confirmed goalies sync skipped: %s", exc)
+
     def _nfl_v2_profiles_missing() -> bool:
         with db_session(db_path=target_db, read_only=True) as conn:
             cnt = conn.execute(
@@ -113,6 +127,7 @@ def run_cloud_sync(db_path: Path | None = None) -> dict[str, Any]:
     for label, fn in (
         ("splits_nfl", lambda: scrape_public_splits("NFL", db_path=target_db)),
         ("splits_nba", lambda: scrape_public_splits("NBA", db_path=target_db)),
+        ("splits_nhl", lambda: scrape_public_splits("NHL", db_path=target_db)),
         ("context", lambda: sync_game_context(db_path=target_db)),
         ("injuries", lambda: ingest_injuries(db_path=target_db)),
     ):
@@ -154,6 +169,7 @@ def build_static_bundle(
 
     client = TestClient(create_app(db_path=target_db))
 
+    moneyline = client.get("/api/signals/active?market=moneyline").json()
     spreads = client.get("/api/signals/active?market=spreads").json()
     totals = client.get("/api/signals/active?market=totals").json()
     spreads_1h = client.get("/api/signals/active?market=spreads_1h").json()
@@ -164,6 +180,7 @@ def build_static_bundle(
 
     history_map: dict[str, Any] = {}
     for market_key, payload in (
+        ("moneyline", moneyline),
         ("spreads", spreads),
         ("totals", totals),
         ("spreads_1h", spreads_1h),
@@ -179,6 +196,7 @@ def build_static_bundle(
     meta = {
         "exported_at": exported_at,
         "mode": mode,
+        "moneyline_count": moneyline.get("count", 0),
         "spreads_count": spreads.get("count", 0),
         "totals_count": totals.get("count", 0),
         "spreads_1h_count": spreads_1h.get("count", 0),
@@ -189,6 +207,7 @@ def build_static_bundle(
     }
 
     files = {
+        "moneyline.json": moneyline,
         "spreads.json": spreads,
         "totals.json": totals,
         "spreads_1h.json": spreads_1h,

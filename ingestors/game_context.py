@@ -19,6 +19,7 @@ logger = logging.getLogger(__name__)
 ESPN_SCOREBOARD_URLS: dict[str, str] = {
     "NFL": "https://site.api.espn.com/apis/site/v2/sports/football/nfl/scoreboard",
     "NBA": "https://site.api.espn.com/apis/site/v2/sports/basketball/nba/scoreboard",
+    "NHL": "https://site.api.espn.com/apis/site/v2/sports/hockey/nhl/scoreboard",
 }
 
 OPEN_METEO_FORECAST_URL = "https://api.open-meteo.com/v1/forecast"
@@ -103,6 +104,52 @@ def nba_timezone_delta(away_team: str, home_team: str) -> int:
     """Return absolute timezone hour difference between two NBA team cities."""
     tz_a = NBA_TEAM_TZ_OFFSET.get(normalize_team_name("NBA", away_team))
     tz_h = NBA_TEAM_TZ_OFFSET.get(normalize_team_name("NBA", home_team))
+    if tz_a is None or tz_h is None:
+        return 0
+    return abs(tz_a - tz_h)
+
+
+# Standard UTC offsets (winter standard time) for all 32 NHL cities to detect >=2 timezone B2B travel
+NHL_TEAM_TZ_OFFSET: dict[str, int] = {
+    "Boston Bruins": -5,
+    "Buffalo Sabres": -5,
+    "Carolina Hurricanes": -5,
+    "Columbus Blue Jackets": -5,
+    "Detroit Red Wings": -5,
+    "Florida Panthers": -5,
+    "Montreal Canadiens": -5,
+    "New Jersey Devils": -5,
+    "New York Islanders": -5,
+    "New York Rangers": -5,
+    "Ottawa Senators": -5,
+    "Philadelphia Flyers": -5,
+    "Pittsburgh Penguins": -5,
+    "Tampa Bay Lightning": -5,
+    "Toronto Maple Leafs": -5,
+    "Washington Capitals": -5,
+    "Chicago Blackhawks": -6,
+    "Dallas Stars": -6,
+    "Minnesota Wild": -6,
+    "Nashville Predators": -6,
+    "St. Louis Blues": -6,
+    "Winnipeg Jets": -6,
+    "Calgary Flames": -7,
+    "Colorado Avalanche": -7,
+    "Edmonton Oilers": -7,
+    "Utah Mammoth": -7,
+    "Anaheim Ducks": -8,
+    "Los Angeles Kings": -8,
+    "San Jose Sharks": -8,
+    "Seattle Kraken": -8,
+    "Vancouver Canucks": -8,
+    "Vegas Golden Knights": -8,
+}
+
+
+def nhl_timezone_delta(away_team: str, home_team: str) -> int:
+    """Return absolute timezone hour difference between two NHL team cities."""
+    tz_a = NHL_TEAM_TZ_OFFSET.get(normalize_team_name("NHL", away_team))
+    tz_h = NHL_TEAM_TZ_OFFSET.get(normalize_team_name("NHL", home_team))
     if tz_a is None or tz_h is None:
         return 0
     return abs(tz_a - tz_h)
@@ -303,7 +350,7 @@ def parse_espn_game_context(sport: str, payload: dict[str, Any]) -> list[dict[st
 
         venue = comp.get("venue") or {}
         is_neutral = bool(comp.get("neutralSite", False))
-        is_indoor = bool(venue.get("indoor", sport_upper == "NBA"))
+        is_indoor = bool(venue.get("indoor", sport_upper in ("NBA", "NHL")))
 
         wx = ev.get("weather") or {}
         wx_desc = str(wx.get("displayValue") or "").strip()
@@ -329,7 +376,7 @@ def parse_espn_game_context(sport: str, payload: dict[str, Any]) -> list[dict[st
 
 def sync_game_context(sport: str | None = None, db_path: Path | None = None) -> int:
     """Fetch ESPN neutral-site, indoor, and weather metadata and update scheduled games in SQLite."""
-    sports = [sport.upper()] if sport else ["NFL", "NBA"]
+    sports = [sport.upper()] if sport else ["NFL", "NBA", "NHL"]
     updated = 0
 
     for sp in sports:
@@ -338,7 +385,7 @@ def sync_game_context(sport: str | None = None, db_path: Path | None = None) -> 
             continue
 
         urls = [base_url]
-        if sp == "NBA":
+        if sp in ("NBA", "NHL"):
             et_today = datetime.now(ZoneInfo("America/New_York")).date()
             et_dates = [
                 et_today.strftime("%Y%m%d"),

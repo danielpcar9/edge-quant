@@ -149,7 +149,7 @@ export function MyPicksSection({
               const oddsStr =
                 pick.side_odds > 0 ? `+${Math.round(pick.side_odds)}` : `${Math.round(pick.side_odds)}`;
 
-              const isSpread = pick.market === 'spreads' || pick.market === 'spreads_1h';
+              const isSpread = pick.market === 'spreads' || pick.market === 'spreads_1h' || pick.market === 'moneyline';
               const isFirstHalf = pick.market === 'spreads_1h' || pick.market === 'totals_1h';
 
               return (

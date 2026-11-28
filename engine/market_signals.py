@@ -9,6 +9,7 @@ from typing import Any
 
 from config.settings import settings
 from db.database import db_session
+from engine.probability import no_vig_implied_probs
 from ingestors.odds_api import parse_utc
 
 
@@ -17,11 +18,11 @@ class MarketSignalResult:
     bookmaker: str
     opening_home_line: float
     current_home_line: float
-    line_move: float  # current_home_line - opening_home_line (negative => move toward home)
+    line_move: float  # current_home_line - opening_home_line (negative => move toward home for spreads)
     rlm_detected: bool
-    rlm_side: str | None  # 'home' | 'away' | None
+    rlm_side: str | None  # 'home' | 'away' | 'over' | 'under' | None
     sharp_money_detected: bool
-    sharp_side: str | None  # 'home' | 'away' | None
+    sharp_side: str | None  # 'home' | 'away' | 'over' | 'under' | None
     home_bets_pct: float | None
     away_bets_pct: float | None
     home_money_pct: float | None
@@ -29,6 +30,13 @@ class MarketSignalResult:
     money_diff_pct: float | None
     injury_shock: bool
     key_number_crossed: float | None
+    opening_home_prob: float | None = None
+    current_home_prob: float | None = None
+    prob_move_pct: float | None = None  # + => moved toward home/over, - => moved toward away/under
+    opening_home_odds: float | None = None
+    opening_away_odds: float | None = None
+    current_home_odds: float | None = None
+    current_away_odds: float | None = None
 
 
 def crossed_nfl_key_number(opening_line: float, current_line: float) -> float | None:
@@ -115,38 +123,91 @@ def evaluate_market_signals(
     if (home_money or 0.0) + (away_money or 0.0) <= 0.0:
         home_money = away_money = None
 
+    # Compute no-vig probability movement (essential for NHL Puck Line ±1.5 where juice moves instead of handicap)
+    curr_hp, _ = no_vig_implied_probs(current_row.get("home_odds"), current_row.get("away_odds"))
+    if opening_line == current_line:
+        open_hp, _ = no_vig_implied_probs(opening_row.get("home_odds"), opening_row.get("away_odds"))
+    else:
+        # When an NHL puck line flips favorite (-1.5 <-> +1.5), do NOT compare the
+        # opposite handicap's probability against the current handicap. Anchor opening_home_prob
+        # to the earliest snapshot that shares current_line (falling back to curr_hp).
+        same_line_open = next(
+            (s for s in ordered if float(s["home_line"]) == current_line),
+            current_row,
+        )
+        open_hp, _ = no_vig_implied_probs(same_line_open.get("home_odds"), same_line_open.get("away_odds"))
+    prob_move: float | None = None
+    if open_hp is not None and curr_hp is not None and opening_line == current_line:
+        prob_move = round(curr_hp - open_hp, 2)
+
     # RLM Detection
     rlm_detected = False
     rlm_side: str | None = None
-    if is_1h:
-        min_move = settings.rlm_nfl_1h_min_move if sport_upper == "NFL" else settings.rlm_nba_1h_min_move
+    if sport_upper == "NHL":
+        # NHL Puck Line: either handicap flipped (-1.5 <-> +1.5) OR implied prob moved >= rlm_nhl_prob_min_move
+        if abs(line_move) >= 1.0:
+            if line_move < 0 and home_bets is not None and home_bets <= settings.rlm_public_max_pct:
+                rlm_detected = True
+                rlm_side = "home"
+            elif line_move > 0 and away_bets is not None and away_bets <= settings.rlm_public_max_pct:
+                rlm_detected = True
+                rlm_side = "away"
+        elif prob_move is not None and abs(prob_move) >= settings.rlm_nhl_prob_min_move:
+            if prob_move > 0 and home_bets is not None and home_bets <= settings.rlm_public_max_pct:
+                rlm_detected = True
+                rlm_side = "home"
+            elif prob_move < 0 and away_bets is not None and away_bets <= settings.rlm_public_max_pct:
+                rlm_detected = True
+                rlm_side = "away"
+        elif len(ordered) >= 3 and curr_hp is not None:
+            same_line_probs = [
+                no_vig_implied_probs(s.get("home_odds"), s.get("away_odds"))[0]
+                for s in ordered[1:]
+                if float(s["home_line"]) == current_line
+            ]
+            valid_probs = [p for p in same_line_probs if p is not None]
+            if valid_probs:
+                swing_min = settings.rlm_nhl_prob_min_move + 1.0
+                rise_from_low = curr_hp - min(valid_probs)
+                drop_from_high = curr_hp - max(valid_probs)
+                if rise_from_low >= swing_min and home_bets is not None and home_bets <= settings.rlm_public_max_pct:
+                    rlm_detected = True
+                    rlm_side = "home"
+                elif drop_from_high <= -swing_min and away_bets is not None and away_bets <= settings.rlm_public_max_pct:
+                    rlm_detected = True
+                    rlm_side = "away"
     else:
-        min_move = settings.rlm_nfl_min_move if sport_upper == "NFL" else settings.rlm_nba_min_move
-    move_magnitude = abs(line_move)
-    significant_move = (move_magnitude >= min_move) or (sport_upper == "NFL" and key_crossed is not None and move_magnitude >= 0.5)
+        if is_1h:
+            min_move = settings.rlm_nfl_1h_min_move if sport_upper == "NFL" else settings.rlm_nba_1h_min_move
+        else:
+            min_move = settings.rlm_nfl_min_move if sport_upper == "NFL" else settings.rlm_nba_min_move
+        move_magnitude = abs(line_move)
+        significant_move = (move_magnitude >= min_move) or (
+            sport_upper == "NFL" and key_crossed is not None and move_magnitude >= 0.5
+        )
 
-    if significant_move:
-        if line_move < 0 and home_bets is not None and home_bets <= settings.rlm_public_max_pct:
-            # Line moved toward HOME despite <=40% public tickets on HOME
-            rlm_detected = True
-            rlm_side = "home"
-        elif line_move > 0 and away_bets is not None and away_bets <= settings.rlm_public_max_pct:
-            # Line moved toward AWAY despite <=40% public tickets on AWAY
-            rlm_detected = True
-            rlm_side = "away"
-    elif len(ordered) >= 3:
-        # Peak/trough reversal RLM: detects strong post-opening reversal (>= min_move + 0.5)
-        # even when current line happens to return near book 30's early opener.
-        post_lines = [float(s["home_line"]) for s in ordered[1:]]
-        swing_min = min_move + 0.5
-        drop_from_high = current_line - max(post_lines)  # negative => moved toward HOME
-        rise_from_low = current_line - min(post_lines)   # positive => moved toward AWAY
-        if drop_from_high <= -swing_min and home_bets is not None and home_bets <= settings.rlm_public_max_pct:
-            rlm_detected = True
-            rlm_side = "home"
-        elif rise_from_low >= swing_min and away_bets is not None and away_bets <= settings.rlm_public_max_pct:
-            rlm_detected = True
-            rlm_side = "away"
+        if significant_move:
+            if line_move < 0 and home_bets is not None and home_bets <= settings.rlm_public_max_pct:
+                # Line moved toward HOME despite <=45% public tickets on HOME
+                rlm_detected = True
+                rlm_side = "home"
+            elif line_move > 0 and away_bets is not None and away_bets <= settings.rlm_public_max_pct:
+                # Line moved toward AWAY despite <=45% public tickets on AWAY
+                rlm_detected = True
+                rlm_side = "away"
+        elif len(ordered) >= 3:
+            # Peak/trough reversal RLM: detects strong post-opening reversal (>= min_move + 0.5)
+            # even when current line happens to return near book 30's early opener.
+            post_lines = [float(s["home_line"]) for s in ordered[1:]]
+            swing_min = min_move + 0.5
+            drop_from_high = current_line - max(post_lines)  # negative => moved toward HOME
+            rise_from_low = current_line - min(post_lines)   # positive => moved toward AWAY
+            if drop_from_high <= -swing_min and home_bets is not None and home_bets <= settings.rlm_public_max_pct:
+                rlm_detected = True
+                rlm_side = "home"
+            elif rise_from_low >= swing_min and away_bets is not None and away_bets <= settings.rlm_public_max_pct:
+                rlm_detected = True
+                rlm_side = "away"
 
     # Sharp Money Discrepancy (% Money - % Bets >= 10% AND % Money >= 55% AND % Bets <= 50%)
     sharp_money_detected = False
@@ -198,6 +259,13 @@ def evaluate_market_signals(
         money_diff_pct=money_diff_pct,
         injury_shock=injury_shock,
         key_number_crossed=key_crossed,
+        opening_home_prob=open_hp,
+        current_home_prob=curr_hp,
+        prob_move_pct=prob_move,
+        opening_home_odds=float(opening_row["home_odds"]) if opening_row.get("home_odds") is not None else None,
+        opening_away_odds=float(opening_row["away_odds"]) if opening_row.get("away_odds") is not None else None,
+        current_home_odds=float(current_row["home_odds"]) if current_row.get("home_odds") is not None else None,
+        current_away_odds=float(current_row["away_odds"]) if current_row.get("away_odds") is not None else None,
     )
 
 
@@ -316,8 +384,18 @@ def evaluate_total_market_signals(
     if (over_money or 0.0) + (under_money or 0.0) <= 0.0:
         over_money = under_money = None
 
+    open_ov_p, _ = no_vig_implied_probs(opening_row.get("home_odds"), opening_row.get("away_odds"))
+    curr_ov_p, _ = no_vig_implied_probs(current_row.get("home_odds"), current_row.get("away_odds"))
+    tot_prob_move = (
+        round(curr_ov_p - open_ov_p, 2)
+        if (open_ov_p is not None and curr_ov_p is not None and opening_total == current_total)
+        else None
+    )
+
     if is_1h:
         min_move = settings.rlm_nfl_1h_total_min_move if sport_upper == "NFL" else settings.rlm_nba_1h_total_min_move
+    elif sport_upper == "NHL":
+        min_move = settings.rlm_nhl_total_min_move
     else:
         min_move = settings.rlm_nfl_total_min_move if sport_upper == "NFL" else settings.rlm_nba_total_min_move
     rlm_detected = False
@@ -325,17 +403,25 @@ def evaluate_total_market_signals(
 
     if abs(line_move) >= min_move:
         if line_move > 0 and over_bets is not None and over_bets <= settings.rlm_public_max_pct:
-            # Total moved UP (toward OVER) despite <=40% public tickets on OVER
+            # Total moved UP (toward OVER) despite <=45% public tickets on OVER
             rlm_detected = True
             rlm_side = "over"
         elif line_move < 0 and under_bets is not None and under_bets <= settings.rlm_public_max_pct:
-            # Total moved DOWN (toward UNDER) despite <=40% public tickets on UNDER
+            # Total moved DOWN (toward UNDER) despite <=45% public tickets on UNDER
+            rlm_detected = True
+            rlm_side = "under"
+    elif sport_upper == "NHL" and tot_prob_move is not None and abs(tot_prob_move) >= 4.0:
+        # NHL Totals juice-driven RLM when total line stays at 6.0/6.5 but odds shift >=4% implied prob
+        if tot_prob_move > 0 and over_bets is not None and over_bets <= settings.rlm_public_max_pct:
+            rlm_detected = True
+            rlm_side = "over"
+        elif tot_prob_move < 0 and under_bets is not None and under_bets <= settings.rlm_public_max_pct:
             rlm_detected = True
             rlm_side = "under"
     elif len(ordered) >= 3:
         # Peak/trough reversal RLM (e.g., total peaked at 41.5 then fell to 39.5 vs 78% OVER tickets)
         post_totals = [float(s["home_line"]) for s in ordered[1:]]
-        swing_min = min_move + 0.5
+        swing_min = min_move + (0.0 if sport_upper == "NHL" else 0.5)
         drop_from_peak = current_total - max(post_totals)    # negative => sharp push toward UNDER
         rise_from_trough = current_total - min(post_totals)  # positive => sharp push toward OVER
         if drop_from_peak <= -swing_min and under_bets is not None and under_bets <= settings.rlm_public_max_pct:
@@ -394,4 +480,154 @@ def evaluate_total_market_signals(
         money_diff_pct=money_diff_pct,
         injury_shock=injury_shock,
         key_number_crossed=None,
+        opening_home_prob=open_ov_p,
+        current_home_prob=curr_ov_p,
+        prob_move_pct=tot_prob_move,
+        opening_home_odds=float(opening_row["home_odds"]) if opening_row.get("home_odds") is not None else None,
+        opening_away_odds=float(opening_row["away_odds"]) if opening_row.get("away_odds") is not None else None,
+        current_home_odds=float(current_row["home_odds"]) if current_row.get("home_odds") is not None else None,
+        current_away_odds=float(current_row["away_odds"]) if current_row.get("away_odds") is not None else None,
+    )
+
+
+def evaluate_moneyline_market_signals(
+    sport: str,
+    ml_snapshots: list[dict[str, Any]],
+    latest_split: dict[str, Any] | None = None,
+    bookmaker: str = "consensus",
+) -> MarketSignalResult | None:
+    """
+    Evaluate Moneyline (ML) RLM and Sharp Money across NFL, NBA, and NHL using no-vig implied win probability.
+    Convention:
+      - opening_home_line / current_home_line = no-vig home win probability (0..100%)
+      - line_move / prob_move_pct = current_home_prob - opening_home_prob (+ => moved toward HOME, - => toward AWAY)
+    """
+    valid = [
+        s for s in ml_snapshots
+        if s.get("home_odds") is not None and s.get("away_odds") is not None
+    ]
+    if not valid:
+        return None
+
+    ordered = sorted(valid, key=lambda s: parse_utc(str(s["timestamp"])))
+    opening_row = next((s for s in ordered if s.get("is_opening")), ordered[0])
+    current_row = ordered[-1]
+
+    open_hp, _ = no_vig_implied_probs(opening_row["home_odds"], opening_row["away_odds"])
+    curr_hp, _ = no_vig_implied_probs(current_row["home_odds"], current_row["away_odds"])
+    if open_hp is None or curr_hp is None:
+        return None
+
+    prob_move = round(curr_hp - open_hp, 2)
+
+    # Prefer public_splits (market='moneyline'), fallback to embedded splits on latest moneyline_odds snapshot
+    split_src = latest_split if latest_split else current_row
+    home_bets = float(split_src["home_bets_pct"]) if split_src and split_src.get("home_bets_pct") is not None else None
+    away_bets = float(split_src["away_bets_pct"]) if split_src and split_src.get("away_bets_pct") is not None else None
+    home_money = float(split_src["home_money_pct"]) if split_src and split_src.get("home_money_pct") is not None else None
+    away_money = float(split_src["away_money_pct"]) if split_src and split_src.get("away_money_pct") is not None else None
+    if (home_bets or 0.0) + (away_bets or 0.0) <= 0.0:
+        home_bets = away_bets = None
+    if (home_money or 0.0) + (away_money or 0.0) <= 0.0:
+        home_money = away_money = None
+
+    min_prob_move = settings.rlm_ml_prob_min_move
+    rlm_detected = False
+    rlm_side: str | None = None
+
+    if abs(prob_move) >= min_prob_move:
+        if prob_move > 0 and home_bets is not None and home_bets <= settings.rlm_public_max_pct:
+            rlm_detected = True
+            rlm_side = "home"
+        elif prob_move < 0 and away_bets is not None and away_bets <= settings.rlm_public_max_pct:
+            rlm_detected = True
+            rlm_side = "away"
+    elif len(ordered) >= 3:
+        post_probs = [
+            no_vig_implied_probs(s["home_odds"], s["away_odds"])[0]
+            for s in ordered[1:]
+        ]
+        valid_probs = [p for p in post_probs if p is not None]
+        if valid_probs:
+            swing_min = min_prob_move + 1.0
+            rise_from_low = curr_hp - min(valid_probs)
+            drop_from_high = curr_hp - max(valid_probs)
+            if rise_from_low >= swing_min and home_bets is not None and home_bets <= settings.rlm_public_max_pct:
+                rlm_detected = True
+                rlm_side = "home"
+            elif drop_from_high <= -swing_min and away_bets is not None and away_bets <= settings.rlm_public_max_pct:
+                rlm_detected = True
+                rlm_side = "away"
+
+    sharp_money_detected = False
+    sharp_side: str | None = None
+    money_diff_pct: float | None = None
+
+    home_diff = (home_money - home_bets) if (home_money is not None and home_bets is not None) else None
+    away_diff = (away_money - away_bets) if (away_money is not None and away_bets is not None) else None
+
+    if home_diff is not None and away_diff is not None:
+        home_qualifies = (
+            home_diff >= settings.sharp_money_diff_min_pct
+            and home_money is not None
+            and home_money >= settings.sharp_money_min_pct
+            and home_bets is not None
+            and home_bets <= settings.sharp_tickets_max_pct
+        )
+        away_qualifies = (
+            away_diff >= settings.sharp_money_diff_min_pct
+            and away_money is not None
+            and away_money >= settings.sharp_money_min_pct
+            and away_bets is not None
+            and away_bets <= settings.sharp_tickets_max_pct
+        )
+        if home_qualifies and (not away_qualifies or home_diff >= away_diff):
+            sharp_money_detected = True
+            sharp_side = "home"
+            money_diff_pct = round(home_diff, 1)
+        elif away_qualifies:
+            sharp_money_detected = True
+            sharp_side = "away"
+            money_diff_pct = round(away_diff, 1)
+        else:
+            money_diff_pct = round(max(home_diff, away_diff), 1)
+
+    # Anti-noise NBA injury shock: >12% no-vig win prob swing within <=15 minutes
+    injury_shock = False
+    if sport.upper() == "NBA" and len(ordered) >= 2:
+        latest_ts = parse_utc(str(ordered[-1]["timestamp"]))
+        window = timedelta(minutes=settings.nba_injury_shock_minutes)
+        for prev in reversed(ordered[:-1]):
+            prev_ts = parse_utc(str(prev["timestamp"]))
+            if latest_ts - prev_ts <= window:
+                prev_hp, _ = no_vig_implied_probs(prev["home_odds"], prev["away_odds"])
+                if prev_hp is not None and abs(curr_hp - prev_hp) > 12.0:
+                    injury_shock = True
+                    break
+            else:
+                break
+
+    return MarketSignalResult(
+        bookmaker=bookmaker,
+        opening_home_line=open_hp,
+        current_home_line=curr_hp,
+        line_move=prob_move,
+        rlm_detected=rlm_detected,
+        rlm_side=rlm_side,
+        sharp_money_detected=sharp_money_detected,
+        sharp_side=sharp_side,
+        home_bets_pct=home_bets,
+        away_bets_pct=away_bets,
+        home_money_pct=home_money,
+        away_money_pct=away_money,
+        money_diff_pct=money_diff_pct,
+        injury_shock=injury_shock,
+        key_number_crossed=None,
+        opening_home_prob=open_hp,
+        current_home_prob=curr_hp,
+        prob_move_pct=prob_move,
+        opening_home_odds=float(opening_row["home_odds"]),
+        opening_away_odds=float(opening_row["away_odds"]),
+        current_home_odds=float(current_row["home_odds"]),
+        current_away_odds=float(current_row["away_odds"]),
     )

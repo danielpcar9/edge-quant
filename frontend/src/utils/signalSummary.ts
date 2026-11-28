@@ -1,4 +1,4 @@
-import type { ActiveSignal, OddsHistoryResponse } from '../types';
+import type { ActiveSignal, EdgeUnit, OddsHistoryResponse } from '../types';
 import { getTeamBranding } from './teamLogos';
 
 export interface BookQuote {
@@ -13,10 +13,21 @@ export interface MarketNarrative {
   text: string;
 }
 
+export interface SignalAxisValues {
+  openingVal: number;
+  currentVal: number;
+  modelVal: number;
+  isProbAxis: boolean;
+  edgeUnit: EdgeUnit;
+}
+
 export interface SignalSummaryContext {
+  isMoneyline: boolean;
   isTotals: boolean;
   isFirstHalf: boolean;
   isSkip: boolean;
+  edgeUnit: EdgeUnit;
+  axisValues: SignalAxisValues;
   awayAbbr: string;
   homeAbbr: string;
   opponentTeam: string;
@@ -31,11 +42,35 @@ export interface SignalSummaryContext {
   totalInjuries: number;
   venueLabel: string;
   restLabel: string | null;
+  goalieLabel: string | null;
   sideOpeningLine: number;
   marketRead: MarketNarrative;
   reason1Text: string;
   reason3Text: string;
   cleanedVerdictReason: string;
+}
+
+export function getEdgeUnit(signal: Pick<ActiveSignal, 'sport' | 'market' | 'edge_unit'>): EdgeUnit {
+  if (signal.edge_unit) return signal.edge_unit;
+  if (signal.market === 'moneyline') return 'prob_pct';
+  if (signal.sport === 'NHL') {
+    return signal.market === 'totals' ? 'goals' : 'prob_pct';
+  }
+  return 'pts';
+}
+
+export function formatEdgeValue(val: number, unit: EdgeUnit): string {
+  const sign = val >= 0 ? '+' : '−';
+  const abs = Math.abs(val);
+  if (unit === 'prob_pct') return `${sign}${abs.toFixed(1)}% prob`;
+  if (unit === 'goals') return `${sign}${abs.toFixed(2).replace(/0$/, '')} g`;
+  return `${sign}${abs.toFixed(1)} pts`;
+}
+
+export function formatEdgeShortUnit(unit: EdgeUnit): string {
+  if (unit === 'prob_pct') return '% prob';
+  if (unit === 'goals') return 'g';
+  return 'pts';
 }
 
 export function formatSpread(val: number): string {
@@ -47,8 +82,38 @@ export function formatOdds(val: number): string {
   return rounded > 0 ? `+${rounded}` : `${rounded}`;
 }
 
-export function formatMarketLine(val: number, isTotals: boolean): string {
+export function formatMarketLine(val: number, isTotals: boolean, isMoneyline = false): string {
+  if (isMoneyline) return `${val.toFixed(1)}%`;
   return isTotals ? val.toFixed(1) : formatSpread(val);
+}
+
+export function getSignalAxisValues(signal: ActiveSignal): SignalAxisValues {
+  const edgeUnit = getEdgeUnit(signal);
+  const isProbAxis = edgeUnit === 'prob_pct';
+  const leadSide = signal.sides?.find((s) => s.key === signal.side_key);
+
+  if (isProbAxis) {
+    const openingVal =
+      leadSide?.opening_prob ??
+      leadSide?.opening_line ??
+      (signal.side_key === 'away' ? 100 - signal.opening_line : signal.opening_line);
+    const currentVal =
+      leadSide?.market_prob ??
+      (signal.market === 'moneyline' ? signal.side_market_line : signal.implied_prob_pct);
+    const modelVal = leadSide?.fair_prob ?? signal.cover_prob_pct;
+    return { openingVal, currentVal, modelVal, isProbAxis: true, edgeUnit };
+  }
+
+  const openingVal =
+    leadSide?.opening_line ??
+    (signal.side_key === 'away' ? -signal.opening_line : signal.opening_line);
+  return {
+    openingVal,
+    currentVal: signal.side_market_line,
+    modelVal: signal.side_fair_line,
+    isProbAxis: false,
+    edgeUnit,
+  };
 }
 
 export function cleanVerdictReason(reason: string): string {
@@ -65,9 +130,20 @@ export function extractBookQuotes(
   signal: ActiveSignal
 ): { quotes: BookQuote[]; bestBook: BookQuote | null } {
   if (!historyData) return { quotes: [], bestBook: null };
+  const isMoneyline = signal.market === 'moneyline';
   const isTotals = signal.market === 'totals' || signal.market === 'totals_1h';
   const isFirstHalf = signal.market === 'spreads_1h' || signal.market === 'totals_1h';
-  const maxLineDeviation = isTotals ? (isFirstHalf ? 12 : 18) : 8;
+  const maxLineDeviation = isMoneyline
+    ? 40
+    : isTotals
+      ? signal.sport === 'NHL'
+        ? 2.5
+        : isFirstHalf
+          ? 12
+          : 18
+      : signal.sport === 'NHL'
+        ? 3.5
+        : 8;
   const quotes: BookQuote[] = [];
 
   for (const [book, snaps] of Object.entries(historyData.by_bookmaker)) {
@@ -75,7 +151,16 @@ export function extractBookQuotes(
     if (!latest) continue;
     let line: number;
     let odds: number;
-    if (isTotals) {
+    if (isMoneyline) {
+      line =
+        signal.side_key === 'home'
+          ? latest.home_line
+          : (latest.away_line ?? 100 - latest.home_line);
+      odds =
+        signal.side_key === 'home'
+          ? (latest.home_odds ?? -110)
+          : (latest.away_odds ?? -110);
+    } else if (isTotals) {
       line = latest.home_line;
       odds =
         signal.side_key === 'over'
@@ -103,6 +188,9 @@ export function extractBookQuotes(
   const lowerLineIsBetter = isTotals && signal.side_key === 'over';
 
   const bestBook = [...pool].sort((a, b) => {
+    if (isMoneyline) {
+      return b.odds - a.odds;
+    }
     const lineDiff = lowerLineIsBetter ? a.line - b.line : b.line - a.line;
     if (Math.abs(lineDiff) > 0.01) return lineDiff;
     return b.odds - a.odds;
@@ -211,10 +299,13 @@ export function buildMarketNarrative(params: {
 }
 
 export function buildSignalSummaryContext(signal: ActiveSignal): SignalSummaryContext {
+  const isMoneyline = signal.market === 'moneyline';
   const isTotals = signal.market === 'totals' || signal.market === 'totals_1h';
   const isFirstHalf = signal.market === 'spreads_1h' || signal.market === 'totals_1h';
   const isSkip = signal.verdict === 'SKIP';
-  const fmtLine = (v: number) => formatMarketLine(v, isTotals);
+  const edgeUnit = getEdgeUnit(signal);
+  const axisValues = getSignalAxisValues(signal);
+  const fmtLine = (v: number) => formatMarketLine(v, isTotals, isMoneyline);
 
   const hasValidBets = (signal.home_bets_pct ?? 0) + (signal.away_bets_pct ?? 0) > 0;
   const hasValidMoney = (signal.home_money_pct ?? 0) + (signal.away_money_pct ?? 0) > 0;
@@ -264,29 +355,45 @@ export function buildSignalSummaryContext(signal: ActiveSignal): SignalSummaryCo
   const venueLabel = signal.is_neutral
     ? 'Sede neutral'
     : signal.is_indoor
-      ? 'Domo · sin clima'
+      ? signal.sport === 'NHL'
+        ? 'Arena de hielo'
+        : 'Domo · sin clima'
       : signal.weather_condition
         ? `Clima: ${signal.weather_condition}`
         : signal.sport === 'NFL'
           ? 'Estadio abierto'
-          : 'Arena cubierta';
+          : signal.sport === 'NHL'
+            ? 'Arena de hielo'
+            : 'Arena cubierta';
 
   let restLabel: string | null = null;
   if (signal.away_rest_days !== null && signal.home_rest_days !== null) {
     if (signal.away_rest_days === signal.home_rest_days) {
       restLabel = 'Descanso parejo';
-    } else if (signal.sport === 'NBA' && signal.away_rest_days <= 1) {
+    } else if ((signal.sport === 'NBA' || signal.sport === 'NHL') && signal.away_rest_days === 0) {
       restLabel = `${awayAbbr} en B2B`;
-    } else if (signal.sport === 'NBA' && signal.home_rest_days <= 1) {
+    } else if ((signal.sport === 'NBA' || signal.sport === 'NHL') && signal.home_rest_days === 0) {
       restLabel = `${homeAbbr} en B2B`;
     } else {
       restLabel = `Descanso ${awayAbbr} ${signal.away_rest_days}d · ${homeAbbr} ${signal.home_rest_days}d`;
     }
   }
 
-  const sideOpeningLine =
-    signal.sides?.find((s) => s.key === signal.side_key)?.opening_line ??
-    (signal.side_key === 'away' ? -signal.opening_line : signal.opening_line);
+  let goalieLabel: string | null = null;
+  if (signal.sport === 'NHL' && signal.nhl_context) {
+    const ag = signal.nhl_context.away_goalie;
+    const hg = signal.nhl_context.home_goalie;
+    const shortG = (n: string | null, conf: boolean) => {
+      if (!n) return 'TBD';
+      const last = n.split(' ').slice(-1)[0];
+      return conf ? `${last} ✓` : `${last} (proy.)`;
+    };
+    if (ag || hg) {
+      goalieLabel = `Porteros: ${shortG(ag, signal.nhl_context.away_goalie_confirmed)} vs ${shortG(hg, signal.nhl_context.home_goalie_confirmed)}`;
+    }
+  }
+
+  const sideOpeningLine = axisValues.openingVal;
 
   const marketRead = buildMarketNarrative({
     sideLabel: isTotals
@@ -297,39 +404,42 @@ export function buildSignalSummaryContext(signal: ActiveSignal): SignalSummaryCo
     sideMoney,
     oppBets,
     oppMoney,
-    lineMove: signal.line_move,
+    lineMove: isMoneyline ? (signal.prob_move_pct ?? signal.line_move) : signal.line_move,
     sharpConfirms,
     sharpOpposes,
     rlmConfirms,
     rlmOpposes,
   });
 
-  const edgeSigned =
-    signal.stat_edge >= 0
-      ? `+${signal.stat_edge.toFixed(1)}`
-      : `−${Math.abs(signal.stat_edge).toFixed(1)}`;
+  const edgeFormatted = formatEdgeValue(signal.stat_edge, edgeUnit);
   const evSigned =
     signal.ev_pct >= 0
       ? `+${signal.ev_pct.toFixed(1)}%`
       : `−${Math.abs(signal.ev_pct).toFixed(1)}%`;
 
   const reason1Text =
-    signal.stat_edge > 0.05
-      ? `El modelo proyecta ${fmtLine(signal.side_fair_line)} frente al momio actual ${fmtLine(signal.side_market_line)} (${edgeSigned} pts de ventaja · Prob. ${signal.cover_prob_pct.toFixed(1)}%, EV ${evSigned}).`
-      : `Sin ventaja estadística frente al momio actual (${edgeSigned} pts · Prob. ${signal.cover_prob_pct.toFixed(1)}%, EV ${evSigned}).`;
+    edgeUnit === 'prob_pct'
+      ? signal.stat_edge > 0.05
+        ? `El modelo asigna ${axisValues.modelVal.toFixed(1)}% frente a ${axisValues.currentVal.toFixed(1)}% sin vig del mercado (${edgeFormatted} · momio ${formatOdds(signal.side_odds)}, EV ${evSigned}).`
+        : `Sin ventaja de probabilidad frente al mercado (${edgeFormatted} · Prob. ${axisValues.modelVal.toFixed(1)}%, EV ${evSigned}).`
+      : signal.stat_edge > 0.05
+        ? `El modelo proyecta ${fmtLine(signal.side_fair_line)} frente al momio actual ${fmtLine(signal.side_market_line)} (${edgeFormatted} de ventaja · Prob. ${signal.cover_prob_pct.toFixed(1)}%, EV ${evSigned}).`
+        : `Sin ventaja estadística frente al momio actual (${edgeFormatted} · Prob. ${signal.cover_prob_pct.toFixed(1)}%, EV ${evSigned}).`;
 
+  const injUnit = signal.sport === 'NHL' ? 'g' : 'pts';
   const contextParts: string[] = [];
   if (totalInjuries > 0) {
     const adjStr =
       signal.injury_adjustment >= 0
-        ? `+${signal.injury_adjustment.toFixed(1)}`
-        : `−${Math.abs(signal.injury_adjustment).toFixed(1)}`;
+        ? `+${signal.injury_adjustment.toFixed(signal.sport === 'NHL' ? 2 : 1)}`
+        : `−${Math.abs(signal.injury_adjustment).toFixed(signal.sport === 'NHL' ? 2 : 1)}`;
     contextParts.push(
-      `${totalInjuries} ${totalInjuries === 1 ? 'baja reportada' : 'bajas reportadas'} (${awayAbbr} −${signal.away_injury_impact.toFixed(1)} · ${homeAbbr} −${signal.home_injury_impact.toFixed(1)} · ajuste neto local ${adjStr} pts)`
+      `${totalInjuries} ${totalInjuries === 1 ? 'baja reportada' : 'bajas reportadas'} (${awayAbbr} −${signal.away_injury_impact.toFixed(signal.sport === 'NHL' ? 2 : 1)} · ${homeAbbr} −${signal.home_injury_impact.toFixed(signal.sport === 'NHL' ? 2 : 1)} · ajuste neto local ${adjStr} ${injUnit})`
     );
   } else {
     contextParts.push('Sin bajas relevantes reportadas');
   }
+  if (goalieLabel) contextParts.push(goalieLabel);
   contextParts.push(venueLabel);
   if (restLabel) contextParts.push(restLabel);
   if (signal.key_number_crossed) {
@@ -342,9 +452,12 @@ export function buildSignalSummaryContext(signal: ActiveSignal): SignalSummaryCo
     '.';
 
   return {
+    isMoneyline,
     isTotals,
     isFirstHalf,
     isSkip,
+    edgeUnit,
+    axisValues,
     awayAbbr,
     homeAbbr,
     opponentTeam,
@@ -359,6 +472,7 @@ export function buildSignalSummaryContext(signal: ActiveSignal): SignalSummaryCo
     totalInjuries,
     venueLabel,
     restLabel,
+    goalieLabel,
     sideOpeningLine,
     marketRead,
     reason1Text,

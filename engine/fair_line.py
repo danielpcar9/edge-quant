@@ -1,4 +1,4 @@
-"""Statistical Fair Line calculator for NFL (EPA/play) and NBA (Net Rating, Pace, B2B/Travel, Neutral Site, Weather, Injuries)."""
+"""Statistical Fair Line calculator for NFL (EPA/play), NBA (Net Rating, Pace, B2B/Travel), and NHL (xG, SOS Ridge, Goalie GSAx, B2B/Travel)."""
 
 from __future__ import annotations
 
@@ -8,10 +8,25 @@ from typing import Any
 
 from config.settings import settings
 from db.database import db_session
-from ingestors.game_context import compute_nfl_extreme_weather_total_adj, nba_timezone_delta
+from ingestors.game_context import (
+    compute_nfl_extreme_weather_total_adj,
+    nba_timezone_delta,
+    nhl_timezone_delta,
+)
 
 MAX_NFL_INJURY_CAP = 4.5
 MAX_NBA_INJURY_CAP = 5.0
+MAX_NHL_INJURY_CAP = 0.75
+
+# Empirically calibrated NHL constants (walk-forward 2021-2024 -> 2025-2026 OOS)
+NHL_LEAGUE_AVG_GOALS = 3.05
+NHL_OFF_SHRINKAGE = 0.85
+NHL_DEF_SHRINKAGE = 0.80
+NHL_REG_SCALE = 0.99
+NHL_GOALIE_GSAX_WEIGHT = 0.45
+NHL_GOALIE_ADJ_CAP = 0.35
+NHL_INJURY_TOTAL_WEIGHT = 0.45
+NHL_INJURY_TOTAL_CAP = 0.55
 
 # Standard Bayesian shrinkage toward league average to prevent small-sample 4-10 game noise
 NBA_NET_RATING_SHRINKAGE = 0.78
@@ -337,9 +352,154 @@ def calculate_nfl_fair_line(
     )
 
 
+def calculate_nhl_fair_line(
+    home_stats: dict[str, Any],
+    away_stats: dict[str, Any],
+    home_injury_impact: float = 0.0,
+    away_injury_impact: float = 0.0,
+    is_neutral: bool = False,
+    league_avg_goals: float | None = None,
+    home_goalie: dict[str, Any] | None = None,
+    away_goalie: dict[str, Any] | None = None,
+    home_team_starter_gsax: float | None = None,
+    away_team_starter_gsax: float | None = None,
+) -> FairLineResult:
+    """
+    Empirically calibrated NHL Expected Goals Fair Line (walk-forward 2021-2024 -> 2025-2026 OOS):
+      - Shrinks team off/def goal rates (50% xG + 50% actual + SOS Ridge) toward dynamic league mean
+      - Applies Home-Ice Advantage (+0.22g, 0 if neutral)
+      - Applies B2B rest adjustment (full 0.24g if unconfirmed goalie on B2B; 0.12g skater fatigue + explicit
+        confirmed goalie GSAx differential when confirmed starter is published via NHL API)
+      - Applies B2B cross-timezone travel fatigue (-0.08g on visitor when B2B and >=2 tz)
+      - Applies capped NHL skater/goalie injuries
+    """
+    home_team = str(home_stats["team"])
+    away_team = str(away_stats["team"])
+    lg = float(league_avg_goals) if league_avg_goals is not None else NHL_LEAGUE_AVG_GOALS
+
+    h_off_raw = float(home_stats["off_metric"])
+    h_def_raw = float(home_stats["def_metric"])
+    a_off_raw = float(away_stats["off_metric"])
+    a_def_raw = float(away_stats["def_metric"])
+
+    h_off = lg + NHL_OFF_SHRINKAGE * (h_off_raw - lg)
+    a_off = lg + NHL_OFF_SHRINKAGE * (a_off_raw - lg)
+    h_def = lg + NHL_DEF_SHRINKAGE * (h_def_raw - lg)
+    a_def = lg + NHL_DEF_SHRINKAGE * (a_def_raw - lg)
+
+    home_rest = int(home_stats.get("rest_days") if home_stats.get("rest_days") is not None else 1)
+    away_rest = int(away_stats.get("rest_days") if away_stats.get("rest_days") is not None else 1)
+
+    h_conf = bool(home_goalie and home_goalie.get("is_confirmed"))
+    a_conf = bool(away_goalie and away_goalie.get("is_confirmed"))
+
+    # B2B fatigue: when confirmed goalie is known, skater fatigue is 0.12g (goalie GSAx applied explicitly below);
+    # when unconfirmed on B2B, apply calibrated 0.24g total penalty (includes backup goalie downgrade).
+    h_b2b_pen = (
+        settings.nhl_b2b_skater_only_penalty if h_conf else settings.nhl_b2b_penalty
+    ) if home_rest == 0 else 0.0
+    a_b2b_pen = (
+        settings.nhl_b2b_skater_only_penalty if a_conf else settings.nhl_b2b_penalty
+    ) if away_rest == 0 else 0.0
+
+    # Goalie GSAx adjustment relative to team's season baseline starter
+    h_goalie_adj = 0.0
+    if home_goalie and home_goalie.get("gsax_per_60") is not None:
+        base_g = float(home_team_starter_gsax) if home_team_starter_gsax is not None else 0.0
+        delta = float(home_goalie["gsax_per_60"]) - base_g
+        h_goalie_adj = max(-NHL_GOALIE_ADJ_CAP, min(NHL_GOALIE_ADJ_CAP, delta * NHL_GOALIE_GSAX_WEIGHT))
+    a_goalie_adj = 0.0
+    if away_goalie and away_goalie.get("gsax_per_60") is not None:
+        base_g = float(away_team_starter_gsax) if away_team_starter_gsax is not None else 0.0
+        delta = float(away_goalie["gsax_per_60"]) - base_g
+        a_goalie_adj = max(-NHL_GOALIE_ADJ_CAP, min(NHL_GOALIE_ADJ_CAP, delta * NHL_GOALIE_GSAX_WEIGHT))
+
+    tz_delta = nhl_timezone_delta(away_team, home_team)
+    travel_adj = settings.nhl_b2b_travel_penalty if (away_rest == 0 and tz_delta >= 2 and not is_neutral) else 0.0
+
+    hia = 0.0 if is_neutral else settings.nhl_home_ice_advantage
+
+    h_inj = round(min(max(0.0, home_injury_impact), MAX_NHL_INJURY_CAP), 2)
+    a_inj = round(min(max(0.0, away_injury_impact), MAX_NHL_INJURY_CAP), 2)
+    injury_adj = round(a_inj - h_inj, 2)
+
+    # Expected regulation goal rates (lambda_home, lambda_away)
+    # Note: positive goalie GSAx REDUCES opponent's expected goals; opponent B2B slightly lifts our scoring (+0.35x)
+    exp_home_reg = (
+        ((h_off + a_def) / 2.0)
+        + (hia / 2.0)
+        - h_b2b_pen
+        + (0.35 * a_b2b_pen)
+        + (0.5 * travel_adj)
+        - a_goalie_adj
+        - (0.55 * h_inj)
+        + (0.45 * a_inj)
+    )
+    exp_away_reg = (
+        ((a_off + h_def) / 2.0)
+        - (hia / 2.0)
+        - a_b2b_pen
+        + (0.35 * h_b2b_pen)
+        - (0.5 * travel_adj)
+        - h_goalie_adj
+        - (0.55 * a_inj)
+        + (0.45 * h_inj)
+    )
+
+    lam_home = round(max(1.35, min(5.20, exp_home_reg * NHL_REG_SCALE)), 3)
+    lam_away = round(max(1.35, min(5.20, exp_away_reg * NHL_REG_SCALE)), 3)
+
+    # Final expected total includes OT (~+0.22g) and Empty-Net (~+0.14g) on top of regulation lambdas,
+    # matching the calibrated walk-forward expected total (~6.25g league avg).
+    inj_tot_drag = min(NHL_INJURY_TOTAL_CAP, (h_inj + a_inj) * NHL_INJURY_TOTAL_WEIGHT)
+    est_final_total = round(max(4.5, (lam_home + lam_away) + 0.36 - 0.5 * inj_tot_drag), 2)
+    expected_margin = round(lam_home - lam_away, 3)
+    fair_home_spread = round(-expected_margin, 2)
+    rest_adj = round((a_b2b_pen - h_b2b_pen) * 1.35, 2)
+
+    return FairLineResult(
+        sport="NHL",
+        home_team=home_team,
+        away_team=away_team,
+        fair_home_spread=fair_home_spread,
+        expected_home_margin=round(expected_margin, 2),
+        fair_total=round(est_final_total, 2),
+        home_rest_days=home_rest,
+        away_rest_days=away_rest,
+        rest_adjustment=rest_adj,
+        home_injury_flag=bool(home_stats.get("injury_flag")) or h_inj >= 0.22,
+        away_injury_flag=bool(away_stats.get("injury_flag")) or a_inj >= 0.22,
+        home_injury_impact=h_inj,
+        away_injury_impact=a_inj,
+        injury_adjustment=injury_adj,
+        is_neutral=is_neutral,
+        travel_adjustment=round(travel_adj, 2),
+        weather_total_adjustment=0.0,
+        components={
+            "lambda_home": lam_home,
+            "lambda_away": lam_away,
+            "home_off_goals": round(h_off, 3),
+            "home_def_goals": round(h_def, 3),
+            "away_off_goals": round(a_off, 3),
+            "away_def_goals": round(a_def, 3),
+            "hia": round(hia, 2),
+            "rest_adj": rest_adj,
+            "travel_adj": round(travel_adj, 2),
+            "goalie_adj": round(h_goalie_adj - a_goalie_adj, 3),
+            "injury_adj": injury_adj,
+        },
+    )
+
+
 def get_team_injury_impact(sport: str, team: str, db_path: Path | None = None) -> float:
-    """Return capped total spread impact points from team_injuries for a team."""
-    cap = MAX_NFL_INJURY_CAP if sport.upper() == "NFL" else MAX_NBA_INJURY_CAP
+    """Return capped total spread/goal impact from team_injuries for a team."""
+    sp = sport.upper()
+    if sp == "NFL":
+        cap = MAX_NFL_INJURY_CAP
+    elif sp == "NHL":
+        cap = MAX_NHL_INJURY_CAP
+    else:
+        cap = MAX_NBA_INJURY_CAP
     with db_session(db_path=db_path, read_only=False) as conn:
         row = conn.execute(
             """
@@ -347,7 +507,7 @@ def get_team_injury_impact(sport: str, team: str, db_path: Path | None = None) -
             FROM team_injuries
             WHERE sport = ? AND team = ?
             """,
-            (sport.upper(), team),
+            (sp, team),
         ).fetchone()
         total = float(row["total_impact"]) if row else 0.0
     return round(min(total, cap), 2)
@@ -564,6 +724,27 @@ def get_nba_league_averages(db_path: Path | None = None) -> tuple[float | None, 
     )
 
 
+def get_nhl_league_average_goals(db_path: Path | None = None) -> float | None:
+    """Compute current NHL league mean goals/60 across latest team_stats rows."""
+    with db_session(db_path=db_path, read_only=False) as conn:
+        rows = conn.execute(
+            """
+            SELECT t.off_metric
+            FROM team_stats t
+            INNER JOIN (
+                SELECT team, MAX(id) AS max_id
+                FROM team_stats
+                WHERE sport = 'NHL'
+                GROUP BY team
+            ) latest ON t.id = latest.max_id
+            WHERE t.off_metric IS NOT NULL
+            """
+        ).fetchall()
+    if len(rows) < 10:
+        return None
+    return sum(float(r["off_metric"]) for r in rows) / len(rows)
+
+
 def compute_fair_line_for_game(
     sport: str,
     home_team: str,
@@ -594,6 +775,16 @@ def compute_fair_line_for_game(
             is_neutral=is_neutral,
             league_avg_rtg=lg_rtg,
             league_avg_pace=lg_pace,
+        )
+    if sport_upper == "NHL":
+        lg_g = get_nhl_league_average_goals(db_path=db_path)
+        return calculate_nhl_fair_line(
+            home_stats,
+            away_stats,
+            home_injury_impact=h_inj,
+            away_injury_impact=a_inj,
+            is_neutral=is_neutral,
+            league_avg_goals=lg_g,
         )
     if sport_upper == "NFL":
         h_prof = get_latest_team_half_profile(sport_upper, home_team, db_path=db_path)

@@ -20,6 +20,7 @@ logger = logging.getLogger(__name__)
 ACTION_NETWORK_URLS: dict[str, str] = {
     "NFL": "https://www.actionnetwork.com/nfl/public-betting",
     "NBA": "https://www.actionnetwork.com/nba/public-betting",
+    "NHL": "https://www.actionnetwork.com/nhl/public-betting",
 }
 
 
@@ -200,11 +201,77 @@ def parse_action_network_next_data(sport: str, next_data: dict[str, Any]) -> lis
                     over_money, under_money = cand_om, cand_um
                     break
 
-        if home_bets is None and away_bets is None and over_bets is None and under_bets is None:
+        # Also extract Moneyline splits from markets
+        ml_hb = ml_ab = ml_hm = ml_am = None
+        if isinstance(game.get("markets"), dict):
+            markets_dict = game["markets"]
+            ordered_books = ["15"] + [k for k in markets_dict.keys() if k != "15"]
+            for bk in ordered_books:
+                book_markets = markets_dict.get(bk)
+                if not isinstance(book_markets, dict):
+                    continue
+                event_mkt = book_markets.get("event", {})
+                mls = event_mkt.get("moneyline", []) if isinstance(event_mkt, dict) else []
+                cand_mhb = cand_mab = cand_mhm = cand_mam = None
+                for side in mls:
+                    if not isinstance(side, dict) or side.get("is_live") or side.get("is_alt_market"):
+                        continue
+                    bet_info = side.get("bet_info", {}) or {}
+                    tickets = (bet_info.get("tickets") or {}).get("percent")
+                    money = (bet_info.get("money") or {}).get("percent")
+                    side_label = str(side.get("side", "")).lower()
+                    if side_label == "home":
+                        if tickets is not None:
+                            cand_mhb = float(tickets)
+                        if money is not None:
+                            cand_mhm = float(money)
+                    elif side_label == "away":
+                        if tickets is not None:
+                            cand_mab = float(tickets)
+                        if money is not None:
+                            cand_mam = float(money)
+                cand_mhb, cand_mab = _sanitize_split_pair(cand_mhb, cand_mab)
+                cand_mhm, cand_mam = _sanitize_split_pair(cand_mhm, cand_mam)
+                if cand_mhb is not None or cand_mab is not None:
+                    ml_hb, ml_ab = cand_mhb, cand_mab
+                    ml_hm, ml_am = cand_mhm, cand_mam
+                    break
+
+        if (
+            home_bets is None
+            and away_bets is None
+            and over_bets is None
+            and under_bets is None
+            and ml_hb is None
+            and ml_ab is None
+        ):
             continue
 
         seen_pairs.add((home_team, away_team))
         an_game_id = f"{sport.lower()}_an_{game['id']}" if game.get("id") is not None else None
+
+        if ml_hb is not None or ml_ab is not None:
+            if ml_hb is None and ml_ab is not None:
+                ml_hb = round(100.0 - ml_ab, 1)
+            if ml_ab is None and ml_hb is not None:
+                ml_ab = round(100.0 - ml_hb, 1)
+            if ml_hm is None and ml_am is not None:
+                ml_hm = round(100.0 - ml_am, 1)
+            if ml_am is None and ml_hm is not None:
+                ml_am = round(100.0 - ml_hm, 1)
+            parsed.append(
+                {
+                    "game_id": an_game_id,
+                    "home_team": home_team,
+                    "away_team": away_team,
+                    "market": "moneyline",
+                    "home_bets_pct": ml_hb,
+                    "away_bets_pct": ml_ab,
+                    "home_money_pct": ml_hm,
+                    "away_money_pct": ml_am,
+                    "source": "action_network",
+                }
+            )
 
         # Extract full-game ('event') AND 1H ('firsthalf') spread/total public splits
         for period_key, sp_mkt, tot_mkt in (
@@ -398,8 +465,8 @@ def scrape_public_splits(sport: str, date_str: str | None = None, db_path: Path 
 
     splits: list[dict[str, Any]] = []
 
-    # Primary: Action Network v2 scoreboard API (today + tomorrow ET for NBA; current week for NFL)
-    if sport_upper == "NBA":
+    # Primary: Action Network v2 scoreboard API (today + tomorrow ET for NBA/NHL; current week for NFL)
+    if sport_upper in ("NBA", "NHL"):
         if date_str:
             target_dates = [date_str]
         else:
@@ -408,8 +475,10 @@ def scrape_public_splits(sport: str, date_str: str | None = None, db_path: Path 
                 et_today.strftime("%Y%m%d"),
                 (et_today + timedelta(days=1)).strftime("%Y%m%d"),
             ]
+        slug = sport_upper.lower()
+        periods_qs = "event,firsthalf" if sport_upper == "NBA" else "event"
         v2_urls = [
-            f"https://api.actionnetwork.com/web/v2/scoreboard/nba?date={d}&periods=event,firsthalf"
+            f"https://api.actionnetwork.com/web/v2/scoreboard/{slug}?date={d}&periods={periods_qs}"
             for d in target_dates
         ]
     else:
@@ -457,6 +526,6 @@ def scrape_public_splits(sport: str, date_str: str | None = None, db_path: Path 
 
 if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(name)s: %(message)s")
-    for s in ("NFL", "NBA"):
+    for s in ("NFL", "NBA", "NHL"):
         n = scrape_public_splits(s)
         print(f"{s} splits persisted: {n}")

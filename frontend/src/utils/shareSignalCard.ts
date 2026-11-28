@@ -1,7 +1,8 @@
-import type { ActiveSignal } from '../types';
+import type { ActiveSignal, Sport } from '../types';
 import {
   buildSignalSummaryContext,
   extractBookQuotes,
+  formatEdgeValue,
   formatMarketLine,
   formatOdds,
   type BookQuote,
@@ -366,7 +367,7 @@ async function fetchCorsImage(url: string, timeoutMs = 1500): Promise<HTMLImageE
 }
 
 async function loadTeamLogoImage(
-  sport: 'NFL' | 'NBA',
+  sport: Sport,
   team: string,
   theme: ThemeMode
 ): Promise<HTMLImageElement | null> {
@@ -395,7 +396,7 @@ async function loadTeamLogoImage(
 
 function drawTeamLogo(
   ctx: CanvasRenderingContext2D,
-  sport: 'NFL' | 'NBA',
+  sport: Sport,
   team: string,
   img: HTMLImageElement | null | undefined,
   x: number,
@@ -455,9 +456,21 @@ function drawSignalCardLayout(
   totalHeight = 900
 ): number {
   const summary = buildSignalSummaryContext(signal);
-  const { isTotals, isFirstHalf, isSkip, totalInjuries, venueLabel, restLabel, sideOpeningLine, marketRead } =
-    summary;
-  const formatLine = (val: number) => formatMarketLine(val, isTotals);
+  const {
+    isMoneyline,
+    isTotals,
+    isFirstHalf,
+    isSkip,
+    edgeUnit,
+    axisValues,
+    totalInjuries,
+    venueLabel,
+    restLabel,
+    marketRead,
+  } = summary;
+  const formatLine = (val: number) => formatMarketLine(val, isTotals, isMoneyline);
+  const formatAxisVal = (val: number) =>
+    axisValues.isProbAxis ? `${val.toFixed(1)}%` : formatLine(val);
   const isTier1 = signal.tier === 1 && !signal.injury_shock;
 
   const cardX = OUTER_PAD;
@@ -583,13 +596,17 @@ function drawSignalCardLayout(
     ctx.fillText('利', sepX + 5, y + 8);
     ctx.fillText('確', sepX + 5, y + 18.5);
 
-    const marketTag = isTotals
-      ? isFirstHalf
-        ? 'O/U 1H'
-        : 'O/U'
-      : isFirstHalf
-        ? 'SPREAD 1H'
-        : 'SPREAD';
+    const marketTag = isMoneyline
+      ? 'ML'
+      : isTotals
+        ? isFirstHalf
+          ? 'O/U 1H'
+          : 'O/U'
+        : isFirstHalf
+          ? 'SPREAD 1H'
+          : signal.sport === 'NHL'
+            ? 'PUCK LINE'
+            : 'SPREAD';
     const metaText = `${signal.sport} · ${marketTag} · ${formatCommenceTime(signal.commence_time)}`;
     ctx.font = `600 10.5px ${MONO_FONT}`;
     const metaW = ctx.measureText(metaText).width;
@@ -613,8 +630,7 @@ function drawSignalCardLayout(
   // --- 2. Pick Header Row (mirrors live row: Frameless Logo + Pick + Badges + Edge / Stake / PillarDots) ---
   const heroH = 54;
   if (!dryRun) {
-    const edgeSign = signal.stat_edge >= 0 ? '+' : '−';
-    const edgeHeroStr = `${edgeSign}${Math.abs(signal.stat_edge).toFixed(1)} pts`;
+    const edgeHeroStr = formatEdgeValue(signal.stat_edge, edgeUnit);
     ctx.font = `700 19px ${MONO_FONT}`;
     const edgeHeroW = ctx.measureText(edgeHeroStr).width;
     ctx.fillStyle =
@@ -763,8 +779,10 @@ function drawSignalCardLayout(
   let bestPrefix = '';
   let bestVal = '';
   if (bestBook) {
-    bestPrefix = 'Mejor línea: ';
-    bestVal = `${bestBook.book} ${formatLine(bestBook.line)} (${formatOdds(bestBook.odds)})`;
+    bestPrefix = isMoneyline ? 'Mejor momio: ' : 'Mejor línea: ';
+    bestVal = isMoneyline
+      ? `${bestBook.book} ${formatOdds(bestBook.odds)}`
+      : `${bestBook.book} ${formatLine(bestBook.line)} (${formatOdds(bestBook.odds)})`;
     ctx.font = `500 10.5px ${MONO_FONT}`;
     const bpW = ctx.measureText(bestPrefix).width;
     ctx.font = `700 10.5px ${MONO_FONT}`;
@@ -828,14 +846,16 @@ function drawSignalCardLayout(
     ctx.font = `600 11px ${DISPLAY_FONT}`;
     ctx.fillStyle = pal.textSecondary;
     ctx.fillText(
-      isFirstHalf
-        ? 'Línea 1H: apertura, momio actual y modelo'
-        : 'Línea: apertura, momio actual y modelo',
+      axisValues.isProbAxis
+        ? 'Probabilidad sin vig: apertura, actual y modelo'
+        : isFirstHalf
+          ? 'Línea 1H: apertura, momio actual y modelo'
+          : 'Línea: apertura, momio actual y modelo',
       axX,
       y + 18
     );
 
-    const edgeBadgeStr = `${signal.stat_edge >= 0 ? '+' : '−'}${Math.abs(signal.stat_edge).toFixed(1)} pts`;
+    const edgeBadgeStr = formatEdgeValue(signal.stat_edge, edgeUnit);
     const gapTone = isPos ? pal.teal : isNeg ? pal.rose : pal.neutral;
     ctx.font = `700 10.5px ${MONO_FONT}`;
     const ebW = ctx.measureText(edgeBadgeStr).width + 14;
@@ -845,19 +865,20 @@ function drawSignalCardLayout(
     ctx.fillText(edgeBadgeStr, axX + axW - ebW / 2, y + 18.5);
 
     // Track math (identical to LineAxis.tsx)
-    const vals = [sideOpeningLine, signal.side_market_line, signal.side_fair_line];
+    const vals = [axisValues.openingVal, axisValues.currentVal, axisValues.modelVal];
     const rawMin = Math.min(...vals);
     const rawMax = Math.max(...vals);
-    const rawSpan = Math.max(2.0, rawMax - rawMin);
+    const minSpan = axisValues.isProbAxis ? 8.0 : edgeUnit === 'goals' ? 1.0 : 2.0;
+    const rawSpan = Math.max(minSpan, rawMax - rawMin);
     const pad = rawSpan * 0.16;
     const minVal = rawMin - pad;
     const maxVal = rawMax + pad;
     const totalSpan = Math.max(0.1, maxVal - minVal);
     const toPct = (v: number) => Math.min(0.96, Math.max(0.04, (v - minVal) / totalSpan));
 
-    const openX = axX + toPct(sideOpeningLine) * axW;
-    const currX = axX + toPct(signal.side_market_line) * axW;
-    const modelX = axX + toPct(signal.side_fair_line) * axW;
+    const openX = axX + toPct(axisValues.openingVal) * axW;
+    const currX = axX + toPct(axisValues.currentVal) * axW;
+    const modelX = axX + toPct(axisValues.modelVal) * axW;
     const gapLeftX = Math.min(currX, modelX);
     const gapW = Math.max(6, Math.abs(modelX - currX));
     const gapCenterX = Math.min(axX + axW * 0.85, Math.max(axX + axW * 0.15, gapLeftX + gapW / 2));
@@ -870,11 +891,10 @@ function drawSignalCardLayout(
     ctx.fillStyle = isPos ? pal.teal.text : isNeg ? pal.rose.text : pal.textSecondary;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'bottom';
-    ctx.fillText(
-      signal.stat_edge >= 0 ? `+${signal.stat_edge.toFixed(1)}` : `−${Math.abs(signal.stat_edge).toFixed(1)}`,
-      gapCenterX,
-      trackY - 5
-    );
+    const calloutStr = axisValues.isProbAxis
+      ? `${signal.stat_edge >= 0 ? '+' : '−'}${Math.abs(signal.stat_edge).toFixed(1)}%`
+      : `${signal.stat_edge >= 0 ? '+' : '−'}${Math.abs(signal.stat_edge).toFixed(edgeUnit === 'goals' ? 2 : 1)}`;
+    ctx.fillText(calloutStr, gapCenterX, trackY - 5);
 
     // Base track + shaded gap bar
     fillStrokeRounded(ctx, axX, trackY, axW, trackH, 3.5, pal.axisTrack);
@@ -940,7 +960,7 @@ function drawSignalCardLayout(
     ctx.fillText('Apertura', axX + 12, legY);
     ctx.font = `600 11.5px ${MONO_FONT}`;
     ctx.fillStyle = pal.textSecondary;
-    ctx.fillText(formatLine(sideOpeningLine), axX, legY + 15);
+    ctx.fillText(formatAxisVal(axisValues.openingVal), axX, legY + 15);
 
     // Col 2: Momio actual
     const col2X = axX + axW * 0.34;
@@ -953,7 +973,7 @@ function drawSignalCardLayout(
     ctx.fillText('Momio actual', col2X + 12, legY);
     ctx.font = `600 11.5px ${MONO_FONT}`;
     ctx.fillStyle = pal.textPrimary;
-    const currValTxt = formatLine(signal.side_market_line);
+    const currValTxt = formatAxisVal(axisValues.currentVal);
     ctx.fillText(currValTxt, col2X, legY + 15);
     const currValW = ctx.measureText(currValTxt).width;
     ctx.font = `400 10px ${MONO_FONT}`;
@@ -973,7 +993,7 @@ function drawSignalCardLayout(
     ctx.fillText('Modelo', rightEdge, legY);
     ctx.font = `700 11.5px ${MONO_FONT}`;
     ctx.fillStyle = isPos ? pal.teal.text : isNeg ? pal.rose.text : pal.textPrimary;
-    ctx.fillText(formatLine(signal.side_fair_line), rightEdge, legY + 15);
+    ctx.fillText(formatAxisVal(axisValues.modelVal), rightEdge, legY + 15);
   }
   y += axisBoxH + 12;
 
@@ -986,13 +1006,17 @@ function drawSignalCardLayout(
 
     const ex = contentX + 14;
     const ew = contentW - 28;
-    const evTitle = isTotals
-      ? isFirstHalf
-        ? 'EV del total 1H (el que decide)'
-        : 'EV del total (el que decide)'
-      : isFirstHalf
-        ? 'EV del spread 1H (el que decide)'
-        : 'EV del spread (el que decide)';
+    const evTitle = isMoneyline
+      ? 'EV del moneyline (el que decide)'
+      : isTotals
+        ? isFirstHalf
+          ? 'EV del total 1H (el que decide)'
+          : 'EV del total (el que decide)'
+        : isFirstHalf
+          ? 'EV del spread 1H (el que decide)'
+          : signal.sport === 'NHL'
+            ? 'EV del puck line (el que decide)'
+            : 'EV del spread (el que decide)';
 
     ctx.textBaseline = 'top';
     ctx.textAlign = 'left';
@@ -1152,13 +1176,21 @@ function drawSignalCardLayout(
         ctx.textBaseline = 'middle';
         ctx.font = `700 12px ${DISPLAY_FONT}`;
         ctx.fillStyle = pal.textPrimary;
-        const teamLine = `${shortName} ${formatLine(side.market_line)}`;
+        const teamLine = isMoneyline
+          ? `${shortName} ${formatOdds(side.odds)}`
+          : `${shortName} ${formatLine(side.market_line)}`;
         ctx.fillText(teamLine, sx, sy + 16);
         sx += ctx.measureText(teamLine).width + 8;
 
         ctx.font = `500 10.5px ${MONO_FONT}`;
         ctx.fillStyle = pal.textMuted;
-        ctx.fillText(`modelo ${formatLine(side.fair_line)}`, sx, sy + 16);
+        ctx.fillText(
+          edgeUnit === 'prob_pct'
+            ? `modelo ${(side.fair_prob ?? side.cover_prob_pct).toFixed(1)}%`
+            : `modelo ${formatLine(side.fair_line)}`,
+          sx,
+          sy + 16
+        );
 
         ctx.font = `700 11px ${MONO_FONT}`;
         ctx.fillStyle = pal.textPrimary;
@@ -1167,6 +1199,7 @@ function drawSignalCardLayout(
 
         // Row 2: 3 mini chips + splits
         const edgeVal = side.edge_pts;
+        const edgeFmt = formatEdgeValue(edgeVal, edgeUnit);
         const fairTone = side.pillars.fair_line
           ? pal.teal
           : edgeVal > 0.05
@@ -1175,11 +1208,11 @@ function drawSignalCardLayout(
               ? pal.rose
               : { bg: pal.neutralChipBg, border: pal.neutralChipBorder, text: pal.textMuted };
         const fairText = side.pillars.fair_line
-          ? `✓ Edge (+${edgeVal.toFixed(1)} pts)`
+          ? `✓ Edge (${edgeFmt})`
           : edgeVal > 0.05
-            ? `~ Edge leve (+${edgeVal.toFixed(1)} pts)`
+            ? `~ Edge leve (${edgeFmt})`
             : edgeVal < -0.05
-              ? `✗ En contra (${edgeVal.toFixed(1)} pts)`
+              ? `✗ En contra (${edgeFmt})`
               : '○ Sin edge';
 
         const chips = [

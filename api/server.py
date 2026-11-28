@@ -24,12 +24,19 @@ from engine.fair_line import (
     calculate_first_half_fair_line,
     calculate_nba_fair_line,
     calculate_nfl_fair_line,
+    calculate_nhl_fair_line,
 )
-from engine.market_signals import evaluate_market_signals, evaluate_total_market_signals
+from engine.market_signals import (
+    evaluate_market_signals,
+    evaluate_moneyline_market_signals,
+    evaluate_total_market_signals,
+)
 from engine.probability import (
     compute_moneyline_ev,
+    compute_moneyline_verdict,
     compute_signal_verdict,
     compute_total_verdict,
+    no_vig_implied_probs,
     simulate_joint_scores,
     simulate_spread_probability,
     simulate_total_probability,
@@ -41,6 +48,7 @@ from ingestors.injuries import ingest_injuries
 from ingestors.odds_api import fetch_action_network_live_schedule_and_odds, fetch_and_store_odds
 from ingestors.splits_scraper import scrape_public_splits
 from ingestors.stats_nba import ingest_nba_stats
+from ingestors.stats_nhl import fetch_nhl_confirmed_goalies, ingest_nhl_stats
 from validation.clv_tracker import update_clv_records
 
 
@@ -111,7 +119,8 @@ def create_app(db_path: Path | None = None) -> FastAPI:
             (sport.upper(), team),
         ).fetchall()
         inj_list = [dict(r) for r in rows]
-        cap = 4.5 if sport.upper() == "NFL" else 5.0
+        sp_u = sport.upper()
+        cap = 4.5 if sp_u == "NFL" else (0.75 if sp_u == "NHL" else 5.0)
         total = round(min(sum(float(r["impact_points"]) for r in inj_list), cap), 2)
         # Return (capped impact, top 6 injuries for UI, all injuries for position-aware total drag)
         return total, inj_list[:6], inj_list
@@ -167,10 +176,81 @@ def create_app(db_path: Path | None = None) -> FastAPI:
         avg_pace = sum(float(r["pace_or_tempo"]) for r in rows) / len(rows)
         return avg_rtg, avg_pace
 
-    def _get_nba_game_rest_days_ro(
-        conn: Any, team: str, commence_time: str | None, fallback_rest: int
+    def _get_nhl_league_avg_goals_ro(conn: Any) -> float | None:
+        rows = conn.execute(
+            """
+            SELECT t.off_metric
+            FROM team_stats t
+            INNER JOIN (
+                SELECT team, MAX(id) AS max_id
+                FROM team_stats
+                WHERE sport = 'NHL'
+                GROUP BY team
+            ) latest ON t.id = latest.max_id
+            WHERE t.off_metric IS NOT NULL
+            """
+        ).fetchall()
+        if len(rows) < 10:
+            return None
+        return sum(float(r["off_metric"]) for r in rows) / len(rows)
+
+    def _get_nhl_game_goalies_ro(
+        conn: Any, game_id: str, home_team: str, away_team: str
+    ) -> tuple[dict[str, Any] | None, dict[str, Any] | None, float | None, float | None]:
+        """Return (home_goalie, away_goalie, home_starter_gsax, away_starter_gsax)."""
+        h_g = a_g = None
+        h_base = a_base = None
+        try:
+            g_rows = conn.execute(
+                "SELECT * FROM nhl_game_goalies WHERE game_id = ?",
+                (game_id,),
+            ).fetchall()
+            for r in g_rows:
+                d = dict(r)
+                if d["team"] == home_team:
+                    h_g = d
+                elif d["team"] == away_team:
+                    a_g = d
+            for t_name, setter in ((home_team, "h"), (away_team, "a")):
+                st_row = conn.execute(
+                    """
+                    SELECT goalie_name, gsax_per_60, save_pct, games_played
+                    FROM nhl_team_goalies
+                    WHERE team = ?
+                    ORDER BY is_starter DESC, icetime_sec DESC
+                    LIMIT 1
+                    """,
+                    (t_name,),
+                ).fetchone()
+                if st_row:
+                    if setter == "h":
+                        h_base = float(st_row["gsax_per_60"])
+                        if h_g is None:
+                            h_g = {
+                                "goalie_name": st_row["goalie_name"],
+                                "is_confirmed": 0,
+                                "gsax_per_60": h_base,
+                                "save_pct": st_row["save_pct"],
+                                "games_played": st_row["games_played"],
+                            }
+                    else:
+                        a_base = float(st_row["gsax_per_60"])
+                        if a_g is None:
+                            a_g = {
+                                "goalie_name": st_row["goalie_name"],
+                                "is_confirmed": 0,
+                                "gsax_per_60": a_base,
+                                "save_pct": st_row["save_pct"],
+                                "games_played": st_row["games_played"],
+                            }
+        except Exception:
+            pass
+        return h_g, a_g, h_base, a_base
+
+    def _get_game_rest_days_ro(
+        conn: Any, sport: str, team: str, commence_time: str | None, fallback_rest: int
     ) -> int:
-        """Compute exact per-game NBA rest_days from scheduled/played games so tomorrow's B2Bs are always caught."""
+        """Compute exact per-game NBA/NHL rest_days from scheduled/played games so tomorrow's B2Bs are always caught."""
         if not commence_time:
             return fallback_rest
         try:
@@ -181,11 +261,11 @@ def create_app(db_path: Path | None = None) -> FastAPI:
         rows = conn.execute(
             """
             SELECT commence_time FROM games
-            WHERE sport = 'NBA' AND (home_team = ? OR away_team = ?) AND commence_time < ?
+            WHERE sport = ? AND (home_team = ? OR away_team = ?) AND commence_time < ?
             ORDER BY commence_time DESC
             LIMIT 5
             """,
-            (team, team, commence_time),
+            (sport.upper(), team, team, commence_time),
         ).fetchall()
         for r in rows:
             try:
@@ -207,21 +287,23 @@ def create_app(db_path: Path | None = None) -> FastAPI:
         weather_condition: str | None = None,
         period: str = "full",
         commence_time: str | None = None,
-    ) -> tuple[Any | None, list[dict[str, Any]], list[dict[str, Any]]]:
+        game_id: str | None = None,
+    ) -> tuple[Any | None, list[dict[str, Any]], list[dict[str, Any]], dict[str, Any] | None]:
         hs = _get_latest_team_stats_ro(conn, sport, home_team)
         as_ = _get_latest_team_stats_ro(conn, sport, away_team)
         h_imp, h_injs, h_injs_all = _get_team_injuries_ro(conn, sport, home_team)
         a_imp, a_injs, a_injs_all = _get_team_injuries_ro(conn, sport, away_team)
         if not hs or not as_:
-            return None, h_injs, a_injs
+            return None, h_injs, a_injs, None
         sport_upper = sport.upper()
+        nhl_ctx: dict[str, Any] | None = None
         h_prof = _get_team_half_profile_ro(conn, sport_upper, home_team) if (sport_upper == "NFL" or period == "1h") else None
         a_prof = _get_team_half_profile_ro(conn, sport_upper, away_team) if (sport_upper == "NFL" or period == "1h") else None
         if sport_upper == "NBA":
             hs = dict(hs)
             as_ = dict(as_)
-            hs["rest_days"] = _get_nba_game_rest_days_ro(conn, home_team, commence_time, int(hs.get("rest_days") or 1))
-            as_["rest_days"] = _get_nba_game_rest_days_ro(conn, away_team, commence_time, int(as_.get("rest_days") or 1))
+            hs["rest_days"] = _get_game_rest_days_ro(conn, "NBA", home_team, commence_time, int(hs.get("rest_days") or 1))
+            as_["rest_days"] = _get_game_rest_days_ro(conn, "NBA", away_team, commence_time, int(as_.get("rest_days") or 1))
             lg_rtg, lg_pace = _get_nba_league_avgs_ro(conn)
             fair = calculate_nba_fair_line(
                 hs,
@@ -232,6 +314,35 @@ def create_app(db_path: Path | None = None) -> FastAPI:
                 league_avg_rtg=lg_rtg,
                 league_avg_pace=lg_pace,
             )
+        elif sport_upper == "NHL":
+            hs = dict(hs)
+            as_ = dict(as_)
+            hs["rest_days"] = _get_game_rest_days_ro(conn, "NHL", home_team, commence_time, int(hs.get("rest_days") or 1))
+            as_["rest_days"] = _get_game_rest_days_ro(conn, "NHL", away_team, commence_time, int(as_.get("rest_days") or 1))
+            lg_g = _get_nhl_league_avg_goals_ro(conn)
+            h_g, a_g, h_base, a_base = _get_nhl_game_goalies_ro(conn, game_id or "", home_team, away_team)
+            fair = calculate_nhl_fair_line(
+                hs,
+                as_,
+                home_injury_impact=h_imp,
+                away_injury_impact=a_imp,
+                is_neutral=is_neutral,
+                league_avg_goals=lg_g,
+                home_goalie=h_g,
+                away_goalie=a_g,
+                home_team_starter_gsax=h_base,
+                away_team_starter_gsax=a_base,
+            )
+            nhl_ctx = {
+                "home_goalie": h_g["goalie_name"] if h_g else None,
+                "away_goalie": a_g["goalie_name"] if a_g else None,
+                "home_goalie_confirmed": bool(h_g and h_g.get("is_confirmed")),
+                "away_goalie_confirmed": bool(a_g and a_g.get("is_confirmed")),
+                "home_goalie_gsax": float(h_g["gsax_per_60"]) if (h_g and h_g.get("gsax_per_60") is not None) else None,
+                "away_goalie_gsax": float(a_g["gsax_per_60"]) if (a_g and a_g.get("gsax_per_60") is not None) else None,
+                "lambda_home": fair.components.get("lambda_home"),
+                "lambda_away": fair.components.get("lambda_away"),
+            }
         else:
             fair = calculate_nfl_fair_line(
                 hs,
@@ -246,9 +357,34 @@ def create_app(db_path: Path | None = None) -> FastAPI:
                 home_injuries=h_injs_all,
                 away_injuries=a_injs_all,
             )
-        if period == "1h":
+        if period == "1h" and sport_upper != "NHL":
             fair = calculate_first_half_fair_line(fair, h_prof, a_prof)
-        return fair, h_injs, a_injs
+        return fair, h_injs, a_injs, nhl_ctx
+
+    def _load_moneyline_snapshots_ro(conn: Any, game_id: str) -> tuple[str, list[dict[str, Any]]]:
+        for book in (*settings.sharp_bookmakers, *settings.odds_bookmakers):
+            rows = conn.execute(
+                """
+                SELECT * FROM moneyline_odds
+                WHERE game_id = ? AND bookmaker = ? AND home_odds IS NOT NULL AND away_odds IS NOT NULL
+                ORDER BY timestamp ASC, id ASC
+                """,
+                (game_id, book),
+            ).fetchall()
+            if rows:
+                return book, [dict(r) for r in rows]
+        rows = conn.execute(
+            """
+            SELECT * FROM moneyline_odds
+            WHERE game_id = ? AND home_odds IS NOT NULL AND away_odds IS NOT NULL
+            ORDER BY timestamp ASC, id ASC
+            """,
+            (game_id,),
+        ).fetchall()
+        if not rows:
+            return "consensus", []
+        chosen = str(rows[-1]["bookmaker"])
+        return chosen, [dict(r) for r in rows if r["bookmaker"] == chosen]
 
     def _load_game_snapshots_ro(conn: Any, game_id: str, market: str = "spreads") -> tuple[str, list[dict[str, Any]]]:
         for book in (*settings.sharp_bookmakers, *settings.odds_bookmakers):
@@ -308,33 +444,45 @@ def create_app(db_path: Path | None = None) -> FastAPI:
         try:
             odds_nfl = fetch_and_store_odds("NFL", db_path=target_db)
             odds_nba = fetch_and_store_odds("NBA", db_path=target_db)
-            # Also refresh yesterday's ET NBA slate so finished games update scores/status & CLV
+            odds_nhl = fetch_and_store_odds("NHL", db_path=target_db)
+            # Also refresh yesterday's ET NBA & NHL slates so finished games update scores/status & CLV
             if not settings.odds_api_key or settings.odds_api_key == "your_the_odds_api_key_here":
                 yday_et = (datetime.now(ZoneInfo("America/New_York")).date() - timedelta(days=1)).strftime("%Y%m%d")
-                try:
-                    fetch_action_network_live_schedule_and_odds("NBA", date_str=yday_et, db_path=target_db)
-                except Exception:
-                    pass
-            # Auto-refresh NBA team stats & B2B rest_days whenever the ET calendar rolls to a new gameday
+                for sp_yday in ("NBA", "NHL"):
+                    try:
+                        fetch_action_network_live_schedule_and_odds(sp_yday, date_str=yday_et, db_path=target_db)
+                    except Exception:
+                        pass
+            # Auto-refresh NBA & NHL team stats & B2B rest_days whenever the ET calendar rolls to a new gameday
             et_today = datetime.now(ZoneInfo("America/New_York")).date()
-            with db_session(db_path=target_db, read_only=True) as conn:
-                last_nba_ts = conn.execute(
-                    "SELECT MAX(updated_at) FROM team_stats WHERE sport = 'NBA'"
-                ).fetchone()[0]
-            needs_nba_stats = True
-            if last_nba_ts:
+
+            def _needs_daily_stats(sp_code: str) -> bool:
+                with db_session(db_path=target_db, read_only=True) as conn:
+                    last_ts = conn.execute(
+                        "SELECT MAX(updated_at) FROM team_stats WHERE sport = ?", (sp_code,)
+                    ).fetchone()[0]
+                if not last_ts:
+                    return True
                 try:
-                    last_et = datetime.fromisoformat(str(last_nba_ts).replace("Z", "+00:00")).astimezone(
+                    last_et = datetime.fromisoformat(str(last_ts).replace("Z", "+00:00")).astimezone(
                         ZoneInfo("America/New_York")
                     ).date()
-                    needs_nba_stats = last_et < et_today
+                    return last_et < et_today
                 except Exception:
-                    needs_nba_stats = True
-            if needs_nba_stats:
+                    return True
+
+            if _needs_daily_stats("NBA"):
                 ingest_nba_stats(db_path=target_db)
+            if _needs_daily_stats("NHL"):
+                ingest_nhl_stats(db_path=target_db)
+            try:
+                fetch_nhl_confirmed_goalies(db_path=target_db)
+            except Exception:
+                pass
 
             splits_nfl = scrape_public_splits("NFL", db_path=target_db)
             splits_nba = scrape_public_splits("NBA", db_path=target_db)
+            splits_nhl = scrape_public_splits("NHL", db_path=target_db)
             context_updated = sync_game_context(db_path=target_db)
             injuries = ingest_injuries(db_path=target_db)
             # Refresh informational defensive context if missing or >12h old
@@ -360,8 +508,8 @@ def create_app(db_path: Path | None = None) -> FastAPI:
             return {
                 "status": "ok",
                 "synced_at": datetime.now(timezone.utc).isoformat(),
-                "odds_snapshots": {"NFL": odds_nfl, "NBA": odds_nba},
-                "splits": {"NFL": splits_nfl, "NBA": splits_nba},
+                "odds_snapshots": {"NFL": odds_nfl, "NBA": odds_nba, "NHL": odds_nhl},
+                "splits": {"NFL": splits_nfl, "NBA": splits_nba, "NHL": splits_nhl},
                 "context_updated": context_updated,
                 "injuries": injuries,
                 "new_signals": len(new_sigs),
@@ -449,12 +597,13 @@ def create_app(db_path: Path | None = None) -> FastAPI:
 
     @app.get("/api/signals/active")
     def get_active_signals(
-        sport: str | None = Query(default=None, pattern="^(NFL|NBA|nfl|nba)$"),
-        market: str = Query(default="spreads", pattern="^(spreads|totals|spreads_1h|totals_1h)$"),
+        sport: str | None = Query(default=None, pattern="^(NFL|NBA|NHL|nfl|nba|nhl)$"),
+        market: str = Query(default="spreads", pattern="^(moneyline|spreads|totals|spreads_1h|totals_1h)$"),
     ) -> dict[str, Any]:
         _ensure_db_exists()
         is_1h = market.endswith("_1h")
         period = "1h" if is_1h else "full"
+        is_moneyline_market = market == "moneyline"
         is_spread_market = market in ("spreads", "spreads_1h")
         now_iso = datetime.now(timezone.utc).isoformat()
         with db_session(db_path=target_db, read_only=True) as conn:
@@ -482,8 +631,11 @@ def create_app(db_path: Path | None = None) -> FastAPI:
                 game = dict(g_row)
                 gid = game["game_id"]
                 sp = game["sport"]
+                # NHL has 3 periods (no 1H market)
+                if sp == "NHL" and is_1h:
+                    continue
 
-                fair, home_injuries, away_injuries = _compute_fair_ro(
+                fair, home_injuries, away_injuries, nhl_ctx = _compute_fair_ro(
                     conn,
                     sp,
                     game["home_team"],
@@ -493,10 +645,8 @@ def create_app(db_path: Path | None = None) -> FastAPI:
                     weather_condition=game.get("weather_condition"),
                     period=period,
                     commence_time=game.get("commence_time"),
+                    game_id=gid,
                 )
-                book, snaps = _load_game_snapshots_ro(conn, gid, market=market)
-                if not snaps:
-                    continue
 
                 split_row = conn.execute(
                     """
@@ -509,7 +659,172 @@ def create_app(db_path: Path | None = None) -> FastAPI:
                 ).fetchone()
                 split = dict(split_row) if split_row else None
 
-                if is_spread_market:
+                lam_h = (fair.components.get("lambda_home") if fair else None) if sp == "NHL" else None
+                lam_a = (fair.components.get("lambda_away") if fair else None) if sp == "NHL" else None
+
+                # Joint simulation used for Moneyline tab AND for informative moneyline block on Spreads/Totals
+                default_tot = (
+                    6.1
+                    if sp == "NHL"
+                    else ((22.0 if sp == "NFL" else 112.0) if is_1h else (45.0 if sp == "NFL" else 222.0))
+                )
+                fair_sp_val = fair.fair_home_spread if fair else 0.0
+                fair_tot_val = fair.fair_total if (fair and fair.fair_total is not None) else default_tot
+
+                if is_moneyline_market:
+                    book, ml_snaps = _load_moneyline_snapshots_ro(conn, gid)
+                    if not ml_snaps:
+                        continue
+                    mkt = evaluate_moneyline_market_signals(
+                        sport=sp, ml_snapshots=ml_snaps, latest_split=split, bookmaker=book
+                    )
+                    if not mkt:
+                        continue
+                    # Also pull opening spread/total if available for NFL/NBA gentle prior
+                    open_sp_row = conn.execute(
+                        "SELECT home_line FROM odds_snapshots WHERE game_id = ? AND market = 'spreads' AND is_opening = 1 LIMIT 1",
+                        (gid,),
+                    ).fetchone()
+                    open_tot_row = conn.execute(
+                        "SELECT home_line FROM odds_snapshots WHERE game_id = ? AND market = 'totals' AND is_opening = 1 LIMIT 1",
+                        (gid,),
+                    ).fetchone()
+                    _, _, joint_sim = simulate_joint_scores(
+                        sport=sp,
+                        fair_home_spread=fair_sp_val,
+                        fair_total=fair_tot_val,
+                        opening_home_spread=float(open_sp_row["home_line"]) if (open_sp_row and open_sp_row["home_line"] is not None and sp != "NHL") else None,
+                        opening_total=float(open_tot_row["home_line"]) if (open_tot_row and open_tot_row["home_line"] is not None) else None,
+                        period="full",
+                        lambda_home=lam_h,
+                        lambda_away=lam_a,
+                        opening_home_ml_prob=mkt.opening_home_prob if sp == "NHL" else None,
+                    )
+
+                    edge_unit = "prob_pct"
+                    ml_threshold = settings.ml_edge_prob_threshold
+                    open_hp = mkt.opening_home_prob if mkt.opening_home_prob is not None else 50.0
+                    curr_hp = mkt.current_home_prob if mkt.current_home_prob is not None else 50.0
+                    h_odds_cur = mkt.current_home_odds if mkt.current_home_odds is not None else -110.0
+                    a_odds_cur = mkt.current_away_odds if mkt.current_away_odds is not None else -110.0
+
+                    def _fmt_am(o: float) -> str:
+                        r = int(round(o))
+                        return f"+{r}" if r > 0 else f"{r}"
+
+                    def _build_ml_side(s_key: str) -> dict[str, Any]:
+                        is_h = s_key == "home"
+                        team_name = game["home_team"] if is_h else game["away_team"]
+                        m_prob = round(curr_hp if is_h else (100.0 - curr_hp), 1)
+                        o_prob = round(open_hp if is_h else (100.0 - open_hp), 1)
+                        f_prob = joint_sim.home_win_prob_pct if is_h else joint_sim.away_win_prob_pct
+                        s_odds = h_odds_cur if is_h else a_odds_cur
+                        edge_prob = round(f_prob - m_prob, 1)
+                        ev_p = compute_moneyline_ev(f_prob, s_odds) or 0.0
+                        fair_ok = (edge_prob >= ml_threshold) and (ev_p > 0.0)
+                        sharp_ok = bool(mkt.sharp_money_detected and mkt.sharp_side == s_key)
+                        rlm_ok = bool(mkt.rlm_detected and mkt.rlm_side == s_key)
+                        return {
+                            "key": s_key,
+                            "team": team_name,
+                            "label": f"{team_name} ML ({_fmt_am(s_odds)})",
+                            "market_line": m_prob,
+                            "opening_line": o_prob,
+                            "fair_line": f_prob,
+                            "market_prob": m_prob,
+                            "opening_prob": o_prob,
+                            "fair_prob": f_prob,
+                            "odds": float(s_odds),
+                            "edge_pts": edge_prob,
+                            "bets_pct": mkt.home_bets_pct if is_h else mkt.away_bets_pct,
+                            "money_pct": mkt.home_money_pct if is_h else mkt.away_money_pct,
+                            "pillars": {
+                                "fair_line": fair_ok,
+                                "sharp_money": sharp_ok,
+                                "rlm": rlm_ok,
+                            },
+                            "score": int(fair_ok) + int(sharp_ok) + int(rlm_ok),
+                            "market_score": int(sharp_ok) + int(rlm_ok),
+                            "cover_prob_pct": f_prob,
+                            "ev_pct": ev_p,
+                            "injured": bool(fair and (fair.home_injury_flag if is_h else fair.away_injury_flag)),
+                        }
+
+                    away_ml_obj = _build_ml_side("away")
+                    home_ml_obj = _build_ml_side("home")
+                    sides_ordered = sorted([away_ml_obj, home_ml_obj], key=_side_sort_key, reverse=True)
+                    lead, opp = sides_ordered[0], sides_ordered[1]
+                    side_key = lead["key"]
+                    rec_team = lead["team"]
+                    rec_line = lead["market_line"]
+                    rec_fair = lead["fair_line"]
+                    side_odds = lead["odds"]
+                    stat_edge = round(lead["edge_pts"], 1)
+                    fair_edge_ok = lead["pillars"]["fair_line"]
+                    rec_side_injured = lead["injured"]
+
+                    opp_labels = [
+                        lbl
+                        for cond, lbl in (
+                            (opp["pillars"]["rlm"], "RLM"),
+                            (opp["pillars"]["sharp_money"], "Sharp Money"),
+                        )
+                        if cond
+                    ]
+                    ml_adverse = settings.rlm_ml_prob_min_move
+                    pm = mkt.prob_move_pct or 0.0
+                    market_against = (side_key == "home" and pm <= -ml_adverse) or (
+                        side_key == "away" and pm >= ml_adverse
+                    )
+
+                    if mkt.injury_shock or opp_labels:
+                        rec_tier = 0
+                        stake_units = 0.0
+                    elif lead["score"] == 3:
+                        rec_tier = 1
+                        stake_units = settings.tier1_stake_units
+                    elif lead["score"] == 2:
+                        rec_tier = 1 if fair_edge_ok else 2
+                        stake_units = 0.75 if fair_edge_ok else 0.5
+                    elif fair_edge_ok and stat_edge >= round(ml_threshold * settings.tier2_edge_multiplier, 1) and not market_against:
+                        rec_tier = 2
+                        stake_units = settings.tier2_stake_units
+                    else:
+                        rec_tier = 0
+                        stake_units = 0.0
+
+                    prob = compute_moneyline_verdict(
+                        win_prob_pct=lead["cover_prob_pct"],
+                        side_odds=side_odds,
+                        tier=rec_tier,
+                        fair_edge_ok=fair_edge_ok,
+                        injury_shock=bool(mkt.injury_shock),
+                        recommended_side_injured=rec_side_injured,
+                        rlm_detected=lead["pillars"]["rlm"],
+                        sharp_money_detected=lead["pillars"]["sharp_money"],
+                        opposing_market_team=opp["team"] if opp_labels else None,
+                        opposing_signals_label=" + ".join(opp_labels) if opp_labels else None,
+                    )
+                    recommended_side_str = lead["label"]
+                    fair_display_line = joint_sim.home_win_prob_pct
+                    notes_str = prob.verdict_reason
+                    sides_payload = [
+                        {k: v for k, v in s.items() if k not in ("market_score", "injured")}
+                        for s in sides_ordered
+                    ]
+                    sparkline_rows = [
+                        {
+                            "timestamp": s["timestamp"],
+                            "home_line": no_vig_implied_probs(s["home_odds"], s["away_odds"])[0] or 50.0,
+                            "is_opening": bool(s.get("is_opening")),
+                            "is_closing": bool(s.get("is_closing")),
+                        }
+                        for s in ml_snaps
+                    ]
+                elif is_spread_market:
+                    book, snaps = _load_game_snapshots_ro(conn, gid, market=market)
+                    if not snaps:
+                        continue
                     mkt = evaluate_market_signals(
                         sport=sp, snapshots=snaps, latest_split=split, bookmaker=book, period=period
                     )
@@ -518,11 +833,25 @@ def create_app(db_path: Path | None = None) -> FastAPI:
 
                     evaluated = evaluate_matchup(game, fair, mkt, market_type=market) if fair else None
                     fair_home = fair.fair_home_spread if fair else mkt.current_home_line
-                    if is_1h:
+                    is_nhl_pl = sp == "NHL"
+                    edge_unit = "prob_pct" if is_nhl_pl else "pts"
+                    if is_nhl_pl:
+                        edge_threshold = settings.nhl_puckline_edge_prob_threshold
+                    elif is_1h:
                         edge_threshold = settings.nfl_1h_edge_threshold if sp == "NFL" else settings.nba_1h_edge_threshold
                     else:
                         edge_threshold = settings.nfl_edge_threshold if sp == "NFL" else settings.nba_edge_threshold
                     latest_snap = snaps[-1]
+                    open_hp_pl = mkt.opening_home_prob if mkt.opening_home_prob is not None else 50.0
+                    curr_hp_pl = mkt.current_home_prob if mkt.current_home_prob is not None else 50.0
+                    nhl_open_ml_hp: float | None = None
+                    if is_nhl_pl:
+                        oml_row = conn.execute(
+                            "SELECT home_odds, away_odds FROM moneyline_odds WHERE game_id = ? AND is_opening = 1 AND home_odds IS NOT NULL AND away_odds IS NOT NULL LIMIT 1",
+                            (gid,),
+                        ).fetchone()
+                        if oml_row:
+                            nhl_open_ml_hp, _ = no_vig_implied_probs(oml_row["home_odds"], oml_row["away_odds"])
 
                     def _build_spread_side(s_key: str) -> dict[str, Any]:
                         is_h = s_key == "home"
@@ -531,15 +860,36 @@ def create_app(db_path: Path | None = None) -> FastAPI:
                         open_side = mkt.opening_home_line if is_h else round(-mkt.opening_home_line, 2)
                         f_line = fair_home if is_h else round(-fair_home, 2)
                         s_odds = latest_snap.get("home_odds") if is_h else latest_snap.get("away_odds")
-                        # Positive edge_pts = statistical model favors this side
-                        edge_pts = round(m_line - f_line, 2)
-                        fair_ok = edge_pts >= edge_threshold
+                        open_side_ml_p = (
+                            (nhl_open_ml_hp if is_h else (100.0 - nhl_open_ml_hp))
+                            if (is_nhl_pl and nhl_open_ml_hp is not None)
+                            else None
+                        )
+                        cover_p, _, _, ev_p, _ = simulate_spread_probability(
+                            sp,
+                            f_line,
+                            m_line,
+                            s_odds,
+                            opening_side_line=open_side if not is_nhl_pl else None,
+                            period=period,
+                            fair_total=fair_tot_val if is_nhl_pl else None,
+                            lambda_side=(lam_h if is_h else lam_a) if is_nhl_pl else None,
+                            lambda_opp=(lam_a if is_h else lam_h) if is_nhl_pl else None,
+                            opening_side_ml_prob=open_side_ml_p,
+                        )
+                        if is_nhl_pl:
+                            m_prob = round(curr_hp_pl if is_h else (100.0 - curr_hp_pl), 1)
+                            o_prob = round(open_hp_pl if is_h else (100.0 - open_hp_pl), 1)
+                            edge_pts = round(cover_p - m_prob, 1)
+                            fair_ok = (edge_pts >= edge_threshold) and (ev_p > 0.0)
+                        else:
+                            m_prob = None
+                            o_prob = None
+                            edge_pts = round(m_line - f_line, 2)
+                            fair_ok = edge_pts >= edge_threshold
                         sharp_ok = bool(mkt.sharp_money_detected and mkt.sharp_side == s_key)
                         rlm_ok = bool(mkt.rlm_detected and mkt.rlm_side == s_key)
-                        cover_p, _, _, ev_p, _ = simulate_spread_probability(
-                            sp, f_line, m_line, s_odds, opening_side_line=open_side, period=period
-                        )
-                        return {
+                        side_dict: dict[str, Any] = {
                             "key": s_key,
                             "team": team_name,
                             "label": f"{team_name} {m_line:+.1f}",
@@ -561,6 +911,11 @@ def create_app(db_path: Path | None = None) -> FastAPI:
                             "ev_pct": ev_p,
                             "injured": bool(fair and (fair.home_injury_flag if is_h else fair.away_injury_flag)),
                         }
+                        if is_nhl_pl:
+                            side_dict["market_prob"] = m_prob
+                            side_dict["opening_prob"] = o_prob
+                            side_dict["fair_prob"] = cover_p
+                        return side_dict
 
                     away_side_obj = _build_spread_side("away")
                     home_side_obj = _build_spread_side("home")
@@ -611,7 +966,7 @@ def create_app(db_path: Path | None = None) -> FastAPI:
                         side_odds=side_odds,
                         tier=rec_tier,
                         fair_edge_ok=fair_edge_ok,
-                        opening_side_line=lead["opening_line"],
+                        opening_side_line=lead["opening_line"] if not is_nhl_pl else None,
                         injury_shock=bool(mkt.injury_shock),
                         recommended_side_injured=rec_side_injured,
                         rlm_detected=lead["pillars"]["rlm"],
@@ -619,6 +974,14 @@ def create_app(db_path: Path | None = None) -> FastAPI:
                         opposing_market_team=opp["team"] if opp_labels else None,
                         opposing_signals_label=" + ".join(opp_labels) if opp_labels else None,
                         period=period,
+                        fair_total=fair_tot_val if is_nhl_pl else None,
+                        lambda_side=(lam_h if side_key == "home" else lam_a) if is_nhl_pl else None,
+                        lambda_opp=(lam_a if side_key == "home" else lam_h) if is_nhl_pl else None,
+                        opening_side_ml_prob=(
+                            (nhl_open_ml_hp if side_key == "home" else (100.0 - nhl_open_ml_hp))
+                            if (is_nhl_pl and nhl_open_ml_hp is not None)
+                            else None
+                        ),
                     )
                     recommended_side_str = lead["label"]
                     fair_display_line = fair_home
@@ -631,16 +994,41 @@ def create_app(db_path: Path | None = None) -> FastAPI:
                         {k: v for k, v in s.items() if k not in ("market_score", "injured")}
                         for s in sides_ordered
                     ]
+                    sparkline_rows = [
+                        {
+                            "timestamp": s["timestamp"],
+                            "home_line": s["home_line"],
+                            "is_opening": bool(s["is_opening"]),
+                            "is_closing": bool(s["is_closing"]),
+                        }
+                        for s in snaps
+                    ]
+                    _, _, joint_sim = simulate_joint_scores(
+                        sport=sp,
+                        fair_home_spread=fair_sp_val if fair else mkt.current_home_line,
+                        fair_total=fair_tot_val,
+                        opening_home_spread=mkt.opening_home_line if not is_nhl_pl else None,
+                        opening_total=None,
+                        period=period,
+                        lambda_home=lam_h,
+                        lambda_away=lam_a,
+                    )
                 else:
                     # Overs / Unders (totals or totals_1h) two-sided evaluation
+                    book, snaps = _load_game_snapshots_ro(conn, gid, market=market)
+                    if not snaps:
+                        continue
                     mkt = evaluate_total_market_signals(
                         sport=sp, snapshots=snaps, latest_split=split, bookmaker=book, period=period
                     )
                     if not mkt:
                         continue
 
+                    edge_unit = "goals" if sp == "NHL" else "pts"
                     fair_tot = fair.fair_total if (fair and fair.fair_total is not None) else mkt.current_home_line
-                    if is_1h:
+                    if sp == "NHL":
+                        tot_threshold = settings.nhl_total_edge_threshold
+                    elif is_1h:
                         tot_threshold = settings.nfl_1h_total_edge_threshold if sp == "NFL" else settings.nba_1h_total_edge_threshold
                     else:
                         tot_threshold = settings.nfl_total_edge_threshold if sp == "NFL" else settings.nba_total_edge_threshold
@@ -656,7 +1044,15 @@ def create_app(db_path: Path | None = None) -> FastAPI:
                         sharp_ok = bool(mkt.sharp_money_detected and mkt.sharp_side == s_key)
                         rlm_ok = bool(mkt.rlm_detected and mkt.rlm_side == s_key)
                         cover_p, _, _, ev_p, _ = simulate_total_probability(
-                            sp, fair_tot, m_line, s_key, s_odds, opening_total=mkt.opening_home_line, period=period
+                            sp,
+                            fair_tot,
+                            m_line,
+                            s_key,
+                            s_odds,
+                            opening_total=mkt.opening_home_line,
+                            period=period,
+                            lambda_home=lam_h,
+                            lambda_away=lam_a,
                         )
                         return {
                             "key": s_key,
@@ -705,7 +1101,7 @@ def create_app(db_path: Path | None = None) -> FastAPI:
                         )
                         if cond
                     ]
-                    tot_adverse = 1.0 if is_1h else 1.5
+                    tot_adverse = 0.5 if sp == "NHL" else (1.0 if is_1h else 1.5)
                     market_against = (side_key == "over" and mkt.line_move <= -tot_adverse) or (
                         side_key == "under" and mkt.line_move >= tot_adverse
                     )
@@ -748,6 +1144,8 @@ def create_app(db_path: Path | None = None) -> FastAPI:
                         opposing_side_label=opp["team"] if opp_labels else None,
                         opposing_signals_label=" + ".join(opp_labels) if opp_labels else None,
                         period=period,
+                        lambda_home=lam_h,
+                        lambda_away=lam_a,
                     )
                     recommended_side_str = lead["label"]
                     fair_display_line = fair_tot
@@ -755,23 +1153,26 @@ def create_app(db_path: Path | None = None) -> FastAPI:
                         {k: v for k, v in s.items() if k != "market_score"}
                         for s in sides_ordered
                     ]
+                    sparkline_rows = [
+                        {
+                            "timestamp": s["timestamp"],
+                            "home_line": s["home_line"],
+                            "is_opening": bool(s["is_opening"]),
+                            "is_closing": bool(s["is_closing"]),
+                        }
+                        for s in snaps
+                    ]
+                    _, _, joint_sim = simulate_joint_scores(
+                        sport=sp,
+                        fair_home_spread=fair_sp_val,
+                        fair_total=fair_tot,
+                        opening_home_spread=None,
+                        opening_total=mkt.opening_home_line,
+                        period=period,
+                        lambda_home=lam_h,
+                        lambda_away=lam_a,
+                    )
 
-                # Joint Student-t 10,000-sim score pair derivation for coherent Moneyline + projected score
-                default_tot = (22.0 if sp == "NFL" else 112.0) if is_1h else (45.0 if sp == "NFL" else 222.0)
-                fair_sp_val = fair.fair_home_spread if fair else (mkt.current_home_line if is_spread_market else 0.0)
-                fair_tot_val = fair.fair_total if (fair and fair.fair_total is not None) else (
-                    mkt.current_home_line if not is_spread_market else default_tot
-                )
-                open_sp_val = mkt.opening_home_line if is_spread_market else None
-                open_tot_val = mkt.opening_home_line if not is_spread_market else None
-                _, _, joint_sim = simulate_joint_scores(
-                    sport=sp,
-                    fair_home_spread=fair_sp_val,
-                    fair_total=fair_tot_val,
-                    opening_home_spread=open_sp_val,
-                    opening_total=open_tot_val,
-                    period=period,
-                )
                 ml_row = conn.execute(
                     """
                     SELECT home_odds, away_odds, bookmaker FROM moneyline_odds
@@ -796,11 +1197,15 @@ def create_app(db_path: Path | None = None) -> FastAPI:
                     "home_ev_pct": compute_moneyline_ev(joint_sim.home_win_prob_pct, ml_home_odds),
                     "away_ev_pct": compute_moneyline_ev(joint_sim.away_win_prob_pct, ml_away_odds),
                 }
+                if nhl_ctx is not None:
+                    nhl_ctx["projected_home_goals"] = joint_sim.projected_home_pts
+                    nhl_ctx["projected_away_goals"] = joint_sim.projected_away_pts
 
                 items.append(
                     {
                         "game_id": gid,
                         "market": market,
+                        "edge_unit": edge_unit,
                         "sport": sp,
                         "home_team": game["home_team"],
                         "away_team": game["away_team"],
@@ -810,9 +1215,11 @@ def create_app(db_path: Path | None = None) -> FastAPI:
                         "opening_line": mkt.opening_home_line,
                         "current_line": mkt.current_home_line,
                         "line_move": mkt.line_move,
+                        "prob_move_pct": mkt.prob_move_pct,
                         "fair_line": fair_display_line,
                         "fair_total": fair.fair_total if fair else None,
                         "moneyline": moneyline_payload,
+                        "nhl_context": nhl_ctx,
                         "stat_edge": stat_edge,
                         "recommended_side": recommended_side_str,
                         "recommended_team": rec_team,
@@ -866,15 +1273,7 @@ def create_app(db_path: Path | None = None) -> FastAPI:
                         "home_defensive_context": _get_team_defensive_context_ro(conn, sp, game["home_team"]),
                         "away_defensive_context": _get_team_defensive_context_ro(conn, sp, game["away_team"]),
                         "notes": notes_str,
-                        "sparkline": [
-                            {
-                                "timestamp": s["timestamp"],
-                                "home_line": s["home_line"],
-                                "is_opening": bool(s["is_opening"]),
-                                "is_closing": bool(s["is_closing"]),
-                            }
-                            for s in snaps
-                        ],
+                        "sparkline": sparkline_rows,
                     }
                 )
 
@@ -921,7 +1320,7 @@ def create_app(db_path: Path | None = None) -> FastAPI:
     @app.get("/api/odds/history/{game_id}")
     def get_odds_history(
         game_id: str,
-        market: str = Query(default="spreads", pattern="^(spreads|totals|spreads_1h|totals_1h)$"),
+        market: str = Query(default="spreads", pattern="^(moneyline|spreads|totals|spreads_1h|totals_1h)$"),
     ) -> dict[str, Any]:
         _ensure_db_exists()
         period = "1h" if market.endswith("_1h") else "full"
@@ -931,16 +1330,63 @@ def create_app(db_path: Path | None = None) -> FastAPI:
                 raise HTTPException(status_code=404, detail=f"Game '{game_id}' not found")
             game = dict(game_row)
 
-            primary_book, primary_snaps = _load_game_snapshots_ro(conn, game_id, market=market)
-            all_snaps = conn.execute(
-                """
-                SELECT id, timestamp, bookmaker, market, home_line, home_odds, away_line, away_odds, is_opening, is_closing
-                FROM odds_snapshots
-                WHERE game_id = ? AND market = ?
-                ORDER BY timestamp ASC, id ASC
-                """,
-                (game_id, market),
-            ).fetchall()
+            if market == "moneyline":
+                primary_book, raw_primary = _load_moneyline_snapshots_ro(conn, game_id)
+                primary_snaps = []
+                for s in raw_primary:
+                    hp, ap = no_vig_implied_probs(s.get("home_odds"), s.get("away_odds"))
+                    primary_snaps.append(
+                        {
+                            "timestamp": s["timestamp"],
+                            "bookmaker": s["bookmaker"],
+                            "home_line": hp if hp is not None else 50.0,
+                            "home_odds": s["home_odds"],
+                            "away_line": ap if ap is not None else 50.0,
+                            "away_odds": s["away_odds"],
+                            "is_opening": bool(s.get("is_opening")),
+                            "is_closing": bool(s.get("is_closing")),
+                        }
+                    )
+                raw_all = conn.execute(
+                    """
+                    SELECT id, timestamp, bookmaker, home_odds, away_odds, is_opening, is_closing
+                    FROM moneyline_odds
+                    WHERE game_id = ? AND home_odds IS NOT NULL AND away_odds IS NOT NULL
+                    ORDER BY timestamp ASC, id ASC
+                    """,
+                    (game_id,),
+                ).fetchall()
+                all_snaps = []
+                for r in raw_all:
+                    hp, ap = no_vig_implied_probs(r["home_odds"], r["away_odds"])
+                    all_snaps.append(
+                        {
+                            "id": r["id"],
+                            "timestamp": r["timestamp"],
+                            "bookmaker": r["bookmaker"],
+                            "market": "moneyline",
+                            "home_line": hp if hp is not None else 50.0,
+                            "home_odds": r["home_odds"],
+                            "away_line": ap if ap is not None else 50.0,
+                            "away_odds": r["away_odds"],
+                            "is_opening": bool(r["is_opening"]),
+                            "is_closing": bool(r["is_closing"]),
+                        }
+                    )
+            else:
+                primary_book, primary_snaps = _load_game_snapshots_ro(conn, game_id, market=market)
+                all_snaps = [
+                    dict(r)
+                    for r in conn.execute(
+                        """
+                        SELECT id, timestamp, bookmaker, market, home_line, home_odds, away_line, away_odds, is_opening, is_closing
+                        FROM odds_snapshots
+                        WHERE game_id = ? AND market = ?
+                        ORDER BY timestamp ASC, id ASC
+                        """,
+                        (game_id, market),
+                    ).fetchall()
+                ]
 
             splits = conn.execute(
                 """
@@ -952,7 +1398,7 @@ def create_app(db_path: Path | None = None) -> FastAPI:
                 (game_id, market),
             ).fetchall()
 
-            fair, home_injuries, away_injuries = _compute_fair_ro(
+            fair, home_injuries, away_injuries, _ = _compute_fair_ro(
                 conn,
                 game["sport"],
                 game["home_team"],
@@ -961,6 +1407,8 @@ def create_app(db_path: Path | None = None) -> FastAPI:
                 is_indoor=bool(game.get("is_indoor", 0)),
                 weather_condition=game.get("weather_condition"),
                 period=period,
+                commence_time=game.get("commence_time"),
+                game_id=game_id,
             )
 
         opening_line = primary_snaps[0]["home_line"] if primary_snaps else None
@@ -1024,7 +1472,7 @@ def create_app(db_path: Path | None = None) -> FastAPI:
             for g_row in games:
                 game = dict(g_row)
                 gid = game["game_id"]
-                fair_full, _, _ = _compute_fair_ro(
+                fair_full, _, _, _ = _compute_fair_ro(
                     conn,
                     "NFL",
                     game["home_team"],
@@ -1212,6 +1660,7 @@ def create_app(db_path: Path | None = None) -> FastAPI:
 
         nfl_rows = [r for r in records if r["sport"] == "NFL"]
         nba_rows = [r for r in records if r["sport"] == "NBA"]
+        nhl_rows = [r for r in records if r["sport"] == "NHL"]
         stats_only = [r for r in records if not r["rlm_detected"] and not r["sharp_money_detected"]]
         stats_plus_market = [r for r in records if r["rlm_detected"] or r["sharp_money_detected"]]
 
@@ -1253,6 +1702,7 @@ def create_app(db_path: Path | None = None) -> FastAPI:
             "by_sport": {
                 "NFL": _agg(nfl_rows),
                 "NBA": _agg(nba_rows),
+                "NHL": _agg(nhl_rows),
             },
             "breakdown": {
                 "stats_only": _agg(stats_only),
@@ -1263,6 +1713,7 @@ def create_app(db_path: Path | None = None) -> FastAPI:
                 "positive_clv_pct_target": 55.0,
                 "nfl_avg_clv_target": 0.5,
                 "nba_avg_clv_target": 0.7,
+                "nhl_avg_clv_target": 0.15,
             },
             "recent_signals": recent_signals_payload,
         }

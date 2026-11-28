@@ -1,0 +1,610 @@
+"""NHL daily stats, MoneyPuck xG/GSAx, SOS Bayesian Ridge, B2B rest, and confirmed starting goalies ingestor."""
+
+from __future__ import annotations
+
+import csv
+import io
+import logging
+from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
+from typing import Any
+from zoneinfo import ZoneInfo
+
+from curl_cffi import requests as cffi_requests
+
+from config.settings import settings
+from db.database import db_session, init_db
+from engine.ridge_ratings import solve_nhl_bayesian_goal_ratings
+from ingestors.team_names import normalize_team_name
+
+logger = logging.getLogger(__name__)
+
+MONEYPUCK_TEAMS_URL = "https://moneypuck.com/moneypuck/playerData/seasonSummary/{season}/regular/teams.csv"
+MONEYPUCK_GOALIES_URL = "https://moneypuck.com/moneypuck/playerData/seasonSummary/{season}/regular/goalies.csv"
+NHL_TEAM_SUMMARY_URL = (
+    "https://api.nhle.com/stats/rest/en/team/summary"
+    "?cayenneExp=seasonId={season_id}%20and%20gameTypeId=2&limit=50"
+)
+NHL_SCORE_BY_DATE_URL = "https://api-web.nhle.com/v1/score/{date_str}"
+NHL_GAMECENTER_LANDING_URL = "https://api-web.nhle.com/v1/gamecenter/{nhl_game_id}/landing"
+
+
+def current_nhl_season_year(now: datetime | None = None) -> int:
+    """Return NHL season start year (e.g. 2026 for the 2026-27 season)."""
+    dt = now or datetime.now(timezone.utc)
+    return dt.year if dt.month >= 9 else dt.year - 1
+
+
+def current_nhl_season_id(now: datetime | None = None) -> str:
+    yr = current_nhl_season_year(now)
+    return f"{yr}{yr + 1}"
+
+
+def _safe_float(val: Any, default: float = 0.0) -> float:
+    try:
+        return float(val)
+    except (TypeError, ValueError):
+        return default
+
+
+def _normalize_name_key(name: str) -> str:
+    return "".join(ch for ch in name.lower() if ch.isalnum())
+
+
+def _fetch_moneypuck_teams(season_year: int) -> dict[str, dict[str, float]]:
+    """Fetch MoneyPuck team xG, goals, shots, and special teams rates (per 60 min) for all 32 NHL teams."""
+    for yr in (season_year, season_year - 1):
+        try:
+            resp = cffi_requests.get(MONEYPUCK_TEAMS_URL.format(season=yr), impersonate="chrome", timeout=20)
+            if resp.status_code != 200 or len(resp.text) < 1000:
+                continue
+            by_team_sit: dict[str, dict[str, dict[str, str]]] = {}
+            for row in csv.DictReader(io.StringIO(resp.text)):
+                raw_team = str(row.get("team") or row.get("name") or "").strip()
+                sit = str(row.get("situation") or "").strip()
+                if not raw_team or not sit:
+                    continue
+                team = normalize_team_name("NHL", raw_team)
+                if team:
+                    by_team_sit.setdefault(team, {})[sit] = row
+
+            out: dict[str, dict[str, float]] = {}
+            for team, sits in by_team_sit.items():
+                all_r = sits.get("all")
+                if not all_r:
+                    continue
+                gp = max(1.0, _safe_float(all_r.get("games_played"), 1.0))
+                ice_hrs = max(1.0, _safe_float(all_r.get("iceTime"), gp * 3600.0) / 3600.0)
+                gf60 = _safe_float(all_r.get("goalsFor")) / ice_hrs
+                ga60 = _safe_float(all_r.get("goalsAgainst")) / ice_hrs
+                xgf60 = _safe_float(
+                    all_r.get("flurryScoreVenueAdjustedxGoalsFor") or all_r.get("xGoalsFor")
+                ) / ice_hrs
+                xga60 = _safe_float(
+                    all_r.get("flurryScoreVenueAdjustedxGoalsAgainst") or all_r.get("xGoalsAgainst")
+                ) / ice_hrs
+                sf60 = _safe_float(all_r.get("shotsOnGoalFor")) / ice_hrs
+                sa60 = _safe_float(all_r.get("shotsOnGoalAgainst")) / ice_hrs
+                xg_pct = _safe_float(all_r.get("xGoalsPercentage"), 0.50)
+                hd_sa_pg = _safe_float(all_r.get("highDangerShotsAgainst")) / gp
+
+                # 5on5 + special teams context
+                s5 = sits.get("5on5") or all_r
+                s5_hrs = max(0.5, _safe_float(s5.get("iceTime"), ice_hrs * 3600.0 * 0.8) / 3600.0)
+                xgf_5v5 = _safe_float(s5.get("flurryScoreVenueAdjustedxGoalsFor") or s5.get("xGoalsFor")) / s5_hrs
+                xga_5v5 = _safe_float(s5.get("flurryScoreVenueAdjustedxGoalsAgainst") or s5.get("xGoalsAgainst")) / s5_hrs
+
+                # Penalty Kill (4on5) goals allowed per 60
+                pk_r = sits.get("4on5")
+                pk_ga60 = 0.0
+                if pk_r:
+                    pk_hrs = max(0.1, _safe_float(pk_r.get("iceTime"), 360.0) / 3600.0)
+                    pk_ga60 = _safe_float(pk_r.get("goalsAgainst")) / pk_hrs
+
+                out[team] = {
+                    "gp": gp,
+                    "gf60": gf60,
+                    "ga60": ga60,
+                    "xgf60": xgf60,
+                    "xga60": xga60,
+                    "xgf_5v5": xgf_5v5,
+                    "xga_5v5": xga_5v5,
+                    "sf60": sf60,
+                    "sa60": sa60,
+                    "xg_pct": xg_pct,
+                    "hd_sa_pg": hd_sa_pg,
+                    "pk_ga60": pk_ga60,
+                }
+            if len(out) >= 20:
+                logger.info("Loaded MoneyPuck NHL team xG stats for %d teams (season %d).", len(out), yr)
+                return out
+        except Exception as exc:
+            logger.warning("MoneyPuck NHL teams fetch failed for %d: %s", yr, exc)
+    return {}
+
+
+def _fetch_moneypuck_goalies(season_year: int) -> list[dict[str, Any]]:
+    """Fetch MoneyPuck NHL goalie GSAx/60, Save%, and ice time across all situations."""
+    now_iso = datetime.now(timezone.utc).isoformat()
+    for yr in (season_year, season_year - 1):
+        try:
+            resp = cffi_requests.get(MONEYPUCK_GOALIES_URL.format(season=yr), impersonate="chrome", timeout=20)
+            if resp.status_code != 200 or len(resp.text) < 1000:
+                continue
+            by_team: dict[str, list[dict[str, Any]]] = {}
+            for row in csv.DictReader(io.StringIO(resp.text)):
+                if str(row.get("situation") or "").strip() != "all":
+                    continue
+                raw_team = str(row.get("team") or "").strip()
+                name = str(row.get("name") or "").strip()
+                if not raw_team or not name:
+                    continue
+                team = normalize_team_name("NHL", raw_team)
+                if not team:
+                    continue
+                gp = int(_safe_float(row.get("games_played"), 0.0))
+                ice_sec = _safe_float(row.get("icetime"), 0.0)
+                if gp <= 0 or ice_sec < 600.0:
+                    continue
+                xgoals = _safe_float(row.get("xGoals"), 0.0)
+                goals = _safe_float(row.get("goals"), 0.0)
+                ongoal = _safe_float(row.get("ongoal"), 0.0)
+                ice_hrs = max(0.25, ice_sec / 3600.0)
+                # Empirical Bayes shrinkage on GSAx/60 toward 0 (prior weight = 8 full games)
+                raw_gsax_60 = (xgoals - goals) / ice_hrs
+                shrink = ice_hrs / (ice_hrs + 8.0)
+                gsax_60 = round(max(-0.90, min(0.90, raw_gsax_60 * shrink)), 3)
+                save_pct = round(1.0 - (goals / ongoal), 4) if ongoal > 0 else None
+                by_team.setdefault(team, []).append(
+                    {
+                        "team": team,
+                        "goalie_name": name,
+                        "is_starter": 0,
+                        "games_played": gp,
+                        "icetime_sec": round(ice_sec, 1),
+                        "gsax_per_60": gsax_60,
+                        "save_pct": save_pct,
+                        "updated_at": now_iso,
+                    }
+                )
+            records: list[dict[str, Any]] = []
+            for team, glist in by_team.items():
+                glist.sort(key=lambda g: g["icetime_sec"], reverse=True)
+                if glist:
+                    glist[0]["is_starter"] = 1
+                records.extend(glist)
+            if records:
+                logger.info("Loaded MoneyPuck NHL goalie GSAx metrics for %d goalies (season %d).", len(records), yr)
+                return records
+        except Exception as exc:
+            logger.warning("MoneyPuck NHL goalies fetch failed for %d: %s", yr, exc)
+    return []
+
+
+def _fetch_nhl_api_team_summary(season_id: str) -> dict[str, dict[str, float]]:
+    """Cloud-safe official NHL REST API team summary (GF/G, GA/G, Shots, PP%, PK%)."""
+    try:
+        resp = cffi_requests.get(
+            NHL_TEAM_SUMMARY_URL.format(season_id=season_id),
+            impersonate="chrome",
+            timeout=15,
+        )
+        resp.raise_for_status()
+        data = resp.json().get("data") or []
+        out: dict[str, dict[str, float]] = {}
+        for row in data:
+            raw_team = str(row.get("teamFullName") or "").strip()
+            team = normalize_team_name("NHL", raw_team)
+            if not team:
+                continue
+            out[team] = {
+                "gp": max(1.0, _safe_float(row.get("gamesPlayed"), 1.0)),
+                "gf_pg": _safe_float(row.get("goalsForPerGame"), 3.0),
+                "ga_pg": _safe_float(row.get("goalsAgainstPerGame"), 3.0),
+                "sf_pg": _safe_float(row.get("shotsForPerGame"), 29.0),
+                "sa_pg": _safe_float(row.get("shotsAgainstPerGame"), 29.0),
+                "pp_pct": _safe_float(row.get("powerPlayPct"), 0.21) * 100.0,
+                "pk_pct": _safe_float(row.get("penaltyKillPct"), 0.79) * 100.0,
+            }
+        logger.info("Loaded official NHL API team summary for %d teams (%s).", len(out), season_id)
+        return out
+    except Exception as exc:
+        logger.warning("NHL API team summary fetch failed: %s", exc)
+        return {}
+
+
+def _fetch_nhl_recent_games_and_rest(days_back: int = 30) -> tuple[list[dict[str, Any]], dict[str, int]]:
+    """
+    Fetch recent regular-season NHL game results from api-web.nhle.com to compute:
+      1. Weighted matchups for SOS Bayesian Ridge goal ratings
+      2. Exact rest_days per team (0 = Back-to-Back) relative to today ET
+    """
+    et_today = datetime.now(ZoneInfo("America/New_York")).date()
+    matchups: list[dict[str, Any]] = []
+    last_played: dict[str, date] = {}
+    seen_ids: set[int] = set()
+
+    for offset in range(1, days_back + 1):
+        d = et_today - timedelta(days=offset)
+        d_str = d.strftime("%Y-%m-%d")
+        try:
+            resp = cffi_requests.get(NHL_SCORE_BY_DATE_URL.format(date_str=d_str), impersonate="chrome", timeout=10)
+            if resp.status_code != 200:
+                continue
+            games = resp.json().get("games") or []
+        except Exception:
+            continue
+
+        for g in games:
+            gid = g.get("id")
+            if gid in seen_ids:
+                continue
+            # gameType 2 = regular season, 3 = playoffs
+            if g.get("gameType") not in (2, 3):
+                continue
+            state = str(g.get("gameState") or "").upper()
+            if state not in ("OFF", "FINAL"):
+                continue
+            ht_raw = (g.get("homeTeam") or {}).get("abbrev") or ""
+            at_raw = (g.get("awayTeam") or {}).get("abbrev") or ""
+            ht = normalize_team_name("NHL", str(ht_raw))
+            at = normalize_team_name("NHL", str(at_raw))
+            hs = (g.get("homeTeam") or {}).get("score")
+            as_ = (g.get("awayTeam") or {}).get("score")
+            if not ht or not at or hs is None or as_ is None:
+                continue
+            seen_ids.add(gid)
+            if ht not in last_played or d > last_played[ht]:
+                last_played[ht] = d
+            if at not in last_played or d > last_played[at]:
+                last_played[at] = d
+            # Recent 12 days get 1.5x weight for SOS Ridge
+            wt = 1.5 if offset <= 12 else 1.0
+            matchups.append(
+                {
+                    "home_team": ht,
+                    "away_team": at,
+                    "home_goals": float(hs),
+                    "away_goals": float(as_),
+                    "weight": wt,
+                }
+            )
+
+    rest_map: dict[str, int] = {}
+    for team, played_d in last_played.items():
+        rest_map[team] = max(0, min((et_today - played_d).days - 1, 7))
+
+    return matchups, rest_map
+
+
+def fetch_nhl_confirmed_goalies(db_path: Path | None = None) -> int:
+    """
+    Inspect today + tomorrow ET NHL games on api-web.nhle.com/v1/gamecenter/{id}/landing
+    to capture confirmed starting goalies (when posted pre-game) or team #1 starter, matched
+    against MoneyPuck GSAx/60 in nhl_team_goalies, and upsert into nhl_game_goalies.
+    """
+    init_db(db_path=db_path)
+    et_today = datetime.now(ZoneInfo("America/New_York")).date()
+
+    with db_session(db_path=db_path, read_only=True) as conn:
+        sched_rows = conn.execute(
+            """
+            SELECT game_id, home_team, away_team, commence_time
+            FROM games
+            WHERE sport = 'NHL' AND status IN ('scheduled', 'live')
+            """
+        ).fetchall()
+        goalie_rows = conn.execute(
+            "SELECT team, goalie_name, is_starter, games_played, gsax_per_60, save_pct FROM nhl_team_goalies ORDER BY icetime_sec DESC"
+        ).fetchall()
+
+    if not sched_rows:
+        return 0
+
+    # Map (team, normalized_name) -> goalie stats & team -> starter stats
+    team_goalie_lookup: dict[tuple[str, str], dict[str, Any]] = {}
+    team_lastname_lookup: dict[tuple[str, str], dict[str, Any]] = {}
+    team_starter: dict[str, dict[str, Any]] = {}
+    for gr in goalie_rows:
+        d = dict(gr)
+        team = d["team"]
+        gname = d["goalie_name"]
+        team_goalie_lookup[(team, _normalize_name_key(gname))] = d
+        last = gname.split()[-1] if gname.split() else gname
+        team_lastname_lookup.setdefault((team, _normalize_name_key(last)), d)
+        if team not in team_starter or int(d["is_starter"]) == 1:
+            team_starter[team] = d
+
+    # Index scheduled DB games by (home_team, away_team, et_date) and fallback (home_team, away_team)
+    et_tz = ZoneInfo("America/New_York")
+    db_by_pair_date: dict[tuple[str, str, date], str] = {}
+    db_by_pair: dict[tuple[str, str], str] = {}
+    for sr in sched_rows:
+        ht, at, gid = sr["home_team"], sr["away_team"], sr["game_id"]
+        db_by_pair.setdefault((ht, at), gid)
+        try:
+            gd = datetime.fromisoformat(str(sr["commence_time"]).replace("Z", "+00:00")).astimezone(et_tz).date()
+            db_by_pair_date[(ht, at, gd)] = gid
+        except Exception:
+            continue
+
+    upserts: list[dict[str, Any]] = []
+    now_iso = datetime.now(timezone.utc).isoformat()
+
+    for offset in (0, 1):
+        d = et_today + timedelta(days=offset)
+        try:
+            sc_resp = cffi_requests.get(
+                NHL_SCORE_BY_DATE_URL.format(date_str=d.strftime("%Y-%m-%d")),
+                impersonate="chrome",
+                timeout=12,
+            )
+            if sc_resp.status_code != 200:
+                continue
+            nhl_games = sc_resp.json().get("games") or []
+        except Exception:
+            continue
+
+        for ng in nhl_games:
+            nhl_gid = ng.get("id")
+            ht = normalize_team_name("NHL", str((ng.get("homeTeam") or {}).get("abbrev") or ""))
+            at = normalize_team_name("NHL", str((ng.get("awayTeam") or {}).get("abbrev") or ""))
+            db_gid = db_by_pair_date.get((ht, at, d)) or db_by_pair.get((ht, at))
+            if not db_gid or not nhl_gid:
+                continue
+
+            # Query gamecenter landing for confirmed/projected goalies
+            confirmed_map: dict[str, tuple[str, bool, float | None, int]] = {}
+            try:
+                l_resp = cffi_requests.get(
+                    NHL_GAMECENTER_LANDING_URL.format(nhl_game_id=nhl_gid),
+                    impersonate="chrome",
+                    timeout=10,
+                )
+                if l_resp.status_code == 200:
+                    land = l_resp.json()
+                    # Check official pre-game boxscore/roster starters if published (~30m before puck drop)
+                    gstate = str(land.get("gameState") or "").upper()
+                    matchup = land.get("matchup") or {}
+                    gcomp = matchup.get("goalieComparison") or {}
+                    for side_key, team_name in (("homeTeam", ht), ("awayTeam", at)):
+                        side_info = gcomp.get(side_key) or {}
+                        leaders = side_info.get("leaders") or []
+                        if leaders:
+                            # Prefer explicit confirmed starter flag (published ~30 min pre-game / PRE / LIVE);
+                            # otherwise pick the team's primary starter by highest gamesPlayed (never a 1-game call-up).
+                            explicit = next(
+                                (ld for ld in leaders if ld.get("starter") or ld.get("isStarter")),
+                                None,
+                            )
+                            if explicit is not None:
+                                chosen = explicit
+                                is_conf = True
+                            elif gstate in ("PRE", "LIVE"):
+                                chosen = leaders[0]
+                                is_conf = True
+                            else:
+                                chosen = max(leaders, key=lambda ld: int(ld.get("gamesPlayed") or 0))
+                                is_conf = False
+                            fname = (chosen.get("firstName") or {}).get("default") or ""
+                            lname = (chosen.get("lastName") or {}).get("default") or ""
+                            full_g = f"{fname} {lname}".strip() or (chosen.get("name") or {}).get("default") or ""
+                            sv = chosen.get("savePctg")
+                            gp = int(chosen.get("gamesPlayed") or 0)
+                            if full_g:
+                                confirmed_map[team_name] = (
+                                    full_g,
+                                    is_conf,
+                                    float(sv) if sv is not None else None,
+                                    gp,
+                                )
+            except Exception as exc:
+                logger.debug("NHL gamecenter landing lookup skipped for %s: %s", nhl_gid, exc)
+
+            for team_name in (ht, at):
+                if team_name in confirmed_map:
+                    gname, is_conf, sv_api, gp_api = confirmed_map[team_name]
+                    mp_g = (
+                        team_goalie_lookup.get((team_name, _normalize_name_key(gname)))
+                        or team_lastname_lookup.get((team_name, _normalize_name_key(gname.split()[-1])))
+                    )
+                    gsax_60 = float(mp_g["gsax_per_60"]) if mp_g else 0.0
+                    sv_pct = float(mp_g["save_pct"]) if (mp_g and mp_g.get("save_pct") is not None) else sv_api
+                    gp = int(mp_g["games_played"]) if mp_g else gp_api
+                elif team_name in team_starter:
+                    st_g = team_starter[team_name]
+                    gname = st_g["goalie_name"]
+                    is_conf = False
+                    gsax_60 = float(st_g["gsax_per_60"])
+                    sv_pct = st_g.get("save_pct")
+                    gp = int(st_g.get("games_played") or 0)
+                else:
+                    continue
+
+                upserts.append(
+                    {
+                        "game_id": db_gid,
+                        "team": team_name,
+                        "goalie_name": gname,
+                        "is_confirmed": 1 if is_conf else 0,
+                        "gsax_per_60": round(gsax_60, 3),
+                        "save_pct": round(float(sv_pct), 4) if sv_pct is not None else None,
+                        "games_played": gp,
+                        "updated_at": now_iso,
+                    }
+                )
+
+    if upserts:
+        with db_session(db_path=db_path) as conn:
+            conn.executemany(
+                """
+                INSERT INTO nhl_game_goalies (
+                    game_id, team, goalie_name, is_confirmed, gsax_per_60, save_pct, games_played, updated_at
+                ) VALUES (
+                    :game_id, :team, :goalie_name, :is_confirmed, :gsax_per_60, :save_pct, :games_played, :updated_at
+                )
+                ON CONFLICT(game_id, team) DO UPDATE SET
+                    goalie_name = excluded.goalie_name,
+                    is_confirmed = excluded.is_confirmed,
+                    gsax_per_60 = excluded.gsax_per_60,
+                    save_pct = excluded.save_pct,
+                    games_played = excluded.games_played,
+                    updated_at = excluded.updated_at
+                """,
+                upserts,
+            )
+
+    logger.info("Upserted %d NHL game goalie entries.", len(upserts))
+    return len(upserts)
+
+
+def ingest_nhl_stats(season_year: int | None = None, db_path: Path | None = None) -> int:
+    """
+    Ingest live NHL team & goalie metrics (MoneyPuck xG + GSAx primary, official NHL REST API fallback)
+    with opponent-adjusted Bayesian Ridge SOS goal ratings and B2B rest days.
+    """
+    init_db(db_path=db_path)
+    target_yr = season_year or current_nhl_season_year()
+    season_id = f"{target_yr}{target_yr + 1}"
+
+    mp_teams = _fetch_moneypuck_teams(target_yr)
+    mp_goalies = _fetch_moneypuck_goalies(target_yr)
+    nhl_summary = _fetch_nhl_api_team_summary(season_id)
+    recent_matchups, rest_map = _fetch_nhl_recent_games_and_rest(days_back=28)
+    sos_map = solve_nhl_bayesian_goal_ratings(recent_matchups, alpha=8.0) if recent_matchups else {}
+
+    # Compute weighted team goalie GSAx/60 (used for baseline team defense quality)
+    team_gsax_map: dict[str, float] = {}
+    if mp_goalies:
+        by_t: dict[str, list[dict[str, Any]]] = {}
+        for g in mp_goalies:
+            by_t.setdefault(g["team"], []).append(g)
+        for team, glist in by_t.items():
+            tot_ice = sum(float(g["icetime_sec"]) for g in glist)
+            if tot_ice > 0:
+                team_gsax_map[team] = sum(
+                    float(g["gsax_per_60"]) * (float(g["icetime_sec"]) / tot_ice) for g in glist
+                )
+
+    teams = sorted(set(mp_teams.keys()) | set(nhl_summary.keys()))
+    if not teams:
+        logger.warning("No NHL team stats available from MoneyPuck or NHL API.")
+        return 0
+
+    # Dynamic league average scaling so xG scale aligns with actual NHL scoring level
+    if mp_teams:
+        lg_gf = sum(v["gf60"] for v in mp_teams.values()) / len(mp_teams)
+        lg_xgf = sum(v["xgf60"] for v in mp_teams.values()) / len(mp_teams)
+        xg_ratio = lg_gf / max(1.5, lg_xgf)
+    else:
+        xg_ratio = 1.0
+
+    now_iso = datetime.now(timezone.utc).isoformat()
+    xg_w = settings.nhl_xg_weight  # Calibrated 0.50 (50% xG + 50% actual goals)
+    records: list[dict[str, Any]] = []
+
+    for team in teams:
+        mp = mp_teams.get(team)
+        ns = nhl_summary.get(team)
+
+        if mp:
+            off_rate = xg_w * (mp["xgf60"] * xg_ratio) + (1.0 - xg_w) * mp["gf60"]
+            def_rate = xg_w * (mp["xga60"] * xg_ratio) + (1.0 - xg_w) * mp["ga60"]
+            pace = mp["sf60"] + mp["sa60"]
+            xg_pct = mp["xg_pct"]
+        elif ns:
+            off_rate = ns["gf_pg"]
+            def_rate = ns["ga_pg"]
+            pace = ns["sf_pg"] + ns["sa_pg"]
+            xg_pct = ns["sf_pg"] / max(1.0, ns["sf_pg"] + ns["sa_pg"])
+        else:
+            continue
+
+        # Blend opponent-adjusted Bayesian Ridge SOS ratings (35% SOS Ridge + 65% season xG/G)
+        if team in sos_map:
+            sos_off, sos_def = sos_map[team]
+            off_rate = 0.65 * off_rate + 0.35 * sos_off
+            def_rate = 0.65 * def_rate + 0.35 * sos_def
+
+        # Mildly incorporate team goalie GSAx/60 into defensive baseline (positive GSAx lowers goals allowed)
+        if team in team_gsax_map:
+            def_rate = max(1.6, def_rate - 0.35 * team_gsax_map[team])
+
+        records.append(
+            {
+                "sport": "NHL",
+                "team": team,
+                "updated_at": now_iso,
+                "off_metric": round(off_rate, 3),
+                "def_metric": round(def_rate, 3),
+                "net_metric": round(off_rate - def_rate, 3),
+                "pace_or_tempo": round(pace, 2),
+                "rest_days": rest_map.get(team, 1),
+                "injury_flag": 0,
+                "success_rate": round(xg_pct, 4),
+            }
+        )
+
+    # Cross-check local SQLite games table so teams that played yesterday ET are flagged B2B (rest_days=0)
+    et_tz = ZoneInfo("America/New_York")
+    et_today = datetime.now(et_tz).date()
+    et_yesterday = et_today - timedelta(days=1)
+
+    with db_session(db_path=db_path) as conn:
+        recent_db_games = conn.execute(
+            "SELECT home_team, away_team, commence_time FROM games WHERE sport = 'NHL'"
+        ).fetchall()
+        played_yesterday: set[str] = set()
+        for g in recent_db_games:
+            try:
+                g_et_date = datetime.fromisoformat(str(g["commence_time"]).replace("Z", "+00:00")).astimezone(et_tz).date()
+                if g_et_date == et_yesterday:
+                    played_yesterday.add(str(g["home_team"]))
+                    played_yesterday.add(str(g["away_team"]))
+            except Exception:
+                continue
+
+        for rec in records:
+            if rec["team"] in played_yesterday:
+                rec["rest_days"] = 0
+
+        conn.executemany(
+            """
+            INSERT INTO team_stats (
+                sport, team, updated_at, off_metric, def_metric,
+                pace_or_tempo, rest_days, injury_flag, net_metric, success_rate
+            ) VALUES (
+                :sport, :team, :updated_at, :off_metric, :def_metric,
+                :pace_or_tempo, :rest_days, :injury_flag, :net_metric, :success_rate
+            )
+            """,
+            records,
+        )
+
+        if mp_goalies:
+            conn.execute("DELETE FROM nhl_team_goalies")
+            conn.executemany(
+                """
+                INSERT INTO nhl_team_goalies (
+                    team, goalie_name, is_starter, games_played, icetime_sec, gsax_per_60, save_pct, updated_at
+                ) VALUES (
+                    :team, :goalie_name, :is_starter, :games_played, :icetime_sec, :gsax_per_60, :save_pct, :updated_at
+                )
+                """,
+                mp_goalies,
+            )
+
+    logger.info(
+        "Ingested %d NHL team_stats rows (%d SOS Ridge, %d goalies).",
+        len(records),
+        len(sos_map),
+        len(mp_goalies),
+    )
+    return len(records)
+
+
+if __name__ == "__main__":
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(name)s: %(message)s")
+    n = ingest_nhl_stats()
+    g = fetch_nhl_confirmed_goalies()
+    print(f"NHL team_stats stored: {n} | game goalies upserted: {g}")

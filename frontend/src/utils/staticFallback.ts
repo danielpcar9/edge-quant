@@ -101,8 +101,8 @@ export async function fetchStaticDashboard(
     throw new Error('No se encontraron los snapshots estáticos (/data/*.json)');
   }
 
-  const isFirstHalf = market === 'spreads_1h' || market === 'totals_1h';
-  if (!isJsonResponse(sigResp) && !isFirstHalf) {
+  const isOptionalMarket = market === 'spreads_1h' || market === 'totals_1h' || market === 'moneyline';
+  if (!isJsonResponse(sigResp) && !isOptionalMarket) {
     throw new Error(`No se encontró el snapshot estático (/data/${market}.json)`);
   }
 

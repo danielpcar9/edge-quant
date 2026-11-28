@@ -30,6 +30,7 @@ interface WorkerExecutionContext {
 }
 
 const ALLOWED_DATA_FILES = new Set([
+  'moneyline.json',
   'spreads.json',
   'totals.json',
   'spreads_1h.json',

@@ -41,8 +41,14 @@ def compute_no_vig_closing_line(
         return round(side_line, 2)
 
     novig_prob = p_side / total
-    # Standard probability-to-points slope near 50% (NFL ~0.045/pt, NBA ~0.032/pt)
-    prob_per_half_pt = 0.0225 if sport.upper() == "NFL" else 0.016
+    # Standard probability-to-points/goals slope near 50% (NFL ~0.045/pt, NBA ~0.032/pt, NHL ~0.17/goal)
+    sp = sport.upper()
+    if sp == "NFL":
+        prob_per_half_pt = 0.0225
+    elif sp == "NHL":
+        prob_per_half_pt = 0.085
+    else:
+        prob_per_half_pt = 0.016
     delta_prob = novig_prob - 0.5
     # Higher win prob on this side means true vig-free spread is tighter (more negative / less positive)
     point_adjustment = (delta_prob / prob_per_half_pt) * 0.5
@@ -197,6 +203,7 @@ def compute_clv_summary(db_path: Path | None = None, market: str = "spreads") ->
 
     nfl_rows = [r for r in records if r["sport"] == "NFL"]
     nba_rows = [r for r in records if r["sport"] == "NBA"]
+    nhl_rows = [r for r in records if r["sport"] == "NHL"]
     stats_only = [r for r in records if not r["rlm_detected"] and not r["sharp_money_detected"]]
     stats_plus_market = [r for r in records if r["rlm_detected"] or r["sharp_money_detected"]]
 
@@ -205,6 +212,7 @@ def compute_clv_summary(db_path: Path | None = None, market: str = "spreads") ->
         "by_sport": {
             "NFL": _agg(nfl_rows),
             "NBA": _agg(nba_rows),
+            "NHL": _agg(nhl_rows),
         },
         "breakdown": {
             "stats_only": _agg(stats_only),
@@ -215,6 +223,7 @@ def compute_clv_summary(db_path: Path | None = None, market: str = "spreads") ->
             "positive_clv_pct_target": 55.0,
             "nfl_avg_clv_target": 0.5,
             "nba_avg_clv_target": 0.7,
+            "nhl_avg_clv_target": 0.15,
         },
         "records": records,
     }

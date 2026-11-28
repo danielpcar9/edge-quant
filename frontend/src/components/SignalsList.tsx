@@ -8,6 +8,7 @@ import {
   HelpCircle,
 } from 'lucide-react';
 import type { ActiveSignal } from '../types';
+import { formatEdgeValue, getEdgeUnit } from '../utils/signalSummary';
 import { formatGameSchedule } from '../utils/timeFormat';
 import { pickStorageId } from '../utils/trackedPicks';
 import { PillarDots } from './PillarDots';
@@ -335,7 +336,7 @@ function SignalsGroupView({
                                 : 'text-[#F3F4F6]'
                         }`}
                       >
-                        {signal.stat_edge >= 0 ? `+${signal.stat_edge.toFixed(1)}` : `−${Math.abs(signal.stat_edge).toFixed(1)}`} pts
+                        {formatEdgeValue(signal.stat_edge, getEdgeUnit(signal))}
                       </span>
                     </td>
 
@@ -574,7 +575,7 @@ function SignalsGroupView({
                             : 'text-[#F3F4F6]'
                     }`}
                   >
-                    {signal.stat_edge >= 0 ? `+${signal.stat_edge.toFixed(1)}` : `−${Math.abs(signal.stat_edge).toFixed(1)}`} pts
+                    {formatEdgeValue(signal.stat_edge, getEdgeUnit(signal))}
                   </p>
                   {!isSkip && stakeStr ? (
                     <p className="mt-0.5 text-sm font-bold text-[#F3F4F6]">Stake {stakeStr}</p>

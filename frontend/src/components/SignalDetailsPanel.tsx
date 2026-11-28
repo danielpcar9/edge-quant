@@ -7,10 +7,12 @@ import {
   Shield,
   Stethoscope,
 } from 'lucide-react';
-import type { ActiveSignal, OddsHistoryResponse } from '../types';
+import type { ActiveSignal, OddsHistoryResponse, Sport } from '../types';
 import {
   buildSignalSummaryContext,
   extractBookQuotes,
+  formatEdgeShortUnit,
+  formatEdgeValue,
   formatOdds,
   formatSpread,
 } from '../utils/signalSummary';
@@ -71,6 +73,107 @@ const MX_ODDS_PRESETS: { am: number; dec: string }[] = [
 ];
 
 const OPENING_PRIOR_WEIGHT = 0.15;
+const NHL_TIE_BOOST = 0.42;
+const NHL_EMPTY_NET_RATE = 0.35;
+const NHL_OT_LAMBDA_TILT = 0.08;
+
+function poissonPmfArray(lam: number, maxK = 12): number[] {
+  const safeLam = Math.max(0.4, Math.min(8.0, lam));
+  const pmf: number[] = new Array(maxK + 1).fill(0);
+  let p = Math.exp(-safeLam);
+  pmf[0] = p;
+  for (let k = 1; k <= maxK; k += 1) {
+    p = (p * safeLam) / k;
+    pmf[k] = p;
+  }
+  return pmf;
+}
+
+/** Exact discrete NHL Poisson + Dixon-Coles tie-boost + Empty-Net + OT/SO evaluator matching backend. */
+function evaluateNhlDiscreteLine(params: {
+  line: number;
+  oddsMultiplier: { b: number; impliedPct: number };
+  calcKey: string;
+  lambdaHome: number;
+  lambdaAway: number;
+  isTotals: boolean;
+  calcFair: number;
+}): { pWin: number; pLoss: number; ev: number; evPct: number; customEdge: number } {
+  const { line, oddsMultiplier, calcKey, lambdaHome, lambdaAway, isTotals, calcFair } = params;
+  const maxK = 12;
+  const pmfH = poissonPmfArray(lambdaHome, maxK);
+  const pmfA = poissonPmfArray(lambdaAway, maxK);
+
+  let norm = 0;
+  const joint: number[][] = [];
+  for (let h = 0; h <= maxK; h += 1) {
+    const row: number[] = [];
+    for (let a = 0; a <= maxK; a += 1) {
+      const val = pmfH[h] * pmfA[a] * (h === a ? 1 + NHL_TIE_BOOST : 1);
+      row.push(val);
+      norm += val;
+    }
+    joint.push(row);
+  }
+
+  const pOtHome = Math.min(0.62, Math.max(0.38, 0.5 + NHL_OT_LAMBDA_TILT * (lambdaHome - lambdaAway)));
+  let pWin = 0;
+  let pLoss = 0;
+
+  const accumOutcome = (finalH: number, finalA: number, weight: number) => {
+    let diff: number;
+    if (isTotals) {
+      const tot = finalH + finalA;
+      diff = calcKey === 'over' ? tot - line : line - tot;
+    } else {
+      const sideMargin = calcKey === 'home' ? finalH - finalA : finalA - finalH;
+      diff = sideMargin + line;
+    }
+    if (diff > 1e-6) pWin += weight;
+    else if (diff < -1e-6) pLoss += weight;
+  };
+
+  for (let h = 0; h <= maxK; h += 1) {
+    for (let a = 0; a <= maxK; a += 1) {
+      const w = joint[h][a] / norm;
+      const d = h - a;
+      if (d === 0) {
+        accumOutcome(h + 1, a, w * pOtHome);
+        accumOutcome(h, a + 1, w * (1 - pOtHome));
+      } else if (d === 1) {
+        accumOutcome(h + 1, a, w * NHL_EMPTY_NET_RATE);
+        accumOutcome(h, a, w * (1 - NHL_EMPTY_NET_RATE));
+      } else if (d === -1) {
+        accumOutcome(h, a + 1, w * NHL_EMPTY_NET_RATE);
+        accumOutcome(h, a, w * (1 - NHL_EMPTY_NET_RATE));
+      } else {
+        accumOutcome(h, a, w);
+      }
+    }
+  }
+
+  const ev = pWin * oddsMultiplier.b - pLoss;
+  const customEdge = isTotals
+    ? calcKey === 'over'
+      ? calcFair - line
+      : line - calcFair
+    : pWin * 100 - oddsMultiplier.impliedPct;
+  return { pWin, pLoss, ev, evPct: ev * 100, customEdge };
+}
+
+function buildMlOddsPresets(centerOdds: number): { am: number; dec: string }[] {
+  const raw = Number.isFinite(centerOdds) && centerOdds !== 0 ? Math.round(centerOdds / 5) * 5 : -110;
+  // Normalize -100 to +100 (even money 2.00) and map to continuous linear scale where 0 === +100
+  const normalizedBase = raw === -100 ? 100 : raw > -100 && raw < 100 ? -110 : raw;
+  const toLinear = (o: number) => (o < 0 ? o + 100 : o - 100);
+  const fromLinear = (v: number) => (v < 0 ? v - 100 : v + 100);
+  const baseLin = toLinear(normalizedBase);
+  return [-10, 0, 10, 20].map((delta) => {
+    const am = fromLinear(baseLin + delta);
+    const dec = am < 0 ? 1 + 100 / Math.abs(am) : 1 + am / 100;
+    return { am, dec: dec.toFixed(2) };
+  });
+}
 
 function evaluateLineOdds(params: {
   line: number;
@@ -78,11 +181,56 @@ function evaluateLineOdds(params: {
   calcKey: string;
   calcFair: number;
   openingLine?: number | null;
-  sport: 'NFL' | 'NBA';
+  sport: Sport;
   isTotals: boolean;
   isFirstHalf: boolean;
+  isMoneyline?: boolean;
+  mlWinProbPct?: number;
+  nhlLambdaHome?: number | null;
+  nhlLambdaAway?: number | null;
 }): { pWin: number; pLoss: number; ev: number; evPct: number; customEdge: number } {
-  const { line, oddsMultiplier, calcKey, calcFair, openingLine, sport, isTotals, isFirstHalf } = params;
+  const {
+    line,
+    oddsMultiplier,
+    calcKey,
+    calcFair,
+    openingLine,
+    sport,
+    isTotals,
+    isFirstHalf,
+    isMoneyline = false,
+    mlWinProbPct,
+    nhlLambdaHome,
+    nhlLambdaAway,
+  } = params;
+
+  if (isMoneyline) {
+    const pWin = Math.min(0.99, Math.max(0.01, (mlWinProbPct ?? calcFair) / 100));
+    const pLoss = 1 - pWin;
+    const ev = pWin * oddsMultiplier.b - pLoss;
+    return {
+      pWin,
+      pLoss,
+      ev,
+      evPct: ev * 100,
+      customEdge: pWin * 100 - oddsMultiplier.impliedPct,
+    };
+  }
+
+  if (sport === 'NHL') {
+    const lamH = nhlLambdaHome ?? Math.max(1.5, ((isTotals ? calcFair : 6.1) - 0.36) / 2);
+    const lamA = nhlLambdaAway ?? Math.max(1.5, ((isTotals ? calcFair : 6.1) - 0.36) / 2);
+    return evaluateNhlDiscreteLine({
+      line,
+      oddsMultiplier,
+      calcKey,
+      lambdaHome: lamH,
+      lambdaAway: lamA,
+      isTotals,
+      calcFair,
+    });
+  }
+
   const effectiveFair =
     openingLine !== undefined && openingLine !== null && Number.isFinite(openingLine)
       ? (1 - OPENING_PRIOR_WEIGHT) * calcFair + OPENING_PRIOR_WEIGHT * openingLine
@@ -150,18 +298,31 @@ function findTightestPlayableLine(params: {
   calcKey: string;
   calcFair: number;
   openingLine?: number | null;
-  sport: 'NFL' | 'NBA';
+  sport: Sport;
   isTotals: boolean;
   isFirstHalf: boolean;
+  nhlLambdaHome?: number | null;
+  nhlLambdaAway?: number | null;
 }): number | null {
-  const { marketLine, calcKey, calcFair, openingLine, sport, isTotals, isFirstHalf } = params;
+  const {
+    marketLine,
+    calcKey,
+    calcFair,
+    openingLine,
+    sport,
+    isTotals,
+    isFirstHalf,
+    nhlLambdaHome,
+    nhlLambdaAway,
+  } = params;
   const stdOdds = { b: 100 / 110, impliedPct: (110 / 210) * 100 };
   const baseHalf = Math.round(marketLine * 2) / 2;
   const isOver = isTotals && calcKey === 'over';
+  const maxSteps = sport === 'NHL' ? 6 : 30;
 
   // Walk from tighter lines to easier lines or vice-versa to find the exact boundary where EV > 0% at -110
   let bestBoundary: number | null = null;
-  for (let step = -30; step <= 30; step += 1) {
+  for (let step = -maxSteps; step <= maxSteps; step += 1) {
     const candidate = Number((baseHalf + step * 0.5).toFixed(1));
     if (isTotals && candidate <= 0) continue;
     const res = evaluateLineOdds({
@@ -173,6 +334,8 @@ function findTightestPlayableLine(params: {
       sport,
       isTotals,
       isFirstHalf,
+      nhlLambdaHome,
+      nhlLambdaAway,
     });
     if (res.evPct > 0.05) {
       if (bestBoundary === null) {
@@ -203,9 +366,11 @@ export function SignalDetailsPanel({
   const [loadingHistory, setLoadingHistory] = useState(true);
   const tabRefs = useRef<Partial<Record<DetailTabId, HTMLButtonElement | null>>>({});
 
+  const isMoneyline = signal.market === 'moneyline';
   const isTotals = signal.market === 'totals' || signal.market === 'totals_1h';
   const isFirstHalf = signal.market === 'spreads_1h' || signal.market === 'totals_1h';
-  const formatLine = (val: number) => (isTotals ? val.toFixed(1) : formatSpread(val));
+  const formatLine = (val: number) =>
+    isMoneyline ? `${val.toFixed(1)}%` : isTotals ? val.toFixed(1) : formatSpread(val);
 
   const [myBook, setMyBook] = useState<'Novibet' | 'Playdoit' | 'Draftea'>('Novibet');
   const [calcSideIdx, setCalcSideIdx] = useState<number>(0);
@@ -265,6 +430,8 @@ export function SignalDetailsPanel({
   const summaryCtx = useMemo(() => buildSignalSummaryContext(signal), [signal]);
   const {
     isSkip,
+    edgeUnit,
+    axisValues,
     sideBets,
     sideMoney,
     oppBets,
@@ -278,7 +445,7 @@ export function SignalDetailsPanel({
     totalInjuries,
     venueLabel,
     restLabel,
-    sideOpeningLine,
+    goalieLabel,
     marketRead,
     reason1Text,
     reason3Text,
@@ -413,6 +580,12 @@ export function SignalDetailsPanel({
                   <span>{restLabel}</span>
                 </>
               )}
+              {goalieLabel && (
+                <>
+                  <span className="text-white/25" aria-hidden="true">·</span>
+                  <span>{goalieLabel}</span>
+                </>
+              )}
               <span className="text-white/25" aria-hidden="true">·</span>
               <span className={totalInjuries > 0 ? 'font-semibold text-rose-300' : 'text-[#9CA3AF]'}>
                 {totalInjuries > 0
@@ -429,15 +602,17 @@ export function SignalDetailsPanel({
                 className="mono-nums inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-teal-400/35 bg-teal-500/10 px-3 py-1.5 text-xs text-teal-200 transition-colors hover:border-teal-400/60"
               >
                 <Award className="h-3.5 w-3.5 shrink-0 text-teal-300" aria-hidden="true" />
-                <span className="text-[#D1D5DB]">Mejor línea:</span>
+                <span className="text-[#D1D5DB]">{isMoneyline ? 'Mejor momio:' : 'Mejor línea:'}</span>
                 <strong className="text-teal-300">
-                  {bestBook.book} {formatLine(bestBook.line)} ({formatOdds(bestBook.odds)})
+                  {isMoneyline
+                    ? `${bestBook.book} ${formatOdds(bestBook.odds)}`
+                    : `${bestBook.book} ${formatLine(bestBook.line)} (${formatOdds(bestBook.odds)})`}
                 </strong>
               </button>
             )}
           </div>
 
-          {/* 3-marker Horizontal Line Axis (when not already shown in Hero) + Spread/Total EV */}
+          {/* 3-marker Horizontal Line Axis (when not already shown in Hero) + Spread/Total/ML EV */}
           <div
             className={
               hideLineAxis
@@ -448,10 +623,11 @@ export function SignalDetailsPanel({
             {!hideLineAxis && (
               <div>
                 <LineAxis
-                  openingLine={sideOpeningLine}
-                  currentLine={signal.side_market_line}
-                  modelLine={signal.side_fair_line}
+                  openingLine={axisValues.openingVal}
+                  currentLine={axisValues.currentVal}
+                  modelLine={axisValues.modelVal}
                   edgePts={signal.stat_edge}
+                  edgeUnit={edgeUnit}
                   bookmaker={signal.bookmaker}
                   market={signal.market}
                   sideLabel={signal.recommended_side}
@@ -469,13 +645,17 @@ export function SignalDetailsPanel({
             >
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                 <span className="font-semibold text-[#D1D5DB]">
-                  {isTotals
-                    ? isFirstHalf
-                      ? 'EV del total 1H (el que decide)'
-                      : 'EV del total (el que decide)'
-                    : isFirstHalf
-                      ? 'EV del spread 1H (el que decide)'
-                      : 'EV del spread (el que decide)'}
+                  {isMoneyline
+                    ? 'EV del moneyline (el que decide)'
+                    : isTotals
+                      ? isFirstHalf
+                        ? 'EV del total 1H (el que decide)'
+                        : 'EV del total (el que decide)'
+                      : isFirstHalf
+                        ? 'EV del spread 1H (el que decide)'
+                        : signal.sport === 'NHL'
+                          ? 'EV del puck line (el que decide)'
+                          : 'EV del spread (el que decide)'}
                 </span>
                 <span className="text-[#9CA3AF]">estimado por el modelo</span>
               </div>
@@ -627,22 +807,23 @@ export function SignalDetailsPanel({
               {(signal.sides ?? []).map((side, idx) => {
                 const shortName = isTotals ? side.team : side.team.split(' ').slice(-1)[0];
                 const edgeVal = side.edge_pts;
+                const edgeFmt = formatEdgeValue(edgeVal, edgeUnit);
                 const fairBadge = side.pillars.fair_line
                   ? {
                       icon: '✓',
-                      label: `Edge (+${edgeVal.toFixed(1)} pts)`,
+                      label: `Edge (${edgeFmt})`,
                       cls: 'border-teal-400/45 bg-teal-500/15 text-teal-300',
                     }
                   : edgeVal > 0.05
                     ? {
                         icon: '~',
-                        label: `Edge leve (+${edgeVal.toFixed(1)} pts)`,
+                        label: `Edge leve (${edgeFmt})`,
                         cls: 'border-white/15 bg-white/[0.04] text-[#D1D5DB]',
                       }
                     : edgeVal < -0.05
                       ? {
                           icon: '✗',
-                          label: `En contra (${edgeVal.toFixed(1)} pts)`,
+                          label: `En contra (${edgeFmt})`,
                           cls: 'border-rose-400/35 bg-rose-500/12 text-rose-200',
                         }
                       : {
@@ -662,10 +843,14 @@ export function SignalDetailsPanel({
                       <div className="flex items-center gap-2">
                         {!isTotals && <TeamLogo sport={signal.sport} team={side.team} size={22} priority="low" />}
                         <span className="text-xs font-bold text-[#F3F4F6]">
-                          {shortName} {formatLine(side.market_line)}
+                          {isMoneyline
+                            ? `${shortName} ${formatOdds(side.odds)}`
+                            : `${shortName} ${formatLine(side.market_line)}`}
                         </span>
                         <span className="mono-nums text-xs text-[#9CA3AF]">
-                          modelo {formatLine(side.fair_line)}
+                          {edgeUnit === 'prob_pct'
+                            ? `modelo ${(side.fair_prob ?? side.cover_prob_pct).toFixed(1)}%`
+                            : `modelo ${formatLine(side.fair_line)}`}
                         </span>
                       </div>
                       <span className="mono-nums text-xs font-bold text-[#E5E7EB]">
@@ -732,7 +917,9 @@ export function SignalDetailsPanel({
                 {marketRead.badge}
               </span>
               <span className="mono-nums text-xs text-[#9CA3AF]">
-                Mov. línea {signal.line_move >= 0 ? `+${signal.line_move.toFixed(1)}` : `−${Math.abs(signal.line_move).toFixed(1)}`} pts
+                {isMoneyline
+                  ? `Mov. prob. ${(signal.prob_move_pct ?? signal.line_move) >= 0 ? `+${(signal.prob_move_pct ?? signal.line_move).toFixed(1)}` : `−${Math.abs(signal.prob_move_pct ?? signal.line_move).toFixed(1)}%`}`
+                  : `Mov. línea ${signal.line_move >= 0 ? `+${signal.line_move.toFixed(1)}` : `−${Math.abs(signal.line_move).toFixed(1)}`} ${signal.sport === 'NHL' ? 'g' : 'pts'}`}
               </span>
             </div>
             <p className="mt-1.5 text-xs leading-relaxed text-[#E5E7EB]">
@@ -766,8 +953,9 @@ export function SignalDetailsPanel({
                   </span>
                   <span className="mono-nums text-[#9CA3AF]">
                     {isFirstHalf ? 'Marcador est. 1H' : 'Marcador est.'}{' '}
-                    {signal.moneyline.projected_away_pts.toFixed(0)}–
-                    {signal.moneyline.projected_home_pts.toFixed(0)}
+                    {signal.sport === 'NHL'
+                      ? `${signal.moneyline.projected_away_pts.toFixed(1)}–${signal.moneyline.projected_home_pts.toFixed(1)}`
+                      : `${signal.moneyline.projected_away_pts.toFixed(0)}–${signal.moneyline.projected_home_pts.toFixed(0)}`}
                   </span>
                 </div>
 
@@ -852,7 +1040,10 @@ export function SignalDetailsPanel({
                 </p>
                 {bestBook && (
                   <span className="mono-nums text-teal-300">
-                    Mejor precio: {bestBook.book} {formatLine(bestBook.line)} ({formatOdds(bestBook.odds)})
+                    Mejor precio:{' '}
+                    {isMoneyline
+                      ? `${bestBook.book} ${formatOdds(bestBook.odds)}`
+                      : `${bestBook.book} ${formatLine(bestBook.line)} (${formatOdds(bestBook.odds)})`}
                   </span>
                 )}
               </div>
@@ -872,7 +1063,7 @@ export function SignalDetailsPanel({
                         {q.book}:
                       </span>
                       <strong>
-                        {formatLine(q.line)} ({formatOdds(q.odds)})
+                        {isMoneyline ? formatOdds(q.odds) : `${formatLine(q.line)} (${formatOdds(q.odds)})`}
                       </strong>
                     </span>
                   );
@@ -898,9 +1089,49 @@ export function SignalDetailsPanel({
                   Bajas por equipo · <span className="font-normal text-[#9CA3AF]">{verifiedLabel}</span>
                 </span>
                 <span className="mono-nums text-rose-200">
-                  Ajuste neto local: {signal.injury_adjustment >= 0 ? `+${signal.injury_adjustment.toFixed(1)}` : signal.injury_adjustment.toFixed(1)} pts
+                  Ajuste neto local: {signal.injury_adjustment >= 0 ? `+${signal.injury_adjustment.toFixed(signal.sport === 'NHL' ? 2 : 1)}` : signal.injury_adjustment.toFixed(signal.sport === 'NHL' ? 2 : 1)} {signal.sport === 'NHL' ? 'g' : 'pts'}
                 </span>
               </div>
+
+              {signal.sport === 'NHL' && signal.nhl_context && (signal.nhl_context.away_goalie || signal.nhl_context.home_goalie) && (
+                <div className="mb-3 grid grid-cols-1 gap-2 rounded-xl border border-white/[0.08] bg-white/[0.03] px-3 py-2 text-xs sm:grid-cols-2">
+                  {[
+                    {
+                      team: signal.away_team,
+                      goalie: signal.nhl_context.away_goalie,
+                      confirmed: signal.nhl_context.away_goalie_confirmed,
+                      gsax: signal.nhl_context.away_goalie_gsax,
+                    },
+                    {
+                      team: signal.home_team,
+                      goalie: signal.nhl_context.home_goalie,
+                      confirmed: signal.nhl_context.home_goalie_confirmed,
+                      gsax: signal.nhl_context.home_goalie_gsax,
+                    },
+                  ].map((g) => (
+                    <div key={g.team} className="flex items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-1.5 text-[#D1D5DB]">
+                        <TeamLogo sport="NHL" team={g.team} size={18} lazy />
+                        <strong className="text-[#F3F4F6]">{g.goalie ?? 'Por confirmar'}</strong>
+                        <span
+                          className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${
+                            g.confirmed
+                              ? 'bg-teal-500/15 text-teal-300'
+                              : 'bg-white/[0.06] text-[#9CA3AF]'
+                          }`}
+                        >
+                          {g.confirmed ? 'Confirmado' : 'Proyectado'}
+                        </span>
+                      </span>
+                      {g.gsax !== null && (
+                        <span className="mono-nums text-[#9CA3AF]">
+                          GSAx {g.gsax >= 0 ? `+${g.gsax.toFixed(2)}` : g.gsax.toFixed(2)}/60
+                        </span>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
 
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 {[
@@ -953,7 +1184,9 @@ export function SignalDetailsPanel({
                   <Shield className="h-3.5 w-3.5 text-[#A78BFA]" aria-hidden="true" />
                   {signal.sport === 'NFL'
                     ? 'Defensa vs posición (matchup NFL)'
-                    : 'Tendencias defensivas del matchup (NBA)'}
+                    : signal.sport === 'NHL'
+                      ? 'Tendencias defensivas y portería (NHL)'
+                      : 'Tendencias defensivas del matchup (NBA)'}
                 </span>
                 <span className="text-[#9CA3AF]">Solo informativo · no altera la línea</span>
               </div>
@@ -1026,8 +1259,23 @@ export function SignalDetailsPanel({
             ? (activeCalcSide?.team ?? signal.recommended_team)
             : (activeCalcSide?.team ?? signal.recommended_team).split(' ').slice(-1)[0];
           const isOver = isTotals && calcKey === 'over';
+          const calcSideOdds = activeCalcSide?.odds ?? signal.side_odds ?? -110;
+          const calcCoverProb = activeCalcSide?.cover_prob_pct ?? signal.cover_prob_pct;
+          const nhlLamH = signal.nhl_context?.lambda_home ?? null;
+          const nhlLamA = signal.nhl_context?.lambda_away ?? null;
+          const isNhlPuckLine = signal.sport === 'NHL' && !isTotals && !isMoneyline;
+          const useDynamicOddsPresets = isMoneyline || isNhlPuckLine;
+          const activeOddsPresets = useDynamicOddsPresets
+            ? buildMlOddsPresets(calcSideOdds)
+            : MX_ODDS_PRESETS;
 
-          const stdOdds = { b: 100 / 110, impliedPct: (110 / 210) * 100 };
+          const curSideMult = parseOddsToProfitMultiplier(`${Math.round(calcSideOdds)}`) ?? {
+            b: 100 / 110,
+            impliedPct: (110 / 210) * 100,
+          };
+          const stdOdds = useDynamicOddsPresets
+            ? curSideMult
+            : { b: 100 / 110, impliedPct: (110 / 210) * 100 };
           const currentEval = evaluateLineOdds({
             line: calcMarketLine,
             oddsMultiplier: stdOdds,
@@ -1037,25 +1285,42 @@ export function SignalDetailsPanel({
             sport: signal.sport,
             isTotals,
             isFirstHalf,
+            isMoneyline,
+            mlWinProbPct: calcCoverProb,
+            nhlLambdaHome: nhlLamH,
+            nhlLambdaAway: nhlLamA,
           });
           const breakevenCurrent = formatBreakevenOdds(currentEval.pWin, currentEval.pLoss);
-          const limitLineAt110 = findTightestPlayableLine({
-            marketLine: calcMarketLine,
-            calcKey,
-            calcFair,
-            openingLine: calcOpeningLine,
-            sport: signal.sport,
-            isTotals,
-            isFirstHalf,
-          });
+          const limitLineAt110 =
+            isMoneyline || isNhlPuckLine
+              ? null
+              : findTightestPlayableLine({
+                  marketLine: calcMarketLine,
+                  calcKey,
+                  calcFair,
+                  openingLine: calcOpeningLine,
+                  sport: signal.sport,
+                  isTotals,
+                  isFirstHalf,
+                  nhlLambdaHome: nhlLamH,
+                  nhlLambdaAway: nhlLamA,
+                });
 
-          // 5 neighboring half-point lines ordered from most favorable (top) to tightest (bottom)
-          const offsets = isOver ? [-1, -0.5, 0, 0.5, 1] : [1, 0.5, 0, -0.5, -1];
-          const matrixLines = offsets
-            .map((delta) => Number((calcMarketLine + delta).toFixed(1)))
-            .filter((val) => !isTotals || val > 0);
+          // Neighboring lines ordered from most favorable (top) to tightest (bottom)
+          const offsets = isMoneyline
+            ? [0]
+            : isNhlPuckLine
+              ? [1, 0, -1]
+              : isOver
+                ? [-1, -0.5, 0, 0.5, 1]
+                : [1, 0.5, 0, -0.5, -1];
+          const matrixLines = isMoneyline
+            ? [0]
+            : offsets
+                .map((delta) => Number((calcMarketLine + delta).toFixed(1)))
+                .filter((val) => !isTotals || val > 0);
 
-          const parsedLine = parseFloat(myLineInput);
+          const parsedLine = isMoneyline ? 0 : parseFloat(myLineInput);
           const oddsInfo = parseOddsToProfitMultiplier(myOddsInput);
           const parsedOddsNum = Number(myOddsInput.trim());
 
@@ -1110,14 +1375,22 @@ export function SignalDetailsPanel({
                     }`}
                   >
                     {currentEval.evPct > 0
-                      ? `EV+ en ${formatLine(calcMarketLine)} (${currentEval.evPct >= 0 ? '+' : ''}${currentEval.evPct.toFixed(1)}% a -110)`
-                      : `Sin EV+ en ${formatLine(calcMarketLine)} a -110`}
+                      ? isMoneyline
+                        ? `EV+ en ML (${currentEval.evPct >= 0 ? '+' : ''}${currentEval.evPct.toFixed(1)}% a ${formatOdds(calcSideOdds)})`
+                        : `EV+ en ${formatLine(calcMarketLine)} (${currentEval.evPct >= 0 ? '+' : ''}${currentEval.evPct.toFixed(1)}% a ${useDynamicOddsPresets ? formatOdds(calcSideOdds) : '-110'})`
+                      : isMoneyline
+                        ? `Sin EV+ en ML a ${formatOdds(calcSideOdds)}`
+                        : `Sin EV+ en ${formatLine(calcMarketLine)} a ${useDynamicOddsPresets ? formatOdds(calcSideOdds) : '-110'}`}
                   </span>
                 </div>
                 <div className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-[#D1D5DB]">
                   {breakevenCurrent && (
                     <span className="mono-nums">
-                      En <strong>{formatLine(calcMarketLine)}</strong>:{' '}
+                      {isMoneyline ? (
+                        <>En <strong>ML</strong>:{' '}</>
+                      ) : (
+                        <>En <strong>{formatLine(calcMarketLine)}</strong>:{' '}</>
+                      )}
                       {currentEval.evPct > 0 ? 'conviene hasta ' : 'necesitas al menos '}
                       <strong className={currentEval.evPct > 0 ? 'text-teal-300' : 'text-[#F3F4F6]'}>
                         {breakevenCurrent.american} ({breakevenCurrent.decimal})
@@ -1150,11 +1423,11 @@ export function SignalDetailsPanel({
                   <thead>
                     <tr className="text-[#9CA3AF]">
                       <th scope="col" className="border-b border-white/[0.08] px-1.5 py-2 text-left font-medium sm:px-2.5">
-                        {isTotals ? 'Total' : 'Línea'}
+                        {isMoneyline ? 'Mercado' : isTotals ? 'Total' : 'Línea'}
                       </th>
-                      {MX_ODDS_PRESETS.map((preset) => (
+                      {activeOddsPresets.map((preset) => (
                         <th key={preset.am} scope="col" className="mono-nums border-b border-white/[0.08] px-0.5 py-2 text-center font-medium sm:px-1.5">
-                          <span className="block text-[11px] font-semibold text-[#D1D5DB] sm:text-xs">{preset.am}</span>
+                          <span className="block text-[11px] font-semibold text-[#D1D5DB] sm:text-xs">{formatOdds(preset.am)}</span>
                           <span className="text-[10px] font-normal text-[#9CA3AF] sm:text-[11px]">{preset.dec}</span>
                         </th>
                       ))}
@@ -1162,8 +1435,8 @@ export function SignalDetailsPanel({
                   </thead>
                   <tbody>
                     {matrixLines.map((rowLine, rowIdx) => {
-                      const isCurrentRow = Math.abs(rowLine - calcMarketLine) < 1e-6;
-                      const rowLineStr = formatLine(rowLine);
+                      const isCurrentRow = isMoneyline || Math.abs(rowLine - calcMarketLine) < 1e-6;
+                      const rowLineStr = isMoneyline ? 'ML' : formatLine(rowLine);
                       const rowBorderCls = rowIdx > 0 ? 'border-t border-white/[0.06]' : '';
                       return (
                         <tr
@@ -1181,8 +1454,8 @@ export function SignalDetailsPanel({
                               </span>
                             )}
                           </th>
-                          {MX_ODDS_PRESETS.map((preset) => {
-                            const b = 100 / Math.abs(preset.am);
+                          {activeOddsPresets.map((preset) => {
+                            const b = preset.am < 0 ? 100 / Math.abs(preset.am) : preset.am / 100;
                             const cell = evaluateLineOdds({
                               line: rowLine,
                               oddsMultiplier: { b, impliedPct: (1 / (1 + b)) * 100 },
@@ -1192,10 +1465,13 @@ export function SignalDetailsPanel({
                               sport: signal.sport,
                               isTotals,
                               isFirstHalf,
+                              isMoneyline,
+                              mlWinProbPct: calcCoverProb,
+                              nhlLambdaHome: nhlLamH,
+                              nhlLambdaAway: nhlLamA,
                             });
                             const isSelected =
-                              !Number.isNaN(parsedLine) &&
-                              Math.abs(parsedLine - rowLine) < 1e-6 &&
+                              (isMoneyline || (!Number.isNaN(parsedLine) && Math.abs(parsedLine - rowLine) < 1e-6)) &&
                               Number.isFinite(parsedOddsNum) &&
                               Math.abs(parsedOddsNum - preset.am) < 1e-6;
                             const evStr =
@@ -1214,10 +1490,10 @@ export function SignalDetailsPanel({
                                 <button
                                   type="button"
                                   onClick={() => {
-                                    setMyLineInput(rowLineStr);
-                                    setMyOddsInput(`${preset.am}`);
+                                    if (!isMoneyline) setMyLineInput(rowLineStr);
+                                    setMyOddsInput(formatOdds(preset.am));
                                   }}
-                                  aria-label={`Línea ${rowLineStr} con momio ${preset.am} (${preset.dec}): EV ${evStr}`}
+                                  aria-label={`${rowLineStr} con momio ${formatOdds(preset.am)} (${preset.dec}): EV ${evStr}`}
                                   aria-pressed={isSelected}
                                   className={`mono-nums inline-flex min-h-[44px] w-full items-center justify-center rounded-lg border px-0.5 text-[11px] transition-colors hover:border-[#C8F135]/50 sm:px-1.5 sm:text-xs ${toneCls} ${
                                     isSelected ? 'ring-1 ring-[#C8F135]' : ''
@@ -1240,7 +1516,7 @@ export function SignalDetailsPanel({
                 <p className="text-xs font-medium text-[#9CA3AF]">
                   ¿Otro momio o línea exacta? Ajústalo aquí:
                 </p>
-                <div className="mt-2 grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+                <div className={`mt-2 grid grid-cols-1 gap-2.5 ${isMoneyline ? 'sm:grid-cols-2' : 'sm:grid-cols-3'}`}>
                   <div>
                     <label htmlFor={bookSelectId} className="block text-xs text-[#9CA3AF]">
                       Casa
@@ -1257,37 +1533,39 @@ export function SignalDetailsPanel({
                       <option value="Draftea">Draftea</option>
                     </select>
                   </div>
-                  <div>
-                    <label htmlFor={lineInputId} className="block text-xs text-[#9CA3AF]">
-                      {isTotals ? `Total (${calcTeamShort})` : `Spread (${calcTeamShort})`}
-                    </label>
-                    <div className="mt-1 flex items-center gap-1.5">
-                      <input
-                        id={lineInputId}
-                        name="line"
-                        type="text"
-                        inputMode="text"
-                        autoCorrect="off"
-                        autoCapitalize="none"
-                        spellCheck={false}
-                        enterKeyHint="next"
-                        value={myLineInput}
-                        onChange={(e) => setMyLineInput(e.target.value)}
-                        placeholder={isTotals ? '48.5' : '+1.5 o -3.5'}
-                        className="mono-nums min-h-[44px] min-w-0 flex-1 rounded-lg border border-white/[0.14] bg-[#090A0D]/80 px-2.5 py-2 text-base text-[#F3F4F6] sm:text-xs"
-                      />
-                      {!isTotals && (
-                        <button
-                          type="button"
-                          onClick={() => setMyLineInput((v) => toggleNumericSign(v))}
-                          aria-label="Cambiar signo del spread"
-                          className="mono-nums inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-lg border border-white/[0.14] bg-[#090A0D]/80 text-xs font-bold text-[#D1D5DB] hover:border-[#C8F135]/50 hover:text-[#C8F135]"
-                        >
-                          ±
-                        </button>
-                      )}
+                  {!isMoneyline && (
+                    <div>
+                      <label htmlFor={lineInputId} className="block text-xs text-[#9CA3AF]">
+                        {isTotals ? `Total (${calcTeamShort})` : `Spread (${calcTeamShort})`}
+                      </label>
+                      <div className="mt-1 flex items-center gap-1.5">
+                        <input
+                          id={lineInputId}
+                          name="line"
+                          type="text"
+                          inputMode="text"
+                          autoCorrect="off"
+                          autoCapitalize="none"
+                          spellCheck={false}
+                          enterKeyHint="next"
+                          value={myLineInput}
+                          onChange={(e) => setMyLineInput(e.target.value)}
+                          placeholder={isTotals ? (signal.sport === 'NHL' ? '6.5' : '48.5') : '+1.5 o -3.5'}
+                          className="mono-nums min-h-[44px] min-w-0 flex-1 rounded-lg border border-white/[0.14] bg-[#090A0D]/80 px-2.5 py-2 text-base text-[#F3F4F6] sm:text-xs"
+                        />
+                        {!isTotals && (
+                          <button
+                            type="button"
+                            onClick={() => setMyLineInput((v) => toggleNumericSign(v))}
+                            aria-label="Cambiar signo del spread"
+                            className="mono-nums inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-lg border border-white/[0.14] bg-[#090A0D]/80 text-xs font-bold text-[#D1D5DB] hover:border-[#C8F135]/50 hover:text-[#C8F135]"
+                          >
+                            ±
+                          </button>
+                        )}
+                      </div>
                     </div>
-                  </div>
+                  )}
                   <div>
                     <label htmlFor={oddsInputId} className="block text-xs text-[#9CA3AF]">
                       Momio ({myBook})
@@ -1336,37 +1614,56 @@ export function SignalDetailsPanel({
                     sport: signal.sport,
                     isTotals,
                     isFirstHalf,
+                    isMoneyline,
+                    mlWinProbPct: calcCoverProb,
+                    nhlLambdaHome: nhlLamH,
+                    nhlLambdaAway: nhlLamA,
                   });
                   const fullKelly = Math.max(0, custom.ev / oddsInfo.b);
                   const rawQuarterKelly = Math.max(0, 0.25 * fullKelly * 100);
-                  const edgeMin = isTotals
-                    ? isFirstHalf
-                      ? signal.sport === 'NFL'
-                        ? 1.5
-                        : 2.0
-                      : signal.sport === 'NFL'
-                        ? 2.0
-                        : 3.0
-                    : isFirstHalf
-                      ? signal.sport === 'NFL'
-                        ? 1.0
-                        : 1.5
-                      : signal.sport === 'NFL'
-                        ? 1.5
-                        : 2.0;
+                  const edgeMin = isMoneyline
+                    ? 3.0
+                    : isNhlPuckLine
+                      ? 3.0
+                      : isTotals
+                        ? signal.sport === 'NHL'
+                          ? 0.35
+                          : isFirstHalf
+                            ? signal.sport === 'NFL'
+                              ? 1.5
+                              : 2.0
+                            : signal.sport === 'NFL'
+                              ? 2.0
+                              : 3.0
+                        : isFirstHalf
+                          ? signal.sport === 'NFL'
+                            ? 1.0
+                            : 1.5
+                          : signal.sport === 'NFL'
+                            ? 1.5
+                            : 2.0;
                   const tier2EdgeMin = Number((edgeMin * 1.5).toFixed(2));
-                  const adverseMoveLimit = isTotals
-                    ? isFirstHalf
-                      ? 1.0
-                      : 1.5
-                    : isFirstHalf
-                      ? 0.5
-                      : 1.0;
-                  const marketAgainst = isTotals
-                    ? (calcKey === 'over' && signal.line_move <= -adverseMoveLimit) ||
-                      (calcKey === 'under' && signal.line_move >= adverseMoveLimit)
-                    : (calcKey === 'home' && signal.line_move >= adverseMoveLimit) ||
-                      (calcKey === 'away' && signal.line_move <= -adverseMoveLimit);
+                  const adverseMoveLimit = isMoneyline || isNhlPuckLine
+                    ? 3.5
+                    : isTotals
+                      ? signal.sport === 'NHL'
+                        ? 0.5
+                        : isFirstHalf
+                          ? 1.0
+                          : 1.5
+                      : isFirstHalf
+                        ? 0.5
+                        : 1.0;
+                  const probMv = signal.prob_move_pct ?? signal.line_move;
+                  const marketAgainst =
+                    isMoneyline || isNhlPuckLine
+                      ? (calcKey === 'home' && probMv <= -adverseMoveLimit) ||
+                        (calcKey === 'away' && probMv >= adverseMoveLimit)
+                      : isTotals
+                        ? (calcKey === 'over' && signal.line_move <= -adverseMoveLimit) ||
+                          (calcKey === 'under' && signal.line_move >= adverseMoveLimit)
+                        : (calcKey === 'home' && signal.line_move >= adverseMoveLimit) ||
+                          (calcKey === 'away' && signal.line_move <= -adverseMoveLimit);
                   const roundedCustomEdge = Math.round(custom.customEdge * 100) / 100;
                   const calcFairOk = roundedCustomEdge >= edgeMin;
                   const calcScore = (calcFairOk ? 1 : 0) + (calcSharp ? 1 : 0) + (calcRlm ? 1 : 0);
@@ -1403,6 +1700,7 @@ export function SignalDetailsPanel({
                     suggestedStake = 0;
                   }
 
+                  const shortUnit = formatEdgeShortUnit(edgeUnit);
                   const skipReason =
                     customVerdict === 'Skip' && custom.evPct > 0
                       ? signal.injury_shock
@@ -1412,7 +1710,7 @@ export function SignalDetailsPanel({
                           : calcFairOk && marketAgainst && calcScore < 2
                             ? 'Sin stake: la línea se mueve en contra sin apoyo de Sharp/RLM.'
                             : calcScore < 2
-                              ? `Sin stake: sin Sharp/RLM se requiere ventaja ≥ ${tier2EdgeMin.toFixed(1)} pts.`
+                              ? `Sin stake: sin Sharp/RLM se requiere ventaja ≥ ${tier2EdgeMin.toFixed(edgeUnit === 'goals' ? 2 : 1)} ${shortUnit}.`
                               : null
                       : null;
 
@@ -1438,7 +1736,7 @@ export function SignalDetailsPanel({
                           {custom.evPct >= 0
                             ? `+${custom.evPct.toFixed(1)}%`
                             : `−${Math.abs(custom.evPct).toFixed(1)}%`}{' '}
-                          ({custom.customEdge >= 0 ? `+${custom.customEdge.toFixed(1)}` : `−${Math.abs(custom.customEdge).toFixed(1)}`} pts)
+                          ({formatEdgeValue(custom.customEdge, edgeUnit)})
                         </p>
                       </div>
                       <div className="col-span-2 flex items-center justify-between border-t border-white/[0.08] pt-2 sm:col-span-1 sm:block sm:border-t-0 sm:pt-0 sm:text-right">

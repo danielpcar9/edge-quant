@@ -41,6 +41,8 @@ def test_step1_sqlite_wal_schema(tmp_path: Path) -> None:
     assert set(info["tables"]) == {
         "games",
         "moneyline_odds",
+        "nhl_game_goalies",
+        "nhl_team_goalies",
         "odds_snapshots",
         "public_splits",
         "signals_log",
@@ -969,6 +971,283 @@ def test_nba_calibrated_totals_shrinkage_b2b_and_star_injury_drag() -> None:
     assert healthy_rested.fair_total is not None and healthy_rested.fair_total <= 230.2
     # Road B2B + star injury drops total by at least 2.0 pts
     assert b2b_injured.fair_total is not None and b2b_injured.fair_total <= healthy_rested.fair_total - 2.0
+
+
+def test_nhl_sqlite_migration_team_names_and_action_network_parsers(tmp_path: Path) -> None:
+    """Legacy NFL/NBA-only SQLite DBs must migrate losslessly to NHL + moneyline splits; NHL parsers must work."""
+    import sqlite3
+    from ingestors.odds_api import _is_plausible_an_total
+    from ingestors.team_names import normalize_team_name
+
+    # 1. Legacy DB with CHECK (sport IN ('NFL', 'NBA')) migrates cleanly without losing existing rows
+    legacy_db = tmp_path / "legacy.db"
+    conn = sqlite3.connect(str(legacy_db))
+    conn.executescript(
+        """
+        CREATE TABLE games (
+            game_id TEXT PRIMARY KEY,
+            sport TEXT NOT NULL CHECK (sport IN ('NFL', 'NBA')),
+            home_team TEXT NOT NULL,
+            away_team TEXT NOT NULL,
+            commence_time TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'scheduled'
+        );
+        INSERT INTO games VALUES ('g1', 'NBA', 'Boston Celtics', 'Miami Heat', '2026-11-29T00:00:00+00:00', 'scheduled');
+        CREATE TABLE public_splits (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            game_id TEXT NOT NULL,
+            timestamp TEXT NOT NULL,
+            source TEXT NOT NULL,
+            market TEXT NOT NULL DEFAULT 'spreads' CHECK (market IN ('spreads', 'totals', 'spreads_1h', 'totals_1h')),
+            home_bets_pct REAL, away_bets_pct REAL, home_money_pct REAL, away_money_pct REAL
+        );
+        INSERT INTO public_splits (game_id, timestamp, source, market, home_bets_pct, away_bets_pct)
+        VALUES ('g1', '2026-11-28T12:00:00+00:00', 'action_network', 'spreads', 60.0, 40.0);
+        """
+    )
+    conn.commit()
+    conn.close()
+
+    init_db(db_path=legacy_db)
+    with db_session(db_path=legacy_db) as mconn:
+        assert mconn.execute("SELECT COUNT(*) FROM games WHERE game_id = 'g1'").fetchone()[0] == 1
+        mconn.execute(
+            "INSERT INTO games (game_id, sport, home_team, away_team, commence_time, status) VALUES ('nhl_1', 'NHL', 'Vegas Golden Knights', 'Montreal Canadiens', '2026-11-29T01:00:00+00:00', 'scheduled')"
+        )
+        mconn.execute(
+            "INSERT INTO public_splits (game_id, timestamp, source, market, home_bets_pct, away_bets_pct, home_money_pct, away_money_pct) VALUES ('nhl_1', '2026-11-28T12:00:00+00:00', 'action_network', 'moneyline', 59.0, 41.0, 24.0, 76.0)"
+        )
+        assert mconn.execute("SELECT COUNT(*) FROM games WHERE sport = 'NHL'").fetchone()[0] == 1
+        assert mconn.execute("SELECT COUNT(*) FROM public_splits WHERE market = 'moneyline'").fetchone()[0] == 1
+
+    # 2. NHL team normalization (accents, Utah Mammoth, dotted MoneyPuck codes)
+    assert normalize_team_name("NHL", "Montréal Canadiens") == "Montreal Canadiens"
+    assert normalize_team_name("NHL", "UTA") == "Utah Mammoth"
+    assert normalize_team_name("NHL", "Utah Hockey Club") == "Utah Mammoth"
+    assert normalize_team_name("NHL", "T.B") == "Tampa Bay Lightning"
+    assert normalize_team_name("NHL", "St Louis Blues") == "St. Louis Blues"
+    assert normalize_team_name("NHL", "VGK") == "Vegas Golden Knights"
+
+    # 3. NHL plausible total guards + moneyline splits extraction
+    assert _is_plausible_an_total("NHL", "event", 6.5)
+    assert _is_plausible_an_total("NHL", "event", 5.5)
+    assert not _is_plausible_an_total("NHL", "event", 1.5)
+    assert not _is_plausible_an_total("NHL", "event", 15.5)
+    assert not _is_plausible_an_total("NHL", "firsthalf", 3.0)
+
+    nhl_payload = {
+        "games": [
+            {
+                "id": 999001,
+                "home_team_id": 1345,
+                "away_team_id": 236,
+                "teams": [
+                    {"id": 236, "full_name": "Montréal Canadiens", "abbr": "MTL"},
+                    {"id": 1345, "full_name": "Vegas Golden Knights", "abbr": "VGK"},
+                ],
+                "markets": {
+                    "15": {
+                        "event": {
+                            "moneyline": [
+                                {"side": "home", "odds": -110, "bet_info": {"tickets": {"percent": 59}, "money": {"percent": 24}}},
+                                {"side": "away", "odds": -110, "bet_info": {"tickets": {"percent": 41}, "money": {"percent": 76}}},
+                            ],
+                            "spread": [
+                                {"side": "home", "value": 1.5, "odds": -250, "bet_info": {"tickets": {"percent": 51}, "money": {"percent": 44}}},
+                                {"side": "away", "value": -1.5, "odds": 217, "bet_info": {"tickets": {"percent": 49}, "money": {"percent": 56}}},
+                            ],
+                            "total": [
+                                {"side": "over", "value": 6.5, "odds": -110, "bet_info": {"tickets": {"percent": 75}, "money": {"percent": 77}}},
+                                {"side": "under", "value": 6.5, "odds": -110, "bet_info": {"tickets": {"percent": 25}, "money": {"percent": 23}}},
+                            ],
+                        }
+                    }
+                },
+            }
+        ]
+    }
+    parsed = parse_action_network_next_data("NHL", nhl_payload)
+    by_mkt = {r["market"]: r for r in parsed}
+    assert set(by_mkt.keys()) == {"moneyline", "spreads", "totals"}
+    assert by_mkt["moneyline"]["away_team"] == "Montreal Canadiens"
+    assert by_mkt["moneyline"]["away_money_pct"] == 76.0
+
+
+def test_nhl_poisson_model_goalies_b2b_and_ml_puckline_rlm() -> None:
+    """Verify calibrated NHL fair line, Poisson+OT/EN simulator, and ML / NHL Puck Line probability-based RLM."""
+    from engine.fair_line import calculate_nhl_fair_line
+    from engine.market_signals import evaluate_moneyline_market_signals
+    from engine.probability import simulate_nhl_joint_goals, simulate_spread_probability, simulate_total_probability
+
+    strong_home = {"team": "Colorado Avalanche", "off_metric": 3.55, "def_metric": 2.65, "net_metric": 0.90, "rest_days": 2}
+    weak_away = {"team": "San Jose Sharks", "off_metric": 2.55, "def_metric": 3.50, "net_metric": -0.95, "rest_days": 1}
+    weak_away_b2b = {**weak_away, "rest_days": 0}
+
+    fair_rested = calculate_nhl_fair_line(strong_home, weak_away, league_avg_goals=3.05)
+    fair_b2b = calculate_nhl_fair_line(strong_home, weak_away_b2b, league_avg_goals=3.05)
+    fair_backup = calculate_nhl_fair_line(
+        strong_home,
+        weak_away,
+        league_avg_goals=3.05,
+        away_goalie={"goalie_name": "Backup G", "is_confirmed": 1, "gsax_per_60": -0.55},
+        away_team_starter_gsax=0.15,
+    )
+    assert fair_rested.expected_home_margin > 0.7
+    assert fair_b2b.expected_home_margin > fair_rested.expected_home_margin + 0.15
+    assert fair_backup.expected_home_margin > fair_rested.expected_home_margin + 0.15
+    assert fair_rested.fair_total is not None and 5.5 <= fair_rested.fair_total <= 7.2
+
+    # Poisson + OT/SO + Empty-Net simulation coherence
+    lh = fair_rested.components["lambda_home"]
+    la = fair_rested.components["lambda_away"]
+    hg, ag, sim = simulate_nhl_joint_goals(lh, la)
+    assert sim.home_win_prob_pct > 62.0
+    assert abs((sim.home_win_prob_pct + sim.away_win_prob_pct) - 100.0) < 0.2
+    # Never ties in final NHL score (OT/SO resolves every regulation tie)
+    assert int((hg == ag).sum()) == 0
+    # Puck Line -1.5 probability must be meaningfully below ML win prob (1-goal & OT wins don't cover -1.5)
+    pl_cov, pl_push, _, _, _ = simulate_spread_probability(
+        "NHL", fair_rested.fair_home_spread, -1.5, +125, fair_total=fair_rested.fair_total, lambda_side=lh, lambda_opp=la
+    )
+    assert pl_push == 0.0
+    assert 30.0 <= pl_cov < sim.home_win_prob_pct - 10.0
+
+    # Whole-number NHL total (6.0) must produce non-zero push probability
+    ov_cov, ov_push, _, _, _ = simulate_total_probability(
+        "NHL", fair_rested.fair_total, 6.0, "over", -110, lambda_home=lh, lambda_away=la
+    )
+    assert ov_push > 5.0
+    assert 20.0 <= ov_cov <= 80.0
+
+    # Moneyline RLM + Sharp Money: Vegas opened -156/+130 -> moved to -110/-110 against 41% tickets / 76% money on Away
+    ml_snaps = [
+        {"timestamp": "2026-11-28T10:00:00+00:00", "home_odds": -156, "away_odds": 130, "is_opening": 1},
+        {"timestamp": "2026-11-28T16:00:00+00:00", "home_odds": -110, "away_odds": -110, "is_opening": 0},
+    ]
+    ml_split = {"home_bets_pct": 59.0, "away_bets_pct": 41.0, "home_money_pct": 24.0, "away_money_pct": 76.0}
+    ml_sig = evaluate_moneyline_market_signals("NHL", ml_snaps, ml_split, bookmaker="consensus")
+    assert ml_sig is not None
+    assert ml_sig.rlm_detected is True and ml_sig.rlm_side == "away"
+    assert ml_sig.sharp_money_detected is True and ml_sig.sharp_side == "away"
+
+    # NHL Puck Line juice-driven RLM (handicap stays -1.5/+1.5, but odds swing sharply toward home)
+    pl_snaps = [
+        {"timestamp": "2026-11-28T10:00:00+00:00", "home_line": -1.5, "home_odds": 180, "away_line": 1.5, "away_odds": -220, "is_opening": 1},
+        {"timestamp": "2026-11-28T16:00:00+00:00", "home_line": -1.5, "home_odds": 130, "away_line": 1.5, "away_odds": -155, "is_opening": 0},
+    ]
+    pl_split = {"home_bets_pct": 38.0, "away_bets_pct": 62.0, "home_money_pct": 64.0, "away_money_pct": 36.0}
+    pl_sig = evaluate_market_signals("NHL", pl_snaps, pl_split, bookmaker="consensus")
+    assert pl_sig is not None
+    assert pl_sig.rlm_detected is True and pl_sig.rlm_side == "home"
+    assert pl_sig.sharp_money_detected is True and pl_sig.sharp_side == "home"
+
+
+def test_api_moneyline_and_nhl_endpoints_and_static_export(tmp_path: Path) -> None:
+    """FastAPI must serve market=moneyline (3 sports), NHL spreads/totals, CLV by_sport.NHL, and export moneyline.json."""
+    db_file = tmp_path / "nhl_ml_api.db"
+    init_db(db_path=db_file)
+    future_iso = (datetime.now(timezone.utc) + timedelta(hours=5)).isoformat()
+    open_iso = (datetime.now(timezone.utc) - timedelta(hours=8)).isoformat()
+    now_iso = datetime.now(timezone.utc).isoformat()
+
+    with db_session(db_path=db_file) as conn:
+        conn.execute(
+            """
+            INSERT INTO games (game_id, sport, home_team, away_team, commence_time, status, is_indoor)
+            VALUES ('nhl_test_1', 'NHL', 'Vegas Golden Knights', 'Montreal Canadiens', ?, 'scheduled', 1)
+            """,
+            (future_iso,),
+        )
+        conn.executemany(
+            """
+            INSERT INTO team_stats (sport, team, updated_at, off_metric, def_metric, pace_or_tempo, rest_days, injury_flag, net_metric, success_rate)
+            VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?)
+            """,
+            [
+                ("NHL", "Vegas Golden Knights", now_iso, 3.45, 2.75, 58.0, 2, 0.70, 0.54),
+                ("NHL", "Montreal Canadiens", now_iso, 2.85, 3.30, 60.0, 0, -0.45, 0.46),
+            ],
+        )
+        conn.execute(
+            """
+            INSERT INTO nhl_game_goalies (game_id, team, goalie_name, is_confirmed, gsax_per_60, save_pct, games_played, updated_at)
+            VALUES ('nhl_test_1', 'Vegas Golden Knights', 'Adin Hill', 1, 0.35, 0.915, 18, ?)
+            """,
+            (now_iso,),
+        )
+        # Moneyline opening & current snapshots + splits
+        conn.executemany(
+            """
+            INSERT INTO moneyline_odds (game_id, timestamp, bookmaker, home_odds, away_odds, is_opening, is_closing)
+            VALUES ('nhl_test_1', ?, 'consensus', ?, ?, ?, 0)
+            """,
+            [
+                (open_iso, -135, 115, 1),
+                (now_iso, -165, 140, 0),
+            ],
+        )
+        conn.executemany(
+            """
+            INSERT INTO odds_snapshots (game_id, timestamp, bookmaker, market, home_line, home_odds, away_line, away_odds, is_opening, is_closing)
+            VALUES ('nhl_test_1', ?, 'consensus', ?, ?, ?, ?, ?, ?, 0)
+            """,
+            [
+                (open_iso, "spreads", -1.5, 160, 1.5, -190, 1),
+                (now_iso, "spreads", -1.5, 145, 1.5, -170, 0),
+                (open_iso, "totals", 6.0, -110, 6.0, -110, 1),
+                (now_iso, "totals", 6.5, -105, 6.5, -115, 0),
+            ],
+        )
+        conn.executemany(
+            """
+            INSERT INTO public_splits (game_id, timestamp, source, market, home_bets_pct, away_bets_pct, home_money_pct, away_money_pct)
+            VALUES ('nhl_test_1', ?, 'action_network', ?, ?, ?, ?, ?)
+            """,
+            [
+                (now_iso, "moneyline", 40.0, 60.0, 72.0, 28.0),
+                (now_iso, "spreads", 42.0, 58.0, 65.0, 35.0),
+                (now_iso, "totals", 40.0, 60.0, 68.0, 32.0),
+            ],
+        )
+
+    client = TestClient(create_app(db_path=db_file))
+
+    r_ml = client.get("/api/signals/active?sport=NHL&market=moneyline")
+    assert r_ml.status_code == 200
+    ml_data = r_ml.json()
+    assert ml_data["count"] == 1
+    sig_ml = ml_data["signals"][0]
+    assert sig_ml["edge_unit"] == "prob_pct"
+    assert sig_ml["nhl_context"]["home_goalie"] == "Adin Hill"
+    assert sig_ml["nhl_context"]["home_goalie_confirmed"] is True
+    assert sig_ml["rlm_detected"] is True and sig_ml["rlm_side"] == "home"
+    assert sig_ml["sharp_money_detected"] is True and sig_ml["sharp_side"] == "home"
+
+    r_sp = client.get("/api/signals/active?sport=NHL&market=spreads")
+    assert r_sp.status_code == 200 and r_sp.json()["count"] == 1
+    assert r_sp.json()["signals"][0]["edge_unit"] == "prob_pct"
+
+    r_tot = client.get("/api/signals/active?sport=NHL&market=totals")
+    assert r_tot.status_code == 200 and r_tot.json()["count"] == 1
+    assert r_tot.json()["signals"][0]["edge_unit"] == "goals"
+
+    # NHL has no 1H market
+    r_1h = client.get("/api/signals/active?sport=NHL&market=spreads_1h")
+    assert r_1h.status_code == 200 and r_1h.json()["count"] == 0
+
+    r_hist = client.get("/api/odds/history/nhl_test_1?market=moneyline")
+    assert r_hist.status_code == 200
+    assert "consensus" in r_hist.json()["by_bookmaker"]
+
+    r_clv = client.get("/api/validation/clv?market=spreads")
+    assert r_clv.status_code == 200
+    assert "NHL" in r_clv.json()["by_sport"]
+
+    out_dir = tmp_path / "static_out"
+    meta = export_static_json(db_path=db_file, out_dir=out_dir)
+    assert meta["moneyline_count"] == 1
+    assert (out_dir / "moneyline.json").exists()
+
 
 
 

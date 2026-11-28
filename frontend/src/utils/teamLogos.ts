@@ -1,3 +1,5 @@
+import type { Sport } from '../types';
+
 export interface TeamBranding {
   abbr: string;
   espnSlug: string;
@@ -85,12 +87,52 @@ const NFL_TEAMS: Record<string, RawTeamMeta> = {
   'Washington Commanders': { abbr: 'WAS', espnSlug: 'wsh', color: '#7A1C1C' },
 };
 
+const NHL_TEAMS: Record<string, RawTeamMeta> = {
+  'Anaheim Ducks': { abbr: 'ANA', espnSlug: 'ana', color: '#F47A38' },
+  'Boston Bruins': { abbr: 'BOS', espnSlug: 'bos', color: '#FFB81C', darkEmblem: true },
+  'Buffalo Sabres': { abbr: 'BUF', espnSlug: 'buf', color: '#003087' },
+  'Calgary Flames': { abbr: 'CGY', espnSlug: 'cgy', color: '#D2001C' },
+  'Carolina Hurricanes': { abbr: 'CAR', espnSlug: 'car', color: '#CE1126', darkEmblem: true },
+  'Chicago Blackhawks': { abbr: 'CHI', espnSlug: 'chi', color: '#CF0A2C' },
+  'Colorado Avalanche': { abbr: 'COL', espnSlug: 'col', color: '#6F263D' },
+  'Columbus Blue Jackets': { abbr: 'CBJ', espnSlug: 'cbj', color: '#002654' },
+  'Dallas Stars': { abbr: 'DAL', espnSlug: 'dal', color: '#006847' },
+  'Detroit Red Wings': { abbr: 'DET', espnSlug: 'det', color: '#CE1126' },
+  'Edmonton Oilers': { abbr: 'EDM', espnSlug: 'edm', color: '#FF4C00' },
+  'Florida Panthers': { abbr: 'FLA', espnSlug: 'fla', color: '#C8102E' },
+  'Los Angeles Kings': { abbr: 'LAK', espnSlug: 'la', color: '#9CA3AF', darkEmblem: true },
+  'Minnesota Wild': { abbr: 'MIN', espnSlug: 'min', color: '#154734' },
+  'Montreal Canadiens': { abbr: 'MTL', espnSlug: 'mtl', color: '#AF1E2D' },
+  'Nashville Predators': { abbr: 'NSH', espnSlug: 'nsh', color: '#FFB81C' },
+  'New Jersey Devils': { abbr: 'NJD', espnSlug: 'nj', color: '#CE1126' },
+  'New York Islanders': { abbr: 'NYI', espnSlug: 'nyi', color: '#00539B' },
+  'New York Rangers': { abbr: 'NYR', espnSlug: 'nyr', color: '#0038A8' },
+  'Ottawa Senators': { abbr: 'OTT', espnSlug: 'ott', color: '#E31837', darkEmblem: true },
+  'Philadelphia Flyers': { abbr: 'PHI', espnSlug: 'phi', color: '#F74902' },
+  'Pittsburgh Penguins': { abbr: 'PIT', espnSlug: 'pit', color: '#FCB514', darkEmblem: true },
+  'San Jose Sharks': { abbr: 'SJS', espnSlug: 'sj', color: '#006D75' },
+  'Seattle Kraken': { abbr: 'SEA', espnSlug: 'sea', color: '#68A2B9' },
+  'St. Louis Blues': { abbr: 'STL', espnSlug: 'stl', color: '#002F87' },
+  'Tampa Bay Lightning': { abbr: 'TBL', espnSlug: 'tb', color: '#002868' },
+  'Toronto Maple Leafs': { abbr: 'TOR', espnSlug: 'tor', color: '#00205B' },
+  'Utah Mammoth': { abbr: 'UTA', espnSlug: 'utah', color: '#69B3E7', darkEmblem: true },
+  'Utah Hockey Club': { abbr: 'UTA', espnSlug: 'utah', color: '#69B3E7', darkEmblem: true },
+  'Vancouver Canucks': { abbr: 'VAN', espnSlug: 'van', color: '#00843D' },
+  'Vegas Golden Knights': { abbr: 'VGK', espnSlug: 'vgk', color: '#B4975A', darkEmblem: true },
+  'Washington Capitals': { abbr: 'WSH', espnSlug: 'wsh', color: '#C8102E' },
+  'Winnipeg Jets': { abbr: 'WPG', espnSlug: 'wpg', color: '#041E42' },
+};
+
 function cleanKey(raw: string): string {
-  return raw.toLowerCase().replace(/[^a-z0-9]/g, '');
+  return raw
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, '');
 }
 
 function buildLookup(
-  league: 'nba' | 'nfl',
+  league: 'nba' | 'nfl' | 'nhl',
   teams: Record<string, RawTeamMeta>
 ): Map<string, TeamBranding> {
   const map = new Map<string, TeamBranding>();
@@ -98,7 +140,9 @@ function buildLookup(
     const svgUrl =
       league === 'nba' && meta.nbaId
         ? `https://cdn.nba.com/logos/nba/${meta.nbaId}/primary/L/logo.svg`
-        : `https://static.www.nfl.com/t_q-best/league/api/clubs/logos/${meta.abbr}`;
+        : league === 'nhl'
+          ? `https://assets.nhle.com/logos/nhl/svg/${meta.abbr}_dark.svg`
+          : `https://static.www.nfl.com/t_q-best/league/api/clubs/logos/${meta.abbr}`;
     const branding: TeamBranding = {
       abbr: meta.abbr,
       espnSlug: meta.espnSlug,
@@ -121,14 +165,18 @@ function buildLookup(
 
 const NBA_LOOKUP = buildLookup('nba', NBA_TEAMS);
 const NFL_LOOKUP = buildLookup('nfl', NFL_TEAMS);
+const NHL_LOOKUP = buildLookup('nhl', NHL_TEAMS);
 
-/** Extract team name from a recommended side string like "Sacramento Kings +12.5" -> "Sacramento Kings". */
+/** Extract team name from a recommended side string like "Sacramento Kings +12.5" or "Montreal Canadiens ML (-110)". */
 export function extractTeamFromPickLabel(recommendedSide: string): string {
-  return recommendedSide.replace(/\s+[+-]?\d+(?:\.\d+)?$/, '').trim();
+  return recommendedSide
+    .replace(/\s+ML\s*(?:\([+-]?\d+\))?$/i, '')
+    .replace(/\s+[+-]?\d+(?:\.\d+)?$/, '')
+    .trim();
 }
 
 export function getTeamBranding(
-  sport: 'NFL' | 'NBA',
+  sport: Sport,
   teamOrPick: string
 ): TeamBranding | null {
   if (!teamOrPick) return null;
@@ -138,7 +186,7 @@ export function getTeamBranding(
     return null;
   }
 
-  const lookup = sport === 'NFL' ? NFL_LOOKUP : NBA_LOOKUP;
+  const lookup = sport === 'NFL' ? NFL_LOOKUP : sport === 'NHL' ? NHL_LOOKUP : NBA_LOOKUP;
   const direct = lookup.get(cleanKey(trimmed));
   if (direct) return direct;
 

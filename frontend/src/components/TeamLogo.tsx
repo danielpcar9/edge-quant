@@ -1,8 +1,9 @@
 import { useState } from 'react';
+import type { Sport } from '../types';
 import { getTeamBranding } from '../utils/teamLogos';
 
 interface TeamLogoProps {
-  sport: 'NFL' | 'NBA';
+  sport: Sport;
   team: string;
   size?: number;
   lazy?: boolean;
@@ -100,7 +101,7 @@ export function TeamLogo({
 }
 
 interface MatchupLogosProps {
-  sport: 'NFL' | 'NBA';
+  sport: Sport;
   awayTeam: string;
   homeTeam: string;
   size?: number;

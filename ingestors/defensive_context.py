@@ -410,11 +410,111 @@ def ingest_nba_defensive_context(season: str | None = None, db_path: Path | None
     return stored
 
 
+def compute_nhl_defensive_context(
+    mp_teams: dict[str, dict[str, float]],
+    nhl_summary: dict[str, dict[str, float]] | None = None,
+) -> list[dict[str, Any]]:
+    """Compute informational NHL defensive matchup rankings (GA, xGA, SA, HD shots, PK%) in Spanish."""
+    if not mp_teams and not nhl_summary:
+        return []
+    ns = nhl_summary or {}
+    now_iso = datetime.now(timezone.utc).isoformat()
+    all_rows: list[dict[str, Any]] = []
+
+    ga_map = (
+        {t: v["ga60"] for t, v in mp_teams.items()}
+        if mp_teams
+        else {t: v["ga_pg"] for t, v in ns.items()}
+    )
+    sa_map = (
+        {t: v["sa60"] for t, v in mp_teams.items()}
+        if mp_teams
+        else {t: v["sa_pg"] for t, v in ns.items()}
+    )
+    xga_map = {t: v["xga60"] for t, v in mp_teams.items()} if mp_teams else {}
+    hd_sa_map = {t: v["hd_sa_pg"] for t, v in mp_teams.items() if v.get("hd_sa_pg", 0.0) > 0} if mp_teams else {}
+    pk_map = {t: v["pk_pct"] for t, v in ns.items() if v.get("pk_pct", 0.0) > 0} if ns else {}
+
+    vuln_specs: list[tuple[str, dict[str, float], str, str, int, bool]] = [
+        ("nhl_ga", ga_map, "goles por partido", "g/p", 2, True),
+        ("nhl_xga", xga_map, "goles esperados en contra (xGA)", "xGA/60", 2, True),
+        ("nhl_sa", sa_map, "tiros a puerta al rival", "tiros/p", 1, True),
+        ("nhl_hd_sa", hd_sa_map, "tiros de alto peligro", "HD/p", 1, True),
+        ("nhl_weak_pk", pk_map, "efectividad en Penalty Kill (peor PK%)", "% PK", 1, False),
+    ]
+    for key, values, phrase, unit, dec, higher_is_worse in vuln_specs:
+        if not values:
+            continue
+        all_rows.extend(
+            _rank_metric_rows(
+                "NHL",
+                values,
+                metric_key=key,
+                category="vulnerability",
+                phrase=phrase,
+                unit_suffix=unit,
+                decimals=dec,
+                higher_is_rank1=higher_is_worse,
+                max_rank=MAX_VULN_RANK,
+                updated_at=now_iso,
+            )
+        )
+
+    strength_specs: list[tuple[str, dict[str, float], str, str, int, bool]] = [
+        ("nhl_low_ga", ga_map, "permitiendo menos goles", "g/p", 2, False),
+        ("nhl_low_xga", xga_map, "en defensa por xGA", "xGA/60", 2, False),
+        ("nhl_low_sa", sa_map, "limitando tiros a puerta", "tiros/p", 1, False),
+        ("nhl_best_pk", pk_map, "en Penalty Kill (PK%)", "% PK", 1, True),
+    ]
+    for key, values, phrase, unit, dec, higher_best in strength_specs:
+        if not values:
+            continue
+        all_rows.extend(
+            _rank_metric_rows(
+                "NHL",
+                values,
+                metric_key=key,
+                category="strength",
+                phrase=phrase,
+                unit_suffix=unit,
+                decimals=dec,
+                higher_is_rank1=higher_best,
+                max_rank=MAX_STRENGTH_RANK,
+                updated_at=now_iso,
+            )
+        )
+
+    return _cap_per_team(all_rows, MAX_BULLETS_PER_TEAM)
+
+
+def ingest_nhl_defensive_context(db_path: Path | None = None) -> int:
+    """Fetch NHL defensive stats (MoneyPuck + NHL API) and store Spanish defensive context bullets."""
+    from ingestors.stats_nhl import (
+        _fetch_moneypuck_teams,
+        _fetch_nhl_api_team_summary,
+        current_nhl_season_id,
+        current_nhl_season_year,
+    )
+
+    try:
+        mp_teams = _fetch_moneypuck_teams(current_nhl_season_year())
+        nhl_summary = _fetch_nhl_api_team_summary(current_nhl_season_id())
+    except Exception as exc:
+        logger.warning("NHL defensive context fetch failed: %s", exc)
+        return 0
+
+    rows = compute_nhl_defensive_context(mp_teams, nhl_summary)
+    stored = _replace_sport_context("NHL", rows, db_path=db_path)
+    logger.info("Stored %d NHL defensive context bullets across teams.", stored)
+    return stored
+
+
 def ingest_defensive_context(db_path: Path | None = None) -> dict[str, int]:
-    """Refresh informational NFL & NBA defensive matchup context in SQLite."""
+    """Refresh informational NFL, NBA, and NHL defensive matchup context in SQLite."""
     return {
         "NFL": ingest_nfl_defensive_context(db_path=db_path),
         "NBA": ingest_nba_defensive_context(db_path=db_path),
+        "NHL": ingest_nhl_defensive_context(db_path=db_path),
     }
 
 

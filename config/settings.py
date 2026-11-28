@@ -37,6 +37,7 @@ class Settings:
         default_factory=lambda: {
             "NFL": "americanfootball_nfl",
             "NBA": "basketball_nba",
+            "NHL": "icehockey_nhl",
         }
     )
     odds_regions: str = "us,eu"
@@ -55,11 +56,23 @@ class Settings:
     nba_recent_weight: float = 0.60
     nba_season_weight: float = 0.40
     nba_recent_games: int = 10
+    # Empirically calibrated NHL params (walk-forward 2021-2024 -> 2025-2026 OOS)
+    nhl_home_ice_advantage: float = 0.22
+    nhl_b2b_penalty: float = 0.24  # Total B2B penalty (fatigue + typical backup goalie)
+    nhl_b2b_skater_only_penalty: float = 0.12  # Used when confirmed starting goalie GSAx is applied explicitly
+    nhl_b2b_travel_penalty: float = 0.08  # Extra visitor fatigue when on B2B & crossing >=2 timezones
+    nhl_recent_weight: float = 0.15
+    nhl_season_weight: float = 0.85
+    nhl_recent_games: int = 10
+    nhl_xg_weight: float = 0.50
 
     # Market Signal Thresholds (Balanced Profile)
     rlm_public_max_pct: float = float(os.getenv("RLM_PUBLIC_MAX_PCT", "45.0"))
     rlm_nfl_min_move: float = 1.0
     rlm_nba_min_move: float = 1.0
+    rlm_nhl_total_min_move: float = 0.5
+    rlm_nhl_prob_min_move: float = 3.5  # Implied no-vig prob shift (%) for NHL Puck Line & ML
+    rlm_ml_prob_min_move: float = 3.5  # Implied no-vig prob shift (%) for ML across NFL/NBA/NHL
     rlm_nfl_total_min_move: float = 1.5
     rlm_nba_total_min_move: float = 1.5
     rlm_nfl_1h_min_move: float = 0.5
@@ -82,6 +95,9 @@ class Settings:
     # Evaluator Thresholds & Staking
     nfl_edge_threshold: float = float(os.getenv("NFL_EDGE_THRESHOLD", "1.5"))
     nba_edge_threshold: float = float(os.getenv("NBA_EDGE_THRESHOLD", "2.0"))
+    nhl_puckline_edge_prob_threshold: float = float(os.getenv("NHL_PUCKLINE_EDGE_PROB_THRESHOLD", "3.0"))
+    nhl_total_edge_threshold: float = float(os.getenv("NHL_TOTAL_EDGE_THRESHOLD", "0.35"))
+    ml_edge_prob_threshold: float = float(os.getenv("ML_EDGE_PROB_THRESHOLD", "3.0"))
     nfl_total_edge_threshold: float = float(os.getenv("NFL_TOTAL_EDGE_THRESHOLD", "2.0"))
     nba_total_edge_threshold: float = float(os.getenv("NBA_TOTAL_EDGE_THRESHOLD", "3.0"))
     nfl_1h_edge_threshold: float = float(os.getenv("NFL_1H_EDGE_THRESHOLD", "1.0"))
@@ -98,6 +114,8 @@ class Settings:
     # Scheduler Intervals (minutes)
     nba_gameday_interval_min: int = 30
     nba_final_hour_interval_min: int = 5
+    nhl_gameday_interval_min: int = 30
+    nhl_final_hour_interval_min: int = 5
     nfl_weekday_interval_min: int = 180
     nfl_sunday_pre_kickoff_interval_min: int = 15
 

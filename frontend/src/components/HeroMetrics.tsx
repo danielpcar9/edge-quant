@@ -3,6 +3,7 @@ import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { ArrowRight, Bookmark, BookmarkCheck, CheckCircle2, ChevronDown, X } from 'lucide-react';
 import type { ActiveSignal, ClvValidationResponse, PeriodFilter, SportFilter } from '../types';
 import { formatGameSchedule } from '../utils/timeFormat';
+import { formatEdgeValue, getEdgeUnit, getSignalAxisValues } from '../utils/signalSummary';
 import { getTeamBranding } from '../utils/teamLogos';
 import { pickStorageId } from '../utils/trackedPicks';
 import { LineAxis } from './LineAxis';
@@ -106,7 +107,9 @@ export function HeroMetrics({
       ? activeClv?.by_sport.NFL
       : sportFilter === 'NBA'
         ? activeClv?.by_sport.NBA
-        : activeClv?.overall;
+        : sportFilter === 'NHL'
+          ? activeClv?.by_sport.NHL
+          : activeClv?.overall;
 
   const winRate = bucket?.win_rate_pct ?? 0;
   const roi = bucket?.roi_pct ?? 0;
@@ -203,11 +206,10 @@ export function HeroMetrics({
         const topPickId = pickStorageId(topPick);
         const isTracked = trackedIds.has(topPickId);
         const isDetailsOpen = expandedHeroId === topPickId;
-        const isTopSpread = topPick.market === 'spreads' || topPick.market === 'spreads_1h';
+        const isTopSpread = topPick.market === 'spreads' || topPick.market === 'spreads_1h' || topPick.market === 'moneyline';
         const isTopFirstHalf = topPick.market === 'spreads_1h' || topPick.market === 'totals_1h';
-        const openingLine =
-          topPick.sides?.find((s) => s.key === topPick.side_key)?.opening_line ??
-          (topPick.side_key === 'away' ? -topPick.opening_line : topPick.opening_line);
+        const topEdgeUnit = getEdgeUnit(topPick);
+        const topAxis = getSignalAxisValues(topPick);
         const awayColor = getTeamBranding(topPick.sport, topPick.away_team)?.color ?? '#38BDF8';
         const homeColor = getTeamBranding(topPick.sport, topPick.home_team)?.color ?? '#C8F135';
         return (
@@ -295,8 +297,16 @@ export function HeroMetrics({
 
               <div className="flex flex-wrap items-center gap-2 sm:gap-2.5">
                 <div className="mono-nums mr-1 text-right">
-                  <p className="text-xl leading-tight font-bold text-teal-300 sm:text-2xl">
-                    {topPick.stat_edge >= 0 ? `+${topPick.stat_edge.toFixed(1)}` : topPick.stat_edge.toFixed(1)} pts
+                  <p
+                    className={`text-xl leading-tight font-bold sm:text-2xl ${
+                      topPick.stat_edge > 0
+                        ? 'text-teal-300'
+                        : topPick.stat_edge < 0
+                          ? 'text-rose-400'
+                          : 'text-[#F3F4F6]'
+                    }`}
+                  >
+                    {formatEdgeValue(topPick.stat_edge, topEdgeUnit)}
                   </p>
                   <p className="text-sm font-bold text-[#F3F4F6]">Stake {stakeStr}</p>
                 </div>
@@ -362,10 +372,11 @@ export function HeroMetrics({
             <div className="mt-3 border-t border-white/[0.08] pt-2.5">
               <LineAxis
                 compact
-                openingLine={openingLine}
-                currentLine={topPick.side_market_line}
-                modelLine={topPick.side_fair_line}
+                openingLine={topAxis.openingVal}
+                currentLine={topAxis.currentVal}
+                modelLine={topAxis.modelVal}
                 edgePts={topPick.stat_edge}
+                edgeUnit={topEdgeUnit}
                 bookmaker={topPick.bookmaker}
                 market={topPick.market}
                 sideLabel={topPick.recommended_side}

@@ -18,6 +18,7 @@ from ingestors.odds_api import fetch_and_store_odds, parse_utc
 from ingestors.splits_scraper import scrape_public_splits
 from ingestors.stats_nba import ingest_nba_stats
 from ingestors.stats_nfl import ingest_nfl_stats
+from ingestors.stats_nhl import fetch_nhl_confirmed_goalies, ingest_nhl_stats
 from validation.clv_tracker import export_weekly_clv_report, update_clv_records
 
 logging.basicConfig(
@@ -44,17 +45,30 @@ def _has_upcoming_game_within(sport: str, minutes: int) -> bool:
 
 
 def job_daily_stats() -> None:
-    logger.info("Running daily batch stats + injury + defensive context ingestion (NFL + NBA)...")
+    logger.info("Running daily batch stats + injury + defensive context ingestion (NFL + NBA + NHL)...")
     ingest_nfl_stats()
     ingest_nba_stats()
+    ingest_nhl_stats()
     ingest_injuries()
     ingest_defensive_context()
 
 
 def job_injury_refresh() -> None:
-    logger.info("Refreshing live NFL & NBA injury reports and situational context...")
+    logger.info("Refreshing live NFL, NBA & NHL injury reports, goalies, and situational context...")
     sync_game_context()
     ingest_injuries()
+    fetch_nhl_confirmed_goalies()
+
+
+def job_nhl_market_poll(high_frequency: bool = False) -> None:
+    """NHL cadence: every 30 min on gameday, every 5 min during final hour prior to puck drop."""
+    if high_frequency and not _has_upcoming_game_within("NHL", minutes=65):
+        return
+    logger.info("Polling NHL odds + public splits + goalies (high_freq=%s)...", high_frequency)
+    fetch_and_store_odds("NHL")
+    fetch_nhl_confirmed_goalies()
+    scrape_public_splits("NHL")
+    run_signal_evaluation(sport="NHL")
 
 
 def job_nba_market_poll(high_frequency: bool = False) -> None:
@@ -138,6 +152,22 @@ def start_scheduler() -> None:
         id="nfl_poll_15m_sunday",
     )
 
+    # NHL market snapshots: every 30 min baseline + every 5 min in final hour before puck drop
+    scheduler.add_job(
+        job_nhl_market_poll,
+        "interval",
+        minutes=settings.nhl_gameday_interval_min,
+        kwargs={"high_frequency": False},
+        id="nhl_poll_30m",
+    )
+    scheduler.add_job(
+        job_nhl_market_poll,
+        "interval",
+        minutes=settings.nhl_final_hour_interval_min,
+        kwargs={"high_frequency": True},
+        id="nhl_poll_5m_final_hour",
+    )
+
     # Post-game CLV check every 15 minutes + live injury refresh every 30 min + weekly CSV export Monday 13:00 UTC
     scheduler.add_job(job_injury_refresh, "interval", minutes=30, id="injury_refresh_30m")
     scheduler.add_job(job_clv_audit, "interval", minutes=15, id="clv_audit")
@@ -172,6 +202,7 @@ def main() -> None:
         job_daily_stats()
         job_nfl_market_poll(sunday_pre_kickoff=False)
         job_nba_market_poll(high_frequency=False)
+        job_nhl_market_poll(high_frequency=False)
         job_clv_audit()
         return
 

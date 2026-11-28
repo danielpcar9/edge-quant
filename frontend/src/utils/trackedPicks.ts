@@ -1,10 +1,10 @@
-import type { ActiveSignal, MarketFilter } from '../types';
+import type { ActiveSignal, MarketFilter, Sport } from '../types';
 
 export interface TrackedPick {
   id: string; // `${market}:${game_id}`
   game_id: string;
   market: MarketFilter;
-  sport: 'NFL' | 'NBA';
+  sport: Sport;
   matchup: string;
   recommended_side: string;
   recommended_team: string;
