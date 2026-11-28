@@ -575,7 +575,7 @@ export function SignalDetailsPanel({
                         </span>
                       </div>
 
-                      {side.bets_pct !== null && (
+                      {side.bets_pct !== null && ((signal.home_bets_pct ?? 0) + (signal.away_bets_pct ?? 0) > 0) && (
                         <span className="mono-nums text-xs text-[#9CA3AF]">
                           {side.bets_pct.toFixed(0)}% tkts ·{' '}
                           <strong className={side.pillars.sharp_money ? 'text-[#C4B5FD]' : 'text-[#F3F4F6]'}>

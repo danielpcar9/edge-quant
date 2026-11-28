@@ -110,6 +110,10 @@ def evaluate_market_signals(
     away_bets = float(latest_split["away_bets_pct"]) if latest_split and latest_split.get("away_bets_pct") is not None else None
     home_money = float(latest_split["home_money_pct"]) if latest_split and latest_split.get("home_money_pct") is not None else None
     away_money = float(latest_split["away_money_pct"]) if latest_split and latest_split.get("away_money_pct") is not None else None
+    if (home_bets or 0.0) + (away_bets or 0.0) <= 0.0:
+        home_bets = away_bets = None
+    if (home_money or 0.0) + (away_money or 0.0) <= 0.0:
+        home_money = away_money = None
 
     # RLM Detection
     rlm_detected = False
@@ -294,6 +298,10 @@ def evaluate_total_market_signals(
     under_bets = float(latest_split["away_bets_pct"]) if latest_split and latest_split.get("away_bets_pct") is not None else None
     over_money = float(latest_split["home_money_pct"]) if latest_split and latest_split.get("home_money_pct") is not None else None
     under_money = float(latest_split["away_money_pct"]) if latest_split and latest_split.get("away_money_pct") is not None else None
+    if (over_bets or 0.0) + (under_bets or 0.0) <= 0.0:
+        over_bets = under_bets = None
+    if (over_money or 0.0) + (under_money or 0.0) <= 0.0:
+        over_money = under_money = None
 
     if is_1h:
         min_move = settings.rlm_nfl_1h_total_min_move if sport_upper == "NFL" else settings.rlm_nba_1h_total_min_move

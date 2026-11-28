@@ -216,11 +216,29 @@ export function buildSignalSummaryContext(signal: ActiveSignal): SignalSummaryCo
   const isSkip = signal.verdict === 'SKIP';
   const fmtLine = (v: number) => formatMarketLine(v, isTotals);
 
+  const hasValidBets = (signal.home_bets_pct ?? 0) + (signal.away_bets_pct ?? 0) > 0;
+  const hasValidMoney = (signal.home_money_pct ?? 0) + (signal.away_money_pct ?? 0) > 0;
   const isPrimarySide = signal.side_key === 'home' || signal.side_key === 'over';
-  const sideBets = isPrimarySide ? signal.home_bets_pct : signal.away_bets_pct;
-  const sideMoney = isPrimarySide ? signal.home_money_pct : signal.away_money_pct;
-  const oppBets = isPrimarySide ? signal.away_bets_pct : signal.home_bets_pct;
-  const oppMoney = isPrimarySide ? signal.away_money_pct : signal.home_money_pct;
+  const sideBets = hasValidBets
+    ? isPrimarySide
+      ? signal.home_bets_pct
+      : signal.away_bets_pct
+    : null;
+  const sideMoney = hasValidMoney
+    ? isPrimarySide
+      ? signal.home_money_pct
+      : signal.away_money_pct
+    : null;
+  const oppBets = hasValidBets
+    ? isPrimarySide
+      ? signal.away_bets_pct
+      : signal.home_bets_pct
+    : null;
+  const oppMoney = hasValidMoney
+    ? isPrimarySide
+      ? signal.away_money_pct
+      : signal.home_money_pct
+    : null;
   const opponentTeam = isTotals
     ? signal.side_key === 'over'
       ? 'UNDER'

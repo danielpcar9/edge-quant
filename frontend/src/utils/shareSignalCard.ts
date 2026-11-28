@@ -1211,7 +1211,7 @@ function drawSignalCardLayout(
           cx += cw + 5;
         }
 
-        if (side.bets_pct !== null) {
+        if (side.bets_pct !== null && (signal.home_bets_pct ?? 0) + (signal.away_bets_pct ?? 0) > 0) {
           const moneyPct = (side.money_pct ?? side.bets_pct).toFixed(0);
           const tktsPart = `${side.bets_pct.toFixed(0)}% tkts · `;
           const moneyPart = `${moneyPct}% $`;
