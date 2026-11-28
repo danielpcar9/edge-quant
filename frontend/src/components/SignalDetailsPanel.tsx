@@ -11,10 +11,12 @@ import type { ActiveSignal, OddsHistoryResponse, Sport } from '../types';
 import {
   buildSignalSummaryContext,
   extractBookQuotes,
+  formatAxisMarker,
   formatEdgeShortUnit,
   formatEdgeValue,
   formatOdds,
   formatSpread,
+  normalizeAmericanOdds,
 } from '../utils/signalSummary';
 import { fetchStaticGameHistory } from '../utils/staticFallback';
 import { formatVerifiedAgo } from '../utils/timeFormat';
@@ -927,20 +929,43 @@ export function SignalDetailsPanel({
               </span>
               <span className="mono-nums text-xs text-[#9CA3AF]">
                 {(() => {
+                  const openOdds = signal.side_opening_odds ?? null;
                   const hasJuiceShift =
-                    !isMoneyline &&
-                    Math.abs(signal.line_move) < 0.05 &&
-                    signal.side_opening_odds !== undefined &&
-                    signal.side_opening_odds !== null &&
-                    Math.round(signal.side_opening_odds) !== Math.round(signal.side_odds);
+                    openOdds !== null &&
+                    normalizeAmericanOdds(openOdds) !== normalizeAmericanOdds(signal.side_odds);
+                  const isNhlPl = signal.sport === 'NHL' && !isTotals && !isMoneyline;
+                  const openDisp = formatAxisMarker({
+                    val: axisValues.openingVal,
+                    isProbAxis: axisValues.isProbAxis,
+                    isTotals,
+                    handicapLine: isNhlPl ? signal.side_market_line : null,
+                    explicitOdds: openOdds,
+                  });
+                  const currDisp = formatAxisMarker({
+                    val: axisValues.currentVal,
+                    isProbAxis: axisValues.isProbAxis,
+                    isTotals,
+                    handicapLine: isNhlPl ? signal.side_market_line : null,
+                    explicitOdds: signal.side_odds,
+                  });
                   if (isMoneyline) {
                     const pm = signal.prob_move_pct ?? signal.line_move;
-                    return `Mov. prob. ${pm >= 0 ? `+${pm.toFixed(1)}%` : `−${Math.abs(pm).toFixed(1)}%`}`;
+                    const pmStr = pm >= 0 ? `+${pm.toFixed(1)}%` : `−${Math.abs(pm).toFixed(1)}%`;
+                    return openDisp.primary !== currDisp.primary
+                      ? `Mov. ${openDisp.primary} → ${currDisp.primary} (${pmStr})`
+                      : `Mov. prob. ${pmStr}`;
                   }
-                  if (hasJuiceShift && signal.side_opening_odds != null) {
-                    return `Mov. momio ${formatOdds(signal.side_opening_odds)} → ${formatOdds(signal.side_odds)}`;
+                  if (Math.abs(signal.line_move) < 0.05) {
+                    return hasJuiceShift && openOdds !== null
+                      ? `Mov. momio ${formatOdds(openOdds)} → ${formatOdds(signal.side_odds)}`
+                      : `Sin cambio (${currDisp.primary})`;
                   }
-                  return `Mov. línea ${signal.line_move >= 0 ? `+${signal.line_move.toFixed(1)}` : `−${Math.abs(signal.line_move).toFixed(1)}`} ${signal.sport === 'NHL' ? 'g' : 'pts'}`;
+                  const unit = signal.sport === 'NHL' ? 'g' : 'pts';
+                  const mvStr =
+                    signal.line_move >= 0
+                      ? `+${signal.line_move.toFixed(1)}`
+                      : `−${Math.abs(signal.line_move).toFixed(1)}`;
+                  return `Mov. ${openDisp.primary} → ${currDisp.primary} (${mvStr} ${unit})`;
                 })()}
               </span>
             </div>
