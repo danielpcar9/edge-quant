@@ -39,7 +39,7 @@
 - **Stack:** React + Vite + TypeScript + Tailwind CSS (PWA with `sw.js`, `manifest.webmanifest`, `_headers`).
 - **Themes:** Dark mode (default) + Light mode (`ThemeToggle.tsx`, `utils/theme.ts`, `index.css` light-theme overrides). Any new color/border/ring utility must have readable contrast in **both** Dark and Light themes.
 - **Preserve `localStorage` keys:** Never rename `edge_quant_theme`, `edge_quant_tracked_picks_v1`, `edge_quant_bankroll_v1`, or `edge_quant_welcome_dismissed_v2` so user preferences and saved picks persist.
-- **Shared Signal Summary & Share PNG (`utils/signalSummary.ts`, `utils/shareSignalCard.ts`):** Keep both `Detalles → Resumen` and exported share PNG cards synchronized through `signalSummary.ts` (including active theme and outlier book quote filtering).
+- **Shared Signal Summary & Share PNG (`utils/signalSummary.ts`, `utils/shareSignalCard.ts`):** Keep both `Detalles → Resumen` and exported share PNG cards synchronized through `signalSummary.ts` (including active theme and outlier book quote filtering: in `extractBookQuotes`, cap NHL `maxLineDeviation` at `0.5` for spreads so opposite `+1.5` puck lines never beat `-1.5` as `bestBook`, and `1.0` for NHL totals).
 - **Schedule UX (`App.tsx`, `utils/timeFormat.ts`, `SignalsList.tsx`, `HeroMetrics.tsx`):**
   - Day filter opens on `Hoy` automatically when today has scheduled games, falling back smoothly to `Todos` otherwise.
   - Non-today games show distinct `Mañana` / calendar-date badges and 24h local kickoff times.
