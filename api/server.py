@@ -22,11 +22,13 @@ from config.settings import settings
 from db.database import db_session, init_db
 from engine.evaluator import evaluate_matchup, run_signal_evaluation
 from engine.fair_line import (
+    _safe_rest_days,
     calculate_first_half_fair_line,
     calculate_nba_fair_line,
     calculate_nfl_fair_line,
     calculate_nhl_fair_line,
     compute_nba_league_avg_game_injury_from_rows,
+    get_game_rest_days,
 )
 from engine.market_signals import (
     evaluate_market_signals,
@@ -260,36 +262,6 @@ def create_app(db_path: Path | None = None) -> FastAPI:
             pass
         return h_g, a_g, h_base, a_base
 
-    def _get_game_rest_days_ro(
-        conn: Any, sport: str, team: str, commence_time: str | None, fallback_rest: int
-    ) -> int:
-        """Compute exact per-game NBA/NHL rest_days from scheduled/played games so tomorrow's B2Bs are always caught."""
-        if not commence_time:
-            return fallback_rest
-        try:
-            et_tz = ZoneInfo("America/New_York")
-            game_et_date = datetime.fromisoformat(str(commence_time).replace("Z", "+00:00")).astimezone(et_tz).date()
-        except Exception:
-            return fallback_rest
-        rows = conn.execute(
-            """
-            SELECT commence_time FROM games
-            WHERE sport = ? AND (home_team = ? OR away_team = ?) AND commence_time < ?
-            ORDER BY commence_time DESC
-            LIMIT 5
-            """,
-            (sport.upper(), team, team, commence_time),
-        ).fetchall()
-        for r in rows:
-            try:
-                prev_et_date = datetime.fromisoformat(str(r["commence_time"]).replace("Z", "+00:00")).astimezone(et_tz).date()
-                delta_days = (game_et_date - prev_et_date).days
-                if delta_days >= 1:
-                    return max(0, min(delta_days - 1, 7))
-            except Exception:
-                continue
-        return fallback_rest
-
     def _compute_fair_ro(
         conn: Any,
         sport: str,
@@ -315,8 +287,12 @@ def create_app(db_path: Path | None = None) -> FastAPI:
         if sport_upper == "NBA":
             hs = dict(hs)
             as_ = dict(as_)
-            hs["rest_days"] = _get_game_rest_days_ro(conn, "NBA", home_team, commence_time, int(hs.get("rest_days") or 1))
-            as_["rest_days"] = _get_game_rest_days_ro(conn, "NBA", away_team, commence_time, int(as_.get("rest_days") or 1))
+            hs["rest_days"] = get_game_rest_days(
+                conn, "NBA", home_team, commence_time, _safe_rest_days(hs.get("rest_days"), 1)
+            )
+            as_["rest_days"] = get_game_rest_days(
+                conn, "NBA", away_team, commence_time, _safe_rest_days(as_.get("rest_days"), 1)
+            )
             lg_rtg, lg_pace = _get_nba_league_avgs_ro(conn)
             lg_inj = _get_nba_league_avg_game_injury_ro(conn)
             fair = calculate_nba_fair_line(
@@ -332,8 +308,12 @@ def create_app(db_path: Path | None = None) -> FastAPI:
         elif sport_upper == "NHL":
             hs = dict(hs)
             as_ = dict(as_)
-            hs["rest_days"] = _get_game_rest_days_ro(conn, "NHL", home_team, commence_time, int(hs.get("rest_days") or 1))
-            as_["rest_days"] = _get_game_rest_days_ro(conn, "NHL", away_team, commence_time, int(as_.get("rest_days") or 1))
+            hs["rest_days"] = get_game_rest_days(
+                conn, "NHL", home_team, commence_time, _safe_rest_days(hs.get("rest_days"), 1)
+            )
+            as_["rest_days"] = get_game_rest_days(
+                conn, "NHL", away_team, commence_time, _safe_rest_days(as_.get("rest_days"), 1)
+            )
             lg_g = _get_nhl_league_avg_goals_ro(conn)
             h_g, a_g, h_base, a_base = _get_nhl_game_goalies_ro(conn, game_id or "", home_team, away_team)
             fair = calculate_nhl_fair_line(

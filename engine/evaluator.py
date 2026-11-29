@@ -642,6 +642,7 @@ def run_signal_evaluation(
             is_indoor=bool(game.get("is_indoor", 0)),
             weather_condition=game.get("weather_condition"),
             game_id=game["game_id"],
+            commence_time=game.get("commence_time"),
         )
         if not fair:
             continue

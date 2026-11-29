@@ -3562,6 +3562,155 @@ def test_g3_nhl_extract_book_quotes_blocks_opposite_puckline_and_live_totals() -
     assert "caesars" not in {q["book"] for q in out["totUnderRes"]["quotes"]}
 
 
+def test_p0_b2b_split_brain_parity_nba_nhl_and_zero_rest_fallback(tmp_path: Path) -> None:
+    """P0 B2B: evaluator/compute_fair_line_for_game and api/server.py share per-game rest_days (NBA & NHL) and never coerce 0 -> 1."""
+    from zoneinfo import ZoneInfo
+
+    from fastapi.testclient import TestClient
+
+    from api.server import create_app
+    from engine.fair_line import _safe_rest_days, compute_fair_line_for_game
+
+    assert _safe_rest_days(0) == 0
+    assert _safe_rest_days(None) == 1
+    assert _safe_rest_days(3) == 3
+
+    db_file = tmp_path / "test_p0_b2b_parity.db"
+    init_db(db_path=db_file)
+
+    now_utc = datetime.now(timezone.utc)
+    et_tz = ZoneInfo("America/New_York")
+    # Build dates strictly in the future so /api/signals includes tomorrow's game (commence_time > now)
+    today_et = now_utc.astimezone(et_tz).date()
+    d_minus_1 = datetime(today_et.year, today_et.month, today_et.day, 19, 0, tzinfo=et_tz) - timedelta(days=1)
+    d_today = datetime(today_et.year, today_et.month, today_et.day, 19, 0, tzinfo=et_tz)
+    d_tomorrow = datetime(today_et.year, today_et.month, today_et.day, 19, 0, tzinfo=et_tz) + timedelta(days=1)
+    d_day2 = datetime(today_et.year, today_et.month, today_et.day, 19, 0, tzinfo=et_tz) + timedelta(days=2)
+
+    iso_m1 = d_minus_1.astimezone(timezone.utc).isoformat()
+    iso_today = d_today.astimezone(timezone.utc).isoformat()
+    iso_tomorrow = d_tomorrow.astimezone(timezone.utc).isoformat()
+    iso_day2 = d_day2.astimezone(timezone.utc).isoformat()
+    ts_now = now_utc.isoformat()
+
+    with db_session(db_path=db_file) as conn:
+        # 1. NBA ORL @ DET split-brain case:
+        # Detroit played on d_minus_1 (so on d_tomorrow Detroit has rest_days=1, NOT B2B),
+        # Orlando plays on d_today @ Washington (so on d_tomorrow Orlando is on B2B rest_days=0!).
+        # Stale team_stats from today have the exact inverted values: DET rest=0, ORL rest=3.
+        conn.execute(
+            "INSERT INTO team_stats (sport, team, updated_at, off_metric, def_metric, pace_or_tempo, rest_days, injury_flag, net_metric) VALUES ('NBA', 'Detroit Pistons', ?, 114.0, 112.0, 99.0, 0, 0, 2.0)",
+            (ts_now,),
+        )
+        conn.execute(
+            "INSERT INTO team_stats (sport, team, updated_at, off_metric, def_metric, pace_or_tempo, rest_days, injury_flag, net_metric) VALUES ('NBA', 'Orlando Magic', ?, 114.0, 112.0, 99.0, 3, 0, 2.0)",
+            (ts_now,),
+        )
+        conn.execute(
+            "INSERT INTO games (game_id, sport, home_team, away_team, commence_time, status) VALUES ('nba_det_prev', 'NBA', 'Detroit Pistons', 'Chicago Bulls', ?, 'final')",
+            (iso_m1,),
+        )
+        conn.execute(
+            "INSERT INTO games (game_id, sport, home_team, away_team, commence_time, status) VALUES ('nba_orl_prev', 'NBA', 'Washington Wizards', 'Orlando Magic', ?, 'scheduled')",
+            (iso_today,),
+        )
+        conn.execute(
+            "INSERT INTO games (game_id, sport, home_team, away_team, commence_time, status) VALUES ('nba_orl_det', 'NBA', 'Detroit Pistons', 'Orlando Magic', ?, 'scheduled')",
+            (iso_tomorrow,),
+        )
+        conn.execute(
+            "INSERT INTO odds_snapshots (game_id, timestamp, bookmaker, market, home_line, home_odds, away_line, away_odds, is_opening, is_closing) VALUES ('nba_orl_det', ?, 'consensus', 'spreads', -3.0, -110, 3.0, -110, 1, 0)",
+            (ts_now,),
+        )
+
+        # 2. Fallback rest_days=0 preservation case (NO prior games in `games` table, team_stats.rest_days=0):
+        conn.execute(
+            "INSERT INTO team_stats (sport, team, updated_at, off_metric, def_metric, pace_or_tempo, rest_days, injury_flag, net_metric) VALUES ('NBA', 'Boston Celtics', ?, 116.0, 110.0, 99.0, 0, 0, 6.0)",
+            (ts_now,),
+        )
+        conn.execute(
+            "INSERT INTO team_stats (sport, team, updated_at, off_metric, def_metric, pace_or_tempo, rest_days, injury_flag, net_metric) VALUES ('NBA', 'Miami Heat', ?, 112.0, 112.0, 98.0, 2, 0, 0.0)",
+            (ts_now,),
+        )
+        conn.execute(
+            "INSERT INTO games (game_id, sport, home_team, away_team, commence_time, status) VALUES ('nba_zero_fb', 'NBA', 'Boston Celtics', 'Miami Heat', ?, 'scheduled')",
+            (iso_day2,),
+        )
+        conn.execute(
+            "INSERT INTO odds_snapshots (game_id, timestamp, bookmaker, market, home_line, home_odds, away_line, away_odds, is_opening, is_closing) VALUES ('nba_zero_fb', ?, 'consensus', 'spreads', -5.5, -110, 5.5, -110, 1, 0)",
+            (ts_now,),
+        )
+
+        # 3. NHL tomorrow B2B parity case (stale team_stats inverted: home=0, away=2; real schedule: home=1, away=0):
+        conn.execute(
+            "INSERT INTO team_stats (sport, team, updated_at, off_metric, def_metric, pace_or_tempo, rest_days, injury_flag, net_metric) VALUES ('NHL', 'Detroit Red Wings', ?, 3.10, 3.00, 60.0, 0, 0, 0.10)",
+            (ts_now,),
+        )
+        conn.execute(
+            "INSERT INTO team_stats (sport, team, updated_at, off_metric, def_metric, pace_or_tempo, rest_days, injury_flag, net_metric) VALUES ('NHL', 'Toronto Maple Leafs', ?, 3.10, 3.00, 60.0, 2, 0, 0.10)",
+            (ts_now,),
+        )
+        conn.execute(
+            "INSERT INTO games (game_id, sport, home_team, away_team, commence_time, status) VALUES ('nhl_det_prev', 'NHL', 'Detroit Red Wings', 'Chicago Blackhawks', ?, 'final')",
+            (iso_m1,),
+        )
+        conn.execute(
+            "INSERT INTO games (game_id, sport, home_team, away_team, commence_time, status) VALUES ('nhl_tor_prev', 'NHL', 'Montreal Canadiens', 'Toronto Maple Leafs', ?, 'scheduled')",
+            (iso_today,),
+        )
+        conn.execute(
+            "INSERT INTO games (game_id, sport, home_team, away_team, commence_time, status) VALUES ('nhl_tor_det', 'NHL', 'Detroit Red Wings', 'Toronto Maple Leafs', ?, 'scheduled')",
+            (iso_tomorrow,),
+        )
+        conn.execute(
+            "INSERT INTO odds_snapshots (game_id, timestamp, bookmaker, market, home_line, home_odds, away_line, away_odds, is_opening, is_closing) VALUES ('nhl_tor_det', ?, 'consensus', 'spreads', -1.5, 190, 1.5, -230, 1, 0)",
+            (ts_now,),
+        )
+
+    client = TestClient(create_app(db_path=db_file))
+    nba_api = {s["game_id"]: s for s in client.get("/api/signals/active?sport=NBA&market=spreads").json()["signals"]}
+    nhl_api = {s["game_id"]: s for s in client.get("/api/signals/active?sport=NHL&market=spreads").json()["signals"]}
+
+    # Verify NBA ORL @ DET: compute_fair_line_for_game (with commence_time OR game_id) matches /api/signals 1:1
+    fair_eval = compute_fair_line_for_game(
+        "NBA", "Detroit Pistons", "Orlando Magic", db_path=db_file, game_id="nba_orl_det", commence_time=iso_tomorrow
+    )
+    fair_gid_only = compute_fair_line_for_game(
+        "NBA", "Detroit Pistons", "Orlando Magic", db_path=db_file, game_id="nba_orl_det"
+    )
+    assert fair_eval is not None and fair_gid_only is not None
+    assert fair_eval.home_rest_days == 1 and fair_eval.away_rest_days == 0
+    assert fair_gid_only.home_rest_days == 1 and fair_gid_only.away_rest_days == 0
+    assert nba_api["nba_orl_det"]["home_rest_days"] == 1
+    assert nba_api["nba_orl_det"]["away_rest_days"] == 0
+    assert fair_eval.fair_home_spread == nba_api["nba_orl_det"]["fair_line"]
+    assert fair_eval.rest_adjustment == nba_api["nba_orl_det"]["rest_adjustment"]
+    # Equal teams: HCA (-1.7) + away B2B (-1.5) = -3.2 (previously inverted to -0.2 in evaluator: 3.0 pt error!)
+    assert fair_eval.fair_home_spread == -3.2
+
+    # Verify fallback rest_days=0 is NOT coerced to 1 in either compute_fair_line_for_game or /api/signals
+    fair_zero = compute_fair_line_for_game(
+        "NBA", "Boston Celtics", "Miami Heat", db_path=db_file, game_id="nba_zero_fb", commence_time=iso_day2
+    )
+    assert fair_zero is not None
+    assert fair_zero.home_rest_days == 0 and fair_zero.away_rest_days == 2
+    assert nba_api["nba_zero_fb"]["home_rest_days"] == 0
+    assert nba_api["nba_zero_fb"]["away_rest_days"] == 2
+    assert fair_zero.fair_home_spread == nba_api["nba_zero_fb"]["fair_line"]
+    assert fair_zero.rest_adjustment == nba_api["nba_zero_fb"]["rest_adjustment"]
+
+    # Verify NHL tomorrow B2B parity between compute_fair_line_for_game and /api/signals
+    fair_nhl = compute_fair_line_for_game(
+        "NHL", "Detroit Red Wings", "Toronto Maple Leafs", db_path=db_file, game_id="nhl_tor_det", commence_time=iso_tomorrow
+    )
+    assert fair_nhl is not None
+    assert fair_nhl.home_rest_days == 1 and fair_nhl.away_rest_days == 0
+    assert nhl_api["nhl_tor_det"]["home_rest_days"] == 1
+    assert nhl_api["nhl_tor_det"]["away_rest_days"] == 0
+    assert fair_nhl.rest_adjustment == nhl_api["nhl_tor_det"]["rest_adjustment"]
+
+
+
 
 
 

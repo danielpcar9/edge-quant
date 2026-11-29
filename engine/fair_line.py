@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from config.settings import settings
 from db.database import db_session
@@ -881,6 +883,46 @@ def get_nhl_game_goalies(
     return h_g, a_g, h_base, a_base
 
 
+def _safe_rest_days(value: Any, default: int = 1) -> int:
+    """Safely parse rest_days without coercing 0 (Back-to-Back) to default."""
+    return int(value) if value is not None else default
+
+
+def get_game_rest_days(
+    conn: Any,
+    sport: str,
+    team: str,
+    commence_time: str | None,
+    fallback_rest: int,
+) -> int:
+    """Compute exact per-game NBA/NHL rest_days from scheduled/played games so tomorrow's B2Bs are always caught."""
+    if not commence_time:
+        return fallback_rest
+    try:
+        et_tz = ZoneInfo("America/New_York")
+        game_et_date = datetime.fromisoformat(str(commence_time).replace("Z", "+00:00")).astimezone(et_tz).date()
+    except Exception:
+        return fallback_rest
+    rows = conn.execute(
+        """
+        SELECT commence_time FROM games
+        WHERE sport = ? AND (home_team = ? OR away_team = ?) AND commence_time < ?
+        ORDER BY commence_time DESC
+        LIMIT 5
+        """,
+        (sport.upper(), team, team, commence_time),
+    ).fetchall()
+    for r in rows:
+        try:
+            prev_et_date = datetime.fromisoformat(str(r["commence_time"]).replace("Z", "+00:00")).astimezone(et_tz).date()
+            delta_days = (game_et_date - prev_et_date).days
+            if delta_days >= 1:
+                return max(0, min(delta_days - 1, 7))
+        except Exception:
+            continue
+    return fallback_rest
+
+
 def compute_fair_line_for_game(
     sport: str,
     home_team: str,
@@ -891,6 +933,7 @@ def compute_fair_line_for_game(
     is_indoor: bool = False,
     weather_condition: str | None = None,
     game_id: str | None = None,
+    commence_time: str | None = None,
 ) -> FairLineResult | None:
     """Load latest team stats, half profiles & injury impacts from SQLite and calculate the fair spread/total."""
     home_stats = get_latest_team_stats(sport, home_team, db_path=db_path)
@@ -902,6 +945,33 @@ def compute_fair_line_for_game(
     a_inj = get_team_injury_impact(sport, away_team, db_path=db_path) if apply_injuries else 0.0
 
     sport_upper = sport.upper()
+    if sport_upper in ("NBA", "NHL"):
+        home_stats = dict(home_stats)
+        away_stats = dict(away_stats)
+        with db_session(db_path=db_path, read_only=False) as conn:
+            effective_commence = commence_time
+            if not effective_commence and game_id:
+                row = conn.execute(
+                    "SELECT commence_time FROM games WHERE game_id = ? LIMIT 1",
+                    (game_id,),
+                ).fetchone()
+                if row and row["commence_time"]:
+                    effective_commence = str(row["commence_time"])
+            home_stats["rest_days"] = get_game_rest_days(
+                conn,
+                sport_upper,
+                home_team,
+                effective_commence,
+                _safe_rest_days(home_stats.get("rest_days"), 1),
+            )
+            away_stats["rest_days"] = get_game_rest_days(
+                conn,
+                sport_upper,
+                away_team,
+                effective_commence,
+                _safe_rest_days(away_stats.get("rest_days"), 1),
+            )
+
     if sport_upper == "NBA":
         lg_rtg, lg_pace = get_nba_league_averages(db_path=db_path)
         lg_inj = get_nba_league_avg_game_injury(db_path=db_path) if apply_injuries else None
