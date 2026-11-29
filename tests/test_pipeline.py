@@ -3350,6 +3350,110 @@ def test_g2_dedup_includes_away_line_odds_and_protects_pretip_closing(
     assert len(cons_new) == 1 and cons_new[0]["home_line"] == 6.5 and cons_new[0]["away_line"] == 6.5
 
 
+def test_g3_nhl_extract_book_quotes_blocks_opposite_puckline_and_live_totals() -> None:
+    """G3: extractBookQuotes caps NHL maxLineDeviation at 0.5 (spreads) and 1.0 (totals), blocking +1.5 vs -1.5."""
+    import json
+    import os
+    import shutil
+    import subprocess
+
+    repo_root = Path(__file__).resolve().parent.parent
+    summary_ts = repo_root / "frontend" / "src" / "utils" / "signalSummary.ts"
+    jiti_dir = repo_root / "frontend" / "node_modules" / "jiti"
+
+    # Always assert the tightened NHL thresholds exist in source (even on Python-only runners)
+    src = summary_ts.read_text(encoding="utf-8")
+    assert "signal.sport === 'NHL'\n        ? 1.0" in src
+    assert "signal.sport === 'NHL'\n          ? 0.5" in src or "signal.sport === 'NHL'\n        ? 0.5" in src
+
+    env = os.environ.copy()
+    env["PATH"] = f"/opt/homebrew/bin:/usr/local/bin:{env.get('PATH', '')}"
+    node_bin = shutil.which("node", path=env["PATH"])
+    if not node_bin or not jiti_dir.exists():
+        return
+
+    js_script = f"""
+    const target = {json.dumps(str(summary_ts))};
+    const {{ createJiti }} = require({json.dumps(str(jiti_dir))});
+    const jiti = createJiti(target);
+    (async () => {{
+      const {{ extractBookQuotes }} = await jiti.import(target);
+
+      // 1. Real NHL spread case (nhl_an_293714 away -1.5): betrivers/fanduel +1.5 MUST be excluded
+      const spRes = extractBookQuotes(
+        {{
+          by_bookmaker: {{
+            consensus: [{{ home_line: 1.5, home_odds: -260, away_line: -1.5, away_odds: 210 }}],
+            betrivers: [{{ home_line: -1.5, home_odds: 230, away_line: 1.5, away_odds: -286 }}],
+            fanduel: [{{ home_line: -1.5, home_odds: 235, away_line: 1.5, away_odds: -290 }}],
+            draftkings: [{{ home_line: 1.5, home_odds: -265, away_line: -1.5, away_odds: 215 }}],
+          }},
+        }},
+        {{ sport: 'NHL', market: 'spreads', side_key: 'away', side_market_line: -1.5 }}
+      );
+
+      // 2. Real NHL spread case (nhl_an_293717 home -1.5): fanduel +1.5 (-290) MUST be excluded vs draftkings -1.5 (+230)
+      const spHomeRes = extractBookQuotes(
+        {{
+          by_bookmaker: {{
+            consensus: [{{ home_line: -1.5, home_odds: 220, away_line: 1.5, away_odds: -270 }}],
+            fanduel: [{{ home_line: 1.5, home_odds: -290, away_line: -1.5, away_odds: 230 }}],
+            draftkings: [{{ home_line: -1.5, home_odds: 230, away_line: 1.5, away_odds: -280 }}],
+          }},
+        }},
+        {{ sport: 'NHL', market: 'spreads', side_key: 'home', side_market_line: -1.5 }}
+      );
+
+      // 3. Real NHL totals case (nhl_an_293709 over 6.5): caesars live 4.5 (diff 2.0 > 1.0) excluded; fanduel 5.5 (diff 1.0) allowed
+      const totOverRes = extractBookQuotes(
+        {{
+          by_bookmaker: {{
+            consensus: [{{ home_line: 6.5, home_odds: 113, away_line: 6.5, away_odds: -112 }}],
+            caesars: [{{ home_line: 4.5, home_odds: -110, away_line: 4.5, away_odds: -115 }}],
+            fanduel: [{{ home_line: 5.5, home_odds: -138, away_line: 5.5, away_odds: 112 }}],
+            draftkings: [{{ home_line: 6.5, home_odds: 114, away_line: 6.5, away_odds: -135 }}],
+          }},
+        }},
+        {{ sport: 'NHL', market: 'totals', side_key: 'over', side_market_line: 6.5 }}
+      );
+
+      // 4. Real NHL totals case (nhl_an_293684 under 6.5): caesars live 8.5 (diff 2.0 > 1.0) excluded; draftkings 6.5 kept
+      const totUnderRes = extractBookQuotes(
+        {{
+          by_bookmaker: {{
+            consensus: [{{ home_line: 6.5, home_odds: 113, away_line: 6.5, away_odds: -134 }}],
+            caesars: [{{ home_line: 8.5, home_odds: -310, away_line: 8.5, away_odds: 230 }}],
+            draftkings: [{{ home_line: 6.5, home_odds: 114, away_line: 6.5, away_odds: -135 }}],
+          }},
+        }},
+        {{ sport: 'NHL', market: 'totals', side_key: 'under', side_market_line: 6.5 }}
+      );
+
+      console.log(JSON.stringify({{ spRes, spHomeRes, totOverRes, totUnderRes }}));
+    }})();
+    """
+    proc = subprocess.run([node_bin, "-e", js_script], capture_output=True, text=True, env=env, check=True)
+    out = json.loads(proc.stdout.strip())
+
+    # 1. nhl_an_293714 away -1.5 -> draftkings -1.5 (+215), zero +1.5 quotes leaked
+    assert out["spRes"]["bestBook"] == {"book": "draftkings", "line": -1.5, "odds": 215}
+    assert all(q["line"] == -1.5 for q in out["spRes"]["quotes"])
+    assert {q["book"] for q in out["spRes"]["quotes"]} == {"consensus", "draftkings"}
+
+    # 2. nhl_an_293717 home -1.5 -> draftkings -1.5 (+230), fanduel +1.5 excluded
+    assert out["spHomeRes"]["bestBook"] == {"book": "draftkings", "line": -1.5, "odds": 230}
+    assert all(q["line"] == -1.5 for q in out["spHomeRes"]["quotes"])
+
+    # 3. nhl_an_293709 over 6.5 -> caesars 4.5 excluded, fanduel 5.5 (-138) bestBook
+    assert out["totOverRes"]["bestBook"] == {"book": "fanduel", "line": 5.5, "odds": -138}
+    assert "caesars" not in {q["book"] for q in out["totOverRes"]["quotes"]}
+
+    # 4. nhl_an_293684 under 6.5 -> caesars 8.5 excluded, draftkings 6.5 (-135) bestBook
+    assert out["totUnderRes"]["bestBook"] == {"book": "draftkings", "line": 6.5, "odds": -135}
+    assert "caesars" not in {q["book"] for q in out["totUnderRes"]["quotes"]}
+
+
+
 
 
 

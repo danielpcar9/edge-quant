@@ -191,12 +191,12 @@ export function extractBookQuotes(
     ? 40
     : isTotals
       ? signal.sport === 'NHL'
-        ? 2.5
+        ? 1.0
         : isFirstHalf
           ? 12
           : 18
       : signal.sport === 'NHL'
-        ? 3.5
+        ? 0.5
         : 8;
   const quotes: BookQuote[] = [];
 
