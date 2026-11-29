@@ -2990,6 +2990,367 @@ def test_split_integrity_g1_blazers_knicks_false_pick_and_ml_fallback() -> None:
     assert res_ml_deg.sharp_money_detected is False
 
 
+def test_g2_splits_scraper_reuses_pregame_main_outcome_and_plausible_totals() -> None:
+    """G2: splits_scraper must reject player/competitor props and implausible totals across full-game and 1H."""
+    from ingestors.splits_scraper import parse_action_network_next_data
+
+    payload = {
+        "games": [
+            {
+                "id": 295501,
+                "home_team_id": 1,
+                "away_team_id": 2,
+                "teams": [
+                    {"id": 1, "full_name": "Boston Celtics", "abbr": "BOS"},
+                    {"id": 2, "full_name": "Miami Heat", "abbr": "MIA"},
+                ],
+                "markets": {
+                    "15": {
+                        "event": {
+                            "spread": [
+                                {"side": "home", "value": -5.5, "event_type": "game", "player_id": 0, "competitor_id": 0, "bet_info": {"tickets": {"percent": 62}, "money": {"percent": 58}}},
+                                {"side": "away", "value": 5.5, "event_type": "game", "player_id": 0, "competitor_id": 0, "bet_info": {"tickets": {"percent": 38}, "money": {"percent": 42}}},
+                                # Non-game / player / competitor props trailing valid outcomes must be ignored
+                                {"side": "home", "value": -1.5, "event_type": "prop", "player_id": 999, "bet_info": {"tickets": {"percent": 15}, "money": {"percent": 80}}},
+                                {"side": "away", "value": 1.5, "competitor_id": 42, "bet_info": {"tickets": {"percent": 85}, "money": {"percent": 20}}},
+                            ],
+                            "total": [
+                                {"side": "over", "value": 218.5, "event_type": "game", "bet_info": {"tickets": {"percent": 55}, "money": {"percent": 51}}},
+                                {"side": "under", "value": 218.5, "event_type": "game", "bet_info": {"tickets": {"percent": 45}, "money": {"percent": 49}}},
+                                # BetMGM-style NBA prop total (19.5) without player_id must be rejected by _is_plausible_an_total
+                                {"side": "over", "value": 19.5, "event_type": "game", "bet_info": {"tickets": {"percent": 10}, "money": {"percent": 90}}},
+                                {"side": "under", "value": 19.5, "event_type": "game", "bet_info": {"tickets": {"percent": 90}, "money": {"percent": 10}}},
+                            ],
+                            "moneyline": [
+                                {"side": "home", "event_type": "game", "bet_info": {"tickets": {"percent": 64}, "money": {"percent": 60}}},
+                                {"side": "away", "event_type": "game", "bet_info": {"tickets": {"percent": 36}, "money": {"percent": 40}}},
+                                {"side": "home", "event_type": "team_prop", "bet_info": {"tickets": {"percent": 5}, "money": {"percent": 95}}},
+                            ],
+                        },
+                        "firsthalf": {
+                            "total": [
+                                {"side": "over", "value": 109.5, "event_type": "game", "bet_info": {"tickets": {"percent": 57}, "money": {"percent": 53}}},
+                                {"side": "under", "value": 109.5, "event_type": "game", "bet_info": {"tickets": {"percent": 43}, "money": {"percent": 47}}},
+                                {"side": "over", "value": 8.5, "event_type": "game", "bet_info": {"tickets": {"percent": 12}, "money": {"percent": 88}}},
+                            ],
+                        },
+                    }
+                },
+            }
+        ]
+    }
+    parsed = parse_action_network_next_data("NBA", payload)
+    by_mkt = {r["market"]: r for r in parsed}
+    assert set(by_mkt.keys()) == {"spreads", "totals", "moneyline", "totals_1h"}
+    assert by_mkt["spreads"]["home_bets_pct"] == 62.0 and by_mkt["spreads"]["away_bets_pct"] == 38.0
+    assert by_mkt["totals"]["home_bets_pct"] == 55.0 and by_mkt["totals"]["away_bets_pct"] == 45.0
+    assert by_mkt["moneyline"]["home_bets_pct"] == 64.0 and by_mkt["moneyline"]["away_bets_pct"] == 36.0
+    assert by_mkt["totals_1h"]["home_bets_pct"] == 57.0 and by_mkt["totals_1h"]["away_bets_pct"] == 43.0
+
+
+def test_g2_parse_an_spread_and_total_symmetry_and_in_loop_plausibility() -> None:
+    """G2: enforce hl + al == 0, ov == un, and in-loop _is_plausible_an_total on both over and under (incl. Caesars NHL)."""
+    from ingestors.odds_api import _is_plausible_an_total, _parse_an_spread, _parse_an_total
+
+    # 1. Spreads symmetry (real production asymmetric cases rejected)
+    # betrivers id=7846 (+0.5 / -1.0)
+    assert _parse_an_spread({
+        "event": {
+            "spread": [
+                {"side": "home", "value": 0.5, "odds": -108},
+                {"side": "away", "value": -1.0, "odds": -110},
+            ]
+        }
+    }) == (None, None, None, None)
+
+    # consensus spreads_1h id=9108 / id=9687 (-0.5 / -0.5)
+    assert _parse_an_spread({
+        "firsthalf": {
+            "spread": [
+                {"side": "home", "value": -0.5, "odds": -105},
+                {"side": "away", "value": -0.5, "odds": -106},
+            ]
+        }
+    }, period="firsthalf") == (None, None, None, None)
+
+    # Valid symmetric spread followed by a stray asymmetric outcome still recovers the valid pair
+    assert _parse_an_spread({
+        "event": {
+            "spread": [
+                {"side": "home", "value": -1.0, "odds": -110},
+                {"side": "away", "value": 1.0, "odds": -110},
+                {"side": "home", "value": 0.5, "odds": -108},
+            ]
+        }
+    }) == (-1.0, -110.0, 1.0, -110.0)
+
+    # Pick'em (0.0 / 0.0) passes symmetry
+    assert _parse_an_spread({
+        "event": {
+            "spread": [
+                {"side": "home", "value": 0.0, "odds": -110},
+                {"side": "away", "value": 0.0, "odds": -110},
+            ]
+        }
+    }) == (0.0, -110.0, 0.0, -110.0)
+
+    # 2. Totals symmetry (ov == un) and in-loop plausibility for BOTH over and under
+    # consensus id=8765 (227.0 / 227.5) rejected
+    assert _parse_an_total({
+        "event": {
+            "total": [
+                {"side": "over", "value": 227.0, "odds": -111},
+                {"side": "under", "value": 227.5, "odds": -108},
+            ]
+        }
+    }, sport="NBA") == (None, None, None, None)
+
+    # Prop total 19.5 on UNDER must be rejected inside the loop (and trailing prop must not corrupt valid 221.5)
+    assert _parse_an_total({
+        "event": {
+            "total": [
+                {"side": "over", "value": 221.5, "odds": -110},
+                {"side": "under", "value": 19.5, "odds": -110},
+            ]
+        }
+    }, sport="NBA") == (None, None, None, None)
+
+    assert _parse_an_total({
+        "event": {
+            "total": [
+                {"side": "over", "value": 221.5, "odds": -110},
+                {"side": "under", "value": 221.5, "odds": -112},
+                {"side": "over", "value": 19.5, "odds": -115},
+                {"side": "under", "value": 19.5, "odds": -105},
+            ]
+        }
+    }, sport="NBA") == (221.5, -110.0, 221.5, -112.0)
+
+    # 3. Caesars NHL live total leaks (id=9341: 8.5, id=9407: 3.5, id=9051: 4.5) rejected; normal 5.0-7.5 pass
+    for bad_nhl in (3.5, 4.5, 8.5):
+        assert not _is_plausible_an_total("NHL", "event", bad_nhl)
+        assert _parse_an_total({
+            "event": {
+                "total": [
+                    {"side": "over", "value": bad_nhl, "odds": -110},
+                    {"side": "under", "value": bad_nhl, "odds": -115},
+                ]
+            }
+        }, sport="NHL") == (None, None, None, None)
+
+    for good_nhl in (5.0, 5.5, 6.0, 6.5, 7.0, 7.5):
+        assert _is_plausible_an_total("NHL", "event", good_nhl)
+
+
+def test_g2_dedup_includes_away_line_odds_and_protects_pretip_closing(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """G2: dedup checks away_line/away_odds, and status='final' backfills never overwrite valid pre-tipoff is_closing=1."""
+    from ingestors import odds_api
+
+    db_file = tmp_path / "test_g2_dedup_close.db"
+    init_db(db_path=db_file)
+
+    class _FakeResp:
+        def __init__(self, payload: dict) -> None:
+            self._payload = payload
+            self.status_code = 200
+
+        def raise_for_status(self) -> None:
+            return None
+
+        def json(self) -> dict:
+            return self._payload
+
+    def _make_game_payload(
+        *,
+        game_id: int,
+        status: str,
+        start_time: str,
+        away_spread_odds: float,
+        under_odds: float,
+        home_spread: float = -1.5,
+        total_val: float = 6.5,
+        caesars_total: float = 6.5,
+        ml_home: float = -130,
+        ml_away: float = 110,
+    ) -> dict:
+        return {
+            "games": [
+                {
+                    "id": game_id,
+                    "status": status,
+                    "start_time": start_time,
+                    "home_team_id": 10,
+                    "away_team_id": 20,
+                    "teams": [
+                        {"id": 10, "full_name": "Pittsburgh Penguins", "abbr": "PIT"},
+                        {"id": 20, "full_name": "Calgary Flames", "abbr": "CGY"},
+                    ],
+                    "markets": {
+                        "30": {
+                            "event": {
+                                "spread": [
+                                    {"side": "home", "value": -1.5, "odds": 180},
+                                    {"side": "away", "value": 1.5, "odds": -220},
+                                ],
+                                "total": [
+                                    {"side": "over", "value": 6.0, "odds": -110},
+                                    {"side": "under", "value": 6.0, "odds": -110},
+                                ],
+                                "moneyline": [
+                                    {"side": "home", "odds": -125},
+                                    {"side": "away", "odds": 105},
+                                ],
+                            }
+                        },
+                        "15": {
+                            "event": {
+                                "spread": [
+                                    {"side": "home", "value": home_spread, "odds": 185},
+                                    {"side": "away", "value": -home_spread, "odds": away_spread_odds},
+                                ],
+                                "total": [
+                                    {"side": "over", "value": total_val, "odds": -110},
+                                    {"side": "under", "value": total_val, "odds": under_odds},
+                                ],
+                                "moneyline": [
+                                    {"side": "home", "odds": ml_home},
+                                    {"side": "away", "odds": ml_away},
+                                ],
+                            }
+                        },
+                        "49": {
+                            "event": {
+                                "total": [
+                                    {"side": "over", "value": caesars_total, "odds": -310 if caesars_total > 7.5 else -110},
+                                    {"side": "under", "value": caesars_total, "odds": 230 if caesars_total > 7.5 else -110},
+                                ]
+                            }
+                        },
+                    },
+                }
+            ]
+        }
+
+    # 1. Dedup must fire on away_odds changes even when home_line & home_odds stay unchanged
+    future_start = (datetime.now(timezone.utc) + timedelta(hours=4)).isoformat()
+    p1 = _make_game_payload(
+        game_id=990001, status="scheduled", start_time=future_start, away_spread_odds=-225, under_odds=-110
+    )
+    monkeypatch.setattr(odds_api.cffi_requests, "get", lambda *a, **kw: _FakeResp(p1))
+    odds_api.fetch_action_network_live_schedule_and_odds("NHL", date_str="20261129", db_path=db_file)
+
+    # Identical payload -> dedup skips
+    odds_api.fetch_action_network_live_schedule_and_odds("NHL", date_str="20261129", db_path=db_file)
+    with db_session(db_path=db_file) as conn:
+        sp_cnt_1 = conn.execute(
+            "SELECT COUNT(*) FROM odds_snapshots WHERE game_id='nhl_an_990001' AND bookmaker='consensus' AND market='spreads'"
+        ).fetchone()[0]
+        tot_cnt_1 = conn.execute(
+            "SELECT COUNT(*) FROM odds_snapshots WHERE game_id='nhl_an_990001' AND bookmaker='consensus' AND market='totals'"
+        ).fetchone()[0]
+    assert sp_cnt_1 == 2  # opening + 1 live
+    assert tot_cnt_1 == 2
+
+    # Change ONLY away_odds (-225 -> -235 on spread, -110 -> -118 on total) -> MUST insert new snapshot!
+    p2 = _make_game_payload(
+        game_id=990001, status="scheduled", start_time=future_start, away_spread_odds=-235, under_odds=-118
+    )
+    monkeypatch.setattr(odds_api.cffi_requests, "get", lambda *a, **kw: _FakeResp(p2))
+    odds_api.fetch_action_network_live_schedule_and_odds("NHL", date_str="20261129", db_path=db_file)
+    with db_session(db_path=db_file) as conn:
+        sp_rows = conn.execute(
+            "SELECT away_odds FROM odds_snapshots WHERE game_id='nhl_an_990001' AND bookmaker='consensus' AND market='spreads' ORDER BY id ASC"
+        ).fetchall()
+        tot_rows = conn.execute(
+            "SELECT away_odds FROM odds_snapshots WHERE game_id='nhl_an_990001' AND bookmaker='consensus' AND market='totals' ORDER BY id ASC"
+        ).fetchall()
+    assert len(sp_rows) == 3 and sp_rows[-1]["away_odds"] == -235.0
+    assert len(tot_rows) == 3 and tot_rows[-1]["away_odds"] == -118.0
+
+    # 2. Pre-tipoff is_closing=1 protection on status='final' backfills + Caesars NHL 8.5 rejection
+    past_start = (datetime.now(timezone.utc) - timedelta(hours=5)).isoformat()
+    pretip_ts = (datetime.now(timezone.utc) - timedelta(hours=5, minutes=5)).isoformat()
+    with db_session(db_path=db_file) as conn:
+        conn.execute(
+            "INSERT INTO games (game_id, sport, home_team, away_team, commence_time, status) VALUES (?, 'NHL', 'Pittsburgh Penguins', 'Calgary Flames', ?, 'scheduled')",
+            ("nhl_an_293684", past_start),
+        )
+        conn.execute(
+            "INSERT INTO odds_snapshots (game_id, timestamp, bookmaker, market, home_line, home_odds, away_line, away_odds, is_opening, is_closing) VALUES ('nhl_an_293684', ?, 'consensus', 'spreads', -1.5, 180, 1.5, -220, 0, 1)",
+            (pretip_ts,),
+        )
+        conn.execute(
+            "INSERT INTO odds_snapshots (game_id, timestamp, bookmaker, market, home_line, home_odds, away_line, away_odds, is_opening, is_closing) VALUES ('nhl_an_293684', ?, 'consensus', 'totals', 6.5, -110, 6.5, -110, 0, 1)",
+            (pretip_ts,),
+        )
+        conn.execute(
+            "INSERT INTO odds_snapshots (game_id, timestamp, bookmaker, market, home_line, home_odds, away_line, away_odds, is_opening, is_closing) VALUES ('nhl_an_293684', ?, 'caesars', 'totals', 6.5, -108, 6.5, -112, 0, 1)",
+            (pretip_ts,),
+        )
+        conn.execute(
+            "INSERT INTO moneyline_odds (game_id, timestamp, bookmaker, home_odds, away_odds, is_opening, is_closing) VALUES ('nhl_an_293684', ?, 'consensus', -130, 110, 0, 1)",
+            (pretip_ts,),
+        )
+
+    p_final = _make_game_payload(
+        game_id=293684,
+        status="complete",
+        start_time=past_start,
+        away_spread_odds=-250,
+        under_odds=-135,
+        home_spread=1.5,       # Post-game changed line must NOT overwrite pre-tipoff -1.5
+        total_val=7.0,         # Post-game changed total must NOT overwrite pre-tipoff 6.5
+        caesars_total=8.5,     # Caesars live 8.5 rejected BOTH by plausibility AND pre-tip protection
+        ml_home=-280,
+        ml_away=220,
+    )
+    monkeypatch.setattr(odds_api.cffi_requests, "get", lambda *a, **kw: _FakeResp(p_final))
+    odds_api.fetch_action_network_live_schedule_and_odds("NHL", date_str="20261129", db_path=db_file)
+
+    with db_session(db_path=db_file) as conn:
+        c_sp = conn.execute(
+            "SELECT home_line, is_closing, timestamp FROM odds_snapshots WHERE game_id='nhl_an_293684' AND bookmaker='consensus' AND market='spreads' AND is_closing=1"
+        ).fetchall()
+        c_tot = conn.execute(
+            "SELECT home_line, is_closing, timestamp FROM odds_snapshots WHERE game_id='nhl_an_293684' AND bookmaker='consensus' AND market='totals' AND is_closing=1"
+        ).fetchall()
+        cae_tot = conn.execute(
+            "SELECT home_line, is_closing FROM odds_snapshots WHERE game_id='nhl_an_293684' AND bookmaker='caesars' AND market='totals' AND is_closing=1"
+        ).fetchall()
+        c_ml = conn.execute(
+            "SELECT home_odds, away_odds, is_closing FROM moneyline_odds WHERE game_id='nhl_an_293684' AND bookmaker='consensus' AND is_closing=1"
+        ).fetchall()
+    assert len(c_sp) == 1 and c_sp[0]["home_line"] == -1.5 and c_sp[0]["timestamp"] == pretip_ts
+    assert len(c_tot) == 1 and c_tot[0]["home_line"] == 6.5 and c_tot[0]["timestamp"] == pretip_ts
+    assert len(cae_tot) == 1 and cae_tot[0]["home_line"] == 6.5
+    assert len(c_ml) == 1 and c_ml[0]["home_odds"] == -130.0 and c_ml[0]["away_odds"] == 110.0
+
+    # Brand-new final backfill with NO prior snapshots: Caesars 8.5 MUST still be rejected while consensus 6.5 passes
+    p_final_new = _make_game_payload(
+        game_id=293687,
+        status="complete",
+        start_time=past_start,
+        away_spread_odds=-210,
+        under_odds=-118,
+        total_val=6.5,
+        caesars_total=3.5,
+    )
+    monkeypatch.setattr(odds_api.cffi_requests, "get", lambda *a, **kw: _FakeResp(p_final_new))
+    odds_api.fetch_action_network_live_schedule_and_odds("NHL", date_str="20261129", db_path=db_file)
+    with db_session(db_path=db_file) as conn:
+        cae_new = conn.execute(
+            "SELECT * FROM odds_snapshots WHERE game_id='nhl_an_293687' AND bookmaker='caesars' AND market='totals'"
+        ).fetchall()
+        cons_new = conn.execute(
+            "SELECT home_line, away_line, is_closing FROM odds_snapshots WHERE game_id='nhl_an_293687' AND bookmaker='consensus' AND market='totals' AND is_closing=1"
+        ).fetchall()
+    assert len(cae_new) == 0
+    assert len(cons_new) == 1 and cons_new[0]["home_line"] == 6.5 and cons_new[0]["away_line"] == 6.5
+
+
+
 
 
 

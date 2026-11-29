@@ -13,7 +13,11 @@ from bs4 import BeautifulSoup
 from curl_cffi import requests as cffi_requests
 
 from db.database import db_session
-from ingestors.odds_api import _sanitize_split_pair
+from ingestors.odds_api import (
+    _is_plausible_an_total,
+    _is_pregame_main_an_outcome,
+    _sanitize_split_pair,
+)
 from ingestors.team_names import normalize_team_name
 
 logger = logging.getLogger(__name__)
@@ -129,7 +133,7 @@ def parse_action_network_next_data(sport: str, next_data: dict[str, Any]) -> lis
                 spreads = event_mkt.get("spread", []) if isinstance(event_mkt, dict) else []
                 cand_hb = cand_ab = cand_hm = cand_am = None
                 for side in spreads:
-                    if not isinstance(side, dict) or side.get("is_live") or side.get("is_alt_market"):
+                    if not isinstance(side, dict) or not _is_pregame_main_an_outcome(side):
                         continue
                     bet_info = side.get("bet_info", {}) or {}
                     tickets = (bet_info.get("tickets") or {}).get("percent")
@@ -165,8 +169,15 @@ def parse_action_network_next_data(sport: str, next_data: dict[str, Any]) -> lis
                 totals = event_mkt.get("total", []) if isinstance(event_mkt, dict) else []
                 cand_ob = cand_ub = cand_om = cand_um = None
                 for side in totals:
-                    if not isinstance(side, dict) or side.get("is_live") or side.get("is_alt_market"):
+                    if not isinstance(side, dict) or not _is_pregame_main_an_outcome(side):
                         continue
+                    raw_val = side.get("value")
+                    if raw_val is not None:
+                        try:
+                            if not _is_plausible_an_total(sport, "event", float(raw_val)):
+                                continue
+                        except (TypeError, ValueError):
+                            continue
                     bet_info = side.get("bet_info", {}) or {}
                     tickets = (bet_info.get("tickets") or {}).get("percent")
                     money = (bet_info.get("money") or {}).get("percent")
@@ -201,7 +212,7 @@ def parse_action_network_next_data(sport: str, next_data: dict[str, Any]) -> lis
                 mls = event_mkt.get("moneyline", []) if isinstance(event_mkt, dict) else []
                 cand_mhb = cand_mab = cand_mhm = cand_mam = None
                 for side in mls:
-                    if not isinstance(side, dict) or side.get("is_live") or side.get("is_alt_market"):
+                    if not isinstance(side, dict) or not _is_pregame_main_an_outcome(side):
                         continue
                     bet_info = side.get("bet_info", {}) or {}
                     tickets = (bet_info.get("tickets") or {}).get("percent")
@@ -266,7 +277,7 @@ def parse_action_network_next_data(sport: str, next_data: dict[str, Any]) -> lis
                         continue
                     cand_hb = cand_ab = cand_hm = cand_am = None
                     for side in period_mkt.get("spread", []) or []:
-                        if not isinstance(side, dict) or side.get("is_live") or side.get("is_alt_market"):
+                        if not isinstance(side, dict) or not _is_pregame_main_an_outcome(side):
                             continue
                         bet_info = side.get("bet_info", {}) or {}
                         tickets = (bet_info.get("tickets") or {}).get("percent")
@@ -297,8 +308,15 @@ def parse_action_network_next_data(sport: str, next_data: dict[str, Any]) -> lis
                         continue
                     cand_ob = cand_ub = cand_om = cand_um = None
                     for side in period_mkt.get("total", []) or []:
-                        if not isinstance(side, dict) or side.get("is_live") or side.get("is_alt_market"):
+                        if not isinstance(side, dict) or not _is_pregame_main_an_outcome(side):
                             continue
+                        raw_val = side.get("value")
+                        if raw_val is not None:
+                            try:
+                                if not _is_plausible_an_total(sport, period_key, float(raw_val)):
+                                    continue
+                            except (TypeError, ValueError):
+                                continue
                         bet_info = side.get("bet_info", {}) or {}
                         tickets = (bet_info.get("tickets") or {}).get("percent")
                         money = (bet_info.get("money") or {}).get("percent")
