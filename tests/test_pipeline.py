@@ -3830,6 +3830,135 @@ def test_p1_nba_zero_travel_tz_and_b2b_totals_preserve_spread_b2b() -> None:
         assert res_both_b2b.fair_total == res_rested.fair_total
 
 
+def test_nhl_zero_b2b_travel_tz_penalty_preserves_b2b_rest() -> None:
+    """NHL B2B travel TZ penalty is disabled (0.0) while preserving calibrated B2B rest penalties (0.24 / 0.12)."""
+    from config.settings import settings
+    from engine.fair_line import calculate_nhl_fair_line
+    from ingestors.game_context import nhl_timezone_delta
+
+    assert settings.nhl_b2b_travel_penalty == 0.0
+    assert settings.nhl_b2b_penalty == 0.24
+    assert settings.nhl_b2b_skater_only_penalty == 0.12
+
+    # Real DB false-positive case: Calgary Flames @ New York Rangers (home-city TZ delta = 2, played at NJD night before)
+    assert nhl_timezone_delta("Calgary Flames", "New York Rangers") == 2
+    assert nhl_timezone_delta("New Jersey Devils", "New York Rangers") == 0
+    home_rested = {"team": "New York Rangers", "off_metric": 3.05, "def_metric": 3.05, "net_metric": 0.0, "rest_days": 2}
+    away_b2b_tz2 = {"team": "Calgary Flames", "off_metric": 3.05, "def_metric": 3.05, "net_metric": 0.0, "rest_days": 0}
+    away_b2b_tz0 = {"team": "New Jersey Devils", "off_metric": 3.05, "def_metric": 3.05, "net_metric": 0.0, "rest_days": 0}
+
+    res_tz2 = calculate_nhl_fair_line(home_rested, away_b2b_tz2, league_avg_goals=3.05)
+    res_tz0 = calculate_nhl_fair_line(home_rested, away_b2b_tz0, league_avg_goals=3.05)
+    res_b2b_confirmed_g = calculate_nhl_fair_line(
+        home_rested,
+        away_b2b_tz2,
+        league_avg_goals=3.05,
+        away_goalie={"goalie_name": "Starter", "is_confirmed": 1, "gsax_per_60": 0.0},
+        away_team_starter_gsax=0.0,
+    )
+
+    assert res_tz2.travel_adjustment == 0.0
+    assert res_tz2.rest_adjustment == 0.32  # 0.24 * 1.35 preserved
+    assert res_tz2.expected_home_margin == res_tz0.expected_home_margin
+    assert res_tz2.fair_home_spread == res_tz0.fair_home_spread
+    assert res_b2b_confirmed_g.travel_adjustment == 0.0
+    assert res_b2b_confirmed_g.rest_adjustment == 0.16  # 0.12 * 1.35 preserved
+
+
+def test_nhl_puckline_flip_does_not_trigger_rlm_or_block_tier2() -> None:
+    """NHL puck line flips (-1.5 <-> +1.5) must NOT trigger RLM or block Tier 2; genuine same-line prob moves still work."""
+    from engine.evaluator import evaluate_matchup
+    from engine.fair_line import calculate_nhl_fair_line
+    from engine.market_signals import evaluate_market_signals
+
+    # 1. Real DB flip cases: +1.5 -> -1.5 (NSH@DET) and -1.5 -> +1.5 (TBL@FLA) must NOT trigger RLM
+    flip_to_home_fav = [
+        {"timestamp": "2026-11-28T10:00:00+00:00", "home_line": 1.5, "home_odds": -240, "away_line": -1.5, "away_odds": 195, "is_opening": 1},
+        {"timestamp": "2026-11-28T19:47:00+00:00", "home_line": -1.5, "home_odds": 220, "away_line": 1.5, "away_odds": -270, "is_opening": 0},
+    ]
+    res_flip_home = evaluate_market_signals(
+        "NHL",
+        flip_to_home_fav,
+        latest_split={"home_bets_pct": 25.0, "away_bets_pct": 75.0, "home_money_pct": 58.0, "away_money_pct": 42.0},
+        bookmaker="consensus",
+    )
+    assert res_flip_home is not None
+    assert res_flip_home.line_move == -3.0
+    assert res_flip_home.prob_move_pct is None
+    assert res_flip_home.rlm_detected is False
+    assert res_flip_home.rlm_side is None
+
+    flip_to_away_fav = [
+        {"timestamp": "2026-11-28T10:00:00+00:00", "home_line": -1.5, "home_odds": 210, "away_line": 1.5, "away_odds": -260, "is_opening": 1},
+        {"timestamp": "2026-11-28T19:47:00+00:00", "home_line": 1.5, "home_odds": -260, "away_line": -1.5, "away_odds": 210, "is_opening": 0},
+    ]
+    res_flip_away = evaluate_market_signals(
+        "NHL",
+        flip_to_away_fav,
+        latest_split={"home_bets_pct": 72.0, "away_bets_pct": 28.0, "home_money_pct": 40.0, "away_money_pct": 60.0},
+        bookmaker="consensus",
+    )
+    assert res_flip_away is not None
+    assert res_flip_away.line_move == 3.0
+    assert res_flip_away.prob_move_pct is None
+    assert res_flip_away.rlm_detected is False
+    assert res_flip_away.rlm_side is None
+
+    # 2. Genuine same-line probability movement (>= 3.5% no-vig shift, M >= B) STILL triggers NHL RLM
+    juice_snaps = [
+        {"timestamp": "2026-11-28T10:00:00+00:00", "home_line": -1.5, "home_odds": 180, "away_line": 1.5, "away_odds": -220, "is_opening": 1},
+        {"timestamp": "2026-11-28T16:00:00+00:00", "home_line": -1.5, "home_odds": 130, "away_line": 1.5, "away_odds": -155, "is_opening": 0},
+    ]
+    res_juice = evaluate_market_signals(
+        "NHL",
+        juice_snaps,
+        latest_split={"home_bets_pct": 38.0, "away_bets_pct": 62.0, "home_money_pct": 45.0, "away_money_pct": 55.0},
+        bookmaker="consensus",
+    )
+    assert res_juice is not None
+    assert res_juice.rlm_detected is True and res_juice.rlm_side == "home"
+
+    # 3. Evaluator Tier 2 (+1.5 edge >= 4.5%) MUST NOT be blocked by a puck line flip (line_move = +3.0, prob_move_pct = None)
+    game = {
+        "game_id": "nhl_flip_t2",
+        "sport": "NHL",
+        "home_team": "Florida Panthers",
+        "away_team": "Tampa Bay Lightning",
+        "commence_time": "2099-11-29T00:00:00+00:00",
+    }
+    fair_home_edge = calculate_nhl_fair_line(
+        {"team": "Florida Panthers", "off_metric": 3.50, "def_metric": 2.75, "net_metric": 0.75, "rest_days": 2},
+        {"team": "Tampa Bay Lightning", "off_metric": 2.85, "def_metric": 3.25, "net_metric": -0.40, "rest_days": 1},
+        league_avg_goals=3.05,
+    )
+    mkt_flip_no_sharp = evaluate_market_signals(
+        "NHL",
+        flip_to_away_fav,
+        latest_split={"home_bets_pct": 50.0, "away_bets_pct": 50.0, "home_money_pct": 50.0, "away_money_pct": 50.0},
+        bookmaker="consensus",
+    )
+    assert mkt_flip_no_sharp is not None and mkt_flip_no_sharp.line_move == 3.0 and mkt_flip_no_sharp.prob_move_pct is None
+    sig_t2 = evaluate_matchup(game, fair_home_edge, mkt_flip_no_sharp)
+    assert sig_t2 is not None
+    assert sig_t2.side_key == "home"
+    assert sig_t2.tier == 2
+    assert sig_t2.stat_edge >= 4.5
+
+    # Genuine adverse same-line probability shift (prob_move_pct <= -3.5% against home) STILL blocks Tier 2
+    adverse_prob_snaps = [
+        {"timestamp": "2026-11-28T10:00:00+00:00", "home_line": 1.5, "home_odds": -340, "away_line": -1.5, "away_odds": 265, "is_opening": 1},
+        {"timestamp": "2026-11-28T19:00:00+00:00", "home_line": 1.5, "home_odds": -260, "away_line": -1.5, "away_odds": 210, "is_opening": 0},
+    ]
+    mkt_adverse_prob = evaluate_market_signals(
+        "NHL",
+        adverse_prob_snaps,
+        latest_split={"home_bets_pct": 50.0, "away_bets_pct": 50.0, "home_money_pct": 50.0, "away_money_pct": 50.0},
+        bookmaker="consensus",
+    )
+    assert mkt_adverse_prob is not None and mkt_adverse_prob.prob_move_pct is not None and mkt_adverse_prob.prob_move_pct <= -3.5
+    assert evaluate_matchup(game, fair_home_edge, mkt_adverse_prob) is None
+
+
 
 
 

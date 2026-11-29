@@ -175,25 +175,9 @@ def evaluate_market_signals(
     rlm_detected = False
     rlm_side: str | None = None
     if sport_upper == "NHL":
-        # NHL Puck Line: either handicap flipped (-1.5 <-> +1.5) OR implied prob moved >= rlm_nhl_prob_min_move
-        if abs(line_move) >= 1.0:
-            if (
-                line_move < 0
-                and home_bets is not None
-                and home_bets <= settings.rlm_public_max_pct
-                and _money_supports_rlm(home_bets, home_money)
-            ):
-                rlm_detected = True
-                rlm_side = "home"
-            elif (
-                line_move > 0
-                and away_bets is not None
-                and away_bets <= settings.rlm_public_max_pct
-                and _money_supports_rlm(away_bets, away_money)
-            ):
-                rlm_detected = True
-                rlm_side = "away"
-        elif prob_move is not None and abs(prob_move) >= settings.rlm_nhl_prob_min_move:
+        # NHL Puck Line: require genuine implied no-vig probability movement on the same line
+        # (never treat -1.5 <-> +1.5 favorite flips as RLM; OOS 2025-26 Flip RLM went 24.1% ATS / -32.9% ROI)
+        if prob_move is not None and abs(prob_move) >= settings.rlm_nhl_prob_min_move:
             if (
                 prob_move > 0
                 and home_bets is not None

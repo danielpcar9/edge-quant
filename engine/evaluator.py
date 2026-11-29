@@ -110,14 +110,14 @@ def evaluate_matchup(
             side_market_line = home_m_line
             side_fair_line = fair.fair_home_spread
             stat_edge = h_edge
-            market_moving_against = (market.prob_move_pct is not None and market.prob_move_pct <= -settings.rlm_nhl_prob_min_move) or market.line_move >= 1.0
+            market_moving_against = market.prob_move_pct is not None and market.prob_move_pct <= -settings.rlm_nhl_prob_min_move
         else:
             side_key = "away"
             side_team = str(game["away_team"])
             side_market_line = away_m_line
             side_fair_line = round(-fair.fair_home_spread, 2)
             stat_edge = a_edge
-            market_moving_against = (market.prob_move_pct is not None and market.prob_move_pct >= settings.rlm_nhl_prob_min_move) or market.line_move <= -1.0
+            market_moving_against = market.prob_move_pct is not None and market.prob_move_pct >= settings.rlm_nhl_prob_min_move
 
         if stat_edge < threshold:
             return None

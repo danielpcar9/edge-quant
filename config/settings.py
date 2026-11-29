@@ -61,7 +61,7 @@ class Settings:
     nhl_home_ice_advantage: float = 0.22
     nhl_b2b_penalty: float = 0.24  # Total B2B penalty (fatigue + typical backup goalie)
     nhl_b2b_skater_only_penalty: float = 0.12  # Used when confirmed starting goalie GSAx is applied explicitly
-    nhl_b2b_travel_penalty: float = 0.08  # Extra visitor fatigue when on B2B & crossing >=2 timezones
+    nhl_b2b_travel_penalty: float = 0.0  # Disabled (OOS 2021-26: home-city TZ delta had 100% North American false positives)
     nhl_recent_weight: float = 0.15
     nhl_season_weight: float = 0.85
     nhl_recent_games: int = 10
