@@ -3710,6 +3710,75 @@ def test_p0_b2b_split_brain_parity_nba_nhl_and_zero_rest_fallback(tmp_path: Path
     assert fair_nhl.rest_adjustment == nhl_api["nhl_tor_det"]["rest_adjustment"]
 
 
+def test_p1_nfl_weather_window_precip_threshold_no_gusts_light_snow_and_quiniela_wind() -> None:
+    """P1 NFL Weather: game-hour (1,2,3) window, avg_precip>=0.5mm/h, no gust/light-snow drag, and fixed _has_high_wind."""
+    from engine.quiniela import _has_high_wind
+    from ingestors.game_context import _format_open_meteo_kickoff_weather, compute_nfl_extreme_weather_total_adj
+
+    # 1. Real production case NO @ CIN (2026-11-29 18:00Z): 2.5mm fell BEFORE kickoff (17:00-18:00Z), dry in game (1,2,3)
+    no_cin_hourly = {
+        "time": ["2026-11-29T18:00", "2026-11-29T19:00", "2026-11-29T20:00", "2026-11-29T21:00"],
+        "temperature_2m": [49.0, 49.0, 49.0, 48.0],
+        "precipitation_probability": [98, 15, 10, 5],
+        "precipitation": [2.5, 0.0, 0.0, 0.0],
+        "windspeed_10m": [13.0, 13.0, 13.0, 12.0],
+        "windgusts_10m": [32.0, 24.0, 20.0, 18.0],
+        "weathercode": [61, 3, 3, 2],
+    }
+    wx_no_cin = _format_open_meteo_kickoff_weather(no_cin_hourly, datetime(2026, 11, 29, 18, 0, tzinfo=timezone.utc))
+    assert wx_no_cin is not None
+    assert not wx_no_cin.startswith("Rain")
+    # Only sustained 13 mph wind applies: -(13 - 10) * 0.25 = -0.75 -> -0.8 (no false rain or gust drag)
+    assert compute_nfl_extreme_weather_total_adj(is_indoor=False, weather_condition=wx_no_cin) == -0.8
+
+    # 2. Trace drizzle (<0.5 mm/h) with WMO rain codes (53/55/61) & 90% precip prob MUST NOT be labeled Rain
+    drizzle_hourly = {
+        "time": ["2026-11-29T18:00", "2026-11-29T19:00", "2026-11-29T20:00", "2026-11-29T21:00"],
+        "temperature_2m": [52.0, 52.0, 51.0, 50.0],
+        "precipitation_probability": [90, 90, 85, 80],
+        "precipitation": [0.2, 0.1, 0.2, 0.1],  # avg on (1,2,3) = 0.133 < 0.5 mm/h
+        "windspeed_10m": [8.0, 8.0, 7.0, 7.0],
+        "windgusts_10m": [18.0, 18.0, 16.0, 15.0],
+        "weathercode": [55, 53, 55, 61],
+    }
+    wx_drizzle = _format_open_meteo_kickoff_weather(drizzle_hourly, datetime(2026, 11, 29, 18, 0, tzinfo=timezone.utc))
+    assert wx_drizzle is not None and not wx_drizzle.startswith("Rain")
+    assert compute_nfl_extreme_weather_total_adj(is_indoor=False, weather_condition=wx_drizzle) == 0.0
+
+    # Real moderate rain (>= 0.5 mm/h during game hours 1,2,3) IS labeled Rain and penalized
+    real_rain_hourly = {
+        "time": ["2026-11-29T18:00", "2026-11-29T19:00", "2026-11-29T20:00", "2026-11-29T21:00"],
+        "temperature_2m": [50.0, 50.0, 49.0, 49.0],
+        "precipitation_probability": [40, 80, 85, 75],
+        "precipitation": [0.0, 0.8, 0.6, 0.5],  # avg on (1,2,3) = 0.633 >= 0.5 mm/h
+        "windspeed_10m": [9.0, 9.0, 9.0, 9.0],
+        "windgusts_10m": [20.0, 22.0, 21.0, 19.0],
+        "weathercode": [3, 61, 63, 61],
+    }
+    wx_real_rain = _format_open_meteo_kickoff_weather(real_rain_hourly, datetime(2026, 11, 29, 18, 0, tzinfo=timezone.utc))
+    assert wx_real_rain is not None and wx_real_rain.startswith("Rain")
+    assert compute_nfl_extreme_weather_total_adj(is_indoor=False, weather_condition=wx_real_rain) == -1.8
+
+    # 3. No gust penalty (>=25 mph), no non-severe snow penalty, ESPN light/chance rain blocked; sustained wind & <=22F cold kept
+    assert compute_nfl_extreme_weather_total_adj(False, "Cloudy (50°F · 9 mph · gusts 34 mph)") == 0.0
+    assert compute_nfl_extreme_weather_total_adj(False, "Windy (50°F · 16 mph · gusts 35 mph)") == -1.5
+    assert compute_nfl_extreme_weather_total_adj(False, "Snow (28°F · 8 mph · 70% precip)") == 0.0
+    assert compute_nfl_extreme_weather_total_adj(False, "Heavy Snow (28°F · 8 mph · 85% precip)") == -2.5
+    assert compute_nfl_extreme_weather_total_adj(False, "Clear (18°F · 8 mph)") == -1.0
+    assert compute_nfl_extreme_weather_total_adj(False, "Clear (18°F · 18 mph)") == -3.0
+    assert compute_nfl_extreme_weather_total_adj(False, "Light Rain (55°F · 7 mph)") == 0.0
+    assert compute_nfl_extreme_weather_total_adj(False, "Chance of Rain (60°F)") == 0.0
+
+    # 4. Quiniela _has_high_wind parses sustained mph regardless of label and ignores gust-only speeds
+    assert _has_high_wind("Rain (49°F · 17 mph · gusts 34 mph)") == 1.0
+    assert _has_high_wind("Clear (38°F · 16 mph)") == 1.0
+    assert _has_high_wind("Rain (49°F · 13 mph · gusts 34 mph)") == 0.0
+    assert _has_high_wind("Cloudy (55°F · gusts 32 mph)") == 0.0
+    assert _has_high_wind("High Wind") == 1.0
+    assert _has_high_wind("Blizzard") == 1.0
+
+
+
 
 
 

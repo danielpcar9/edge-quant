@@ -219,14 +219,15 @@ def _run_1m_mc_counts(
 def _has_high_wind(weather_condition: str | None) -> float:
     if not weather_condition:
         return 0.0
-    txt = weather_condition.lower()
-    if "wind" in txt or "viento" in txt or "storm" in txt or "snow" in txt or "nieve" in txt:
-        # Check if an explicit mph >= 15 appears
-        import re
+    import re
 
-        m = re.search(r"(\d+)\s*mph", txt)
-        if m:
-            return 1.0 if int(m.group(1)) >= 15 else 0.0
+    txt = weather_condition.lower()
+    # Strip gusts first so gust-only speeds do not masquerade as sustained wind
+    txt_no_gusts = re.sub(r"gusts?\s*\d+(?:\.\d+)?\s*mph", "", txt)
+    m = re.search(r"(\d+(?:\.\d+)?)\s*mph", txt_no_gusts)
+    if m:
+        return 1.0 if float(m.group(1)) >= 15.0 else 0.0
+    if any(tok in txt for tok in ("high wind", "windy", "viento", "storm", "blizzard", "gale", "heavy snow")):
         return 1.0
     return 0.0
 

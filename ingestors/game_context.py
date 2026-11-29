@@ -159,38 +159,38 @@ def compute_nfl_extreme_weather_total_adj(is_indoor: bool, weather_condition: st
     """
     Outdoor NFL weather total adjustment (negative lowers expected total, capped at -4.5 pts).
     Indoor/roofed games always return 0.0. Supports both rich Open-Meteo kickoff forecasts
-    (e.g. 'Rain (50°F · 13 mph, gusts 32 mph, 100% precip)') and legacy ESPN weather strings.
+    (e.g. 'Rain (50°F · 13 mph · gusts 32 mph · 100% precip)') and legacy ESPN weather strings.
+    Empirically calibrated (OOS 2023-2026): keeps sustained wind (>10 mph), real rain (>=0.5 mm/h),
+    severe storms (Heavy Snow/Blizzard/Heavy Rain/Thunderstorm), and extreme cold (<=22°F);
+    excludes collinear gusts (>=25 mph), light/drizzle rain, and non-severe snow.
     """
     if is_indoor or not weather_condition:
         return 0.0
     w = weather_condition.lower()
     adj = 0.0
 
-    # Parse structured wind / gusts / precip probability when present (Open-Meteo format)
-    wind_match = re.search(r"(\d+(?:\.\d+)?)\s*mph", w)
-    gust_match = re.search(r"gusts?\s*(\d+(?:\.\d+)?)\s*mph", w)
+    # Parse sustained wind (strip gusts first so gust-only strings never match sustained wind)
+    w_no_gusts = re.sub(r"gusts?\s*\d+(?:\.\d+)?\s*mph", "", w)
+    wind_match = re.search(r"(\d+(?:\.\d+)?)\s*mph", w_no_gusts)
     precip_match = re.search(r"(\d+)\s*%\s*precip", w)
     temp_match = re.search(r"(-?\d+(?:\.\d+)?)\s*°\s*f", w)
 
     wind_mph = float(wind_match.group(1)) if wind_match else None
-    gust_mph = float(gust_match.group(1)) if gust_match else None
     precip_pct = int(precip_match.group(1)) if precip_match else None
     temp_f = float(temp_match.group(1)) if temp_match else None
 
     if wind_mph is not None and wind_mph > 10.0:
         adj -= min(2.5, (wind_mph - 10.0) * 0.25)
-    if gust_mph is not None and gust_mph >= 25.0:
-        adj -= min(1.0, (gust_mph - 25.0) * 0.08)
 
-    # Precipitation / storm terms
+    # Precipitation / storm terms (ignore ESPN light/drizzle/chance fallback strings and non-severe snow)
     has_severe_storm = any(tok in w for tok in ("blizzard", "thunderstorm", "heavy snow", "heavy rain", "gale"))
-    has_snow = any(tok in w for tok in ("snow", "sleet", "freezing"))
-    has_rain = any(tok in w for tok in ("rain", "showers"))
+    is_light_or_chance_rain = any(
+        tok in w for tok in ("light rain", "drizzle", "chance of rain", "slight chance", "light showers")
+    )
+    has_rain = (not is_light_or_chance_rain) and any(tok in w for tok in ("rain", "showers"))
 
     if has_severe_storm:
         adj -= 2.5
-    elif has_snow:
-        adj -= 2.0
     elif has_rain:
         adj -= 1.8 if (precip_pct is not None and precip_pct >= 75) else 1.5
     elif wind_mph is None and any(tok in w for tok in ("high wind", "windy")):
@@ -203,7 +203,12 @@ def compute_nfl_extreme_weather_total_adj(is_indoor: bool, weather_condition: st
 
 
 def _format_open_meteo_kickoff_weather(hourly: dict[str, Any], commence_utc: datetime) -> str | None:
-    """Summarize Open-Meteo 3-hour kickoff window (kickoff, +1h, +2h) into a structured string."""
+    """
+    Summarize Open-Meteo 3-hour kickoff window into a structured string.
+    Instantaneous fields (temp, windspeed, precip_prob) use (0, 1, 2) from floor(kickoff);
+    preceding-hour accumulated/max fields (precipitation, weathercode, windgusts_10m) use
+    game hours (1, 2, 3) so pre-kickoff rain is never counted as in-game rain.
+    """
     times = hourly.get("time") or []
     temps = hourly.get("temperature_2m") or []
     pprobs = hourly.get("precipitation_probability") or []
@@ -214,25 +219,32 @@ def _format_open_meteo_kickoff_weather(hourly: dict[str, Any], commence_utc: dat
     if not times:
         return None
 
-    # Floor kickoff to nearest hour and take 3-hour game window
+    # Floor kickoff to nearest hour
     base_ts = int(commence_utc.timestamp() // 3600) * 3600
-    target_hours = {
+    inst_hours = {
         datetime.fromtimestamp(base_ts + h * 3600, tz=timezone.utc).strftime("%Y-%m-%dT%H:00")
         for h in (0, 1, 2)
     }
-    idxs = [i for i, t in enumerate(times) if t in target_hours]
-    if not idxs:
+    accum_hours = {
+        datetime.fromtimestamp(base_ts + h * 3600, tz=timezone.utc).strftime("%Y-%m-%dT%H:00")
+        for h in (1, 2, 3)
+    }
+    inst_idxs = [i for i, t in enumerate(times) if t in inst_hours]
+    accum_idxs = [i for i, t in enumerate(times) if t in accum_hours]
+    if not inst_idxs:
         return None
+    if not accum_idxs:
+        accum_idxs = inst_idxs
 
-    def _safe_vals(arr: list[Any]) -> list[float]:
-        return [float(arr[i]) for i in idxs if i < len(arr) and arr[i] is not None]
+    def _safe_vals(arr: list[Any], indices: list[int]) -> list[float]:
+        return [float(arr[i]) for i in indices if i < len(arr) and arr[i] is not None]
 
-    temp_vals = _safe_vals(temps)
-    pprob_vals = _safe_vals(pprobs)
-    precip_vals = _safe_vals(precips)
-    wind_vals = _safe_vals(winds)
-    gust_vals = _safe_vals(gusts)
-    code_vals = [int(codes[i]) for i in idxs if i < len(codes) and codes[i] is not None]
+    temp_vals = _safe_vals(temps, inst_idxs)
+    wind_vals = _safe_vals(winds, inst_idxs)
+    pprob_vals = _safe_vals(pprobs, accum_idxs)
+    precip_vals = _safe_vals(precips, accum_idxs)
+    gust_vals = _safe_vals(gusts, accum_idxs)
+    code_vals = [int(codes[i]) for i in accum_idxs if i < len(codes) and codes[i] is not None]
     if not temp_vals:
         return None
 
@@ -242,17 +254,15 @@ def _format_open_meteo_kickoff_weather(hourly: dict[str, Any], commence_utc: dat
     avg_wind = sum(wind_vals) / len(wind_vals) if wind_vals else 0.0
     max_gust = max(gust_vals) if gust_vals else avg_wind
 
-    has_heavy = any(c in _WMO_HEAVY_CODES for c in code_vals) and max_pprob >= 55
+    has_heavy = any(c in _WMO_HEAVY_CODES for c in code_vals) and max_pprob >= 55 and avg_precip >= 0.5
     has_snow = (
-        (any(c in _WMO_SNOW_CODES for c in code_vals) and max_pprob >= 45)
-        or (max_pprob >= 50 and avg_precip >= 0.25 and avg_temp <= 34.0)
+        (any(c in _WMO_SNOW_CODES for c in code_vals) and max_pprob >= 45 and avg_precip >= 0.5)
+        or (max_pprob >= 50 and avg_precip >= 0.5 and avg_temp <= 34.0)
     )
     has_rain = (
         not has_snow
-        and (
-            (max_pprob >= 50 and avg_precip >= 0.25)
-            or (any(c in _WMO_RAIN_CODES for c in code_vals) and max_pprob >= 60)
-        )
+        and max_pprob >= 50
+        and avg_precip >= 0.5
     )
 
     if has_snow:
