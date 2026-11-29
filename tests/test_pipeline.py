@@ -2719,6 +2719,115 @@ def test_rlm_totals_40pct_spreads_45pct_and_moneyline_untouched() -> None:
     assert ml_res is not None and ml_res.rlm_detected is True and ml_res.rlm_side == "away"
 
 
+def test_moneyline_book30_opener_backfill_aligns_with_spread(tmp_path: Path, monkeypatch) -> None:
+    """When ML opening was seeded later than Spread Book 30 (e.g. WAS@ARI +310 vs +180), sync backfills Book 30 ML opener."""
+    import ingestors.odds_api as odds_mod
+    from engine.market_signals import analyze_moneyline_market
+    from ingestors.odds_api import fetch_action_network_live_schedule_and_odds
+
+    db_path = tmp_path / "ml_opener_align.db"
+    init_db(db_path)
+
+    sp_open_ts = "2026-11-23T18:22:50+00:00"
+    ml_late_ts = "2026-11-24T18:22:50+00:00"
+    commence_ts = "2099-11-29T21:25:00+00:00"
+
+    # Seed pre-fix state: Spread has Book 30 opener (23 Nov, +4.5); ML has late live poll as is_opening=1 (24 Nov, +310/-382)
+    with db_session(db_path=db_path, read_only=False) as conn:
+        conn.execute(
+            """
+            INSERT INTO games (game_id, sport, home_team, away_team, commence_time, status)
+            VALUES ('nfl_an_291004', 'NFL', 'Arizona Cardinals', 'Washington Commanders', ?, 'scheduled')
+            """,
+            (commence_ts,),
+        )
+        conn.execute(
+            """
+            INSERT INTO odds_snapshots (game_id, timestamp, bookmaker, market, home_line, home_odds, away_line, away_odds, is_opening, is_closing)
+            VALUES
+              ('nfl_an_291004', ?, 'consensus', 'spreads', 4.5, -110, -4.5, -110, 1, 0),
+              ('nfl_an_291004', ?, 'consensus', 'spreads', 7.5, -112, -7.5, -106, 0, 0)
+            """,
+            (sp_open_ts, ml_late_ts),
+        )
+        conn.execute(
+            """
+            INSERT INTO moneyline_odds (game_id, timestamp, bookmaker, home_odds, away_odds, is_opening, is_closing)
+            VALUES ('nfl_an_291004', ?, 'consensus', 310.0, -382.0, 1, 0)
+            """,
+            (ml_late_ts,),
+        )
+
+    fake_an_payload = {
+        "games": [
+            {
+                "id": 291004,
+                "status": "scheduled",
+                "start_time": commence_ts,
+                "home_team_id": 1,
+                "away_team_id": 2,
+                "teams": [
+                    {"id": 1, "full_name": "Arizona Cardinals", "abbr": "ARI"},
+                    {"id": 2, "full_name": "Washington Commanders", "abbr": "WAS"},
+                ],
+                "markets": {
+                    "30": {
+                        "event": {
+                            "spread": [
+                                {"side": "home", "value": 4.5, "odds": -110},
+                                {"side": "away", "value": -4.5, "odds": -110},
+                            ],
+                            "moneyline": [
+                                {"side": "home", "odds": 180},
+                                {"side": "away", "odds": -218},
+                            ],
+                        }
+                    },
+                    "15": {
+                        "event": {
+                            "spread": [
+                                {"side": "home", "value": 6.5, "odds": -108},
+                                {"side": "away", "value": -6.5, "odds": -110},
+                            ],
+                            "moneyline": [
+                                {"side": "home", "odds": 250, "bet_info": {"tickets": {"percent": 4}, "money": {"percent": 4}}},
+                                {"side": "away", "odds": -309, "bet_info": {"tickets": {"percent": 96}, "money": {"percent": 96}}},
+                            ],
+                        }
+                    },
+                },
+            }
+        ]
+    }
+
+    class _FakeResp:
+        def raise_for_status(self) -> None:
+            return None
+
+        def json(self) -> dict:
+            return fake_an_payload
+
+    monkeypatch.setattr(odds_mod.cffi_requests, "get", lambda *a, **kw: _FakeResp())
+    fetch_action_network_live_schedule_and_odds("NFL", db_path=db_path)
+
+    with db_session(db_path=db_path, read_only=True) as conn:
+        ml_rows = conn.execute(
+            "SELECT timestamp, home_odds, away_odds, is_opening FROM moneyline_odds WHERE game_id='nfl_an_291004' AND bookmaker='consensus' ORDER BY timestamp ASC"
+        ).fetchall()
+    # Book 30 opener (+180/-218) was backfilled at exact Spread opener timestamp, and old +310 row demoted to is_opening=0
+    assert len(ml_rows) == 3
+    assert ml_rows[0]["timestamp"] == sp_open_ts and ml_rows[0]["home_odds"] == 180.0 and ml_rows[0]["is_opening"] == 1
+    assert ml_rows[1]["timestamp"] == ml_late_ts and ml_rows[1]["home_odds"] == 310.0 and ml_rows[1]["is_opening"] == 0
+    assert ml_rows[2]["home_odds"] == 250.0 and ml_rows[2]["is_opening"] == 0
+
+    # Now ML movement (-6.81%) aligns with Spread movement (+2.0 pts against ARI) and no longer fires phantom RLM
+    ml_out = analyze_moneyline_market("nfl_an_291004", "NFL", db_path=db_path)
+    assert ml_out is not None
+    ml_sig, _ = ml_out
+    assert ml_sig.prob_move_pct is not None and ml_sig.prob_move_pct < -5.0
+    assert ml_sig.rlm_detected is False
+
+
 def test_split_integrity_guard_g1_strict_pair_and_parsers() -> None:
     """P0 G1+: _sanitize_split_pair enforces a,b not None, a>0, b>0, 98<=a+b<=102 across parsers (no 1H 100-X synthesis)."""
     from ingestors.odds_api import _parse_an_moneyline, _sanitize_split_pair

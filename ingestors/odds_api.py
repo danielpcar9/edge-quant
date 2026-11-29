@@ -742,15 +742,41 @@ def fetch_action_network_live_schedule_and_odds(
                         )
                         ml_ho, ml_ao, ml_hb, ml_ab, ml_hm, ml_am = _parse_an_moneyline(bm_mkt)
                         if ml_ho is not None or ml_ao is not None:
-                            has_ml_open = conn.execute(
+                            ml_open_row = conn.execute(
                                 """
-                                SELECT 1 FROM moneyline_odds
+                                SELECT id, timestamp FROM moneyline_odds
                                 WHERE game_id = ? AND bookmaker = ? AND is_opening = 1
+                                ORDER BY timestamp ASC, id ASC
                                 LIMIT 1
                                 """,
                                 (game_id, book_name),
                             ).fetchone()
-                            if not has_ml_open and (open_ml_ho is not None or open_ml_ao is not None):
+                            sp_open_row = conn.execute(
+                                """
+                                SELECT timestamp FROM odds_snapshots
+                                WHERE game_id = ? AND bookmaker = ? AND market = 'spreads' AND is_opening = 1
+                                ORDER BY timestamp ASC, id ASC
+                                LIMIT 1
+                                """,
+                                (game_id, book_name),
+                            ).fetchone()
+                            has_ml_open = ml_open_row is not None
+                            needs_ml_open_backfill = (
+                                status != "final"
+                                and ml_open_row is not None
+                                and sp_open_row is not None
+                                and (parse_utc(str(ml_open_row["timestamp"])) - parse_utc(str(sp_open_row["timestamp"]))).total_seconds() >= 3600.0
+                            )
+                            if (not has_ml_open or needs_ml_open_backfill) and (open_ml_ho is not None and open_ml_ao is not None):
+                                if needs_ml_open_backfill:
+                                    conn.execute(
+                                        """
+                                        UPDATE moneyline_odds SET is_opening = 0
+                                        WHERE game_id = ? AND bookmaker = ? AND is_opening = 1
+                                        """,
+                                        (game_id, book_name),
+                                    )
+                                ml_open_ts = str(sp_open_row["timestamp"]) if sp_open_row else open_ts
                                 conn.execute(
                                     """
                                     INSERT INTO moneyline_odds (
@@ -758,7 +784,7 @@ def fetch_action_network_live_schedule_and_odds(
                                         is_opening, is_closing, home_bets_pct, away_bets_pct, home_money_pct, away_money_pct
                                     ) VALUES (?, ?, ?, ?, ?, 1, 0, NULL, NULL, NULL, NULL)
                                     """,
-                                    (game_id, open_ts, book_name, open_ml_ho, open_ml_ao),
+                                    (game_id, ml_open_ts, book_name, open_ml_ho, open_ml_ao),
                                 )
                                 has_ml_open = True
 
