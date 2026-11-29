@@ -214,6 +214,7 @@ def estimate_nba_injury_impact(
     # If the note explicitly refers to a PAST game (e.g. rested Saturday on a B2B), don't assume confirmed OUT today
     is_out = explicit_out and not refers_to_past_game
 
+    gp_ratio: float | None = None
     if stats:
         mins = float(stats["min"])
         pts = float(stats["pts"])
@@ -255,12 +256,21 @@ def estimate_nba_injury_impact(
         tok in comment_lower
         for tok in ("more weeks", "at least", "weeks", "re-evaluated", "surgery", "months", "indefinitely", "remain out", "six-to-eight", "four-to-six")
     )
+    # A fresh multi-week injury (e.g. "will be re-evaluated in four weeks") to a rotation regular who
+    # played >=75% of the season so far is NOT an already-priced ongoing absence — their production is
+    # still baked into the team's season rating, so skip the extra x0.45 ongoing-absence slash.
+    is_fresh_regular_injury = (
+        gp_ratio is not None
+        and gp_ratio >= 0.75
+        and report_age_days is not None
+        and report_age_days < 7.0
+    )
     if report_age_days is not None:
         if report_age_days >= 12.0 or (is_ongoing_absence and report_age_days >= 7.0):
             return 0.0
         if report_age_days > 3.0:
             base *= max(0.0, 1.0 - (report_age_days - 3.0) / 9.0)
-        if is_ongoing_absence:
+        if is_ongoing_absence and not is_fresh_regular_injury:
             base *= 0.45
     elif not is_recent or is_ongoing_absence:
         base *= 0.45

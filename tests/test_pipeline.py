@@ -1654,6 +1654,107 @@ def test_multimarket_clv_audit_totals_1h_and_moneyline(tmp_path: Path) -> None:
     assert t1h_bucket["recent_signals"][0]["outcome"] == "win"
 
 
+def test_nba_fresh_regular_multiweek_injury_skips_ongoing_slash() -> None:
+    """Fresh multi-week injuries to rotation regulars (GP >= 75%, age < 7d) must not receive the extra x0.45 ongoing slash."""
+    import pytest
+    from config.settings import settings
+    from engine.probability import simulate_spread_probability
+    from ingestors.injuries import estimate_nba_injury_impact
+
+    # Confirm nba_edge_threshold stays unchanged at 2.0
+    assert settings.nba_edge_threshold == 2.0
+
+    # Cloud ESPN fallback usage (plus_minus=0.0) for Memphis frontcourt (league_games_played=19)
+    usage_cloud = {
+        "cameronboozer": {"min": 30.9, "pts": 16.6, "plus_minus": 0.0, "gp": 16.0},
+        "jeramigrant": {"min": 22.3, "pts": 10.6, "plus_minus": 0.0, "gp": 15.0},
+        "zachedey": {"min": 19.7, "pts": 8.6, "plus_minus": 0.0, "gp": 16.0},
+        "isaiahstewart": {"min": 18.2, "pts": 10.6, "plus_minus": 0.0, "gp": 14.0},
+        "chronicwing": {"min": 30.9, "pts": 16.6, "plus_minus": 0.0, "gp": 11.0},  # 11/19 = 58% < 75%
+    }
+
+    # 1. Boozer (16/19 = 84% >= 75%, age 5.3d < 7d) skips x0.45 slash (~1.16 pts, not ~0.52 pts)
+    boozer_imp = estimate_nba_injury_impact(
+        "Cameron Boozer",
+        "Out",
+        usage_cloud,
+        is_recent=True,
+        short_comment="Boozer (ankle) will be re-evaluated in four weeks.",
+        report_age_days=5.3,
+        league_games_played=19.0,
+    )
+    assert boozer_imp == pytest.approx(1.16, abs=0.05)
+
+    # 2. Grant (15/19 = 79% >= 75%, age 6.1d < 7d) skips x0.45 slash (~0.47 pts, not ~0.21 pts)
+    grant_imp = estimate_nba_injury_impact(
+        "Jerami Grant",
+        "Out",
+        usage_cloud,
+        is_recent=True,
+        short_comment="Grant was diagnosed with a grade 1 left calf strain and will be re-evaluated in two weeks.",
+        report_age_days=6.1,
+        league_games_played=19.0,
+    )
+    assert grant_imp == pytest.approx(0.47, abs=0.05)
+
+    # 3. Guardrail: lower-GP ongoing absence (11/19 = 58% < 75%) STILL receives the x0.45 slash
+    chronic_imp = estimate_nba_injury_impact(
+        "Chronic Wing",
+        "Out",
+        usage_cloud,
+        is_recent=True,
+        short_comment="Wing (ankle) will be re-evaluated in four weeks.",
+        report_age_days=5.3,
+        league_games_played=19.0,
+    )
+    assert chronic_imp == pytest.approx(boozer_imp * 0.45, abs=0.03)
+
+    # 4. Guardrail: once report reaches >= 7.0 days, ongoing absence still zeroes out (already in L10)
+    assert (
+        estimate_nba_injury_impact(
+            "Cameron Boozer",
+            "Out",
+            usage_cloud,
+            is_recent=False,
+            short_comment="Boozer (ankle) will be re-evaluated in four weeks.",
+            report_age_days=7.2,
+            league_games_played=19.0,
+        )
+        == 0.0
+    )
+
+    # 5. End-to-end Memphis +3.5 check (with Edey Doubtful + Stewart Questionable) -> PICK with edge ~2.77
+    edey_imp = estimate_nba_injury_impact(
+        "Zach Edey",
+        "Day-To-Day",
+        usage_cloud,
+        is_recent=True,
+        short_comment="Edey is doubtful for Sunday's game against the Lakers due to left ankle soreness.",
+        report_age_days=0.3,
+        league_games_played=19.0,
+    )
+    stewart_imp = estimate_nba_injury_impact(
+        "Isaiah Stewart",
+        "Day-To-Day",
+        usage_cloud,
+        is_recent=True,
+        short_comment="Stewart (hip) is listed as questionable for Sunday's game against the Lakers.",
+        report_age_days=0.3,
+        league_games_played=19.0,
+    )
+    total_mem_inj = round(boozer_imp + grant_imp + edey_imp + stewart_imp, 2)
+    assert total_mem_inj == pytest.approx(2.40, abs=0.08)
+
+    # Healthy fair_home_spread (-1.67) + 2.40 injury impact => +0.73 vs market +3.5 => edge ~2.77 (>= 2.0) + RLM => PICK
+    fair_home = round(-1.67 + total_mem_inj, 2)
+    edge = round(3.5 - fair_home, 2)
+    assert edge == pytest.approx(2.77, abs=0.10)
+    assert edge >= settings.nba_edge_threshold
+    _, _, _, ev_pct, _ = simulate_spread_probability("NBA", fair_home, 3.5, -105.0, opening_side_line=3.5)
+    assert ev_pct > 0.0
+
+
+
 
 
 
