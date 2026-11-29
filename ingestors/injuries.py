@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import unicodedata
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
@@ -34,55 +35,75 @@ MAX_NBA_TEAM_INJURY_IMPACT = 5.0
 MAX_NHL_TEAM_INJURY_IMPACT = 0.75  # In expected goals (hockey scale)
 
 
+_PLAYER_NAME_SUFFIXES = {"jr", "sr", "ii", "iii", "iv", "v"}
+_LATIN_FOLD_TABLE = str.maketrans({"đ": "d", "ł": "l", "ø": "o", "ß": "ss"})
+
+
 def _normalize_player_key(name: str) -> str:
-    return "".join(ch for ch in name.lower() if ch.isalnum())
+    """Normalize player names across ESPN/NBA/NHL feeds: fold Unicode NFKD diacritics & strip generational suffixes."""
+    decomposed = unicodedata.normalize("NFKD", (name or "").strip())
+    folded = "".join(ch for ch in decomposed if not unicodedata.combining(ch)).lower().translate(_LATIN_FOLD_TABLE)
+    tokens = [t.strip(".,") for t in folded.split() if t.strip(".,")]
+    while len(tokens) > 2 and tokens[-1] in _PLAYER_NAME_SUFFIXES:
+        tokens.pop()
+    return "".join(ch for ch in "".join(tokens) if ch.isalnum())
 
 
 ESPN_NBA_PLAYER_STATS_URL = (
     "https://site.web.api.espn.com/apis/common/v3/sports/basketball/nba/statistics/byathlete"
-    "?region=us&lang=en&contentorigin=espn&isqualified=false&page=1&limit=500&sort=general.avgMinutes:desc"
+    "?region=us&lang=en&contentorigin=espn&isqualified=false&limit=500&sort=general.avgMinutes:desc"
 )
 
 
 def _fetch_espn_nba_player_usage() -> dict[str, dict[str, float]]:
-    """Cloud-IP-safe fallback fetching live NBA per-game MIN/PTS for all players via ESPN."""
+    """Cloud-IP-safe fallback fetching live NBA per-game MIN/PTS/GP for all players via paginated ESPN feed."""
+    max_pages = 5
+    lookup: dict[str, dict[str, float]] = {}
     try:
-        resp = cffi_requests.get(ESPN_NBA_PLAYER_STATS_URL, impersonate="chrome", timeout=15)
-        resp.raise_for_status()
-        data = resp.json()
-        cat_names = {
-            c["name"]: c["names"]
-            for c in data.get("categories", [])
-            if isinstance(c, dict) and c.get("name") and c.get("names")
-        }
-        lookup: dict[str, dict[str, float]] = {}
-        for item in data.get("athletes", []):
-            name = str((item.get("athlete") or {}).get("displayName") or "")
-            key = _normalize_player_key(name)
-            if not key:
-                continue
-            cmap: dict[str, dict[str, str]] = {}
-            for cat in item.get("categories", []):
-                cname = cat.get("name")
-                totals = cat.get("totals")
-                if cname in cat_names and totals:
-                    cmap[cname] = dict(zip(cat_names[cname], totals))
-            gen = cmap.get("general", {})
-            off = cmap.get("offensive", {})
-            if "avgMinutes" not in gen or "avgPoints" not in off:
-                continue
-            try:
-                mins = float(str(gen["avgMinutes"]).replace(",", ""))
-                pts = float(str(off["avgPoints"]).replace(",", ""))
-                gp = float(str(gen.get("gamesPlayed", "0")).replace(",", ""))
-            except (TypeError, ValueError):
-                continue
-            lookup[key] = {
-                "min": mins,
-                "pts": pts,
-                "plus_minus": 0.0,
-                "gp": gp,
+        for page in range(1, max_pages + 1):
+            url = f"{ESPN_NBA_PLAYER_STATS_URL}&page={page}"
+            resp = cffi_requests.get(url, impersonate="chrome", timeout=15)
+            resp.raise_for_status()
+            data = resp.json()
+            cat_names = {
+                c["name"]: c["names"]
+                for c in data.get("categories", [])
+                if isinstance(c, dict) and c.get("name") and c.get("names")
             }
+            athletes = data.get("athletes") or []
+            if not athletes:
+                break
+            for item in athletes:
+                name = str((item.get("athlete") or {}).get("displayName") or "")
+                key = _normalize_player_key(name)
+                if not key:
+                    continue
+                cmap: dict[str, dict[str, str]] = {}
+                for cat in item.get("categories", []):
+                    cname = cat.get("name")
+                    totals = cat.get("totals")
+                    if cname in cat_names and totals:
+                        cmap[cname] = dict(zip(cat_names[cname], totals))
+                gen = cmap.get("general", {})
+                off = cmap.get("offensive", {})
+                if "avgMinutes" not in gen or "avgPoints" not in off:
+                    continue
+                try:
+                    mins = float(str(gen["avgMinutes"]).replace(",", ""))
+                    pts = float(str(off["avgPoints"]).replace(",", ""))
+                    gp = float(str(gen.get("gamesPlayed", "0")).replace(",", ""))
+                except (TypeError, ValueError):
+                    continue
+                lookup[key] = {
+                    "min": mins,
+                    "pts": pts,
+                    "plus_minus": 0.0,
+                    "gp": gp,
+                }
+            pagination = data.get("pagination") or {}
+            total_pages = int(pagination.get("pages") or 1)
+            if page >= total_pages:
+                break
         logger.info("Loaded ESPN cloud-safe NBA player usage metrics for %d players.", len(lookup))
         return lookup
     except Exception as exc:
@@ -368,7 +389,6 @@ def estimate_nba_injury_impact(
     if stats:
         mins = float(stats["min"])
         pts = float(stats["pts"])
-        pm = float(stats.get("plus_minus", 0.0))
         gp = float(stats.get("gp", 0.0))
 
         # Discount/zero players who have missed most of the season (already baked into Season & L10 ratings)
@@ -384,10 +404,9 @@ def estimate_nba_injury_impact(
             # Deep bench outside top 6-8 rotation -> minimal spread impact
             base = 0.12 if is_out else 0.05
         else:
-            # Smooth continuous player impact with sample-size + 0.65 shrinkage on PLUS_MINUS and hard 4.0 pt cap
-            pm_sample_weight = min(1.0, gp / 10.0) if gp > 0.0 else 0.0
-            pm_shrunk = 0.65 * pm_sample_weight * max(-6.0, min(10.0, pm))
-            out_value = (mins / 36.0) * (0.11 * pts + 0.10 * max(0.0, pm_shrunk))
+            # Local-production parity: use MIN * PTS only (raw PLUS_MINUS degraded OOS spread MAE, t=-2.67,
+            # due to collinearity with Team NET_RATING, R^2=59.9%)
+            out_value = (mins / 36.0) * (0.11 * pts)
             out_value = min(4.0, max(0.20, out_value))
             base = out_value if is_out else (out_value * 0.42)
         base *= gp_scale

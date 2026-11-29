@@ -2188,6 +2188,106 @@ def test_nfl_p1_qb_games_missed_gp_ratio_stale_ir_and_ol_fb() -> None:
     assert summary["Indianapolis Colts"]["impact_points"] == 0.0
 
 
+def test_nba_parity_ignores_raw_plus_minus() -> None:
+    """NBA local-prod parity: estimate_nba_injury_impact ignores raw PLUS_MINUS so local matches ESPN fallback."""
+    from ingestors.injuries import estimate_nba_injury_impact
+
+    usage_espn = {
+        "damianlillard": {"min": 29.9, "pts": 20.9, "plus_minus": 0.0, "gp": 18.0},
+        "zachedey": {"min": 19.7, "pts": 8.6, "plus_minus": 0.0, "gp": 16.0},
+        "austinreaves": {"min": 35.3, "pts": 24.4, "plus_minus": 0.0, "gp": 13.0},
+    }
+    usage_nba_api = {
+        "damianlillard": {"min": 29.9, "pts": 20.9, "plus_minus": 8.2, "gp": 18.0},
+        "zachedey": {"min": 19.7, "pts": 8.6, "plus_minus": 8.7, "gp": 16.0},
+        "austinreaves": {"min": 35.3, "pts": 24.4, "plus_minus": 9.9, "gp": 13.0},
+    }
+
+    for name in ("Damian Lillard", "Zach Edey", "Austin Reaves"):
+        imp_espn = estimate_nba_injury_impact(
+            name, "Out", usage_espn, is_recent=True, report_age_days=0.5, league_games_played=19.0
+        )
+        imp_local = estimate_nba_injury_impact(
+            name, "Out", usage_nba_api, is_recent=True, report_age_days=0.5, league_games_played=19.0
+        )
+        assert imp_local == imp_espn and imp_espn > 0.0
+
+
+def test_normalize_player_key_diacritics_and_suffixes() -> None:
+    """NFKD diacritics & generational suffixes normalize cleanly so Doncic, Jokic, Diabate, and Portis Jr. never score 0.0."""
+    from ingestors.injuries import _normalize_player_key, estimate_nba_injury_impact
+
+    assert _normalize_player_key("Luka Dončić") == _normalize_player_key("Luka Doncic") == "lukadoncic"
+    assert _normalize_player_key("Nikola Jokić") == _normalize_player_key("Nikola Jokic") == "nikolajokic"
+    assert _normalize_player_key("Moussa Diabaté") == _normalize_player_key("Moussa Diabate") == "moussadiabate"
+    assert _normalize_player_key("Kasparas Jakučionis") == _normalize_player_key("Kasparas Jakucionis") == "kasparasjakucionis"
+    assert _normalize_player_key("Dennis Schröder") == _normalize_player_key("Dennis Schroder") == "dennisschroder"
+    assert _normalize_player_key("Egor Dëmin") == _normalize_player_key("Egor Demin") == "egordemin"
+    assert _normalize_player_key("Bobby Portis Jr.") == _normalize_player_key("Bobby Portis") == "bobbyportis"
+
+    # Build lookup using nba_api accented/suffixed names, query with ESPN plain names
+    usage = {
+        _normalize_player_key("Luka Dončić"): {"min": 36.0, "pts": 32.0, "plus_minus": 0.0, "gp": 18.0},
+        _normalize_player_key("Nikola Jokić"): {"min": 35.5, "pts": 28.0, "plus_minus": 0.0, "gp": 18.0},
+        _normalize_player_key("Bobby Portis Jr."): {"min": 24.0, "pts": 13.0, "plus_minus": 0.0, "gp": 17.0},
+    }
+    assert estimate_nba_injury_impact("Luka Doncic", "Out", usage, is_recent=True, report_age_days=0.5, league_games_played=19.0) > 3.0
+    assert estimate_nba_injury_impact("Nikola Jokic", "Out", usage, is_recent=True, report_age_days=0.5, league_games_played=19.0) > 2.5
+    assert estimate_nba_injury_impact("Bobby Portis", "Out", usage, is_recent=True, report_age_days=0.5, league_games_played=19.0) > 0.8
+
+
+def test_espn_nba_player_usage_pagination(monkeypatch) -> None:
+    """ESPN NBA byathlete fallback paginates beyond 500 players using pagination.pages."""
+    import ingestors.injuries as inj_mod
+    from ingestors.injuries import _fetch_espn_nba_player_usage
+
+    seen_urls: list[str] = []
+
+    class _FakeResp:
+        def __init__(self, payload: dict) -> None:
+            self._payload = payload
+
+        def raise_for_status(self) -> None:
+            return None
+
+        def json(self) -> dict:
+            return self._payload
+
+    def _make_athlete(name: str, mins: str, pts: str, gp: str) -> dict:
+        return {
+            "athlete": {"displayName": name},
+            "categories": [
+                {"name": "general", "totals": [gp, mins]},
+                {"name": "offensive", "totals": [pts]},
+            ],
+        }
+
+    cats = [
+        {"name": "general", "names": ["gamesPlayed", "avgMinutes"]},
+        {"name": "offensive", "names": ["avgPoints"]},
+    ]
+
+    def _fake_get(url: str, **kwargs):
+        seen_urls.append(url)
+        if "page=1" in url:
+            athletes = [_make_athlete(f"Player {i}", "20.0", "10.0", "15") for i in range(500)]
+            return _FakeResp({"categories": cats, "athletes": athletes, "pagination": {"page": 1, "pages": 2, "count": 520, "limit": 500}})
+        if "page=2" in url:
+            athletes = [_make_athlete("Page Two Rookie", "15.5", "8.2", "12")] + [
+                _make_athlete(f"Player {500 + i}", "12.0", "4.0", "10") for i in range(19)
+            ]
+            return _FakeResp({"categories": cats, "athletes": athletes, "pagination": {"page": 2, "pages": 2, "count": 520, "limit": 500}})
+        return _FakeResp({"categories": cats, "athletes": [], "pagination": {"page": 3, "pages": 2}})
+
+    monkeypatch.setattr(inj_mod.cffi_requests, "get", _fake_get)
+    usage = _fetch_espn_nba_player_usage()
+    assert len(seen_urls) == 2
+    assert "page=1" in seen_urls[0] and "page=2" in seen_urls[1]
+    assert len(usage) == 520
+    assert "pagetworookie" in usage and usage["pagetworookie"]["pts"] == 8.2
+
+
+
 
 
 
