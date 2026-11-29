@@ -2071,6 +2071,124 @@ def test_nhl_p1_goalie_gp_validation_and_confirmed_no_double_count(tmp_path: Pat
     assert sig["nhl_context"]["home_goalie_confirmed"] is True
 
 
+def test_nfl_p1_qb_games_missed_gp_ratio_stale_ir_and_ol_fb() -> None:
+    """NFL P1: game-based QB gp_ratio & games_missed (preserving Bye-week starters), stale IR cleanup, and OL/FB high impact."""
+    import pytest
+    from ingestors.injuries import NFL_HIGH_IMPACT_POS, _nfl_pbp_short_name, estimate_nfl_injury_impact, parse_espn_injuries
+
+    # 1. OL & FB added to NFL_HIGH_IMPACT_POS + short-name normalization for multi-initial QBs
+    assert "OL" in NFL_HIGH_IMPACT_POS
+    assert "FB" in NFL_HIGH_IMPACT_POS
+    assert _nfl_pbp_short_name("C.J. Stroud") == "cstroud"
+    assert _nfl_pbp_short_name("Carson Beck") == "cbeck"
+    assert _nfl_pbp_short_name("Malik Willis") == "mwillis"
+    assert _nfl_pbp_short_name("Drake Maye") == "dmaye"
+
+    # 2. Game-based QB gp_ratio & games_missed (NOT calendar days!)
+    nfl_qb_usage = {
+        "Arizona Cardinals": {
+            "team_gp": 11,
+            "qbs": {
+                "cbeck": {"gp": 1, "dropbacks": 23, "games_missed": 1},      # 1/11 = 9.1% < 25% -> 0.0
+                "jbrissett": {"gp": 8, "dropbacks": 322, "games_missed": 3},
+            },
+        },
+        "Miami Dolphins": {
+            "team_gp": 10,
+            "qbs": {
+                "mwillis": {"gp": 8, "dropbacks": 232, "games_missed": 2},   # 80% GP, missed 2/4 L4 -> x0.45 = 1.35
+                "toldqb": {"gp": 5, "dropbacks": 140, "games_missed": 4},    # missed >=4 -> 0.0
+            },
+        },
+        "New England Patriots": {
+            "team_gp": 10,
+            "qbs": {
+                "dmaye": {"gp": 10, "dropbacks": 297, "games_missed": 0},    # 10/10 GP, Bye W11 => 0 missed -> full 3.00!
+            },
+        },
+    }
+
+    # Carson Beck (1/11 GP = 9.1%) -> 0.0
+    assert (
+        estimate_nfl_injury_impact(
+            "QB", "Out", "Beck (shoulder) is out.", True,
+            injury_type="Shoulder", player_name="Carson Beck", report_age_days=1.0,
+            team_qb_usage=nfl_qb_usage["Arizona Cardinals"],
+        )
+        == 0.0
+    )
+    # Malik Willis (8/10 GP, missed 2 games) -> 3.0 * 0.45 = 1.35
+    assert (
+        estimate_nfl_injury_impact(
+            "QB", "Injured Reserve", "Willis (groin) surgery not foreseen.", True,
+            injury_type="Groin", player_name="Malik Willis", report_age_days=5.61,
+            team_qb_usage=nfl_qb_usage["Miami Dolphins"],
+        )
+        == pytest.approx(1.35, abs=0.01)
+    )
+    # Drake Maye (10/10 GP, 0 games missed after Bye, even at 5.46 calendar days!) -> full 3.00 intact!
+    assert (
+        estimate_nfl_injury_impact(
+            "QB", "Out", "Maye (ankle) is out.", True,
+            injury_type="Ankle", player_name="Drake Maye", report_age_days=5.46,
+            team_qb_usage=nfl_qb_usage["New England Patriots"],
+        )
+        == 3.0
+    )
+    # QB who missed >= 4 games -> 0.0
+    assert (
+        estimate_nfl_injury_impact(
+            "QB", "Injured Reserve", "Old QB on IR.", True,
+            injury_type="Knee", player_name="Tom Oldqb", report_age_days=2.0,
+            team_qb_usage=nfl_qb_usage["Miami Dolphins"],
+        )
+        == 0.0
+    )
+
+    # 3. Stale IR cleanup + Questionable-on-IR + OL/FB impact via parse_espn_injuries
+    ref_now = datetime(2026, 11, 29, 7, 0, tzinfo=timezone.utc)
+    payload = {
+        "injuries": [
+            {
+                "displayName": "Carolina Panthers",
+                "injuries": [
+                    {"status": "Injured Reserve", "date": "2026-11-28T17:00Z", "shortComment": "Brooks (groin) is listed as questionable for Monday's game.", "details": {"type": "Groin"}, "athlete": {"displayName": "Jonathon Brooks", "position": {"abbreviation": "RB"}}},
+                    {"status": "Injured Reserve", "date": "2026-11-26T02:00Z", "shortComment": "The Panthers designated Incoom (calf) to return from injured reserve Wednesday.", "details": {"type": "Calf"}, "athlete": {"displayName": "Thomas Incoom", "position": {"abbreviation": "LB"}}},
+                    {"status": "Injured Reserve", "date": "2026-11-25T01:00Z", "shortComment": "Christensen reverted to season-ending injured reserve after his 21-day practice window closed.", "details": {"type": "Hamstring"}, "athlete": {"displayName": "Brady Christensen", "position": {"abbreviation": "G"}}},
+                    {"status": "Injured Reserve", "date": "2026-11-23T21:00Z", "shortComment": "Horn is progressing well in his recovery.", "details": {"type": "Quad"}, "athlete": {"displayName": "Jaycee Horn", "position": {"abbreviation": "CB"}}},
+                ],
+            },
+            {
+                "displayName": "Cincinnati Bengals",
+                "injuries": [
+                    {"status": "Injured Reserve", "date": "2026-11-21T19:00Z", "shortComment": "The Bengals placed Burks (groin) on injured reserve Saturday.", "details": {"type": "Groin"}, "athlete": {"displayName": "Oren Burks", "position": {"abbreviation": "LB"}}},
+                    {"status": "Injured Reserve", "date": "2026-11-28T20:00Z", "shortComment": "Placed FB on reserve/injured list.", "details": {"type": "Knee"}, "athlete": {"displayName": "Fresh Fullback", "position": {"abbreviation": "FB"}}},
+                    {"status": "Out", "date": "2026-11-28T20:00Z", "shortComment": "OL is out with ankle.", "details": {"type": "Ankle"}, "athlete": {"displayName": "Starting Lineman", "position": {"abbreviation": "OL"}}},
+                ],
+            },
+            {
+                "displayName": "Indianapolis Colts",
+                "injuries": [
+                    {"status": "Injured Reserve", "date": "2026-11-25T18:00Z", "shortComment": "Pierce noted that the offseason procedure he underwent this past March was successful.", "details": {"type": "Heel"}, "athlete": {"displayName": "Alec Pierce", "position": {"abbreviation": "WR"}}},
+                ],
+            },
+        ]
+    }
+    recs, summary = parse_espn_injuries("NFL", payload, now=ref_now, nfl_qb_usage=nfl_qb_usage)
+    rec_map = {r["player_name"]: r["impact_points"] for r in recs}
+
+    # Jonathon Brooks -> 0.20 (Questionable), stale IRs (Incoom, Christensen, Horn, Burks >=7d, Pierce offseason) -> excluded!
+    assert rec_map == {
+        "Jonathon Brooks": 0.2,
+        "Fresh Fullback": 0.35,
+        "Starting Lineman": 0.55,
+    }
+    assert summary["Carolina Panthers"]["impact_points"] == pytest.approx(0.20, abs=0.01)
+    assert summary["Cincinnati Bengals"]["impact_points"] == pytest.approx(0.90, abs=0.01)
+    assert summary["Indianapolis Colts"]["impact_points"] == 0.0
+
+
+
 
 
 

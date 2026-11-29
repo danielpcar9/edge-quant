@@ -23,7 +23,7 @@ ESPN_INJURY_URLS: dict[str, str] = {
     "NHL": "https://site.api.espn.com/apis/site/v2/sports/hockey/nhl/injuries",
 }
 
-NFL_HIGH_IMPACT_POS = {"WR", "OT", "LT", "RT", "DE", "EDGE", "CB", "TE", "RB", "LB", "DT", "S", "C", "G", "OLB"}
+NFL_HIGH_IMPACT_POS = {"WR", "OT", "LT", "RT", "OL", "DE", "EDGE", "CB", "TE", "RB", "FB", "LB", "DT", "S", "C", "G", "OLB"}
 NFL_OUT_STATUSES = {"Out", "Doubtful", "Injured Reserve"}
 NFL_ACTIVE_STATUSES = {"Out", "Doubtful", "Questionable", "Injured Reserve"}
 NBA_ACTIVE_STATUSES = {"Out", "Doubtful", "Day-To-Day", "Questionable"}
@@ -120,14 +120,124 @@ def _fetch_nba_player_usage(season: str | None = None) -> dict[str, dict[str, fl
     return _fetch_espn_nba_player_usage()
 
 
+_NFL_NAME_SUFFIXES = {"jr", "sr", "ii", "iii", "iv", "v"}
+
+
+def _nfl_pbp_short_name(full_name: str) -> str:
+    """Convert ESPN full name (e.g. 'C.J. Stroud', 'Carson Beck') to normalized nflverse PBP key ('cstroud', 'cbeck')."""
+    tokens = [t.strip(".,") for t in (full_name or "").strip().split() if t.strip(".,")]
+    while len(tokens) > 2 and tokens[-1].lower() in _NFL_NAME_SUFFIXES:
+        tokens.pop()
+    if len(tokens) < 2:
+        return _normalize_player_key(full_name)
+    first_alpha = next((ch.lower() for ch in tokens[0] if ch.isalpha()), "")
+    last_clean = "".join(ch.lower() for ch in tokens[-1] if ch.isalnum())
+    return f"{first_alpha}{last_clean}"
+
+
+def _fetch_nfl_qb_usage(season: int | None = None) -> dict[str, dict[str, Any]]:
+    """
+    Build team-scoped NFL QB usage & games-missed lookup from nflverse play-by-play parquet (cloud-safe):
+      {team_name: {"team_gp": int, "qbs": {short_key: {"gp": int, "dropbacks": int, "games_missed": int}}}}
+    Uses team games played (not calendar days) so Bye weeks never falsely decay starters like Drake Maye.
+    """
+    import io
+    import polars as pl
+    from ingestors.stats_nfl import NFLVERSE_PBP_URL, current_nfl_season
+
+    target_season = season or current_nfl_season()
+    url = NFLVERSE_PBP_URL.format(season=target_season)
+    cols = ["posteam", "week", "season_type", "passer_player_name", "qb_dropback"]
+    try:
+        resp = cffi_requests.get(url, impersonate="chrome", timeout=45)
+        resp.raise_for_status()
+        df = pl.read_parquet(io.BytesIO(resp.content), columns=cols)
+        reg = df.filter((pl.col("season_type") == "REG") & pl.col("posteam").is_not_null())
+        if reg.is_empty():
+            return {}
+
+        team_weeks_rows = (
+            reg.group_by("posteam")
+            .agg(pl.col("week").unique().sort().alias("weeks"))
+            .to_dicts()
+        )
+        team_weeks_map: dict[str, list[int]] = {
+            str(r["posteam"]): [int(w) for w in r["weeks"] if w is not None]
+            for r in team_weeks_rows
+        }
+
+        qb_plays = reg.filter((pl.col("qb_dropback") == 1) & pl.col("passer_player_name").is_not_null())
+        qb_rows = (
+            qb_plays.group_by(["posteam", "passer_player_name"])
+            .agg(
+                pl.col("week").unique().sort().alias("weeks"),
+                pl.len().alias("dropbacks"),
+            )
+            .to_dicts()
+        )
+
+        lookup: dict[str, dict[str, Any]] = {}
+        for abbr, wks in team_weeks_map.items():
+            team_name = normalize_team_name("NFL", abbr)
+            if team_name:
+                lookup[team_name] = {"team_gp": len(wks), "qbs": {}}
+
+        for r in qb_rows:
+            abbr = str(r["posteam"])
+            team_name = normalize_team_name("NFL", abbr)
+            if not team_name or team_name not in lookup:
+                continue
+            p_wks = [int(w) for w in r["weeks"] if w is not None]
+            if not p_wks:
+                continue
+            t_wks = team_weeks_map.get(abbr, [])
+            last_wk = max(p_wks)
+            missed = sum(1 for w in t_wks if w > last_wk)
+            key = _normalize_player_key(str(r["passer_player_name"]))
+            prev = lookup[team_name]["qbs"].get(key)
+            entry = {
+                "gp": len(p_wks),
+                "dropbacks": int(r["dropbacks"]),
+                "games_missed": missed,
+            }
+            if prev is None or entry["dropbacks"] > prev["dropbacks"]:
+                lookup[team_name]["qbs"][key] = entry
+
+        logger.info("Loaded NFL QB PBP usage metrics for %d teams (%s).", len(lookup), target_season)
+        return lookup
+    except Exception as exc:
+        logger.warning("NFL QB PBP usage fetch failed (using positional fallback): %s", exc)
+        return {}
+
+
+_NFL_STALE_IR_TOKENS = (
+    "remains on injured reserve",
+    "21-day practice window",
+    "practice window",
+    "eligible to come off",
+    "eligible to return",
+    "season-ending",
+    "not expected to return",
+    "offseason procedure",
+    "offseason surgery",
+    "progressing well",
+    "walking without a limp",
+    "expected to return this season",
+    "weeks away",
+)
+
+
 def estimate_nfl_injury_impact(
     position: str,
     status: str,
     short_comment: str,
     is_recent: bool,
     injury_type: str = "",
+    player_name: str = "",
+    report_age_days: float | None = None,
+    team_qb_usage: dict[str, Any] | None = None,
 ) -> float:
-    """Estimate point-spread impact of an NFL player injury (0.0 to 3.0 pts)."""
+    """Estimate point-spread impact of an NFL player injury (0.0 to 3.0 pts) using game-based QB GP/missed decay."""
     pos = (position or "").upper()
     st = (status or "").strip()
     comment_lower = (short_comment or "").lower()
@@ -143,18 +253,50 @@ def estimate_nfl_injury_impact(
         return 0.0
 
     # Long-term IR (>14 days old) is already baked into recent 4-game EPA
-    if st == "Injured Reserve" and not is_recent:
-        return 0.0
+    if st == "Injured Reserve":
+        if "listed as questionable" in comment_lower:
+            # Players returning from IR listed as Questionable carry Questionable impact, not full IR
+            st = "Questionable"
+        else:
+            if not is_recent:
+                return 0.0
+            # Filter stale/rehab/returning-from-IR press notes that refresh ESPN timestamps on months-old IRs
+            is_designated_return = "designated" in comment_lower and "return" in comment_lower
+            if is_designated_return or any(tok in comment_lower for tok in _NFL_STALE_IR_TOKENS):
+                return 0.0
+            # Non-QB IR reports >= 7 days old have already spanned at least 1 game cycle on IR
+            if pos != "QB" and report_age_days is not None and report_age_days >= 7.0:
+                return 0.0
 
     is_backup_note = any(tok in comment_lower for tok in ("backup", "no. 2", "third-string", "practice squad"))
 
     if pos == "QB":
         if is_backup_note:
-            return 0.25 if st in NFL_OUT_STATUSES else 0.1
-        if st in ("Out", "Doubtful", "Injured Reserve"):
-            return 3.0
-        if st == "Questionable":
-            return 1.0
+            base = 0.25 if st in NFL_OUT_STATUSES else 0.1
+        elif st in ("Out", "Doubtful", "Injured Reserve"):
+            base = 3.0
+        elif st == "Questionable":
+            base = 1.0
+        else:
+            base = 0.0
+
+        # Game-based QB gp_ratio and games-missed decay (never calendar days, preserving Bye-week starters)
+        if base > 0.0 and team_qb_usage and player_name:
+            team_gp = int(team_qb_usage.get("team_gp") or 0)
+            if team_gp >= 4:
+                qbs = team_qb_usage.get("qbs") or {}
+                qb_rec = qbs.get(_nfl_pbp_short_name(player_name))
+                qb_gp = int(qb_rec.get("gp", 0)) if qb_rec else 0
+                gp_ratio = qb_gp / team_gp
+                if gp_ratio < 0.25:
+                    return 0.0
+                gp_scale = 1.0 if gp_ratio >= 0.50 else (gp_ratio - 0.25) / 0.25
+                games_missed = int(qb_rec.get("games_missed", 0)) if qb_rec else team_gp
+                if games_missed >= 4:
+                    return 0.0
+                missed_scale = {0: 1.0, 1: 0.75, 2: 0.45, 3: 0.20}.get(games_missed, 0.0)
+                return round(base * gp_scale * missed_scale, 2)
+        return base
 
     if pos in NFL_HIGH_IMPACT_POS:
         if st in ("Out", "Doubtful"):
@@ -501,6 +643,7 @@ def parse_espn_injuries(
     usage_lookup: dict[str, dict[str, float]] | None = None,
     now: datetime | None = None,
     goalie_lookup: dict[str, dict[str, dict[str, float]]] | None = None,
+    nfl_qb_usage: dict[str, dict[str, Any]] | None = None,
 ) -> tuple[list[dict[str, Any]], dict[str, dict[str, Any]]]:
     """
     Parse ESPN injuries payload into normalized player injury records and per-team summary:
@@ -571,8 +714,16 @@ def parse_espn_injuries(
                     is_recent = True
 
             if sport_upper == "NFL":
+                team_qbs = nfl_qb_usage.get(team) if nfl_qb_usage else None
                 impact = estimate_nfl_injury_impact(
-                    position, status, short_comment, is_recent, injury_type=injury_type
+                    position,
+                    status,
+                    short_comment,
+                    is_recent,
+                    injury_type=injury_type,
+                    player_name=player_name,
+                    report_age_days=report_age_days,
+                    team_qb_usage=team_qbs,
                 )
                 if position.upper() == "QB" and impact >= 1.0:
                     qb_flagged = True
@@ -678,6 +829,7 @@ def ingest_injuries(sport: str | None = None, db_path: Path | None = None) -> di
             continue
 
         goalie_lookup: dict[str, dict[str, dict[str, float]]] | None = None
+        nfl_qb_usage: dict[str, dict[str, Any]] | None = None
         if sp == "NBA":
             usage_lookup = _fetch_nba_player_usage()
         elif sp == "NHL":
@@ -685,8 +837,13 @@ def ingest_injuries(sport: str | None = None, db_path: Path | None = None) -> di
             goalie_lookup = _load_nhl_team_goalies_lookup(db_path=db_path)
         else:
             usage_lookup = {}
+            nfl_qb_usage = _fetch_nfl_qb_usage()
         records, team_summary = parse_espn_injuries(
-            sp, payload, usage_lookup=usage_lookup, goalie_lookup=goalie_lookup
+            sp,
+            payload,
+            usage_lookup=usage_lookup,
+            goalie_lookup=goalie_lookup,
+            nfl_qb_usage=nfl_qb_usage,
         )
 
         with db_session(db_path=db_path) as conn:
