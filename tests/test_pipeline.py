@@ -1754,6 +1754,176 @@ def test_nba_fresh_regular_multiweek_injury_skips_ongoing_slash() -> None:
     assert ev_pct > 0.0
 
 
+def test_nfl_p0_coach_decision_filter_and_order_independent_qb_dedup() -> None:
+    """NFL P0: Coach's Decision healthy scratches return 0.0 and 2 injured QBs never sum to 4.0 regardless of order."""
+    import pytest
+    from ingestors.injuries import estimate_nfl_injury_impact, parse_espn_injuries
+
+    ref_now = datetime(2026, 11, 29, 7, 0, tzinfo=timezone.utc)
+
+    # 1. Direct unit checks: Coach's Decision (both QB & non-QB) => 0.0; real injury preserved
+    assert (
+        estimate_nfl_injury_impact(
+            "QB", "Out", "Keenum (coach's decision) is inactive and tabbed as the Bears' emergency third quarterback.", True, injury_type="Coach's Decision"
+        )
+        == 0.0
+    )
+    assert estimate_nfl_injury_impact("WR", "Out", "inactive", True, injury_type="Coach's Decision") == 0.0
+    assert estimate_nfl_injury_impact("CB", "Out", "inactive", True, injury_type="Not Injury Related") == 0.0
+    assert estimate_nfl_injury_impact("QB", "Out", "inactive", True, injury_type="Ankle") == 3.0
+    assert estimate_nfl_injury_impact("WR", "Out", "out with ankle", True, injury_type="Ankle") == 0.55
+
+    # 2. parse_espn_injuries filters Coach's Decision AND deduplicates 2 injured QBs identically in BOTH orders
+    qb_q = {
+        "status": "Questionable",
+        "date": "2026-11-28T18:00Z",
+        "shortComment": "Williams (ankle) is questionable.",
+        "details": {"type": "Ankle"},
+        "athlete": {"displayName": "Caleb Williams", "position": {"abbreviation": "QB"}},
+    }
+    qb_out = {
+        "status": "Out",
+        "date": "2026-11-28T18:00Z",
+        "shortComment": "Bagent (shoulder) is out.",
+        "details": {"type": "Shoulder"},
+        "athlete": {"displayName": "Tyson Bagent", "position": {"abbreviation": "QB"}},
+    }
+    qb_emerg = {
+        "status": "Out",
+        "date": "2026-11-28T18:00Z",
+        "shortComment": "Keenum (coach's decision) is inactive and tabbed as emergency third quarterback.",
+        "details": {"type": "Coach's Decision"},
+        "athlete": {"displayName": "Case Keenum", "position": {"abbreviation": "QB"}},
+    }
+    wr_scratch = {
+        "status": "Out",
+        "date": "2026-11-28T18:00Z",
+        "shortComment": "inactive",
+        "details": {"type": "Coach's Decision"},
+        "athlete": {"displayName": "Healthy Scratch WR", "position": {"abbreviation": "WR"}},
+    }
+
+    recs_q_first, sum_q_first = parse_espn_injuries(
+        "NFL", {"injuries": [{"displayName": "Chicago Bears", "injuries": [qb_q, qb_out, qb_emerg, wr_scratch]}]}, now=ref_now
+    )
+    recs_o_first, sum_o_first = parse_espn_injuries(
+        "NFL", {"injuries": [{"displayName": "Chicago Bears", "injuries": [qb_out, qb_q, qb_emerg, wr_scratch]}]}, now=ref_now
+    )
+
+    # Healthy scratches excluded completely; never 4.0 pts in either order (strictly 3.0 + 0.25 = 3.25)
+    assert {r["player_name"] for r in recs_q_first} == {"Caleb Williams", "Tyson Bagent"}
+    assert sum_q_first["Chicago Bears"]["impact_points"] == pytest.approx(3.25, abs=0.01)
+    assert sum_o_first["Chicago Bears"]["impact_points"] == pytest.approx(3.25, abs=0.01)
+    assert sum_q_first["Chicago Bears"]["key_count"] == 1
+    assert sum_o_first["Chicago Bears"]["key_count"] == 1
+    assert {r["player_name"]: r["impact_points"] for r in recs_q_first} == {
+        "Tyson Bagent": 3.0,
+        "Caleb Williams": 0.25,
+    }
+
+
+def test_nhl_p0_deterministic_pagination_and_nba_parity_decay(monkeypatch) -> None:
+    """NHL P0: paginated skater usage with playerId tie-breaker + position-scoped keys + NBA-parity GP/age/x0.45 decay."""
+    import pytest
+    import ingestors.injuries as inj_mod
+    from ingestors.injuries import _fetch_nhl_player_usage, estimate_nhl_injury_impact, parse_espn_injuries
+
+    # 1. Verify _fetch_nhl_player_usage paginates deterministically with playerId tie-breaker & handles name collisions
+    seen_urls: list[str] = []
+
+    class _FakeResp:
+        def __init__(self, payload: dict) -> None:
+            self._payload = payload
+
+        def raise_for_status(self) -> None:
+            return None
+
+        def json(self) -> dict:
+            return self._payload
+
+    def _fake_get(url: str, **kwargs):
+        seen_urls.append(url)
+        if "start=0&" in url:
+            rows = [
+                {"skaterFullName": "Elias Pettersson", "positionCode": "C", "gamesPlayed": 24, "points": 23, "timeOnIcePerGame": 1242},
+                {"skaterFullName": "Elias Pettersson", "positionCode": "D", "gamesPlayed": 22, "points": 4, "timeOnIcePerGame": 960},
+            ] + [
+                {"skaterFullName": f"Skater {i}", "positionCode": "C", "gamesPlayed": 28, "points": 20, "timeOnIcePerGame": 1080}
+                for i in range(98)
+            ]
+            return _FakeResp({"data": rows, "total": 120})
+        if "start=100&" in url:
+            rows = [
+                {"skaterFullName": "Patrick Kane", "positionCode": "R", "gamesPlayed": 22, "points": 18, "timeOnIcePerGame": 1080},
+            ] + [
+                {"skaterFullName": f"Skater {100 + i}", "positionCode": "L", "gamesPlayed": 26, "points": 10, "timeOnIcePerGame": 900}
+                for i in range(19)
+            ]
+            return _FakeResp({"data": rows, "total": 120})
+        return _FakeResp({"data": [], "total": 120})
+
+    monkeypatch.setattr(inj_mod.cffi_requests, "get", _fake_get)
+    usage = _fetch_nhl_player_usage()
+    assert len(seen_urls) == 2
+    assert all("playerId" in u and "limit=100" in u for u in seen_urls)
+    assert "patrickkane|F" in usage  # Found on page 2 (>100 rank)
+    assert usage["eliaspettersson|F"]["ppg"] > 0.90
+    assert usage["eliaspettersson|D"]["ppg"] < 0.25
+
+    # 2. Verify NBA-parity bc0d522 rules on NHL skaters (lg_gp=28)
+    nhl_usage = {f"skater{i}|F": {"ppg": 0.5, "toi_min": 16.0, "gp": 28.0} for i in range(60)}
+    nhl_usage["noahostlund|F"] = {"ppg": 0.60, "toi_min": 17.8, "gp": 25.0}      # 89.3% GP, fresh ongoing -> skip x0.45
+    nhl_usage["connorbedard|F"] = {"ppg": 1.20, "toi_min": 20.1, "gp": 15.0}     # 53.6% GP < 75%, ongoing -> keep x0.45 + decay
+    nhl_usage["bowenbyram|D"] = {"ppg": 0.17, "toi_min": 24.7, "gp": 6.0}        # 21.4% GP < 25% -> 0.0
+    nhl_usage["jakeobrien|F"] = {"ppg": 0.50, "toi_min": 15.0, "gp": 22.0}       # week-to-week, age 9.5d >= 7d -> 0.0
+    nhl_usage["eliaspettersson|F"] = {"ppg": 0.958, "toi_min": 20.7, "gp": 24.0}
+    nhl_usage["filipchytil|F"] = {"ppg": 0.467, "toi_min": 18.4, "gp": 15.0}
+    nhl_usage["brendangallagher|F"] = {"ppg": 0.143, "toi_min": 10.2, "gp": 21.0}
+
+    # Noah Ostlund: fresh regular (>=75% GP, <7d) skips x0.45 (~0.143g, NOT ~0.064g)
+    ostlund = estimate_nhl_injury_impact(
+        "Noah Ostlund", "C", "Injured Reserve", nhl_usage, True,
+        short_comment="Ostlund will miss at least one more week.", report_age_days=1.13, league_games_played=28.0
+    )
+    assert ostlund == pytest.approx(0.143, abs=0.005)
+
+    # Connor Bedard: <75% GP keeps x0.45 + age decay (~0.090g)
+    bedard = estimate_nhl_injury_impact(
+        "Connor Bedard", "C", "Injured Reserve", nhl_usage, True,
+        short_comment="Bedard underwent surgery and will miss months.", report_age_days=5.19, league_games_played=28.0
+    )
+    assert bedard == pytest.approx(0.090, abs=0.008)
+
+    # Bowen Byram: <25% GP => 0.0; Jake O'Brien: week-to-week >= 7d => 0.0
+    assert estimate_nhl_injury_impact(
+        "Bowen Byram", "D", "Injured Reserve", nhl_usage, True,
+        short_comment="Byram placed on IR.", report_age_days=7.51, league_games_played=28.0
+    ) == 0.0
+    assert estimate_nhl_injury_impact(
+        "Jake O'Brien", "C", "Injured Reserve", nhl_usage, True,
+        short_comment="O'Brien remains week-to-week.", report_age_days=9.46, league_games_played=28.0
+    ) == 0.0
+
+    # 3. parse_espn_injuries preserves 3dp precision for NHL (VAN: 0.225 + 0.055 + 0.010 = 0.290, not 0.30)
+    ref_now = datetime(2026, 11, 29, 7, 0, tzinfo=timezone.utc)
+    van_payload = {
+        "injuries": [
+            {
+                "displayName": "Vancouver Canucks",
+                "injuries": [
+                    {"status": "Injured Reserve", "date": "2026-11-28T16:00Z", "shortComment": "Pettersson placed on IR.", "athlete": {"displayName": "Elias Pettersson", "position": {"abbreviation": "C"}}},
+                    {"status": "Day-To-Day", "date": "2026-11-27T22:00Z", "shortComment": "Chytil is questionable.", "athlete": {"displayName": "Filip Chytil", "position": {"abbreviation": "C"}}},
+                    {"status": "Injured Reserve", "date": "2026-11-21T16:00Z", "shortComment": "Gallagher on IR.", "athlete": {"displayName": "Brendan Gallagher", "position": {"abbreviation": "RW"}}},
+                ],
+            }
+        ]
+    }
+    van_recs, van_sum = parse_espn_injuries("NHL", van_payload, usage_lookup=nhl_usage, now=ref_now)
+    assert len(van_recs) == 3
+    assert van_sum["Vancouver Canucks"]["impact_points"] == pytest.approx(0.290, abs=0.005)
+
+
+
 
 
 

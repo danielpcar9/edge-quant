@@ -125,13 +125,21 @@ def estimate_nfl_injury_impact(
     status: str,
     short_comment: str,
     is_recent: bool,
+    injury_type: str = "",
 ) -> float:
     """Estimate point-spread impact of an NFL player injury (0.0 to 3.0 pts)."""
     pos = (position or "").upper()
     st = (status or "").strip()
     comment_lower = (short_comment or "").lower()
+    itype_lower = (injury_type or "").strip().lower()
 
     if st not in NFL_ACTIVE_STATUSES:
+        return 0.0
+
+    # Healthy scratches / non-injury designations (e.g. Sunday pre-kickoff Coach's Decision & emergency 3rd QBs)
+    if itype_lower in ("coach's decision", "not injury related", "rest") or any(
+        tok in comment_lower for tok in ("coach's decision", "emergency third", "healthy scratch")
+    ):
         return 0.0
 
     # Long-term IR (>14 days old) is already baked into recent 4-game EPA
@@ -279,34 +287,61 @@ def estimate_nba_injury_impact(
 
 
 def _fetch_nhl_player_usage() -> dict[str, dict[str, float]]:
-    """Fetch current-season NHL skater points/TOI per game from official NHL REST API (cloud-safe)."""
+    """Fetch full current-season NHL skater points/TOI/GP via deterministic pagination (cloud-safe)."""
     from ingestors.stats_nhl import current_nhl_season_id
 
     season_id = current_nhl_season_id()
-    url = (
-        "https://api.nhle.com/stats/rest/en/skater/summary"
-        f"?isAggregate=false&isGame=false&sort=%5B%7B%22property%22:%22points%22,%22direction%22:%22DESC%22%7D%5D"
-        f"&start=0&limit=500&cayenneExp=seasonId={season_id}%20and%20gameTypeId=2"
-    )
+    # NHL REST API caps single requests at 100 rows; include playerId tie-breaker so ties never drop/duplicate across pages
+    sort_param = "%5B%7B%22property%22:%22points%22,%22direction%22:%22DESC%22%7D,%7B%22property%22:%22playerId%22,%22direction%22:%22ASC%22%7D%5D"
+    page_size = 100
+    max_pages = 15
+    lookup: dict[str, dict[str, float]] = {}
+    unique_count = 0
+
     try:
-        resp = cffi_requests.get(url, impersonate="chrome", timeout=15)
-        resp.raise_for_status()
-        data = resp.json().get("data") or []
-        lookup: dict[str, dict[str, float]] = {}
-        for row in data:
-            name = str(row.get("skaterFullName") or "").strip()
-            key = _normalize_player_key(name)
-            if not key:
-                continue
-            gp = float(row.get("gamesPlayed") or 0.0)
-            pts = float(row.get("points") or 0.0)
-            toi = float(row.get("timeOnIcePerGame") or 0.0) / 60.0  # minutes per game
-            lookup[key] = {
-                "ppg": (pts / gp) if gp > 0 else 0.0,
-                "toi_min": toi,
-                "gp": gp,
-            }
-        logger.info("Loaded NHL skater usage metrics for %d players (%s).", len(lookup), season_id)
+        for page in range(max_pages):
+            start = page * page_size
+            url = (
+                "https://api.nhle.com/stats/rest/en/skater/summary"
+                f"?isAggregate=false&isGame=false&sort={sort_param}"
+                f"&start={start}&limit={page_size}&cayenneExp=seasonId={season_id}%20and%20gameTypeId=2"
+            )
+            resp = cffi_requests.get(url, impersonate="chrome", timeout=15)
+            resp.raise_for_status()
+            payload = resp.json()
+            data = payload.get("data") or []
+            total = int(payload.get("total") or 0)
+            if not data:
+                break
+
+            for row in data:
+                name = str(row.get("skaterFullName") or "").strip()
+                key = _normalize_player_key(name)
+                if not key:
+                    continue
+                gp = float(row.get("gamesPlayed") or 0.0)
+                pts = float(row.get("points") or 0.0)
+                toi = float(row.get("timeOnIcePerGame") or 0.0) / 60.0  # minutes per game
+                pos_code = str(row.get("positionCode") or "").upper()
+                pos_group = "D" if pos_code == "D" else "F"
+                entry = {
+                    "ppg": (pts / gp) if gp > 0 else 0.0,
+                    "toi_min": toi,
+                    "gp": gp,
+                }
+                scoped_key = f"{key}|{pos_group}"
+                if scoped_key not in lookup:
+                    unique_count += 1
+                lookup[scoped_key] = entry
+                # Plain-name fallback keeps higher-usage skater on collisions (e.g. Elias Pettersson C vs D)
+                prev = lookup.get(key)
+                if prev is None or (gp * toi) > (prev["gp"] * prev["toi_min"]):
+                    lookup[key] = entry
+
+            if len(data) < page_size or (total > 0 and start + len(data) >= total):
+                break
+
+        logger.info("Loaded NHL skater usage metrics for %d skaters (%s).", unique_count, season_id)
         return lookup
     except Exception as exc:
         logger.warning("NHL player usage fetch failed (using positional fallback): %s", exc)
@@ -320,8 +355,10 @@ def estimate_nhl_injury_impact(
     usage_lookup: dict[str, dict[str, float]],
     is_recent: bool,
     short_comment: str = "",
+    report_age_days: float | None = None,
+    league_games_played: float | None = None,
 ) -> float:
-    """Estimate expected-goal impact of an NHL player injury (0.00 to 0.35 goals)."""
+    """Estimate expected-goal impact of an NHL player injury (0.00 to 0.35 goals) with NBA-parity GP/age decay."""
     st = (status or "").strip()
     if st not in NHL_ACTIVE_STATUSES:
         return 0.0
@@ -340,15 +377,34 @@ def estimate_nhl_injury_impact(
         or any(tok in comment_lower for tok in ("ruled out", "won't play", "will not play", "out for", "placed on ir", "ltir"))
     )
 
+    gp_ratio: float | None = None
     if pos == "G":
         # Goalie injury impact (backup downgrade risk)
         is_backup = any(tok in comment_lower for tok in ("backup", "no. 2", "third-string"))
         base = 0.08 if is_backup else (0.28 if is_out else 0.12)
     else:
-        stats = usage_lookup.get(_normalize_player_key(player_name))
+        name_key = _normalize_player_key(player_name)
+        pos_group = "D" if pos == "D" else "F"
+        stats = usage_lookup.get(f"{name_key}|{pos_group}") or usage_lookup.get(name_key)
+
+        # When usage_lookup is populated, GP=0 or absent skaters have not contributed to season xG/goals
+        if usage_lookup:
+            if not stats or float(stats.get("gp", 0.0)) <= 0.0:
+                return 0.0
+
         if stats:
-            ppg = stats["ppg"]
-            toi = stats["toi_min"]
+            ppg = float(stats["ppg"])
+            toi = float(stats["toi_min"])
+            gp = float(stats.get("gp", 0.0))
+
+            gp_scale = 1.0
+            if league_games_played is not None and league_games_played >= 10.0 and gp > 0.0:
+                gp_ratio = gp / league_games_played
+                if gp_ratio < 0.25:
+                    return 0.0
+                if gp_ratio < 0.50:
+                    gp_scale = (gp_ratio - 0.25) / 0.25
+
             if toi < 12.5 and ppg < 0.30:
                 base = 0.02 if is_out else 0.01
             else:
@@ -357,15 +413,41 @@ def estimate_nhl_injury_impact(
                 if pos == "D":
                     out_val = min(0.24, max(out_val, 0.012 * max(0.0, toi - 14.0)))
                 base = out_val if is_out else (out_val * 0.45)
+            base *= gp_scale
         else:
-            # Player hasn't logged stats yet (e.g. preseason/long-term IR) -> minimal residual
+            # Fallback only when usage_lookup itself is unavailable (API outage / minimal test)
             base = 0.04 if (is_out and is_recent) else 0.0
 
     is_ongoing = any(
         tok in comment_lower
-        for tok in ("more weeks", "at least", "weeks", "surgery", "months", "indefinitely", "remain out", "ltir")
+        for tok in (
+            "more weeks",
+            "at least",
+            "weeks",
+            "week-to-week",
+            "re-evaluated",
+            "surgery",
+            "months",
+            "indefinitely",
+            "remain out",
+            "ltir",
+        )
     )
-    if not is_recent or is_ongoing:
+    # Mirror NBA bc0d522 invariant: fresh multi-week injury to a regular (>=75% GP, <7d old) skips x0.45 slash
+    is_fresh_regular_injury = (
+        gp_ratio is not None
+        and gp_ratio >= 0.75
+        and report_age_days is not None
+        and report_age_days < 7.0
+    )
+    if report_age_days is not None:
+        if report_age_days >= 12.0 or (is_ongoing and report_age_days >= 7.0):
+            return 0.0
+        if report_age_days > 3.0:
+            base *= max(0.0, 1.0 - (report_age_days - 3.0) / 9.0)
+        if is_ongoing and not is_fresh_regular_injury:
+            base *= 0.45
+    elif not is_recent or is_ongoing:
         base *= 0.45
 
     return round(base, 3)
@@ -387,12 +469,16 @@ def parse_espn_injuries(
     recent_cutoff = ref_now - timedelta(days=14 if sport_upper in ("NFL", "NHL") else 7)
     usage = usage_lookup or {}
 
-    # Derive current NBA season team games played (90th pct GP across populated league usage table)
+    # Derive current NBA/NHL season team games played (90th pct GP across populated league usage table)
     league_games_played: float | None = None
-    if sport_upper == "NBA" and len(usage) >= 50:
-        gps = sorted(float(v.get("gp", 0.0)) for v in usage.values() if float(v.get("gp", 0.0)) > 0.0)
-        if gps:
-            league_games_played = gps[int(0.90 * (len(gps) - 1))]
+    if sport_upper in ("NBA", "NHL"):
+        # For NHL composite keys ("name|pos"), deduplicate by sampling scoped entries when present
+        scoped_vals = [v for k, v in usage.items() if "|" in k]
+        gp_source = scoped_vals if (sport_upper == "NHL" and scoped_vals) else list(usage.values())
+        if len(gp_source) >= 50:
+            gps = sorted(float(v.get("gp", 0.0)) for v in gp_source if float(v.get("gp", 0.0)) > 0.0)
+            if gps:
+                league_games_played = gps[int(0.90 * (len(gps) - 1))]
 
     records: list[dict[str, Any]] = []
     team_totals: dict[str, dict[str, Any]] = {}
@@ -407,6 +493,7 @@ def parse_espn_injuries(
         key_count = 0
         qb_flagged = False
         best_qb_impact = 0.0
+        best_qb_record_idx: int | None = None
         today_et = ref_now.astimezone(ZoneInfo("America/New_York")).date()
 
         for inj in team_entry.get("injuries", []):
@@ -441,17 +528,33 @@ def parse_espn_injuries(
                     is_recent = True
 
             if sport_upper == "NFL":
-                impact = estimate_nfl_injury_impact(position, status, short_comment, is_recent)
+                impact = estimate_nfl_injury_impact(
+                    position, status, short_comment, is_recent, injury_type=injury_type
+                )
                 if position.upper() == "QB" and impact >= 1.0:
                     qb_flagged = True
-                    # Never double-count 2 injured QBs on the same team; only count incremental QB impact
+                    # Never double-count 2 injured QBs regardless of ESPN array order (keep max QB + 0.25 backup)
                     if impact <= best_qb_impact:
                         impact = 0.25
                     else:
+                        if best_qb_record_idx is not None:
+                            prev_imp = float(records[best_qb_record_idx]["impact_points"])
+                            team_impact -= prev_imp - 0.25
+                            records[best_qb_record_idx]["impact_points"] = 0.25
+                            if prev_imp >= 0.55:
+                                key_count = max(0, key_count - 1)
                         best_qb_impact = impact
+                        best_qb_record_idx = len(records)
             elif sport_upper == "NHL":
                 impact = estimate_nhl_injury_impact(
-                    player_name, position, status, usage, is_recent, short_comment=short_comment
+                    player_name,
+                    position,
+                    status,
+                    usage,
+                    is_recent,
+                    short_comment=short_comment,
+                    report_age_days=report_age_days,
+                    league_games_played=league_games_played,
                 )
             else:
                 impact = estimate_nba_injury_impact(
@@ -473,6 +576,7 @@ def parse_espn_injuries(
             if impact >= key_thresh:
                 key_count += 1
 
+            impact_decimals = 3 if sport_upper == "NHL" else 2
             records.append(
                 {
                     "sport": sport_upper,
@@ -483,7 +587,7 @@ def parse_espn_injuries(
                     "injury_type": injury_type,
                     "short_comment": short_comment[:240],
                     "reported_at": reported_raw or now_iso,
-                    "impact_points": round(impact, 2),
+                    "impact_points": round(impact, impact_decimals),
                     "is_recent": 1 if is_recent else 0,
                     "updated_at": now_iso,
                 }
@@ -498,7 +602,7 @@ def parse_espn_injuries(
         else:
             cap = MAX_NBA_TEAM_INJURY_IMPACT
             flag_thresh = 1.5
-        capped_impact = round(min(team_impact, cap), 2)
+        capped_impact = round(min(team_impact, cap), 3 if sport_upper == "NHL" else 2)
         flag = 1 if (capped_impact >= flag_thresh or qb_flagged or key_count >= 2) else 0
         team_totals[team] = {
             "injury_flag": flag,
