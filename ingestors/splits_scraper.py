@@ -13,6 +13,7 @@ from bs4 import BeautifulSoup
 from curl_cffi import requests as cffi_requests
 
 from db.database import db_session
+from ingestors.odds_api import _sanitize_split_pair
 from ingestors.team_names import normalize_team_name
 
 logger = logging.getLogger(__name__)
@@ -47,15 +48,6 @@ def _walk_for_games(node: Any, collected: list[dict[str, Any]]) -> None:
     elif isinstance(node, list):
         for item in node:
             _walk_for_games(item, collected)
-
-
-def _sanitize_split_pair(a: float | None, b: float | None) -> tuple[float | None, float | None]:
-    """Treat 0%/0% placeholder splits (published before betting opens) as missing."""
-    if a is None and b is None:
-        return None, None
-    if (a or 0.0) + (b or 0.0) <= 0.0:
-        return None, None
-    return a, b
 
 
 def _extract_pct(obj: dict[str, Any], *keys: str) -> float | None:
@@ -118,17 +110,12 @@ def parse_action_network_next_data(sport: str, next_data: dict[str, Any]) -> lis
                 ab = _extract_pct(book, "spread_away_public", "away_bets_pct", "ml_away_public")
                 hm = _extract_pct(book, "spread_home_money", "home_money_pct", "ml_home_money")
                 am = _extract_pct(book, "spread_away_money", "away_money_pct", "ml_away_money")
-                if hb is not None or ab is not None:
-                    cand_hb = hb if hb is not None else (100.0 - ab if ab is not None else None)
-                    cand_ab = ab if ab is not None else (100.0 - hb if hb is not None else None)
-                    cand_hm = hm if hm is not None else (100.0 - am if am is not None else None)
-                    cand_am = am if am is not None else (100.0 - hm if hm is not None else None)
-                    cand_hb, cand_ab = _sanitize_split_pair(cand_hb, cand_ab)
-                    cand_hm, cand_am = _sanitize_split_pair(cand_hm, cand_am)
-                    if cand_hb is not None or cand_ab is not None:
-                        home_bets, away_bets = cand_hb, cand_ab
-                        home_money, away_money = cand_hm, cand_am
-                        break
+                cand_hb, cand_ab = _sanitize_split_pair(hb, ab)
+                cand_hm, cand_am = _sanitize_split_pair(hm, am)
+                if cand_hb is not None and cand_ab is not None:
+                    home_bets, away_bets = cand_hb, cand_ab
+                    home_money, away_money = cand_hm, cand_am
+                    break
 
         if home_bets is None and isinstance(game.get("markets"), dict):
             # Prefer book 15 (consensus) first for cleanest public splits
@@ -160,7 +147,7 @@ def parse_action_network_next_data(sport: str, next_data: dict[str, Any]) -> lis
                             cand_am = float(money)
                 cand_hb, cand_ab = _sanitize_split_pair(cand_hb, cand_ab)
                 cand_hm, cand_am = _sanitize_split_pair(cand_hm, cand_am)
-                if cand_hb is not None or cand_ab is not None:
+                if cand_hb is not None and cand_ab is not None:
                     home_bets, away_bets = cand_hb, cand_ab
                     home_money, away_money = cand_hm, cand_am
                     break
@@ -196,7 +183,7 @@ def parse_action_network_next_data(sport: str, next_data: dict[str, Any]) -> lis
                             cand_um = float(money)
                 cand_ob, cand_ub = _sanitize_split_pair(cand_ob, cand_ub)
                 cand_om, cand_um = _sanitize_split_pair(cand_om, cand_um)
-                if cand_ob is not None or cand_ub is not None:
+                if cand_ob is not None and cand_ub is not None:
                     over_bets, under_bets = cand_ob, cand_ub
                     over_money, under_money = cand_om, cand_um
                     break
@@ -232,33 +219,15 @@ def parse_action_network_next_data(sport: str, next_data: dict[str, Any]) -> lis
                             cand_mam = float(money)
                 cand_mhb, cand_mab = _sanitize_split_pair(cand_mhb, cand_mab)
                 cand_mhm, cand_mam = _sanitize_split_pair(cand_mhm, cand_mam)
-                if cand_mhb is not None or cand_mab is not None:
+                if cand_mhb is not None and cand_mab is not None:
                     ml_hb, ml_ab = cand_mhb, cand_mab
                     ml_hm, ml_am = cand_mhm, cand_mam
                     break
 
-        if (
-            home_bets is None
-            and away_bets is None
-            and over_bets is None
-            and under_bets is None
-            and ml_hb is None
-            and ml_ab is None
-        ):
-            continue
-
-        seen_pairs.add((home_team, away_team))
         an_game_id = f"{sport.lower()}_an_{game['id']}" if game.get("id") is not None else None
+        emitted_for_game = False
 
-        if ml_hb is not None or ml_ab is not None:
-            if ml_hb is None and ml_ab is not None:
-                ml_hb = round(100.0 - ml_ab, 1)
-            if ml_ab is None and ml_hb is not None:
-                ml_ab = round(100.0 - ml_hb, 1)
-            if ml_hm is None and ml_am is not None:
-                ml_hm = round(100.0 - ml_am, 1)
-            if ml_am is None and ml_hm is not None:
-                ml_am = round(100.0 - ml_hm, 1)
+        if ml_hb is not None and ml_ab is not None:
             parsed.append(
                 {
                     "game_id": an_game_id,
@@ -272,6 +241,7 @@ def parse_action_network_next_data(sport: str, next_data: dict[str, Any]) -> lis
                     "source": "action_network",
                 }
             )
+            emitted_for_game = True
 
         # Extract full-game ('event') AND 1H ('firsthalf') spread/total public splits
         for period_key, sp_mkt, tot_mkt in (
@@ -294,26 +264,29 @@ def parse_action_network_next_data(sport: str, next_data: dict[str, Any]) -> lis
                     period_mkt = book_markets.get(period_key, {})
                     if not isinstance(period_mkt, dict):
                         continue
+                    cand_hb = cand_ab = cand_hm = cand_am = None
                     for side in period_mkt.get("spread", []) or []:
                         if not isinstance(side, dict) or side.get("is_live") or side.get("is_alt_market"):
                             continue
                         bet_info = side.get("bet_info", {}) or {}
                         tickets = (bet_info.get("tickets") or {}).get("percent")
                         money = (bet_info.get("money") or {}).get("percent")
-                        t_val = float(tickets) if tickets is not None and float(tickets) > 0 else None
-                        m_val = float(money) if money is not None and float(money) > 0 else None
                         side_label = str(side.get("side", "")).lower()
                         if side_label == "home":
-                            if t_val is not None:
-                                p_hb = t_val
-                            if m_val is not None:
-                                p_hm = m_val
+                            if tickets is not None:
+                                cand_hb = float(tickets)
+                            if money is not None:
+                                cand_hm = float(money)
                         elif side_label == "away":
-                            if t_val is not None:
-                                p_ab = t_val
-                            if m_val is not None:
-                                p_am = m_val
-                    if p_hb is not None or p_ab is not None:
+                            if tickets is not None:
+                                cand_ab = float(tickets)
+                            if money is not None:
+                                cand_am = float(money)
+                    cand_hb, cand_ab = _sanitize_split_pair(cand_hb, cand_ab)
+                    cand_hm, cand_am = _sanitize_split_pair(cand_hm, cand_am)
+                    if cand_hb is not None and cand_ab is not None:
+                        p_hb, p_ab = cand_hb, cand_ab
+                        p_hm, p_am = cand_hm, cand_am
                         break
                 for bk in ordered_books:
                     book_markets = markets_dict.get(bk)
@@ -322,37 +295,32 @@ def parse_action_network_next_data(sport: str, next_data: dict[str, Any]) -> lis
                     period_mkt = book_markets.get(period_key, {})
                     if not isinstance(period_mkt, dict):
                         continue
+                    cand_ob = cand_ub = cand_om = cand_um = None
                     for side in period_mkt.get("total", []) or []:
                         if not isinstance(side, dict) or side.get("is_live") or side.get("is_alt_market"):
                             continue
                         bet_info = side.get("bet_info", {}) or {}
                         tickets = (bet_info.get("tickets") or {}).get("percent")
                         money = (bet_info.get("money") or {}).get("percent")
-                        t_val = float(tickets) if tickets is not None and float(tickets) > 0 else None
-                        m_val = float(money) if money is not None and float(money) > 0 else None
                         side_label = str(side.get("side", "")).lower()
                         if side_label == "over":
-                            if t_val is not None:
-                                p_ob = t_val
-                            if m_val is not None:
-                                p_om = m_val
+                            if tickets is not None:
+                                cand_ob = float(tickets)
+                            if money is not None:
+                                cand_om = float(money)
                         elif side_label == "under":
-                            if t_val is not None:
-                                p_ub = t_val
-                            if m_val is not None:
-                                p_um = m_val
-                    if p_ob is not None or p_ub is not None:
+                            if tickets is not None:
+                                cand_ub = float(tickets)
+                            if money is not None:
+                                cand_um = float(money)
+                    cand_ob, cand_ub = _sanitize_split_pair(cand_ob, cand_ub)
+                    cand_om, cand_um = _sanitize_split_pair(cand_om, cand_um)
+                    if cand_ob is not None and cand_ub is not None:
+                        p_ob, p_ub = cand_ob, cand_ub
+                        p_om, p_um = cand_om, cand_um
                         break
 
-            if p_hb is not None or p_ab is not None:
-                if p_hb is None and p_ab is not None:
-                    p_hb = round(100.0 - p_ab, 1)
-                if p_ab is None and p_hb is not None:
-                    p_ab = round(100.0 - p_hb, 1)
-                if p_hm is None and p_am is not None:
-                    p_hm = round(100.0 - p_am, 1)
-                if p_am is None and p_hm is not None:
-                    p_am = round(100.0 - p_hm, 1)
+            if p_hb is not None and p_ab is not None:
                 parsed.append(
                     {
                         "game_id": an_game_id,
@@ -366,16 +334,9 @@ def parse_action_network_next_data(sport: str, next_data: dict[str, Any]) -> lis
                         "source": "action_network",
                     }
                 )
+                emitted_for_game = True
 
-            if p_ob is not None or p_ub is not None:
-                if p_ob is None and p_ub is not None:
-                    p_ob = round(100.0 - p_ub, 1)
-                if p_ub is None and p_ob is not None:
-                    p_ub = round(100.0 - p_ob, 1)
-                if p_om is None and p_um is not None:
-                    p_om = round(100.0 - p_um, 1)
-                if p_um is None and p_om is not None:
-                    p_um = round(100.0 - p_om, 1)
+            if p_ob is not None and p_ub is not None:
                 parsed.append(
                     {
                         "game_id": an_game_id,
@@ -389,6 +350,10 @@ def parse_action_network_next_data(sport: str, next_data: dict[str, Any]) -> lis
                         "source": "action_network",
                     }
                 )
+                emitted_for_game = True
+
+        if emitted_for_game:
+            seen_pairs.add((home_team, away_team))
 
     return parsed
 
@@ -399,7 +364,7 @@ def persist_public_splits(
     captured_at: datetime | None = None,
     db_path: Path | None = None,
 ) -> int:
-    """Match parsed splits to scheduled/live games in SQLite and append to public_splits."""
+    """Match parsed splits to scheduled pre-game games in SQLite and append valid pairs to public_splits."""
     now_iso = (captured_at or datetime.now(timezone.utc)).isoformat()
     inserted = 0
 
@@ -407,7 +372,7 @@ def persist_public_splits(
         active_games = conn.execute(
             """
             SELECT game_id, home_team, away_team FROM games
-            WHERE sport = ? AND status IN ('scheduled', 'live')
+            WHERE sport = ? AND status = 'scheduled'
             ORDER BY commence_time ASC
             """,
             (sport.upper(),),
@@ -429,6 +394,11 @@ def persist_public_splits(
             if not game_id:
                 continue
 
+            hb, ab = _sanitize_split_pair(sp.get("home_bets_pct"), sp.get("away_bets_pct"))
+            if hb is None or ab is None:
+                continue
+            hm, am = _sanitize_split_pair(sp.get("home_money_pct"), sp.get("away_money_pct"))
+
             conn.execute(
                 """
                 INSERT INTO public_splits (
@@ -442,10 +412,10 @@ def persist_public_splits(
                     now_iso,
                     sp.get("source", "action_network"),
                     sp.get("market", "spreads"),
-                    sp["home_bets_pct"],
-                    sp["away_bets_pct"],
-                    sp.get("home_money_pct"),
-                    sp.get("away_money_pct"),
+                    hb,
+                    ab,
+                    hm,
+                    am,
                 ),
             )
             inserted += 1

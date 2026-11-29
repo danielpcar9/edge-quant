@@ -10,7 +10,7 @@ from typing import Any
 from config.settings import settings
 from db.database import db_session
 from engine.probability import no_vig_implied_probs
-from ingestors.odds_api import parse_utc
+from ingestors.odds_api import _sanitize_split_pair, parse_utc
 
 
 @dataclass(frozen=True)
@@ -145,14 +145,14 @@ def evaluate_market_signals(
     shock_limit = settings.nba_1h_injury_shock_points if is_1h else settings.nba_injury_shock_points
     injury_shock = detect_nba_injury_shock(ordered, threshold_points=shock_limit) if sport_upper == "NBA" else False
 
-    home_bets = float(latest_split["home_bets_pct"]) if latest_split and latest_split.get("home_bets_pct") is not None else None
-    away_bets = float(latest_split["away_bets_pct"]) if latest_split and latest_split.get("away_bets_pct") is not None else None
-    home_money = float(latest_split["home_money_pct"]) if latest_split and latest_split.get("home_money_pct") is not None else None
-    away_money = float(latest_split["away_money_pct"]) if latest_split and latest_split.get("away_money_pct") is not None else None
-    if (home_bets or 0.0) + (away_bets or 0.0) <= 0.0:
-        home_bets = away_bets = None
-    if (home_money or 0.0) + (away_money or 0.0) <= 0.0:
-        home_money = away_money = None
+    home_bets, away_bets = _sanitize_split_pair(
+        latest_split.get("home_bets_pct") if latest_split else None,
+        latest_split.get("away_bets_pct") if latest_split else None,
+    )
+    home_money, away_money = _sanitize_split_pair(
+        latest_split.get("home_money_pct") if latest_split else None,
+        latest_split.get("away_money_pct") if latest_split else None,
+    )
 
     # Compute no-vig probability movement (essential for NHL Puck Line ±1.5 where juice moves instead of handicap)
     curr_hp, _ = no_vig_implied_probs(current_row.get("home_odds"), current_row.get("away_odds"))
@@ -519,14 +519,14 @@ def evaluate_total_market_signals(
         else False
     )
 
-    over_bets = float(latest_split["home_bets_pct"]) if latest_split and latest_split.get("home_bets_pct") is not None else None
-    under_bets = float(latest_split["away_bets_pct"]) if latest_split and latest_split.get("away_bets_pct") is not None else None
-    over_money = float(latest_split["home_money_pct"]) if latest_split and latest_split.get("home_money_pct") is not None else None
-    under_money = float(latest_split["away_money_pct"]) if latest_split and latest_split.get("away_money_pct") is not None else None
-    if (over_bets or 0.0) + (under_bets or 0.0) <= 0.0:
-        over_bets = under_bets = None
-    if (over_money or 0.0) + (under_money or 0.0) <= 0.0:
-        over_money = under_money = None
+    over_bets, under_bets = _sanitize_split_pair(
+        latest_split.get("home_bets_pct") if latest_split else None,
+        latest_split.get("away_bets_pct") if latest_split else None,
+    )
+    over_money, under_money = _sanitize_split_pair(
+        latest_split.get("home_money_pct") if latest_split else None,
+        latest_split.get("away_money_pct") if latest_split else None,
+    )
 
     open_ov_p, _ = no_vig_implied_probs(opening_row.get("home_odds"), opening_row.get("away_odds"))
     curr_ov_p, _ = no_vig_implied_probs(current_row.get("home_odds"), current_row.get("away_odds"))
@@ -697,16 +697,28 @@ def evaluate_moneyline_market_signals(
 
     prob_move = round(curr_hp - open_hp, 2)
 
-    # Prefer public_splits (market='moneyline'), fallback to embedded splits on latest moneyline_odds snapshot
-    split_src = latest_split if latest_split else current_row
-    home_bets = float(split_src["home_bets_pct"]) if split_src and split_src.get("home_bets_pct") is not None else None
-    away_bets = float(split_src["away_bets_pct"]) if split_src and split_src.get("away_bets_pct") is not None else None
-    home_money = float(split_src["home_money_pct"]) if split_src and split_src.get("home_money_pct") is not None else None
-    away_money = float(split_src["away_money_pct"]) if split_src and split_src.get("away_money_pct") is not None else None
-    if (home_bets or 0.0) + (away_bets or 0.0) <= 0.0:
-        home_bets = away_bets = None
-    if (home_money or 0.0) + (away_money or 0.0) <= 0.0:
-        home_money = away_money = None
+    # Prefer valid public_splits (market='moneyline'), falling back to embedded splits on current_row
+    home_bets, away_bets = _sanitize_split_pair(
+        latest_split.get("home_bets_pct") if latest_split else None,
+        latest_split.get("away_bets_pct") if latest_split else None,
+    )
+    if home_bets is not None and away_bets is not None:
+        home_money, away_money = _sanitize_split_pair(
+            latest_split.get("home_money_pct") if latest_split else None,
+            latest_split.get("away_money_pct") if latest_split else None,
+        )
+    else:
+        home_bets, away_bets = _sanitize_split_pair(
+            current_row.get("home_bets_pct"),
+            current_row.get("away_bets_pct"),
+        )
+        if home_bets is not None and away_bets is not None:
+            home_money, away_money = _sanitize_split_pair(
+                current_row.get("home_money_pct"),
+                current_row.get("away_money_pct"),
+            )
+        else:
+            home_money = away_money = None
 
     min_prob_move = settings.rlm_ml_prob_min_move
     rlm_detected = False

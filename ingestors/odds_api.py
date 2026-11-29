@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import math
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
@@ -284,6 +285,29 @@ def _extract_an_first_half_scores(boxscore: dict[str, Any]) -> tuple[int | None,
     return None, None
 
 
+def _sanitize_split_pair(a: float | None, b: float | None) -> tuple[float | None, float | None]:
+    """
+    Strict split-pair integrity guard (P0 G1+):
+    Require both sides to be non-None, finite, strictly positive (> 0.0), and sum within [98.0, 102.0].
+    Rejects 0%/0% placeholders, partial X%/0% or X%/None scrapes (including 98%/0% and 99%/0%),
+    mid-update feed tears (e.g. 46%/41% = 87%), and degenerate 0%/100% single-side handles.
+    """
+    if a is None or b is None:
+        return None, None
+    try:
+        fa = float(a)
+        fb = float(b)
+    except (TypeError, ValueError):
+        return None, None
+    if not (math.isfinite(fa) and math.isfinite(fb)):
+        return None, None
+    if fa <= 0.0 or fb <= 0.0 or fa >= 100.0 or fb >= 100.0:
+        return None, None
+    if not (98.0 <= (fa + fb) <= 102.0):
+        return None, None
+    return fa, fb
+
+
 def _parse_an_moneyline(
     market_obj: dict[str, Any],
 ) -> tuple[float | None, float | None, float | None, float | None, float | None, float | None]:
@@ -312,6 +336,8 @@ def _parse_an_moneyline(
                 a_bets = float(t_pct)
             if m_pct is not None:
                 a_money = float(m_pct)
+    h_bets, a_bets = _sanitize_split_pair(h_bets, a_bets)
+    h_money, a_money = _sanitize_split_pair(h_money, a_money)
     return h_odds, a_odds, h_bets, a_bets, h_money, a_money
 
 

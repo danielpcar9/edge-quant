@@ -2719,6 +2719,278 @@ def test_rlm_totals_40pct_spreads_45pct_and_moneyline_untouched() -> None:
     assert ml_res is not None and ml_res.rlm_detected is True and ml_res.rlm_side == "away"
 
 
+def test_split_integrity_guard_g1_strict_pair_and_parsers() -> None:
+    """P0 G1+: _sanitize_split_pair enforces a,b not None, a>0, b>0, 98<=a+b<=102 across parsers (no 1H 100-X synthesis)."""
+    from ingestors.odds_api import _parse_an_moneyline, _sanitize_split_pair
+    from ingestors.splits_scraper import _sanitize_split_pair as scraper_sanitize
+    from ingestors.splits_scraper import parse_action_network_next_data
+
+    assert scraper_sanitize is _sanitize_split_pair
+
+    # Valid split pairs (including +-2% rounding tolerance)
+    assert _sanitize_split_pair(46.0, 54.0) == (46.0, 54.0)
+    assert _sanitize_split_pair(13.0, 85.0) == (13.0, 85.0)   # sum = 98.0
+    assert _sanitize_split_pair(4.0, 97.0) == (4.0, 97.0)     # sum = 101.0
+    assert _sanitize_split_pair(51.0, 51.0) == (51.0, 51.0)   # sum = 102.0
+
+    # Corrupt / degenerate pairs MUST map to (None, None)
+    for bad_a, bad_b in [
+        (0.0, 0.0),
+        (98.0, 0.0),
+        (99.0, 0.0),
+        (0.0, 100.0),
+        (100.0, 0.0),
+        (100.0, 1.0),
+        (46.0, 41.0),          # Blazers @ Knicks mid-update tear (sum = 87)
+        (67.0, 25.0),          # sum = 92
+        (50.0, 53.0),          # sum = 103
+        (74.0, None),          # one_none (nhl_an_293708)
+        (None, 26.0),
+        (None, None),
+        (float("nan"), 50.0),
+    ]:
+        assert _sanitize_split_pair(bad_a, bad_b) == (None, None), f"Expected reject for {(bad_a, bad_b)}"
+
+    # _parse_an_moneyline must sanitize 0/0, 98/0, one_none, and 0/100 money while keeping valid odds
+    ml_00 = {
+        "event": {
+            "moneyline": [
+                {"side": "home", "odds": -120, "bet_info": {"tickets": {"percent": 0}, "money": {"percent": 0}}},
+                {"side": "away", "odds": 100, "bet_info": {"tickets": {"percent": 0}, "money": {"percent": 0}}},
+            ]
+        }
+    }
+    assert _parse_an_moneyline(ml_00) == (-120.0, 100.0, None, None, None, None)
+
+    ml_98_0 = {
+        "event": {
+            "moneyline": [
+                {"side": "home", "odds": -145, "bet_info": {"tickets": {"percent": 98}, "money": {"percent": 69}}},
+                {"side": "away", "odds": 122, "bet_info": {"tickets": {"percent": 0}, "money": {"percent": 0}}},
+            ]
+        }
+    }
+    assert _parse_an_moneyline(ml_98_0) == (-145.0, 122.0, None, None, None, None)
+
+    ml_nhl_293715 = {
+        "event": {
+            "moneyline": [
+                {"side": "home", "odds": -115, "bet_info": {"tickets": {"percent": 44}, "money": {"percent": 0}}},
+                {"side": "away", "odds": -105, "bet_info": {"tickets": {"percent": 56}, "money": {"percent": 100}}},
+            ]
+        }
+    }
+    assert _parse_an_moneyline(ml_nhl_293715) == (-115.0, -105.0, 44.0, 56.0, None, None)
+
+    # splits_scraper must NOT synthesize 100 - X in 1H (or legacy odds) and must reject mid-update tears
+    payload = {
+        "games": [
+            {
+                "id": 295476,
+                "home_team_id": 1,
+                "away_team_id": 2,
+                "teams": [
+                    {"id": 1, "full_name": "New York Knicks", "abbr": "NYK"},
+                    {"id": 2, "full_name": "Portland Trail Blazers", "abbr": "POR"},
+                ],
+                "markets": {
+                    "15": {
+                        "event": {
+                            "spread": [
+                                {"side": "home", "bet_info": {"tickets": {"percent": 46}, "money": {"percent": 37}}},
+                                {"side": "away", "bet_info": {"tickets": {"percent": 41}, "money": {"percent": 64}}},
+                            ],
+                        },
+                        "firsthalf": {
+                            "spread": [
+                                {"side": "home", "bet_info": {"tickets": {"percent": 19}, "money": {"percent": 25}}},
+                                {"side": "away", "bet_info": {"tickets": {"percent": 0}, "money": {"percent": 0}}},
+                            ],
+                            "total": [
+                                {"side": "over", "bet_info": {"tickets": {"percent": 58}, "money": {"percent": 61}}},
+                                {"side": "under", "bet_info": {"tickets": {"percent": 42}, "money": {"percent": 39}}},
+                            ],
+                        },
+                    }
+                },
+            }
+        ]
+    }
+    parsed = parse_action_network_next_data("NBA", payload)
+    by_mkt = {r["market"]: r for r in parsed}
+    # Full-game 46/41 tear rejected; 1H 19/0 rejected (NOT fabricated into 19/81); valid 1H total 58/42 kept
+    assert set(by_mkt.keys()) == {"totals_1h"}
+    assert by_mkt["totals_1h"]["home_bets_pct"] == 58.0
+    assert by_mkt["totals_1h"]["away_bets_pct"] == 42.0
+    assert by_mkt["totals_1h"]["home_money_pct"] == 61.0
+    assert by_mkt["totals_1h"]["away_money_pct"] == 39.0
+
+
+def test_split_integrity_g1_persist_scheduled_only(tmp_path: Path) -> None:
+    """P0 G1+: persist_public_splits only ingests valid split pairs for status='scheduled' games."""
+    from ingestors.splits_scraper import persist_public_splits
+
+    db_file = tmp_path / "test_g1_scheduled.db"
+    init_db(db_path=db_file)
+    with db_session(db_path=db_file) as conn:
+        conn.execute(
+            "INSERT INTO games (game_id, sport, home_team, away_team, commence_time, status) VALUES (?, ?, ?, ?, ?, ?)",
+            ("nba_sched", "NBA", "New York Knicks", "Portland Trail Blazers", "2026-11-30T00:30:00+00:00", "scheduled"),
+        )
+        conn.execute(
+            "INSERT INTO games (game_id, sport, home_team, away_team, commence_time, status) VALUES (?, ?, ?, ?, ?, ?)",
+            ("nba_live", "NBA", "Boston Celtics", "Miami Heat", "2026-11-29T18:00:00+00:00", "live"),
+        )
+        conn.execute(
+            "INSERT INTO games (game_id, sport, home_team, away_team, commence_time, status) VALUES (?, ?, ?, ?, ?, ?)",
+            ("nba_final", "NBA", "Los Angeles Lakers", "Denver Nuggets", "2026-11-28T03:00:00+00:00", "final"),
+        )
+
+    splits = [
+        {
+            "game_id": "nba_sched",
+            "home_team": "New York Knicks",
+            "away_team": "Portland Trail Blazers",
+            "market": "spreads",
+            "home_bets_pct": 46.0,
+            "away_bets_pct": 54.0,
+            "home_money_pct": 37.0,
+            "away_money_pct": 63.0,
+        },
+        {
+            "game_id": "nba_sched",
+            "home_team": "New York Knicks",
+            "away_team": "Portland Trail Blazers",
+            "market": "spreads",
+            "home_bets_pct": 46.0,
+            "away_bets_pct": 41.0,  # Corrupt tear -> must be skipped
+            "home_money_pct": 37.0,
+            "away_money_pct": 64.0,
+        },
+        {
+            "game_id": "nba_live",
+            "home_team": "Boston Celtics",
+            "away_team": "Miami Heat",
+            "market": "spreads",
+            "home_bets_pct": 60.0,
+            "away_bets_pct": 40.0,
+            "home_money_pct": 55.0,
+            "away_money_pct": 45.0,
+        },
+        {
+            "game_id": "nba_final",
+            "home_team": "Los Angeles Lakers",
+            "away_team": "Denver Nuggets",
+            "market": "spreads",
+            "home_bets_pct": 52.0,
+            "away_bets_pct": 48.0,
+            "home_money_pct": 50.0,
+            "away_money_pct": 50.0,
+        },
+    ]
+
+    inserted = persist_public_splits("NBA", splits, db_path=db_file)
+    assert inserted == 1
+    with db_session(db_path=db_file) as conn:
+        rows = conn.execute("SELECT game_id, home_bets_pct, away_bets_pct FROM public_splits").fetchall()
+    assert len(rows) == 1
+    assert rows[0]["game_id"] == "nba_sched"
+    assert rows[0]["home_bets_pct"] == 46.0 and rows[0]["away_bets_pct"] == 54.0
+
+
+def test_split_integrity_g1_blazers_knicks_false_pick_and_ml_fallback() -> None:
+    """P0 G1+: blocks Blazers @ Knicks (nba_an_295476) 46/41 false PICK and fixes ML latest_split -> current_row fallback."""
+    from engine.market_signals import (
+        evaluate_market_signals,
+        evaluate_moneyline_market_signals,
+        evaluate_total_market_signals,
+    )
+
+    # Real production case: nba_an_295476 (Portland Trail Blazers @ New York Knicks, consensus -5.5 -> -3.5)
+    knicks_snaps = [
+        {"timestamp": "2026-11-21T08:34:45+00:00", "home_line": -5.5, "home_odds": -116, "away_odds": -105, "is_opening": 1},
+        {"timestamp": "2026-11-21T18:34:45+00:00", "home_line": -3.5, "home_odds": -105, "away_odds": -114, "is_opening": 0},
+        {"timestamp": "2026-11-21T19:50:55+00:00", "home_line": -3.5, "home_odds": -107, "away_odds": -114, "is_opening": 0},
+    ]
+    # Corrupt mid-update split id=99 (B=46/41 sum=87, M=37/64): previously fired BOTH RLM=away and Sharp=away (false 2/3 PICK)
+    res_corrupt = evaluate_market_signals(
+        "NBA",
+        knicks_snaps,
+        latest_split={"home_bets_pct": 46.0, "away_bets_pct": 41.0, "home_money_pct": 37.0, "away_money_pct": 64.0},
+        bookmaker="consensus",
+    )
+    assert res_corrupt is not None
+    assert res_corrupt.home_bets_pct is None and res_corrupt.away_bets_pct is None
+    assert res_corrupt.rlm_detected is False
+    assert res_corrupt.sharp_money_detected is False
+
+    # 39s later real split id=135 (B=46/54, M=37/63): cleanly produces SKIP with intact splits
+    res_clean = evaluate_market_signals(
+        "NBA",
+        knicks_snaps,
+        latest_split={"home_bets_pct": 46.0, "away_bets_pct": 54.0, "home_money_pct": 37.0, "away_money_pct": 63.0},
+        bookmaker="consensus",
+    )
+    assert res_clean is not None
+    assert res_clean.home_bets_pct == 46.0 and res_clean.away_bets_pct == 54.0
+    assert res_clean.rlm_detected is False
+    assert res_clean.sharp_money_detected is False
+
+    # Totals: partial 98%/0% split MUST NOT trigger Totals RLM
+    tot_snaps = [
+        {"timestamp": "2026-11-28T12:00:00+00:00", "home_line": 225.0, "is_opening": 1},
+        {"timestamp": "2026-11-28T22:00:00+00:00", "home_line": 223.5, "is_opening": 0},
+    ]
+    res_tot_98_0 = evaluate_total_market_signals(
+        "NBA",
+        tot_snaps,
+        latest_split={"home_bets_pct": 98.0, "away_bets_pct": 0.0, "home_money_pct": 69.0, "away_money_pct": 0.0},
+    )
+    assert res_tot_98_0 is not None
+    assert res_tot_98_0.home_bets_pct is None and res_tot_98_0.away_bets_pct is None
+    assert res_tot_98_0.rlm_detected is False
+
+    # Moneyline: when latest_split is 0%/0% (corrupt), fall back to valid embedded splits on current_row
+    # AND verify M >= B is NOT applied on Moneyline (42% bets / 38% money still triggers ML RLM)
+    ml_snaps = [
+        {"timestamp": "2026-11-28T10:00:00+00:00", "home_odds": -156, "away_odds": 130, "is_opening": 1},
+        {
+            "timestamp": "2026-11-28T16:00:00+00:00",
+            "home_odds": -110,
+            "away_odds": -110,
+            "is_opening": 0,
+            "home_bets_pct": 58.0,
+            "away_bets_pct": 42.0,
+            "home_money_pct": 62.0,
+            "away_money_pct": 38.0,
+        },
+    ]
+    res_ml_fb = evaluate_moneyline_market_signals(
+        "NFL",
+        ml_snaps,
+        latest_split={"home_bets_pct": 0.0, "away_bets_pct": 0.0, "home_money_pct": 0.0, "away_money_pct": 0.0},
+    )
+    assert res_ml_fb is not None
+    assert res_ml_fb.home_bets_pct == 58.0 and res_ml_fb.away_bets_pct == 42.0
+    assert res_ml_fb.home_money_pct == 62.0 and res_ml_fb.away_money_pct == 38.0
+    assert res_ml_fb.rlm_detected is True and res_ml_fb.rlm_side == "away"
+
+    # Moneyline: degenerate 0%/100% money (nhl_an_293715) sanitized to None while valid 44%/56% bets stay intact
+    res_ml_deg = evaluate_moneyline_market_signals(
+        "NHL",
+        [
+            {"timestamp": "2026-11-28T10:00:00+00:00", "home_odds": 108, "away_odds": -128, "is_opening": 1},
+            {"timestamp": "2026-11-28T19:47:00+00:00", "home_odds": -115, "away_odds": -105, "is_opening": 0},
+        ],
+        latest_split={"home_bets_pct": 44.0, "away_bets_pct": 56.0, "home_money_pct": 0.0, "away_money_pct": 100.0},
+    )
+    assert res_ml_deg is not None
+    assert res_ml_deg.home_bets_pct == 44.0 and res_ml_deg.away_bets_pct == 56.0
+    assert res_ml_deg.home_money_pct is None and res_ml_deg.away_money_pct is None
+    assert res_ml_deg.sharp_money_detected is False
+
+
+
 
 
 
