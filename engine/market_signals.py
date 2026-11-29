@@ -82,6 +82,37 @@ def detect_nba_injury_shock(snapshots: list[dict[str, Any]], threshold_points: f
     return False
 
 
+def _money_supports_rlm(
+    side_bets_pct: float | None,
+    side_money_pct: float | None,
+) -> bool:
+    """Guardrail 1 (M >= B): when money splits are present, require side_money_pct >= side_bets_pct."""
+    if side_bets_pct is None:
+        return False
+    if side_money_pct is None:
+        return True
+    return side_money_pct >= side_bets_pct
+
+
+def _live_contradicts_open_rlm(
+    ordered: list[dict[str, Any]],
+    opening_row: dict[str, Any],
+    current_line: float,
+    expected_move_sign: int,
+    contra_threshold: float = 0.5,
+) -> bool:
+    """
+    Guardrail 2 (no_live_contra): reject open -> curr RLM when post-opening live snapshots (s1 -> sN)
+    moved >= contra_threshold (0.5 pts) in the opposite direction of expected_move_sign (-1 down, +1 up).
+    """
+    live_rows = [s for s in ordered if s is not opening_row and not s.get("is_opening")]
+    if len(live_rows) < 2:
+        return False
+    first_live_line = float(live_rows[0]["home_line"])
+    live_move = round(current_line - first_live_line, 2)
+    return (live_move * expected_move_sign) <= -contra_threshold
+
+
 def evaluate_market_signals(
     sport: str,
     snapshots: list[dict[str, Any]],
@@ -146,17 +177,37 @@ def evaluate_market_signals(
     if sport_upper == "NHL":
         # NHL Puck Line: either handicap flipped (-1.5 <-> +1.5) OR implied prob moved >= rlm_nhl_prob_min_move
         if abs(line_move) >= 1.0:
-            if line_move < 0 and home_bets is not None and home_bets <= settings.rlm_public_max_pct:
+            if (
+                line_move < 0
+                and home_bets is not None
+                and home_bets <= settings.rlm_public_max_pct
+                and _money_supports_rlm(home_bets, home_money)
+            ):
                 rlm_detected = True
                 rlm_side = "home"
-            elif line_move > 0 and away_bets is not None and away_bets <= settings.rlm_public_max_pct:
+            elif (
+                line_move > 0
+                and away_bets is not None
+                and away_bets <= settings.rlm_public_max_pct
+                and _money_supports_rlm(away_bets, away_money)
+            ):
                 rlm_detected = True
                 rlm_side = "away"
         elif prob_move is not None and abs(prob_move) >= settings.rlm_nhl_prob_min_move:
-            if prob_move > 0 and home_bets is not None and home_bets <= settings.rlm_public_max_pct:
+            if (
+                prob_move > 0
+                and home_bets is not None
+                and home_bets <= settings.rlm_public_max_pct
+                and _money_supports_rlm(home_bets, home_money)
+            ):
                 rlm_detected = True
                 rlm_side = "home"
-            elif prob_move < 0 and away_bets is not None and away_bets <= settings.rlm_public_max_pct:
+            elif (
+                prob_move < 0
+                and away_bets is not None
+                and away_bets <= settings.rlm_public_max_pct
+                and _money_supports_rlm(away_bets, away_money)
+            ):
                 rlm_detected = True
                 rlm_side = "away"
         elif len(ordered) >= 3 and curr_hp is not None:
@@ -170,10 +221,20 @@ def evaluate_market_signals(
                 swing_min = settings.rlm_nhl_prob_min_move + 1.0
                 rise_from_low = curr_hp - min(valid_probs)
                 drop_from_high = curr_hp - max(valid_probs)
-                if rise_from_low >= swing_min and home_bets is not None and home_bets <= settings.rlm_public_max_pct:
+                if (
+                    rise_from_low >= swing_min
+                    and home_bets is not None
+                    and home_bets <= settings.rlm_public_max_pct
+                    and _money_supports_rlm(home_bets, home_money)
+                ):
                     rlm_detected = True
                     rlm_side = "home"
-                elif drop_from_high <= -swing_min and away_bets is not None and away_bets <= settings.rlm_public_max_pct:
+                elif (
+                    drop_from_high <= -swing_min
+                    and away_bets is not None
+                    and away_bets <= settings.rlm_public_max_pct
+                    and _money_supports_rlm(away_bets, away_money)
+                ):
                     rlm_detected = True
                     rlm_side = "away"
     else:
@@ -187,12 +248,24 @@ def evaluate_market_signals(
         )
 
         if significant_move:
-            if line_move < 0 and home_bets is not None and home_bets <= settings.rlm_public_max_pct:
-                # Line moved toward HOME despite <=45% public tickets on HOME
+            if (
+                line_move < 0
+                and home_bets is not None
+                and home_bets <= settings.rlm_public_max_pct
+                and _money_supports_rlm(home_bets, home_money)
+                and not _live_contradicts_open_rlm(ordered, opening_row, current_line, expected_move_sign=-1)
+            ):
+                # Line moved toward HOME despite <=45% public tickets on HOME (money supports & live agrees)
                 rlm_detected = True
                 rlm_side = "home"
-            elif line_move > 0 and away_bets is not None and away_bets <= settings.rlm_public_max_pct:
-                # Line moved toward AWAY despite <=45% public tickets on AWAY
+            elif (
+                line_move > 0
+                and away_bets is not None
+                and away_bets <= settings.rlm_public_max_pct
+                and _money_supports_rlm(away_bets, away_money)
+                and not _live_contradicts_open_rlm(ordered, opening_row, current_line, expected_move_sign=1)
+            ):
+                # Line moved toward AWAY despite <=45% public tickets on AWAY (money supports & live agrees)
                 rlm_detected = True
                 rlm_side = "away"
         elif len(ordered) >= 3:
@@ -202,10 +275,20 @@ def evaluate_market_signals(
             swing_min = min_move + 0.5
             drop_from_high = current_line - max(post_lines)  # negative => moved toward HOME
             rise_from_low = current_line - min(post_lines)   # positive => moved toward AWAY
-            if drop_from_high <= -swing_min and home_bets is not None and home_bets <= settings.rlm_public_max_pct:
+            if (
+                drop_from_high <= -swing_min
+                and home_bets is not None
+                and home_bets <= settings.rlm_public_max_pct
+                and _money_supports_rlm(home_bets, home_money)
+            ):
                 rlm_detected = True
                 rlm_side = "home"
-            elif rise_from_low >= swing_min and away_bets is not None and away_bets <= settings.rlm_public_max_pct:
+            elif (
+                rise_from_low >= swing_min
+                and away_bets is not None
+                and away_bets <= settings.rlm_public_max_pct
+                and _money_supports_rlm(away_bets, away_money)
+            ):
                 rlm_detected = True
                 rlm_side = "away"
 
@@ -461,22 +544,45 @@ def evaluate_total_market_signals(
         min_move = settings.rlm_nfl_total_min_move if sport_upper == "NFL" else settings.rlm_nba_total_min_move
     rlm_detected = False
     rlm_side: str | None = None
+    total_pub_max = settings.rlm_total_public_max_pct
 
     if abs(line_move) >= min_move:
-        if line_move > 0 and over_bets is not None and over_bets <= settings.rlm_public_max_pct:
-            # Total moved UP (toward OVER) despite <=45% public tickets on OVER
+        if (
+            line_move > 0
+            and over_bets is not None
+            and over_bets <= total_pub_max
+            and _money_supports_rlm(over_bets, over_money)
+            and not _live_contradicts_open_rlm(ordered, opening_row, current_total, expected_move_sign=1)
+        ):
+            # Total moved UP (toward OVER) despite <=40% public tickets on OVER (money supports & live agrees)
             rlm_detected = True
             rlm_side = "over"
-        elif line_move < 0 and under_bets is not None and under_bets <= settings.rlm_public_max_pct:
-            # Total moved DOWN (toward UNDER) despite <=45% public tickets on UNDER
+        elif (
+            line_move < 0
+            and under_bets is not None
+            and under_bets <= total_pub_max
+            and _money_supports_rlm(under_bets, under_money)
+            and not _live_contradicts_open_rlm(ordered, opening_row, current_total, expected_move_sign=-1)
+        ):
+            # Total moved DOWN (toward UNDER) despite <=40% public tickets on UNDER (money supports & live agrees)
             rlm_detected = True
             rlm_side = "under"
     elif sport_upper == "NHL" and tot_prob_move is not None and abs(tot_prob_move) >= 4.0:
         # NHL Totals juice-driven RLM when total line stays at 6.0/6.5 but odds shift >=4% implied prob
-        if tot_prob_move > 0 and over_bets is not None and over_bets <= settings.rlm_public_max_pct:
+        if (
+            tot_prob_move > 0
+            and over_bets is not None
+            and over_bets <= total_pub_max
+            and _money_supports_rlm(over_bets, over_money)
+        ):
             rlm_detected = True
             rlm_side = "over"
-        elif tot_prob_move < 0 and under_bets is not None and under_bets <= settings.rlm_public_max_pct:
+        elif (
+            tot_prob_move < 0
+            and under_bets is not None
+            and under_bets <= total_pub_max
+            and _money_supports_rlm(under_bets, under_money)
+        ):
             rlm_detected = True
             rlm_side = "under"
     elif len(ordered) >= 3:
@@ -485,10 +591,20 @@ def evaluate_total_market_signals(
         swing_min = min_move + (0.0 if sport_upper == "NHL" else 0.5)
         drop_from_peak = current_total - max(post_totals)    # negative => sharp push toward UNDER
         rise_from_trough = current_total - min(post_totals)  # positive => sharp push toward OVER
-        if drop_from_peak <= -swing_min and under_bets is not None and under_bets <= settings.rlm_public_max_pct:
+        if (
+            drop_from_peak <= -swing_min
+            and under_bets is not None
+            and under_bets <= total_pub_max
+            and _money_supports_rlm(under_bets, under_money)
+        ):
             rlm_detected = True
             rlm_side = "under"
-        elif rise_from_trough >= swing_min and over_bets is not None and over_bets <= settings.rlm_public_max_pct:
+        elif (
+            rise_from_trough >= swing_min
+            and over_bets is not None
+            and over_bets <= total_pub_max
+            and _money_supports_rlm(over_bets, over_money)
+        ):
             rlm_detected = True
             rlm_side = "over"
 

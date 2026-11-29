@@ -494,7 +494,7 @@ def test_active_signals_lead_side_with_single_vs_double_opposing_market_signal(t
         conn.execute(
             """
             INSERT INTO public_splits (game_id, timestamp, source, market, home_bets_pct, away_bets_pct, home_money_pct, away_money_pct)
-            VALUES ('g_rlm_only', ?, 'action_network', 'spreads', 68.0, 32.0, 69.0, 31.0)
+            VALUES ('g_rlm_only', ?, 'action_network', 'spreads', 68.0, 32.0, 64.0, 36.0)
             """,
             (t_curr,),
         )
@@ -2548,6 +2548,175 @@ def test_nba_centered_inj_total_drag_preserves_spreads_and_clamps(tmp_path: Path
                 (f"Team {i}", f"Player {i}", now_iso),
             )
     assert get_nba_league_avg_game_injury(db_path) == pytest.approx(2.4)
+
+
+def test_rlm_guardrail_money_supports_bets() -> None:
+    """Guardrail 1 (M >= B): when money splits exist, RLM requires side_money_pct >= side_bets_pct (blocks ATL@NYK false positive)."""
+    from engine.market_signals import evaluate_market_signals, evaluate_total_market_signals
+
+    # 1. Real production case: NBA Atlanta Hawks @ New York Knicks (open=-6.5 -> curr=-5.5, ATL 44% bets / 38% money -> M < B)
+    atl_nyk_snaps = [
+        {"timestamp": "2026-11-28T13:30:00+00:00", "home_line": -6.5, "is_opening": 1},
+        {"timestamp": "2026-11-28T23:50:00+00:00", "home_line": -6.5, "is_opening": 0},
+        {"timestamp": "2026-11-29T14:10:00+00:00", "home_line": -5.5, "is_opening": 0},
+    ]
+    res_atl_blocked = evaluate_market_signals(
+        "NBA",
+        atl_nyk_snaps,
+        latest_split={"home_bets_pct": 56.0, "away_bets_pct": 44.0, "home_money_pct": 62.0, "away_money_pct": 38.0},
+        bookmaker="consensus",
+    )
+    assert res_atl_blocked is not None
+    assert res_atl_blocked.rlm_detected is False
+    assert res_atl_blocked.rlm_side is None
+
+    # Same 44% tickets in Spreads WITH money >= bets (45% money) MUST still trigger RLM (Spreads stays at 45%)
+    res_atl_ok = evaluate_market_signals(
+        "NBA",
+        atl_nyk_snaps,
+        latest_split={"home_bets_pct": 56.0, "away_bets_pct": 44.0, "home_money_pct": 55.0, "away_money_pct": 45.0},
+        bookmaker="consensus",
+    )
+    assert res_atl_ok is not None
+    assert res_atl_ok.rlm_detected is True and res_atl_ok.rlm_side == "away"
+
+    # When money splits are absent (None), M >= B does not block ticket-based RLM
+    res_no_money = evaluate_market_signals(
+        "NBA",
+        atl_nyk_snaps,
+        latest_split={"home_bets_pct": 56.0, "away_bets_pct": 44.0, "home_money_pct": None, "away_money_pct": None},
+        bookmaker="consensus",
+    )
+    assert res_no_money is not None
+    assert res_no_money.rlm_detected is True and res_no_money.rlm_side == "away"
+
+    # 2. Totals M < B blocks false RLM (real production NFL WAS@ARI: 21% under bets / 9% under money)
+    was_ari_snaps = [
+        {"timestamp": "2026-11-23T18:22:00+00:00", "home_line": 47.5, "is_opening": 1},
+        {"timestamp": "2026-11-24T18:22:00+00:00", "home_line": 42.0, "is_opening": 0},
+        {"timestamp": "2026-11-29T17:30:00+00:00", "home_line": 42.0, "is_opening": 0},
+    ]
+    res_tot_blocked = evaluate_total_market_signals(
+        "NFL",
+        was_ari_snaps,
+        latest_split={"home_bets_pct": 79.0, "away_bets_pct": 21.0, "home_money_pct": 91.0, "away_money_pct": 9.0},
+        bookmaker="consensus",
+    )
+    assert res_tot_blocked is not None
+    assert res_tot_blocked.rlm_detected is False
+
+
+def test_rlm_guardrail_no_live_contradiction() -> None:
+    """Guardrail 2 (no_live_contra): reject open -> curr RLM when live snapshots (s1 -> sN) move >= 0.5 pts against RLM."""
+    from engine.market_signals import evaluate_market_signals, evaluate_total_market_signals
+
+    # 1. Real production case: NFL Patriots @ Chargers totals (open=45.5 -> s1=35.5 -> sN=36.5, live=+1.0 against UNDER)
+    ne_lac_snaps = [
+        {"timestamp": "2026-11-23T18:22:00+00:00", "home_line": 45.5, "is_opening": 1},
+        {"timestamp": "2026-11-24T18:22:00+00:00", "home_line": 35.5, "is_opening": 0},
+        {"timestamp": "2026-11-29T14:10:00+00:00", "home_line": 36.5, "is_opening": 0},
+    ]
+    res_ne_lac = evaluate_total_market_signals(
+        "NFL",
+        ne_lac_snaps,
+        latest_split={"home_bets_pct": 72.0, "away_bets_pct": 28.0, "home_money_pct": 70.0, "away_money_pct": 30.0},
+        bookmaker="consensus",
+    )
+    assert res_ne_lac is not None
+    assert res_ne_lac.rlm_detected is False
+    assert res_ne_lac.rlm_side is None
+
+    # 2. Real historical case: NBA Cavaliers @ Knicks spreads (open=-5.5 -> s1=-2.5 -> sN=-4.5, live=-2.0 against AWAY)
+    cle_nyk_snaps = [
+        {"timestamp": "2026-11-25T10:00:00+00:00", "home_line": -5.5, "is_opening": 1},
+        {"timestamp": "2026-11-25T20:00:00+00:00", "home_line": -2.5, "is_opening": 0},
+        {"timestamp": "2026-11-26T00:00:00+00:00", "home_line": -4.5, "is_opening": 0},
+    ]
+    res_cle_nyk = evaluate_market_signals(
+        "NBA",
+        cle_nyk_snaps,
+        latest_split={"home_bets_pct": 72.0, "away_bets_pct": 28.0, "home_money_pct": 71.0, "away_money_pct": 29.0},
+        bookmaker="consensus",
+    )
+    assert res_cle_nyk is not None
+    assert res_cle_nyk.rlm_detected is False
+
+    # 3. Live agreement (s1=35.5 -> sN=35.0, live=-0.5 toward UNDER) MUST still fire RLM
+    agree_snaps = [
+        {"timestamp": "2026-11-23T18:22:00+00:00", "home_line": 45.5, "is_opening": 1},
+        {"timestamp": "2026-11-24T18:22:00+00:00", "home_line": 35.5, "is_opening": 0},
+        {"timestamp": "2026-11-29T14:10:00+00:00", "home_line": 35.0, "is_opening": 0},
+    ]
+    res_agree = evaluate_total_market_signals(
+        "NFL",
+        agree_snaps,
+        latest_split={"home_bets_pct": 72.0, "away_bets_pct": 28.0, "home_money_pct": 70.0, "away_money_pct": 30.0},
+        bookmaker="consensus",
+    )
+    assert res_agree is not None
+    assert res_agree.rlm_detected is True and res_agree.rlm_side == "under"
+
+
+def test_rlm_totals_40pct_spreads_45pct_and_moneyline_untouched() -> None:
+    """Totals RLM public cap is 40%, Spreads remains 45%, min_move & Moneyline stay unchanged."""
+    from config.settings import settings
+    from engine.market_signals import (
+        evaluate_market_signals,
+        evaluate_moneyline_market_signals,
+        evaluate_total_market_signals,
+    )
+
+    assert settings.rlm_total_public_max_pct == 40.0
+    assert settings.rlm_public_max_pct == 45.0
+    assert settings.rlm_nfl_min_move == 1.0
+    assert settings.rlm_nba_min_move == 1.0
+    assert settings.rlm_nfl_total_min_move == 1.5
+    assert settings.rlm_nba_total_min_move == 1.5
+    assert settings.rlm_ml_prob_min_move == 3.5
+
+    tot_snaps = [
+        {"timestamp": "2026-11-28T12:00:00+00:00", "home_line": 225.0, "is_opening": 1},
+        {"timestamp": "2026-11-28T22:00:00+00:00", "home_line": 223.5, "is_opening": 0},
+    ]
+    # 42% under bets (> 40%) MUST NOT trigger Totals RLM even when M >= B
+    tot_42 = evaluate_total_market_signals(
+        "NBA",
+        tot_snaps,
+        latest_split={"home_bets_pct": 58.0, "away_bets_pct": 42.0, "home_money_pct": 54.0, "away_money_pct": 46.0},
+    )
+    assert tot_42 is not None and tot_42.rlm_detected is False
+
+    # 40% under bets (<= 40%) with M >= B triggers Totals RLM
+    tot_40 = evaluate_total_market_signals(
+        "NBA",
+        tot_snaps,
+        latest_split={"home_bets_pct": 60.0, "away_bets_pct": 40.0, "home_money_pct": 58.0, "away_money_pct": 42.0},
+    )
+    assert tot_40 is not None and tot_40.rlm_detected is True and tot_40.rlm_side == "under"
+
+    # Spreads at 44% bets with M >= B still triggers (45% cap intact)
+    sp_snaps = [
+        {"timestamp": "2026-11-28T12:00:00+00:00", "home_line": -4.5, "is_opening": 1},
+        {"timestamp": "2026-11-28T22:00:00+00:00", "home_line": -3.5, "is_opening": 0},
+    ]
+    sp_44 = evaluate_market_signals(
+        "NBA",
+        sp_snaps,
+        latest_split={"home_bets_pct": 56.0, "away_bets_pct": 44.0, "home_money_pct": 54.0, "away_money_pct": 46.0},
+    )
+    assert sp_44 is not None and sp_44.rlm_detected is True and sp_44.rlm_side == "away"
+
+    # Moneyline logic stays completely untouched (42% bets / 38% money still triggers ML RLM at >= 3.5% prob move)
+    ml_snaps = [
+        {"timestamp": "2026-11-28T10:00:00+00:00", "home_odds": -156, "away_odds": 130, "is_opening": 1},
+        {"timestamp": "2026-11-28T16:00:00+00:00", "home_odds": -110, "away_odds": -110, "is_opening": 0},
+    ]
+    ml_res = evaluate_moneyline_market_signals(
+        "NFL",
+        ml_snaps,
+        latest_split={"home_bets_pct": 58.0, "away_bets_pct": 42.0, "home_money_pct": 62.0, "away_money_pct": 38.0},
+    )
+    assert ml_res is not None and ml_res.rlm_detected is True and ml_res.rlm_side == "away"
 
 
 

@@ -69,6 +69,7 @@ class Settings:
 
     # Market Signal Thresholds (Balanced Profile)
     rlm_public_max_pct: float = float(os.getenv("RLM_PUBLIC_MAX_PCT", "45.0"))
+    rlm_total_public_max_pct: float = float(os.getenv("RLM_TOTAL_PUBLIC_MAX_PCT", "40.0"))
     rlm_nfl_min_move: float = 1.0
     rlm_nba_min_move: float = 1.0
     rlm_nhl_total_min_move: float = 0.5
