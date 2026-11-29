@@ -333,6 +333,8 @@ def create_app(db_path: Path | None = None) -> FastAPI:
                 away_goalie=a_g,
                 home_team_starter_gsax=h_base,
                 away_team_starter_gsax=a_base,
+                home_injuries=h_injs_all,
+                away_injuries=a_injs_all,
             )
             nhl_ctx = {
                 "home_goalie": h_g["goalie_name"] if h_g else None,

@@ -363,6 +363,8 @@ def calculate_nhl_fair_line(
     away_goalie: dict[str, Any] | None = None,
     home_team_starter_gsax: float | None = None,
     away_team_starter_gsax: float | None = None,
+    home_injuries: list[dict[str, Any]] | None = None,
+    away_injuries: list[dict[str, Any]] | None = None,
 ) -> FairLineResult:
     """
     Empirically calibrated NHL Expected Goals Fair Line (walk-forward 2021-2024 -> 2025-2026 OOS):
@@ -419,9 +421,30 @@ def calculate_nhl_fair_line(
 
     hia = 0.0 if is_neutral else settings.nhl_home_ice_advantage
 
-    h_inj = round(min(max(0.0, home_injury_impact), MAX_NHL_INJURY_CAP), 2)
-    a_inj = round(min(max(0.0, away_injury_impact), MAX_NHL_INJURY_CAP), 2)
-    injury_adj = round(a_inj - h_inj, 2)
+    # Avoid goalie double-counting: when nhl_game_goalies confirms the starting goalie (is_confirmed=1),
+    # goalie GSAx differential is already modeled explicitly in h_goalie_adj / a_goalie_adj, so exclude
+    # position=='G' injury rows from h_inj / a_inj.
+    h_inj_raw = (
+        sum(
+            float(r.get("impact_points") or 0.0)
+            for r in home_injuries
+            if str(r.get("position") or "").upper() != "G"
+        )
+        if (h_conf and home_injuries is not None)
+        else home_injury_impact
+    )
+    a_inj_raw = (
+        sum(
+            float(r.get("impact_points") or 0.0)
+            for r in away_injuries
+            if str(r.get("position") or "").upper() != "G"
+        )
+        if (a_conf and away_injuries is not None)
+        else away_injury_impact
+    )
+    h_inj = round(min(max(0.0, h_inj_raw), MAX_NHL_INJURY_CAP), 3)
+    a_inj = round(min(max(0.0, a_inj_raw), MAX_NHL_INJURY_CAP), 3)
+    injury_adj = round(a_inj - h_inj, 3)
 
     # Expected regulation goal rates (lambda_home, lambda_away)
     # Note: positive goalie GSAx REDUCES opponent's expected goals; opponent B2B slightly lifts our scoring (+0.35x)
@@ -467,8 +490,16 @@ def calculate_nhl_fair_line(
         home_rest_days=home_rest,
         away_rest_days=away_rest,
         rest_adjustment=rest_adj,
-        home_injury_flag=bool(home_stats.get("injury_flag")) or h_inj >= 0.22,
-        away_injury_flag=bool(away_stats.get("injury_flag")) or a_inj >= 0.22,
+        home_injury_flag=(
+            h_inj >= 0.22
+            if (h_conf and home_injuries is not None)
+            else (bool(home_stats.get("injury_flag")) or h_inj >= 0.22)
+        ),
+        away_injury_flag=(
+            a_inj >= 0.22
+            if (a_conf and away_injuries is not None)
+            else (bool(away_stats.get("injury_flag")) or a_inj >= 0.22)
+        ),
         home_injury_impact=h_inj,
         away_injury_impact=a_inj,
         injury_adjustment=injury_adj,
@@ -745,6 +776,65 @@ def get_nhl_league_average_goals(db_path: Path | None = None) -> float | None:
     return sum(float(r["off_metric"]) for r in rows) / len(rows)
 
 
+def get_nhl_game_goalies(
+    game_id: str | None,
+    home_team: str,
+    away_team: str,
+    db_path: Path | None = None,
+) -> tuple[dict[str, Any] | None, dict[str, Any] | None, float | None, float | None]:
+    """Load (home_goalie, away_goalie, home_starter_gsax, away_starter_gsax) from nhl_game_goalies & nhl_team_goalies."""
+    h_g = a_g = None
+    h_base = a_base = None
+    try:
+        with db_session(db_path=db_path, read_only=False) as conn:
+            if game_id:
+                g_rows = conn.execute(
+                    "SELECT * FROM nhl_game_goalies WHERE game_id = ?",
+                    (game_id,),
+                ).fetchall()
+                for r in g_rows:
+                    d = dict(r)
+                    if d["team"] == home_team:
+                        h_g = d
+                    elif d["team"] == away_team:
+                        a_g = d
+            for t_name, setter in ((home_team, "h"), (away_team, "a")):
+                st_row = conn.execute(
+                    """
+                    SELECT goalie_name, gsax_per_60, save_pct, games_played
+                    FROM nhl_team_goalies
+                    WHERE team = ?
+                    ORDER BY is_starter DESC, icetime_sec DESC
+                    LIMIT 1
+                    """,
+                    (t_name,),
+                ).fetchone()
+                if st_row:
+                    if setter == "h":
+                        h_base = float(st_row["gsax_per_60"])
+                        if h_g is None:
+                            h_g = {
+                                "goalie_name": st_row["goalie_name"],
+                                "is_confirmed": 0,
+                                "gsax_per_60": h_base,
+                                "save_pct": st_row["save_pct"],
+                                "games_played": st_row["games_played"],
+                            }
+                    else:
+                        a_base = float(st_row["gsax_per_60"])
+                        if a_g is None:
+                            a_g = {
+                                "goalie_name": st_row["goalie_name"],
+                                "is_confirmed": 0,
+                                "gsax_per_60": a_base,
+                                "save_pct": st_row["save_pct"],
+                                "games_played": st_row["games_played"],
+                            }
+    except Exception:
+        pass
+    return h_g, a_g, h_base, a_base
+
+
 def compute_fair_line_for_game(
     sport: str,
     home_team: str,
@@ -754,6 +844,7 @@ def compute_fair_line_for_game(
     is_neutral: bool = False,
     is_indoor: bool = False,
     weather_condition: str | None = None,
+    game_id: str | None = None,
 ) -> FairLineResult | None:
     """Load latest team stats, half profiles & injury impacts from SQLite and calculate the fair spread/total."""
     home_stats = get_latest_team_stats(sport, home_team, db_path=db_path)
@@ -778,6 +869,9 @@ def compute_fair_line_for_game(
         )
     if sport_upper == "NHL":
         lg_g = get_nhl_league_average_goals(db_path=db_path)
+        h_g, a_g, h_base, a_base = get_nhl_game_goalies(game_id, home_team, away_team, db_path=db_path)
+        h_inj_rows = get_team_injuries(sport_upper, home_team, db_path=db_path) if apply_injuries else []
+        a_inj_rows = get_team_injuries(sport_upper, away_team, db_path=db_path) if apply_injuries else []
         return calculate_nhl_fair_line(
             home_stats,
             away_stats,
@@ -785,6 +879,12 @@ def compute_fair_line_for_game(
             away_injury_impact=a_inj,
             is_neutral=is_neutral,
             league_avg_goals=lg_g,
+            home_goalie=h_g,
+            away_goalie=a_g,
+            home_team_starter_gsax=h_base,
+            away_team_starter_gsax=a_base,
+            home_injuries=h_inj_rows,
+            away_injuries=a_inj_rows,
         )
     if sport_upper == "NFL":
         h_prof = get_latest_team_half_profile(sport_upper, home_team, db_path=db_path)

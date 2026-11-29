@@ -348,6 +348,31 @@ def _fetch_nhl_player_usage() -> dict[str, dict[str, float]]:
         return {}
 
 
+def _load_nhl_team_goalies_lookup(
+    db_path: Path | None = None,
+) -> dict[str, dict[str, dict[str, float]]]:
+    """Load team-scoped NHL goalies from nhl_team_goalies: {team: {name_key: {gp, is_starter, gsax_per_60}}}."""
+    lookup: dict[str, dict[str, dict[str, float]]] = {}
+    try:
+        with db_session(db_path=db_path, read_only=True) as conn:
+            rows = conn.execute(
+                "SELECT team, goalie_name, is_starter, games_played, gsax_per_60 FROM nhl_team_goalies"
+            ).fetchall()
+        for row in rows:
+            team = str(row["team"] or "").strip()
+            g_key = _normalize_player_key(str(row["goalie_name"] or ""))
+            if not team or not g_key:
+                continue
+            lookup.setdefault(team, {})[g_key] = {
+                "gp": float(row["games_played"] or 0.0),
+                "is_starter": float(row["is_starter"] or 0.0),
+                "gsax_per_60": float(row["gsax_per_60"] or 0.0),
+            }
+    except Exception as exc:
+        logger.debug("nhl_team_goalies lookup unavailable (using comment fallback): %s", exc)
+    return lookup
+
+
 def estimate_nhl_injury_impact(
     player_name: str,
     position: str,
@@ -357,6 +382,7 @@ def estimate_nhl_injury_impact(
     short_comment: str = "",
     report_age_days: float | None = None,
     league_games_played: float | None = None,
+    goalie_lookup: dict[str, dict[str, float]] | None = None,
 ) -> float:
     """Estimate expected-goal impact of an NHL player injury (0.00 to 0.35 goals) with NBA-parity GP/age decay."""
     st = (status or "").strip()
@@ -378,10 +404,23 @@ def estimate_nhl_injury_impact(
     )
 
     gp_ratio: float | None = None
+    is_fresh_goalie_starter = False
     if pos == "G":
-        # Goalie injury impact (backup downgrade risk)
-        is_backup = any(tok in comment_lower for tok in ("backup", "no. 2", "third-string"))
-        base = 0.08 if is_backup else (0.28 if is_out else 0.12)
+        # Validate GP > 0 in nhl_team_goalies when populated (eliminates 0-GP trade/IR ghosts like Montembeault in DET)
+        if goalie_lookup:
+            g_stats = goalie_lookup.get(_normalize_player_key(player_name))
+            if not g_stats or float(g_stats.get("gp", 0.0)) <= 0.0:
+                return 0.0
+            is_starter = float(g_stats.get("is_starter", 0.0)) >= 1.0
+            if is_starter:
+                base = 0.28 if is_out else 0.12
+                is_fresh_goalie_starter = report_age_days is not None and report_age_days < 7.0
+            else:
+                base = 0.08 if is_out else 0.04
+        else:
+            # Fallback when nhl_team_goalies is unavailable (empty DB / minimal test)
+            is_backup = any(tok in comment_lower for tok in ("backup", "no. 2", "third-string"))
+            base = 0.08 if is_backup else (0.28 if is_out else 0.12)
     else:
         name_key = _normalize_player_key(player_name)
         pos_group = "D" if pos == "D" else "F"
@@ -433,12 +472,15 @@ def estimate_nhl_injury_impact(
             "ltir",
         )
     )
-    # Mirror NBA bc0d522 invariant: fresh multi-week injury to a regular (>=75% GP, <7d old) skips x0.45 slash
+    # Mirror NBA bc0d522 invariant: fresh multi-week injury to a regular (>=75% GP or starter goalie, <7d old) skips x0.45
     is_fresh_regular_injury = (
-        gp_ratio is not None
-        and gp_ratio >= 0.75
-        and report_age_days is not None
-        and report_age_days < 7.0
+        is_fresh_goalie_starter
+        or (
+            gp_ratio is not None
+            and gp_ratio >= 0.75
+            and report_age_days is not None
+            and report_age_days < 7.0
+        )
     )
     if report_age_days is not None:
         if report_age_days >= 12.0 or (is_ongoing and report_age_days >= 7.0):
@@ -458,6 +500,7 @@ def parse_espn_injuries(
     payload: dict[str, Any],
     usage_lookup: dict[str, dict[str, float]] | None = None,
     now: datetime | None = None,
+    goalie_lookup: dict[str, dict[str, dict[str, float]]] | None = None,
 ) -> tuple[list[dict[str, Any]], dict[str, dict[str, Any]]]:
     """
     Parse ESPN injuries payload into normalized player injury records and per-team summary:
@@ -546,6 +589,7 @@ def parse_espn_injuries(
                         best_qb_impact = impact
                         best_qb_record_idx = len(records)
             elif sport_upper == "NHL":
+                team_goalies = goalie_lookup.get(team) if goalie_lookup else None
                 impact = estimate_nhl_injury_impact(
                     player_name,
                     position,
@@ -555,6 +599,7 @@ def parse_espn_injuries(
                     short_comment=short_comment,
                     report_age_days=report_age_days,
                     league_games_played=league_games_played,
+                    goalie_lookup=team_goalies,
                 )
             else:
                 impact = estimate_nba_injury_impact(
@@ -632,13 +677,17 @@ def ingest_injuries(sport: str | None = None, db_path: Path | None = None) -> di
             results[sp] = 0
             continue
 
+        goalie_lookup: dict[str, dict[str, dict[str, float]]] | None = None
         if sp == "NBA":
             usage_lookup = _fetch_nba_player_usage()
         elif sp == "NHL":
             usage_lookup = _fetch_nhl_player_usage()
+            goalie_lookup = _load_nhl_team_goalies_lookup(db_path=db_path)
         else:
             usage_lookup = {}
-        records, team_summary = parse_espn_injuries(sp, payload, usage_lookup=usage_lookup)
+        records, team_summary = parse_espn_injuries(
+            sp, payload, usage_lookup=usage_lookup, goalie_lookup=goalie_lookup
+        )
 
         with db_session(db_path=db_path) as conn:
             conn.execute("DELETE FROM team_injuries WHERE sport = ?", (sp,))

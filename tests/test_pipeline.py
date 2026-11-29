@@ -1923,6 +1923,155 @@ def test_nhl_p0_deterministic_pagination_and_nba_parity_decay(monkeypatch) -> No
     assert van_sum["Vancouver Canucks"]["impact_points"] == pytest.approx(0.290, abs=0.005)
 
 
+def test_nhl_p1_goalie_gp_validation_and_confirmed_no_double_count(tmp_path: Path) -> None:
+    """NHL P1: 0-GP goalies in nhl_team_goalies score 0.0, and confirmed nhl_game_goalies exclude G injury double-counting."""
+    import pytest
+    from engine.fair_line import calculate_nhl_fair_line, compute_fair_line_for_game
+    from ingestors.injuries import _load_nhl_team_goalies_lookup, parse_espn_injuries
+
+    db_file = tmp_path / "nhl_goalies_p1.db"
+    init_db(db_path=db_file)
+    now_u = datetime.now(timezone.utc)
+    now_iso = now_u.isoformat()
+    future_iso = (now_u + timedelta(hours=5)).isoformat()
+    open_iso = (now_u - timedelta(hours=6)).isoformat()
+
+    with db_session(db_path=db_file) as conn:
+        # Detroit Red Wings: Gibson (15 GP starter), Tarasov (11 GP backup) — Sam Montembeault has 0 GP for DET!
+        # Seattle Kraken: Grubauer (15 GP starter, +0.011 GSAx), Daccord (13 GP backup, -0.091 GSAx)
+        conn.executemany(
+            """
+            INSERT INTO nhl_team_goalies (team, goalie_name, is_starter, games_played, icetime_sec, gsax_per_60, save_pct, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            [
+                ("Detroit Red Wings", "John Gibson", 1, 15, 48318.0, -0.206, 0.869, now_iso),
+                ("Detroit Red Wings", "Daniil Tarasov", 0, 11, 36307.0, 0.638, 0.930, now_iso),
+                ("Seattle Kraken", "Philipp Grubauer", 1, 15, 46556.0, 0.011, 0.894, now_iso),
+                ("Seattle Kraken", "Joey Daccord", 0, 13, 36294.0, -0.091, 0.881, now_iso),
+                ("Edmonton Oilers", "Stuart Skinner", 1, 18, 54000.0, 0.080, 0.902, now_iso),
+            ],
+        )
+
+    # 1. Verify _load_nhl_team_goalies_lookup + parse_espn_injuries:
+    #    Montembeault (0 GP in DET) -> 0.0g; Grubauer (15 GP starter SEA) -> 0.28g; Daccord (backup SEA) -> 0.08g
+    goalie_lookup = _load_nhl_team_goalies_lookup(db_path=db_file)
+    espn_payload = {
+        "injuries": [
+            {
+                "displayName": "Detroit Red Wings",
+                "injuries": [
+                    {
+                        "status": "Injured Reserve",
+                        "date": (now_u - timedelta(days=5)).isoformat(),
+                        "shortComment": "Montembeault placed on IR.",
+                        "athlete": {"displayName": "Sam Montembeault", "position": {"abbreviation": "G"}},
+                    }
+                ],
+            },
+            {
+                "displayName": "Seattle Kraken",
+                "injuries": [
+                    {
+                        "status": "Injured Reserve",
+                        "date": (now_u - timedelta(hours=12)).isoformat(),
+                        "shortComment": "Grubauer placed on IR.",
+                        "athlete": {"displayName": "Philipp Grubauer", "position": {"abbreviation": "G"}},
+                    },
+                    {
+                        "status": "Out",
+                        "date": (now_u - timedelta(hours=8)).isoformat(),
+                        "shortComment": "Daccord is out.",
+                        "athlete": {"displayName": "Joey Daccord", "position": {"abbreviation": "G"}},
+                    },
+                ],
+            },
+        ]
+    }
+    recs, summary = parse_espn_injuries("NHL", espn_payload, goalie_lookup=goalie_lookup, now=now_u)
+    assert summary["Detroit Red Wings"]["impact_points"] == 0.0
+    assert summary["Detroit Red Wings"]["injury_flag"] == 0
+    rec_map = {r["player_name"]: r["impact_points"] for r in recs}
+    assert "Sam Montembeault" not in rec_map
+    assert rec_map["Philipp Grubauer"] == pytest.approx(0.28, abs=0.005)
+    assert rec_map["Joey Daccord"] == pytest.approx(0.08, abs=0.005)
+
+    # 2. Verify zero double-counting when nhl_game_goalies confirms backup Joey Daccord (is_confirmed=1)
+    sea_stats = {"team": "Seattle Kraken", "off_metric": 3.05, "def_metric": 3.00, "net_metric": 0.05, "rest_days": 1, "injury_flag": 1}
+    edm_stats = {"team": "Edmonton Oilers", "off_metric": 3.25, "def_metric": 3.05, "net_metric": 0.20, "rest_days": 1, "injury_flag": 0}
+    sea_injs = [
+        {"player_name": "Philipp Grubauer", "position": "G", "impact_points": 0.28},
+        {"player_name": "Matty Beniers", "position": "C", "impact_points": 0.15},
+    ]
+
+    # Unconfirmed: keeps full 0.43g (goalie 0.28 + skater 0.15)
+    fair_unconf = calculate_nhl_fair_line(
+        sea_stats,
+        edm_stats,
+        home_injury_impact=0.43,
+        home_goalie={"goalie_name": "Philipp Grubauer", "is_confirmed": 0, "gsax_per_60": 0.011},
+        home_team_starter_gsax=0.011,
+        home_injuries=sea_injs,
+    )
+    assert fair_unconf.home_injury_impact == pytest.approx(0.43, abs=0.005)
+
+    # Confirmed backup Joey Daccord (is_confirmed=1): applies GSAx diff (-0.091 vs +0.011) AND excludes Grubauer 0.28g -> 0.15g skater-only!
+    fair_conf = calculate_nhl_fair_line(
+        sea_stats,
+        edm_stats,
+        home_injury_impact=0.43,
+        home_goalie={"goalie_name": "Joey Daccord", "is_confirmed": 1, "gsax_per_60": -0.091},
+        home_team_starter_gsax=0.011,
+        home_injuries=sea_injs,
+    )
+    assert fair_conf.home_injury_impact == pytest.approx(0.15, abs=0.005)
+    assert fair_conf.components["goalie_adj"] < 0.0  # Daccord (-0.091) < Grubauer (+0.011)
+    # Without double-counting 0.28g on top of -0.046g GSAx, Seattle's expected margin is much higher than unconfirmed double-count
+    assert fair_conf.expected_home_margin > fair_unconf.expected_home_margin
+
+    # 3. End-to-end DB + compute_fair_line_for_game + FastAPI verification
+    with db_session(db_path=db_file) as conn:
+        conn.execute(
+            "INSERT INTO games (game_id, sport, home_team, away_team, commence_time, status, is_indoor) VALUES ('nhl_sea_1', 'NHL', 'Seattle Kraken', 'Edmonton Oilers', ?, 'scheduled', 1)",
+            (future_iso,),
+        )
+        conn.executemany(
+            "INSERT INTO team_stats (sport, team, updated_at, off_metric, def_metric, pace_or_tempo, rest_days, injury_flag, net_metric) VALUES ('NHL', ?, ?, ?, ?, 60.0, 1, ?, ?)",
+            [
+                ("Seattle Kraken", now_iso, 3.05, 3.00, 1, 0.05),
+                ("Edmonton Oilers", now_iso, 3.25, 3.05, 0, 0.20),
+            ],
+        )
+        conn.executemany(
+            "INSERT INTO team_injuries (sport, team, player_name, position, status, injury_type, short_comment, reported_at, impact_points, is_recent, updated_at) VALUES ('NHL', 'Seattle Kraken', ?, ?, 'Injured Reserve', 'Lower Body', 'on IR', ?, ?, 1, ?)",
+            [
+                ("Philipp Grubauer", "G", now_iso, 0.28, now_iso),
+                ("Matty Beniers", "C", now_iso, 0.15, now_iso),
+            ],
+        )
+        conn.execute(
+            "INSERT INTO nhl_game_goalies (game_id, team, goalie_name, is_confirmed, gsax_per_60, save_pct, games_played, updated_at) VALUES ('nhl_sea_1', 'Seattle Kraken', 'Joey Daccord', 1, -0.091, 0.881, 13, ?)",
+            (now_iso,),
+        )
+        conn.executemany(
+            "INSERT INTO moneyline_odds (game_id, timestamp, bookmaker, home_odds, away_odds, is_opening, is_closing) VALUES ('nhl_sea_1', ?, 'consensus', ?, ?, ?, 0)",
+            [(open_iso, 115.0, -135.0, 1), (now_iso, 120.0, -140.0, 0)],
+        )
+
+    fair_eval = compute_fair_line_for_game("NHL", "Seattle Kraken", "Edmonton Oilers", db_path=db_file, game_id="nhl_sea_1")
+    assert fair_eval is not None
+    assert fair_eval.home_injury_impact == pytest.approx(0.15, abs=0.005)
+    assert fair_eval.home_injury_flag is False
+
+    api_res = TestClient(create_app(db_path=db_file)).get("/api/signals/active?sport=NHL&market=moneyline").json()
+    assert api_res["count"] == 1
+    sig = api_res["signals"][0]
+    assert sig["home_injury_impact"] == pytest.approx(0.15, abs=0.005)
+    assert sig["nhl_context"]["home_goalie"] == "Joey Daccord"
+    assert sig["nhl_context"]["home_goalie_confirmed"] is True
+
+
+
 
 
 
