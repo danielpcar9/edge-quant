@@ -39,8 +39,12 @@ NBA_TOTAL_PACE_SHRINKAGE = 0.85  # Pace is far more persistent than 10-game shoo
 NBA_B2B_TRAVEL_PENALTY = 0.5
 NBA_B2B_HOME_TOTAL_PENALTY = 0.8
 NBA_B2B_AWAY_TOTAL_PENALTY = 0.6
-NBA_INJURY_TOTAL_WEIGHT = 0.65
+NBA_INJURY_TOTAL_WEIGHT = 0.40
 NBA_INJURY_TOTAL_CAP = 4.5
+NBA_INJURY_TOTAL_NEG_CAP = -1.5
+NBA_INJURY_CENTER_MIN = 1.0
+NBA_INJURY_CENTER_MAX = 2.4
+NBA_NUM_TEAMS = 30.0
 
 NFL_EPA_SHRINKAGE = 0.78
 NFL_TOTAL_EPA_SHRINKAGE = 0.65
@@ -115,14 +119,17 @@ def calculate_nba_fair_line(
     is_neutral: bool = False,
     league_avg_rtg: float | None = None,
     league_avg_pace: float | None = None,
+    league_avg_game_injury: float | None = None,
 ) -> FairLineResult:
     """
     NBA Fair Spread & Total formula:
       - Spread: Net Rating diff regressed toward 0 (0.78x) * regressed_pace/100 + HCA (+2.5, 0 neutral) + B2B + travel + injuries
-      - Totals (calibrated on 2025-26 -> 2026-27 NBA OOS):
+      - Totals (calibrated on 2021-22..2026-27 NBA OOS):
           OffRtg (0.72x) & DefRtg (0.75x) regressed toward dynamic league mean rating,
           Pace regressed toward dynamic league pace (0.85x),
-          minus B2B scoring fatigue (-0.8 home / -0.6 away) and bounded star-injury drag (-0.65x, cap 4.5).
+          minus B2B scoring fatigue (-0.8 home / -0.6 away) and centered bounded injury drag
+          ((h_inj + a_inj - center) * 0.40, clamped to [-1.5, 4.5]), where center is dynamic league_avg_game_injury
+          (or 0.0 when omitted, never hardcoded).
     """
     home_team = str(home_stats["team"])
     away_team = str(away_stats["team"])
@@ -189,7 +196,11 @@ def calculate_nba_fair_line(
         (NBA_B2B_HOME_TOTAL_PENALTY if home_rest == 0 else 0.0)
         + (NBA_B2B_AWAY_TOTAL_PENALTY if away_rest == 0 else 0.0)
     )
-    inj_total_drag = min(NBA_INJURY_TOTAL_CAP, (h_inj + a_inj) * NBA_INJURY_TOTAL_WEIGHT)
+    inj_center = float(league_avg_game_injury) if league_avg_game_injury is not None else 0.0
+    inj_total_drag = max(
+        NBA_INJURY_TOTAL_NEG_CAP,
+        min(NBA_INJURY_TOTAL_CAP, (h_inj + a_inj - inj_center) * NBA_INJURY_TOTAL_WEIGHT),
+    )
     fair_total = round(expected_home_pts + expected_away_pts - b2b_total_drag - inj_total_drag, 1)
 
     return FairLineResult(
@@ -221,6 +232,7 @@ def calculate_nba_fair_line(
             "injury_adj": injury_adj,
             "b2b_total_drag": round(b2b_total_drag, 2),
             "inj_total_drag": round(inj_total_drag, 2),
+            "injury_total_center": round(inj_center, 3),
         },
     )
 
@@ -604,7 +616,12 @@ def calculate_first_half_fair_line(
             a_def_1h = float(away_half_profile.get("def_1h") or 113.0)
             prof_home_1h = ((h_off_1h + a_def_1h) / 2.0) * (reg_pace_1h / 200.0) + (hca_1h / 2.0)
             prof_away_1h = ((a_off_1h + h_def_1h) / 2.0) * (reg_pace_1h / 200.0) - (hca_1h / 2.0)
-            profile_1h_total = prof_home_1h + prof_away_1h - (full_fair.home_injury_impact + full_fair.away_injury_impact) * 0.18
+            center_1h = float(full_fair.components.get("injury_total_center") or 0.0)
+            inj_1h_drag = max(
+                -0.75,
+                min(2.25, (full_fair.home_injury_impact + full_fair.away_injury_impact - center_1h) * 0.18),
+            )
+            profile_1h_total = prof_home_1h + prof_away_1h - inj_1h_drag
             expected_1h_total = (
                 (1.0 - FIRST_HALF_PROFILE_WEIGHT) * base_1h_total
                 + FIRST_HALF_PROFILE_WEIGHT * profile_1h_total
@@ -729,6 +746,35 @@ def get_team_injuries(sport: str, team: str, db_path: Path | None = None) -> lis
             (sport.upper(), team),
         ).fetchall()
         return [dict(r) for r in rows]
+
+
+def compute_nba_league_avg_game_injury_from_rows(rows: list[Any]) -> float | None:
+    """
+    Compute dynamic expected league-average combined game injury impact across 30 NBA teams:
+      2.0 * (sum(min(team_sum, MAX_NBA_INJURY_CAP)) / 30.0), clamped to [1.0, 2.4].
+    Returns None when team_injuries has no positive NBA injury rows (never hardcodes a fallback center).
+    """
+    if not rows:
+        return None
+    total_capped = sum(min(max(0.0, float(r["team_sum"] or 0.0)), MAX_NBA_INJURY_CAP) for r in rows)
+    if total_capped <= 0.0:
+        return None
+    raw_center = 2.0 * (total_capped / NBA_NUM_TEAMS)
+    return round(max(NBA_INJURY_CENTER_MIN, min(NBA_INJURY_CENTER_MAX, raw_center)), 3)
+
+
+def get_nba_league_avg_game_injury(db_path: Path | None = None) -> float | None:
+    """Compute dynamic NBA league-average combined game injury impact from team_injuries, clamped to [1.0, 2.4]."""
+    with db_session(db_path=db_path, read_only=False) as conn:
+        rows = conn.execute(
+            """
+            SELECT team, COALESCE(SUM(impact_points), 0.0) AS team_sum
+            FROM team_injuries
+            WHERE sport = 'NBA'
+            GROUP BY team
+            """
+        ).fetchall()
+    return compute_nba_league_avg_game_injury_from_rows(rows)
 
 
 def get_nba_league_averages(db_path: Path | None = None) -> tuple[float | None, float | None]:
@@ -858,6 +904,7 @@ def compute_fair_line_for_game(
     sport_upper = sport.upper()
     if sport_upper == "NBA":
         lg_rtg, lg_pace = get_nba_league_averages(db_path=db_path)
+        lg_inj = get_nba_league_avg_game_injury(db_path=db_path) if apply_injuries else None
         return calculate_nba_fair_line(
             home_stats,
             away_stats,
@@ -866,6 +913,7 @@ def compute_fair_line_for_game(
             is_neutral=is_neutral,
             league_avg_rtg=lg_rtg,
             league_avg_pace=lg_pace,
+            league_avg_game_injury=lg_inj,
         )
     if sport_upper == "NHL":
         lg_g = get_nhl_league_average_goals(db_path=db_path)

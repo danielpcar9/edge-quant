@@ -26,6 +26,7 @@ from engine.fair_line import (
     calculate_nba_fair_line,
     calculate_nfl_fair_line,
     calculate_nhl_fair_line,
+    compute_nba_league_avg_game_injury_from_rows,
 )
 from engine.market_signals import (
     evaluate_market_signals,
@@ -177,6 +178,17 @@ def create_app(db_path: Path | None = None) -> FastAPI:
         avg_pace = sum(float(r["pace_or_tempo"]) for r in rows) / len(rows)
         return avg_rtg, avg_pace
 
+    def _get_nba_league_avg_game_injury_ro(conn: Any) -> float | None:
+        rows = conn.execute(
+            """
+            SELECT team, COALESCE(SUM(impact_points), 0.0) AS team_sum
+            FROM team_injuries
+            WHERE sport = 'NBA'
+            GROUP BY team
+            """
+        ).fetchall()
+        return compute_nba_league_avg_game_injury_from_rows(rows)
+
     def _get_nhl_league_avg_goals_ro(conn: Any) -> float | None:
         rows = conn.execute(
             """
@@ -306,6 +318,7 @@ def create_app(db_path: Path | None = None) -> FastAPI:
             hs["rest_days"] = _get_game_rest_days_ro(conn, "NBA", home_team, commence_time, int(hs.get("rest_days") or 1))
             as_["rest_days"] = _get_game_rest_days_ro(conn, "NBA", away_team, commence_time, int(as_.get("rest_days") or 1))
             lg_rtg, lg_pace = _get_nba_league_avgs_ro(conn)
+            lg_inj = _get_nba_league_avg_game_injury_ro(conn)
             fair = calculate_nba_fair_line(
                 hs,
                 as_,
@@ -314,6 +327,7 @@ def create_app(db_path: Path | None = None) -> FastAPI:
                 is_neutral=is_neutral,
                 league_avg_rtg=lg_rtg,
                 league_avg_pace=lg_pace,
+                league_avg_game_injury=lg_inj,
             )
         elif sport_upper == "NHL":
             hs = dict(hs)

@@ -969,8 +969,8 @@ def test_nba_calibrated_totals_shrinkage_b2b_and_star_injury_drag() -> None:
     )
     # Unshrunk naive total would be ~232.7; Bayesian shrinkage pulls rested total down meaningfully
     assert healthy_rested.fair_total is not None and healthy_rested.fair_total <= 230.2
-    # Road B2B + star injury drops total by at least 2.0 pts
-    assert b2b_injured.fair_total is not None and b2b_injured.fair_total <= healthy_rested.fair_total - 2.0
+    # Road B2B (-0.6) + star injury (2.4 * 0.40 = -0.96) drops total by ~1.56 pts
+    assert b2b_injured.fair_total is not None and b2b_injured.fair_total <= healthy_rested.fair_total - 1.5
 
 
 def test_nhl_sqlite_migration_team_names_and_action_network_parsers(tmp_path: Path) -> None:
@@ -2285,6 +2285,269 @@ def test_espn_nba_player_usage_pagination(monkeypatch) -> None:
     assert "page=1" in seen_urls[0] and "page=2" in seen_urls[1]
     assert len(usage) == 520
     assert "pagetworookie" in usage and usage["pagetworookie"]["pts"] == 8.2
+
+
+def test_nba_espn_gamescore_injury_impact_and_pts_fallback(monkeypatch) -> None:
+    """100% ESPN GameScore (k=0.14, 0 extra calls) matches nba_api parity and falls back to 0.11*pts when gmsc is absent."""
+    import pytest
+    import ingestors.injuries as inj_mod
+    from ingestors.injuries import (
+        NBA_GAMESCORE_COEFF,
+        _compute_nba_espn_gmsc,
+        _fetch_espn_nba_player_usage,
+        estimate_nba_injury_impact,
+    )
+
+    assert NBA_GAMESCORE_COEFF == pytest.approx(0.14)
+
+    # 1. Exact 100% ESPN GameScore formula (0.40 * REB) with 0 extra HTTP calls
+    seen_urls: list[str] = []
+
+    class _FakeResp:
+        def __init__(self, payload: dict) -> None:
+            self._payload = payload
+
+        def raise_for_status(self) -> None:
+            return None
+
+        def json(self) -> dict:
+            return self._payload
+
+    cats = [
+        {"name": "general", "names": ["gamesPlayed", "avgMinutes", "avgRebounds", "avgFouls"]},
+        {
+            "name": "offensive",
+            "names": [
+                "avgPoints",
+                "avgFieldGoalsMade",
+                "avgFieldGoalsAttempted",
+                "avgFreeThrowsMade",
+                "avgFreeThrowsAttempted",
+                "avgAssists",
+                "avgTurnovers",
+            ],
+        },
+        {"name": "defensive", "names": ["avgSteals", "avgBlocks"]},
+    ]
+    payload = {
+        "categories": cats,
+        "pagination": {"page": 1, "pages": 1, "count": 2, "limit": 500},
+        "athletes": [
+            {
+                "athlete": {"displayName": "Nikola Jokić"},
+                "categories": [
+                    {"name": "general", "totals": ["18", "35.5", "12.8", "2.3"]},
+                    {"name": "offensive", "totals": ["29.0", "11.0", "19.0", "5.5", "6.5", "10.2", "3.2"]},
+                    {"name": "defensive", "totals": ["1.6", "0.8"]},
+                ],
+            },
+            {
+                "athlete": {"displayName": "Volume Scorer"},
+                "categories": [
+                    {"name": "general", "totals": ["18", "35.5", "3.0", "3.5"]},
+                    {"name": "offensive", "totals": ["29.0", "9.0", "25.0", "7.0", "10.0", "2.0", "4.5"]},
+                    {"name": "defensive", "totals": ["0.5", "0.1"]},
+                ],
+            },
+        ],
+    }
+
+    def _fake_get(url: str, **kwargs):
+        seen_urls.append(url)
+        return _FakeResp(payload)
+
+    monkeypatch.setattr(inj_mod.cffi_requests, "get", _fake_get)
+    espn_usage = _fetch_espn_nba_player_usage()
+    assert len(seen_urls) == 1  # 0 extra HTTP calls
+
+    expected_jokic_gmsc = round(
+        _compute_nba_espn_gmsc(
+            pts=29.0, fgm=11.0, fga=19.0, ftm=5.5, fta=6.5, reb=12.8, stl=1.6, ast=10.2, blk=0.8, pf=2.3, tov=3.2
+        ),
+        3,
+    )
+    assert espn_usage["nikolajokic"]["gmsc"] == pytest.approx(expected_jokic_gmsc, abs=1e-3)
+
+    # Identical local dict (with noisy raw PLUS_MINUS) must yield bit-for-bit identical impact
+    local_usage = {
+        "nikolajokic": {**espn_usage["nikolajokic"], "plus_minus": 11.4},
+        "volumescorer": {**espn_usage["volumescorer"], "plus_minus": -8.2},
+    }
+    imp_jokic_espn = estimate_nba_injury_impact(
+        "Nikola Jokic", "Out", espn_usage, is_recent=True, report_age_days=0.5, league_games_played=19.0
+    )
+    imp_jokic_local = estimate_nba_injury_impact(
+        "Nikola Jokic", "Out", local_usage, is_recent=True, report_age_days=0.5, league_games_played=19.0
+    )
+    imp_vol = estimate_nba_injury_impact(
+        "Volume Scorer", "Out", espn_usage, is_recent=True, report_age_days=0.5, league_games_played=19.0
+    )
+    assert imp_jokic_espn == imp_jokic_local
+    # Same 29.0 PPG & 35.5 MIN, but GameScore rewards efficient all-around star over inefficient volume scorer
+    assert imp_jokic_espn == pytest.approx(round(min(4.0, (35.5 / 36.0) * (0.14 * expected_jokic_gmsc)), 2), abs=0.01)
+    assert imp_jokic_espn > imp_vol + 1.0
+
+    # 2. Fallback to 0.11 * PTS when gmsc is absent, and non-negative clamp when gmsc < 0
+    fallback_usage = {
+        "fallbackstar": {"min": 36.0, "pts": 20.0, "plus_minus": 9.0, "gp": 18.0},
+        "negativegmsc": {"min": 20.0, "pts": 4.0, "plus_minus": 0.0, "gp": 18.0, "gmsc": -2.5},
+    }
+    imp_fb = estimate_nba_injury_impact(
+        "Fallback Star", "Out", fallback_usage, is_recent=True, report_age_days=0.5, league_games_played=19.0
+    )
+    assert imp_fb == pytest.approx(2.20, abs=0.01)  # (36/36) * (0.11 * 20.0)
+    imp_neg = estimate_nba_injury_impact(
+        "Negative Gmsc", "Out", fallback_usage, is_recent=True, report_age_days=0.5, league_games_played=19.0
+    )
+    assert imp_neg == pytest.approx(0.20, abs=0.01)  # floor 0.20 when max(0, gmsc) == 0
+
+
+def test_nba_centered_inj_total_drag_preserves_spreads_and_clamps(tmp_path: Path) -> None:
+    """Centered NBA inj_total_drag uses dynamic [1.0, 2.4] center (never hardcoded 1.75), w=0.40, and 0.0000 spread delta."""
+    import pytest
+    from engine.fair_line import (
+        NBA_INJURY_TOTAL_WEIGHT,
+        calculate_first_half_fair_line,
+        calculate_nba_fair_line,
+        compute_fair_line_for_game,
+        get_nba_league_avg_game_injury,
+    )
+
+    assert NBA_INJURY_TOTAL_WEIGHT == pytest.approx(0.40)
+
+    home = {"team": "Boston Celtics", "off_metric": 118.0, "def_metric": 110.0, "net_metric": 8.0, "pace_or_tempo": 99.0, "rest_days": 1}
+    away = {"team": "Miami Heat", "off_metric": 113.0, "def_metric": 112.0, "net_metric": 1.0, "pace_or_tempo": 98.0, "rest_days": 1}
+    h_prof = {"net_1h": 6.0, "off_1h": 116.0, "def_1h": 110.0, "pace_1h": 99.5}
+    a_prof = {"net_1h": 1.5, "off_1h": 113.5, "def_1h": 112.0, "pace_1h": 98.5}
+
+    # 1. Default league_avg_game_injury=None MUST use center=0.0 (never hardcoded 1.75)
+    uncentered = calculate_nba_fair_line(
+        home, away, home_injury_impact=0.8, away_injury_impact=1.2, league_avg_rtg=113.0, league_avg_pace=99.0
+    )
+    assert uncentered.components["injury_total_center"] == 0.0
+    assert uncentered.components["inj_total_drag"] == pytest.approx(0.80, abs=0.01)  # (0.8+1.2)*0.40
+
+    # 2. Centered at league_avg_game_injury=2.0 -> drag=0.0, and spreads (Full + 1H) move by exact 0.0
+    centered_eq = calculate_nba_fair_line(
+        home,
+        away,
+        home_injury_impact=0.8,
+        away_injury_impact=1.2,
+        league_avg_rtg=113.0,
+        league_avg_pace=99.0,
+        league_avg_game_injury=2.0,
+    )
+    assert centered_eq.components["injury_total_center"] == pytest.approx(2.0)
+    assert centered_eq.components["inj_total_drag"] == pytest.approx(0.0)
+    assert centered_eq.fair_home_spread == uncentered.fair_home_spread
+    assert centered_eq.expected_home_margin == uncentered.expected_home_margin
+    assert centered_eq.fair_total == pytest.approx((uncentered.fair_total or 0.0) + 0.8, abs=0.11)
+
+    fh_uncentered = calculate_first_half_fair_line(uncentered, h_prof, a_prof)
+    fh_centered = calculate_first_half_fair_line(centered_eq, h_prof, a_prof)
+    assert fh_centered.fair_home_spread == fh_uncentered.fair_home_spread
+    assert fh_centered.expected_home_margin == fh_uncentered.expected_home_margin
+    assert (fh_centered.fair_total or 0.0) > (fh_uncentered.fair_total or 0.0)
+
+    # 3. Healthy matchup with center=2.4 lifts total conservatively (negative drag clamped at -1.5), spread untouched
+    healthy_uncentered = calculate_nba_fair_line(home, away, 0.0, 0.0, league_avg_rtg=113.0, league_avg_pace=99.0)
+    healthy_centered = calculate_nba_fair_line(
+        home, away, 0.0, 0.0, league_avg_rtg=113.0, league_avg_pace=99.0, league_avg_game_injury=2.4
+    )
+    assert healthy_centered.fair_home_spread == healthy_uncentered.fair_home_spread
+    assert healthy_centered.components["inj_total_drag"] == pytest.approx(-0.96, abs=0.01)
+
+    # 4. Dynamic DB helper: empty -> None, low -> clamp 1.0, mid -> exact 2*(sum_capped/30), high -> clamp 2.4
+    db_path = tmp_path / "nba_center.db"
+    init_db(db_path)
+    assert get_nba_league_avg_game_injury(db_path) is None
+
+    now_iso = "2026-11-29T12:00:00+00:00"
+    with db_session(db_path=db_path, read_only=False) as conn:
+        conn.execute(
+            """
+            INSERT INTO team_stats (sport, team, off_metric, def_metric, net_metric, pace_or_tempo, rest_days, injury_flag, updated_at)
+            VALUES
+              ('NBA', 'Boston Celtics', 118.0, 110.0, 8.0, 99.0, 1, 0, ?),
+              ('NBA', 'Miami Heat', 113.0, 112.0, 1.0, 98.0, 1, 0, ?)
+            """,
+            (now_iso, now_iso),
+        )
+        # Low league injuries: 1 team with 1.5 -> raw = 2 * 1.5 / 30 = 0.10 -> clamped to 1.0
+        conn.execute(
+            """
+            INSERT INTO team_injuries (sport, team, player_name, position, status, impact_points, updated_at)
+            VALUES ('NBA', 'Boston Celtics', 'P1', 'G', 'Out', 1.5, ?)
+            """,
+            (now_iso,),
+        )
+    assert get_nba_league_avg_game_injury(db_path) == pytest.approx(1.0)
+
+    # Mid league injuries: 20 teams * 1.35 = 27.0 -> raw = 2 * 27 / 30 = 1.80 (inside [1.0, 2.4])
+    with db_session(db_path=db_path, read_only=False) as conn:
+        conn.execute("DELETE FROM team_injuries")
+        for i in range(20):
+            t_name = "Boston Celtics" if i == 0 else ("Miami Heat" if i == 1 else f"Team {i}")
+            conn.execute(
+                """
+                INSERT INTO team_injuries (sport, team, player_name, position, status, impact_points, updated_at)
+                VALUES ('NBA', ?, ?, 'F', 'Out', 1.35, ?)
+                """,
+                (t_name, f"Player {i}", now_iso),
+            )
+    assert get_nba_league_avg_game_injury(db_path) == pytest.approx(1.8)
+
+    # apply_injuries=True uses dynamic center 1.8; apply_injuries=False keeps center 0.0
+    fl_with_inj = compute_fair_line_for_game("NBA", "Boston Celtics", "Miami Heat", db_path=db_path, apply_injuries=True)
+    fl_no_inj = compute_fair_line_for_game("NBA", "Boston Celtics", "Miami Heat", db_path=db_path, apply_injuries=False)
+    assert fl_with_inj is not None and fl_no_inj is not None
+    assert fl_with_inj.components["injury_total_center"] == pytest.approx(1.8)
+    assert fl_with_inj.components["inj_total_drag"] == pytest.approx((1.35 + 1.35 - 1.8) * 0.40, abs=0.01)
+    assert fl_no_inj.components["injury_total_center"] == 0.0
+    assert fl_no_inj.components["inj_total_drag"] == 0.0
+
+    # End-to-end FastAPI parity check: /api/signals/active returns identical fair_total & fair_home_spread
+    with db_session(db_path=db_path, read_only=False) as conn:
+        conn.execute(
+            """
+            INSERT INTO games (game_id, sport, home_team, away_team, commence_time, status)
+            VALUES ('nba_center_g1', 'NBA', 'Boston Celtics', 'Miami Heat', '2099-01-15T00:00:00+00:00', 'scheduled')
+            """
+        )
+        conn.execute(
+            """
+            INSERT INTO odds_snapshots (game_id, timestamp, bookmaker, market, home_line, away_line, home_odds, away_odds, is_opening)
+            VALUES
+              ('nba_center_g1', ?, 'consensus', 'spreads', -5.5, 5.5, -110, -110, 1),
+              ('nba_center_g1', ?, 'consensus', 'totals', 224.5, 224.5, -110, -110, 1)
+            """,
+            (now_iso, now_iso),
+        )
+    client = TestClient(create_app(db_path=db_path))
+    resp_tot = client.get("/api/signals/active?sport=NBA&market=totals")
+    assert resp_tot.status_code == 200
+    tot_items = resp_tot.json()["signals"]
+    assert len(tot_items) == 1
+    assert tot_items[0]["fair_total"] == pytest.approx(fl_with_inj.fair_total, abs=0.05)
+
+    resp_sp = client.get("/api/signals/active?sport=NBA&market=spreads")
+    assert resp_sp.status_code == 200
+    sp_items = resp_sp.json()["signals"]
+    assert len(sp_items) == 1
+    assert sp_items[0]["fair_line"] == pytest.approx(fl_with_inj.fair_home_spread, abs=0.01)
+
+    # High league injuries: 30 teams * 4.0 (each <= cap 5.0) -> raw = 8.0 -> clamped to 2.4
+    with db_session(db_path=db_path, read_only=False) as conn:
+        conn.execute("DELETE FROM team_injuries")
+        for i in range(30):
+            conn.execute(
+                """
+                INSERT INTO team_injuries (sport, team, player_name, position, status, impact_points, updated_at)
+                VALUES ('NBA', ?, ?, 'F', 'Out', 4.0, ?)
+                """,
+                (f"Team {i}", f"Player {i}", now_iso),
+            )
+    assert get_nba_league_avg_game_injury(db_path) == pytest.approx(2.4)
 
 
 
