@@ -26,8 +26,9 @@
   - Opponent-adjusted Bayesian Ridge solves both NetRtg and `(OffRtg, DefRtg, Pace)`.
   - Per-game NBA `rest_days` (B2B detection) is calculated dynamically from prior `games` rows in `api/server.py` so tomorrow's B2B matchups are always accurate.
   - NBA totals apply calibrated Bayesian shrinkage (`0.72` off / `0.75` def toward dynamic league mean, `0.85` pace), B2B scoring fatigue (`-0.8` home / `-0.6` away), and star-injury drag (`-0.65x`, cap `4.5`). Keep NBA spread math (`NBA_NET_RATING_SHRINKAGE = 0.78`, `NBA_PACE_SHRINKAGE = 0.75`) intact.
-- **NHL Injuries (`ingestors/injuries.py`):**
+- **NHL Injuries (`ingestors/injuries.py`, `engine/fair_line.py`):**
   - **NHL Injury Pagination & Parity Invariant:** Always paginate NHL `skater/summary` (`limit=100`) with a deterministic `playerId` ASC tie-breaker and position-scoped keys (`name|pos_group`) to avoid 100-row truncation, tie drops, and name collisions. Apply NBA-parity `bc0d522` GP/age/`× 0.45` decay rules in `estimate_nhl_injury_impact` **only alongside full pagination**, never on a truncated usage table.
+  - **NHL Goalie Injury Invariant:** Validate injured goalies (`pos == "G"`) against team-scoped `nhl_team_goalies` — any goalie with `gp <= 0` (or absent for that team) scores `0.0`. In `calculate_nhl_fair_line`, when `nhl_game_goalies` has confirmed the starter (`is_confirmed == 1`), exclude `position == "G"` injury rows from `h_inj`/`a_inj` (and `home_injury_flag`/`away_injury_flag`) to prevent double-counting on top of `h_goalie_adj`/`a_goalie_adj`.
 - **Market Signals (`engine/market_signals.py`):**
   - RLM checks both opening-to-current movement and confirmed post-opening peak/trough reversals (`>= min_move + 0.5` across `>= 3` snapshots).
 - **Quiniela NFL (`engine/quiniela.py`, `scripts/train_quiniela_models.py`):** Calibrated no-vig market-anchored Monte Carlo models.
