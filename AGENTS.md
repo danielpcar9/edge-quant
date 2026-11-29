@@ -14,7 +14,7 @@
 - **Live Odds & Splits (`ingestors/odds_api.py`, `ingestors/splits_scraper.py`):**
   - Source: Action Network v2 (`event` + `firsthalf`).
   - Always exclude `is_live: True`, `is_alt_market: True`, non-game props (`event_type != "game"`, `player_id != 0`, `competitor_id != 0`), and implausible totals (e.g. BetMGM NBA `19.5` prop leaks).
-  - Treat `0%/0%` unpublished ticket/money splits as missing (`None`) across scraper, RLM guard, and UI.
+  - **Strict Split Integrity Invariant (`_sanitize_split_pair`):** Require both sides of every ticket/money split pair to be non-`None`, finite, strictly positive (`0 < a < 100`, `0 < b < 100`), and sum within `[98.0, 102.0]` (otherwise `(None, None)`) across `ingestors/splits_scraper.py`, `ingestors/odds_api.py:_parse_an_moneyline`, and `engine/market_signals.py` (never synthesize `100 - X` in `1H`/legacy splits, ingest `public_splits` only for `status = 'scheduled'` games, and fall back `latest_split -> current_row` in `evaluate_moneyline_market_signals` when `latest_split` is missing or invalid). Keep `M >= B` excluded from Moneyline RLM.
 - **NFL Context, Weather & Totals (`ingestors/game_context.py`, `engine/fair_line.py`, `api/server.py`):**
   - ESPN scoreboard provides `is_neutral` and `is_indoor`; `NFL_STADIUMS` marks all 32 home venues (including SoFi Stadium roofed canopy).
   - Scheduled outdoor non-neutral NFL games are batch-enriched with real 3-hour kickoff-window weather (temp, rain/snow, sustained wind, gusts) via **Open-Meteo** (1 HTTP call, no API key).
