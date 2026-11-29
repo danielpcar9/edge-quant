@@ -969,8 +969,9 @@ def test_nba_calibrated_totals_shrinkage_b2b_and_star_injury_drag() -> None:
     )
     # Unshrunk naive total would be ~232.7; Bayesian shrinkage pulls rested total down meaningfully
     assert healthy_rested.fair_total is not None and healthy_rested.fair_total <= 230.2
-    # Road B2B (-0.6) + star injury (2.4 * 0.40 = -0.96) drops total by ~1.56 pts
-    assert b2b_injured.fair_total is not None and b2b_injured.fair_total <= healthy_rested.fair_total - 1.5
+    # Road B2B adds 0.0 total drag (OOS 6/6 seasons); star injury alone (2.4 * 0.40 = -0.96) drops total by ~1.0 pt
+    assert b2b_injured.components["b2b_total_drag"] == 0.0
+    assert b2b_injured.fair_total is not None and b2b_injured.fair_total <= healthy_rested.fair_total - 0.9
 
 
 def test_nhl_sqlite_migration_team_names_and_action_network_parsers(tmp_path: Path) -> None:
@@ -3776,6 +3777,58 @@ def test_p1_nfl_weather_window_precip_threshold_no_gusts_light_snow_and_quiniela
     assert _has_high_wind("Cloudy (55°F · gusts 32 mph)") == 0.0
     assert _has_high_wind("High Wind") == 1.0
     assert _has_high_wind("Blizzard") == 1.0
+
+
+def test_p1_nba_zero_travel_tz_and_b2b_totals_preserve_spread_b2b() -> None:
+    """P1 NBA: travel_adj=0.0 and b2b_total_drag=0.0 while keeping nba_b2b_penalty=1.5 intact on spreads."""
+    from config.settings import settings
+    from engine.fair_line import (
+        NBA_B2B_AWAY_TOTAL_PENALTY,
+        NBA_B2B_HOME_TOTAL_PENALTY,
+        NBA_B2B_TRAVEL_PENALTY,
+        calculate_nba_fair_line,
+    )
+
+    assert NBA_B2B_TRAVEL_PENALTY == 0.0
+    assert NBA_B2B_HOME_TOTAL_PENALTY == 0.0
+    assert NBA_B2B_AWAY_TOTAL_PENALTY == 0.0
+    assert settings.nba_b2b_penalty == 1.5
+
+    # Real cases with tz_delta >= 2: BOS @ GSW (tz=3) and MIN @ SAC (tz=2)
+    for away_team, home_team in (
+        ("Boston Celtics", "Golden State Warriors"),
+        ("Minnesota Timberwolves", "Sacramento Kings"),
+    ):
+        home_rested = {"team": home_team, "off_metric": 115.0, "def_metric": 113.0, "net_metric": 2.0, "pace_or_tempo": 99.0, "rest_days": 2}
+        away_rested = {"team": away_team, "off_metric": 115.0, "def_metric": 113.0, "net_metric": 2.0, "pace_or_tempo": 99.0, "rest_days": 2}
+        away_b2b = {**away_rested, "rest_days": 0}
+        home_b2b = {**home_rested, "rest_days": 0}
+
+        res_rested = calculate_nba_fair_line(home_rested, away_rested, league_avg_rtg=113.0, league_avg_pace=99.0)
+        res_away_b2b = calculate_nba_fair_line(home_rested, away_b2b, league_avg_rtg=113.0, league_avg_pace=99.0)
+        res_home_b2b = calculate_nba_fair_line(home_b2b, away_rested, league_avg_rtg=113.0, league_avg_pace=99.0)
+        res_both_b2b = calculate_nba_fair_line(home_b2b, away_b2b, league_avg_rtg=113.0, league_avg_pace=99.0)
+
+        # Away B2B across >=2 TZ: spread shifts by exactly -1.5 (HCA + 1.5 B2B, NO +0.5 TZ), total unchanged
+        assert res_away_b2b.travel_adjustment == 0.0
+        assert res_away_b2b.rest_adjustment == 1.5
+        assert round(res_away_b2b.fair_home_spread - res_rested.fair_home_spread, 2) == -1.5
+        assert res_away_b2b.components["b2b_total_drag"] == 0.0
+        assert res_away_b2b.fair_total == res_rested.fair_total
+
+        # Home B2B: spread shifts by exactly +1.5, total unchanged
+        assert res_home_b2b.travel_adjustment == 0.0
+        assert res_home_b2b.rest_adjustment == -1.5
+        assert round(res_home_b2b.fair_home_spread - res_rested.fair_home_spread, 2) == 1.5
+        assert res_home_b2b.components["b2b_total_drag"] == 0.0
+        assert res_home_b2b.fair_total == res_rested.fair_total
+
+        # Both B2B: cancel on spread (0.0) and 0.0 drag on total
+        assert res_both_b2b.rest_adjustment == 0.0
+        assert res_both_b2b.travel_adjustment == 0.0
+        assert res_both_b2b.components["b2b_total_drag"] == 0.0
+        assert res_both_b2b.fair_total == res_rested.fair_total
+
 
 
 

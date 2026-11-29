@@ -38,9 +38,9 @@ NBA_TOTAL_DEF_SHRINKAGE = 0.75
 NBA_PACE_LEAGUE_AVG = 99.2
 NBA_PACE_SHRINKAGE = 0.75
 NBA_TOTAL_PACE_SHRINKAGE = 0.85  # Pace is far more persistent than 10-game shooting variance
-NBA_B2B_TRAVEL_PENALTY = 0.5
-NBA_B2B_HOME_TOTAL_PENALTY = 0.8
-NBA_B2B_AWAY_TOTAL_PENALTY = 0.6
+NBA_B2B_TRAVEL_PENALTY = 0.0  # Disabled (OOS 2021-27: home-city TZ delta had 99.7% false positives on road trips)
+NBA_B2B_HOME_TOTAL_PENALTY = 0.0  # Disabled (OOS 2021-27: zeroing B2B total drag improved MAE in 6/6 seasons)
+NBA_B2B_AWAY_TOTAL_PENALTY = 0.0
 NBA_INJURY_TOTAL_WEIGHT = 0.40
 NBA_INJURY_TOTAL_CAP = 4.5
 NBA_INJURY_TOTAL_NEG_CAP = -1.5
@@ -125,11 +125,11 @@ def calculate_nba_fair_line(
 ) -> FairLineResult:
     """
     NBA Fair Spread & Total formula:
-      - Spread: Net Rating diff regressed toward 0 (0.78x) * regressed_pace/100 + HCA (+2.5, 0 neutral) + B2B + travel + injuries
+      - Spread: Net Rating diff regressed toward 0 (0.78x) * regressed_pace/100 + HCA (+1.7, 0 neutral) + B2B (±1.5) + injuries (travel_adj = 0.0)
       - Totals (calibrated on 2021-22..2026-27 NBA OOS):
           OffRtg (0.72x) & DefRtg (0.75x) regressed toward dynamic league mean rating,
           Pace regressed toward dynamic league pace (0.85x),
-          minus B2B scoring fatigue (-0.8 home / -0.6 away) and centered bounded injury drag
+          zero B2B scoring drag (0.0 home / 0.0 away; improves OOS MAE 6/6 seasons), and centered bounded injury drag
           ((h_inj + a_inj - center) * 0.40, clamped to [-1.5, 4.5]), where center is dynamic league_avg_game_injury
           (or 0.0 when omitted, never hardcoded).
     """
