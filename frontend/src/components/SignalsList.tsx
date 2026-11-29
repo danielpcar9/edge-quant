@@ -557,11 +557,9 @@ function SignalsGroupView({
                     >
                       {signal.recommended_side}
                     </h3>
-                    {isTotals && (
-                      <p className="mt-0.5 text-xs text-[#9CA3AF]">
-                        {signal.away_team} @ {signal.home_team}
-                      </p>
-                    )}
+                    <p className="mt-0.5 text-xs text-[#9CA3AF]">
+                      {signal.away_team} @ {signal.home_team}
+                    </p>
                   </div>
                 </div>
 
