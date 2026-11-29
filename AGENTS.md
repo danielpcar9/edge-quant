@@ -30,8 +30,9 @@
 - **NHL Injuries (`ingestors/injuries.py`, `engine/fair_line.py`):**
   - **NHL Injury Pagination & Parity Invariant:** Always paginate NHL `skater/summary` (`limit=100`) with a deterministic `playerId` ASC tie-breaker and position-scoped keys (`name|pos_group`) to avoid 100-row truncation, tie drops, and name collisions. Apply NBA-parity `bc0d522` GP/age/`× 0.45` decay rules in `estimate_nhl_injury_impact` **only alongside full pagination**, never on a truncated usage table.
   - **NHL Goalie Injury Invariant:** Validate injured goalies (`pos == "G"`) against team-scoped `nhl_team_goalies` — any goalie with `gp <= 0` (or absent for that team) scores `0.0`. In `calculate_nhl_fair_line`, when `nhl_game_goalies` has confirmed the starter (`is_confirmed == 1`), exclude `position == "G"` injury rows from `h_inj`/`a_inj` (and `home_injury_flag`/`away_injury_flag`) to prevent double-counting on top of `h_goalie_adj`/`a_goalie_adj`.
-- **Market Signals (`engine/market_signals.py`):**
+- **Market Signals (`engine/market_signals.py`, `config/settings.py`):**
   - RLM checks both opening-to-current movement and confirmed post-opening peak/trough reversals (`>= min_move + 0.5` across `>= 3` snapshots).
+  - **RLM Guardrails Invariant (Spreads & Totals):** Whenever money splits exist (`side_money_pct is not None`), require `side_money_pct >= side_bets_pct` (`M >= B`). Reject `open → curr` RLM if post-opening live snapshots (`s1 → sN`, with `>= 2` live rows) move `>= 0.5 pts` against the RLM direction (`no_live_contra`). Totals use `rlm_total_public_max_pct = 40.0%`, while Spreads keep `rlm_public_max_pct = 45.0%`; keep `min_move` thresholds and Moneyline RLM logic (`evaluate_moneyline_market_signals`) untouched.
 - **Quiniela NFL (`engine/quiniela.py`, `scripts/train_quiniela_models.py`):** Calibrated no-vig market-anchored Monte Carlo models.
 
 ## 3. Frontend Architecture & UI Invariants (`frontend/src/`)
