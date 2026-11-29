@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { ArrowRight, Bookmark, BookmarkCheck, CheckCircle2, ChevronDown, X } from 'lucide-react';
-import type { ActiveSignal, ClvValidationResponse, PeriodFilter, SportFilter } from '../types';
+import type { ActiveSignal, ClvValidationResponse, MarketFilter, PeriodFilter, SportFilter } from '../types';
 import { formatGameSchedule } from '../utils/timeFormat';
 import { formatEdgeValue, getEdgeUnit, getSignalAxisValues } from '../utils/signalSummary';
 import { getTeamBranding } from '../utils/teamLogos';
@@ -16,6 +16,7 @@ interface HeroMetricsProps {
   clv: ClvValidationResponse | null;
   clv1h?: ClvValidationResponse | null;
   periodFilter?: PeriodFilter;
+  marketFilter?: MarketFilter;
   signals: ActiveSignal[];
   sportFilter: SportFilter;
   nowMs: number;
@@ -37,6 +38,7 @@ export function HeroMetrics({
   clv,
   clv1h = null,
   periodFilter = 'full',
+  marketFilter = 'spreads',
   signals,
   sportFilter,
   nowMs,
@@ -101,7 +103,10 @@ export function HeroMetrics({
     }
   };
 
-  const activeClv = periodFilter === '1h' ? clv1h : clv;
+  const activeClvRoot = periodFilter === '1h' ? clv1h : clv;
+  const isSpreadsMarket = marketFilter === 'spreads' || marketFilter === 'spreads_1h';
+  const activeClv =
+    activeClvRoot?.by_market?.[marketFilter] ?? (isSpreadsMarket ? activeClvRoot : null);
   const bucket =
     sportFilter === 'NFL'
       ? activeClv?.by_sport.NFL
@@ -110,6 +115,25 @@ export function HeroMetrics({
         : sportFilter === 'NHL'
           ? activeClv?.by_sport.NHL
           : activeClv?.overall;
+
+  const marketBadge =
+    marketFilter === 'totals'
+      ? 'O/U'
+      : marketFilter === 'totals_1h'
+        ? 'O/U 1H'
+        : marketFilter === 'moneyline'
+          ? 'ML'
+          : marketFilter === 'spreads_1h'
+            ? '1H'
+            : null;
+  const marketEmptyText =
+    marketFilter === 'totals'
+      ? 'Auditoría Over / Under activa · se registra al cierre de los próximos partidos'
+      : marketFilter === 'totals_1h'
+        ? 'Auditoría Over / Under 1H activa · se registra al concluir cada primera mitad'
+        : marketFilter === 'moneyline'
+          ? 'Auditoría Moneyline activa · se registra al cierre de los próximos partidos'
+          : 'Auditoría 1H en curso · se registra al concluir cada primera mitad';
 
   const winRate = bucket?.win_rate_pct ?? 0;
   const roi = bucket?.roi_pct ?? 0;
@@ -150,18 +174,18 @@ export function HeroMetrics({
         aria-label="Métricas históricas auditadas"
         className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 px-0.5 text-xs"
       >
-        {periodFilter === '1h' && sampleCount === 0 ? (
+        {sampleCount === 0 && marketBadge ? (
           <div className="mono-nums flex flex-wrap items-center gap-2 text-[#9CA3AF]">
             <span className="rounded-full border border-sky-400/45 bg-sky-500/14 px-2 py-0.5 text-[11px] font-bold text-sky-300">
-              1H
+              {marketBadge}
             </span>
-            <span>Auditoría 1H en curso · se registra al concluir cada primera mitad</span>
+            <span>{marketEmptyText}</span>
           </div>
         ) : (
           <div className="mono-nums flex flex-wrap items-center gap-x-2.5 gap-y-1">
-            {periodFilter === '1h' && (
+            {marketBadge && (
               <span className="rounded-full border border-sky-400/45 bg-sky-500/14 px-2 py-0.5 text-[11px] font-bold text-sky-300">
-                1H
+                {marketBadge}
               </span>
             )}
             <span>

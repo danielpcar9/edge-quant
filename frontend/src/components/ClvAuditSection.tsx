@@ -9,14 +9,24 @@ import {
   TrendingUp,
   XCircle,
 } from 'lucide-react';
-import type { AuditedSignalRow, ClvValidationResponse, PeriodFilter, SportFilter } from '../types';
+import type {
+  AuditedSignalRow,
+  BaseMarketFilter,
+  ClvMarketReport,
+  ClvValidationResponse,
+  MarketFilter,
+  PeriodFilter,
+  SportFilter,
+} from '../types';
 import { CumulativeClvChart } from './CumulativeClvChart';
-import { TeamLogo } from './TeamLogo';
+import { MatchupLogos, TeamLogo } from './TeamLogo';
 
 interface ClvAuditSectionProps {
   clvData: ClvValidationResponse | null;
   clv1hData?: ClvValidationResponse | null;
   sportFilter: SportFilter;
+  initialMarket?: BaseMarketFilter;
+  initialPeriod?: PeriodFilter;
 }
 
 type RowFilter = 'all' | 'clv_pos' | 'win' | 'loss';
@@ -24,6 +34,34 @@ type ConfirmFilter = 'all' | 'sharp' | 'rlm' | 'stats_only';
 
 function formatSpread(val: number, decimals = 1): string {
   return val > 0 ? `+${val.toFixed(decimals)}` : val.toFixed(decimals);
+}
+
+function formatAuditValue(val: number, market: MarketFilter, decimals = 1): string {
+  if (market === 'moneyline') {
+    return `${val.toFixed(decimals)}%`;
+  }
+  if (market === 'totals' || market === 'totals_1h') {
+    return val.toFixed(decimals);
+  }
+  return formatSpread(val, decimals);
+}
+
+function getMarketLabelEs(market: MarketFilter): string {
+  if (market === 'moneyline') return 'Moneyline';
+  if (market === 'totals') return 'Over / Under';
+  if (market === 'totals_1h') return 'Over / Under 1H';
+  if (market === 'spreads_1h') return 'Spreads 1H';
+  return 'Spreads';
+}
+
+function extractTeamFromMlSide(recommendedSide: string): string {
+  return recommendedSide.replace(/\s+ML(?:\s*\([^)]*\))?$/i, '').trim();
+}
+
+function parseMatchupTeams(matchup: string): [string, string] | null {
+  const parts = matchup.split(' @ ');
+  if (parts.length !== 2) return null;
+  return [parts[0].trim(), parts[1].trim()];
 }
 
 function formatShortDate(iso: string | null): string {
@@ -46,7 +84,11 @@ function shortMatchup(matchup: string): string {
   return `${away} @ ${home}`;
 }
 
-function getModelHealthSummary(clvData: ClvValidationResponse | null, sportFilter: SportFilter) {
+function getModelHealthSummary(
+  clvData: ClvMarketReport | null,
+  sportFilter: SportFilter,
+  market: MarketFilter
+) {
   const bucket =
     sportFilter === 'NFL'
       ? clvData?.by_sport.NFL
@@ -60,8 +102,11 @@ function getModelHealthSummary(clvData: ClvValidationResponse | null, sportFilte
     return null;
   }
 
-  const avgTarget =
-    sportFilter === 'NFL'
+  const isMoneyline = market === 'moneyline';
+  const unitSuffix = isMoneyline ? '%' : ' pts';
+  const avgTarget = isMoneyline
+    ? 1.0
+    : sportFilter === 'NFL'
       ? targets.nfl_avg_clv_target
       : sportFilter === 'NBA'
         ? targets.nba_avg_clv_target
@@ -80,7 +125,9 @@ function getModelHealthSummary(clvData: ClvValidationResponse | null, sportFilte
   const maeOpen = bucket.mae_vs_opening ?? 0;
   const maeClose = bucket.mae_vs_closing ?? 0;
   const maeConverges = maeOpen > 0 && maeClose < maeOpen;
-  const atsProfitable = bucket.win_rate_pct > 52.4 && bucket.net_units > 0;
+  const atsProfitable = isMoneyline
+    ? bucket.net_units > 0
+    : bucket.win_rate_pct > 52.4 && bucket.net_units > 0;
 
   const posCount = Math.round((bucket.positive_clv_pct / 100) * bucket.count);
   let verdictTone: 'good' | 'early' | 'warn';
@@ -90,25 +137,27 @@ function getModelHealthSummary(clvData: ClvValidationResponse | null, sportFilte
   if (clvStatus === 'good' && bucket.count >= minSample) {
     verdictTone = 'good';
     verdictTitle = 'Modelo validado';
-    verdictText = `El modelo le gana al cierre en ${posCount} de ${bucket.count} picks (${bucket.positive_clv_pct.toFixed(1)}%, promedio ${formatSpread(bucket.avg_clv_points, 2)} pts) con muestra completa.`;
+    verdictText = `El modelo le gana al cierre en ${posCount} de ${bucket.count} picks (${bucket.positive_clv_pct.toFixed(1)}%, promedio ${formatSpread(bucket.avg_clv_points, 2)}${unitSuffix}) con muestra completa.`;
   } else if (clvStatus === 'good') {
     verdictTone = 'early';
     verdictTitle = 'Señales tempranas positivas';
-    verdictText = `El modelo le gana al cierre en ${posCount} de ${bucket.count} picks (${bucket.positive_clv_pct.toFixed(1)}%, promedio ${formatSpread(bucket.avg_clv_points, 2)} pts). Faltan ${remaining} picks para completar la muestra mínima de ${minSample}.`;
+    verdictText = `El modelo le gana al cierre en ${posCount} de ${bucket.count} picks (${bucket.positive_clv_pct.toFixed(1)}%, promedio ${formatSpread(bucket.avg_clv_points, 2)}${unitSuffix}). Faltan ${remaining} picks para completar la muestra mínima de ${minSample}.`;
   } else if (clvStatus === 'mixed') {
     verdictTone = 'early';
     verdictTitle = 'Desempeño mixto';
-    verdictText = `El modelo le gana al cierre en ${posCount} de ${bucket.count} picks (${bucket.positive_clv_pct.toFixed(1)}%, promedio ${formatSpread(bucket.avg_clv_points, 2)} pts). Conviene acumular más muestra antes de ajustar pesos.`;
+    verdictText = `El modelo le gana al cierre en ${posCount} de ${bucket.count} picks (${bucket.positive_clv_pct.toFixed(1)}%, promedio ${formatSpread(bucket.avg_clv_points, 2)}${unitSuffix}). Conviene acumular más muestra antes de ajustar pesos.`;
   } else {
     verdictTone = 'warn';
     verdictTitle = 'Debajo de meta de mercado';
-    verdictText = `El modelo le gana al cierre en ${posCount} de ${bucket.count} picks (${bucket.positive_clv_pct.toFixed(1)}%, promedio ${formatSpread(bucket.avg_clv_points, 2)} pts), por debajo de la meta objetivo.`;
+    verdictText = `El modelo le gana al cierre en ${posCount} de ${bucket.count} picks (${bucket.positive_clv_pct.toFixed(1)}%, promedio ${formatSpread(bucket.avg_clv_points, 2)}${unitSuffix}), por debajo de la meta objetivo.`;
   }
 
   return {
     bucket,
     posCount,
     avgTarget,
+    unitSuffix,
+    isMoneyline,
     minSample,
     remaining,
     samplePct,
@@ -123,10 +172,23 @@ function getModelHealthSummary(clvData: ClvValidationResponse | null, sportFilte
   };
 }
 
-function OutcomeBadge({ row, isFirstHalf = false }: { row: AuditedSignalRow; isFirstHalf?: boolean }) {
+function OutcomeBadge({
+  row,
+  isFirstHalf = false,
+  isTotals = false,
+}: {
+  row: AuditedSignalRow;
+  isFirstHalf?: boolean;
+  isTotals?: boolean;
+}) {
   const hasScore = row.away_score !== null && row.home_score !== null;
+  const totalScore = hasScore ? (row.away_score ?? 0) + (row.home_score ?? 0) : null;
   const scoreLabel = hasScore ? `${row.away_score}–${row.home_score}` : null;
-  const scorePrefix = isFirstHalf ? 'Final 1H' : 'Final';
+  const scoreDisplay = hasScore
+    ? isTotals
+      ? `Total ${totalScore} (${scoreLabel})`
+      : `${isFirstHalf ? 'Final 1H' : 'Final'} ${scoreLabel}`
+    : null;
   const unitsLabel =
     row.profit_units > 0
       ? `+${row.profit_units.toFixed(2)}u`
@@ -141,12 +203,12 @@ function OutcomeBadge({ row, isFirstHalf = false }: { row: AuditedSignalRow; isF
           <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
           Ganada · {unitsLabel}
         </span>
-        {scoreLabel && (
+        {scoreDisplay && (
           <span
             className="mono-nums mt-0.5 text-xs text-[#9CA3AF]"
             title={`Marcador ${isFirstHalf ? 'al medio tiempo' : 'final'} (${row.matchup}): ${scoreLabel}`}
           >
-            {scorePrefix} {scoreLabel}
+            {scoreDisplay}
           </span>
         )}
       </div>
@@ -160,12 +222,12 @@ function OutcomeBadge({ row, isFirstHalf = false }: { row: AuditedSignalRow; isF
           <XCircle className="h-3.5 w-3.5" aria-hidden="true" />
           Perdida · {unitsLabel}
         </span>
-        {scoreLabel && (
+        {scoreDisplay && (
           <span
             className="mono-nums mt-0.5 text-xs text-[#9CA3AF]"
             title={`Marcador ${isFirstHalf ? 'al medio tiempo' : 'final'} (${row.matchup}): ${scoreLabel}`}
           >
-            {scorePrefix} {scoreLabel}
+            {scoreDisplay}
           </span>
         )}
       </div>
@@ -179,9 +241,9 @@ function OutcomeBadge({ row, isFirstHalf = false }: { row: AuditedSignalRow; isF
           <MinusCircle className="h-3.5 w-3.5" aria-hidden="true" />
           Empate · 0.00u
         </span>
-        {scoreLabel && (
+        {scoreDisplay && (
           <span className="mono-nums mt-0.5 text-xs text-[#9CA3AF]">
-            {scorePrefix} {scoreLabel}
+            {scoreDisplay}
           </span>
         )}
       </div>
@@ -199,20 +261,89 @@ export function ClvAuditSection({
   clvData,
   clv1hData = null,
   sportFilter,
+  initialMarket = 'spreads',
+  initialPeriod = 'full',
 }: ClvAuditSectionProps) {
-  const [auditPeriod, setAuditPeriod] = useState<PeriodFilter>('full');
+  const [auditPeriod, setAuditPeriod] = useState<PeriodFilter>(initialPeriod);
+  const [auditMarket, setAuditMarket] = useState<BaseMarketFilter>(initialMarket);
   const [leagueOverride, setLeagueOverride] = useState<SportFilter | null>(null);
   const [confirmFilter, setConfirmFilter] = useState<ConfirmFilter>('all');
   const [rowFilter, setRowFilter] = useState<RowFilter>('all');
   const [showAll, setShowAll] = useState(false);
 
   const isFirstHalf = auditPeriod === '1h';
-  const activeClvData = isFirstHalf ? clv1hData : clvData;
-  const fullCount = clvData?.overall.count ?? 0;
-  const halfCount = clv1hData?.overall.count ?? 0;
+  const effectiveAuditMarket: BaseMarketFilter =
+    isFirstHalf && auditMarket === 'moneyline' ? 'spreads' : auditMarket;
+  const resolvedMarketKey: MarketFilter = isFirstHalf
+    ? effectiveAuditMarket === 'totals'
+      ? 'totals_1h'
+      : 'spreads_1h'
+    : effectiveAuditMarket;
+
+  const isMoneyline = resolvedMarketKey === 'moneyline';
+  const isTotals = resolvedMarketKey === 'totals' || resolvedMarketKey === 'totals_1h';
+  const clvUnit: 'pts' | '%' = isMoneyline ? '%' : 'pts';
+  const clvUnitSuffix = isMoneyline ? '%' : ' pts';
+  const marketLabelEs = getMarketLabelEs(resolvedMarketKey);
+
+  // Resolve per-market buckets (gracefully supporting older clv.json without by_market)
+  const fullSpreadsReport: ClvMarketReport | null = clvData?.by_market?.spreads ?? clvData;
+  const fullTotalsReport: ClvMarketReport | null = clvData?.by_market?.totals ?? null;
+  const fullMlReport: ClvMarketReport | null = clvData?.by_market?.moneyline ?? null;
+  const halfSpreadsReport: ClvMarketReport | null = clv1hData?.by_market?.spreads_1h ?? clv1hData;
+  const halfTotalsReport: ClvMarketReport | null = clv1hData?.by_market?.totals_1h ?? null;
+
+  const activeClvData: ClvMarketReport | null = isFirstHalf
+    ? resolvedMarketKey === 'totals_1h'
+      ? halfTotalsReport
+      : halfSpreadsReport
+    : resolvedMarketKey === 'totals'
+      ? fullTotalsReport
+      : resolvedMarketKey === 'moneyline'
+        ? fullMlReport
+        : fullSpreadsReport;
+
+  const fullCount =
+    (fullSpreadsReport?.overall.count ?? 0) +
+    (fullTotalsReport?.overall.count ?? 0) +
+    (fullMlReport?.overall.count ?? 0);
+  const halfCount =
+    (halfSpreadsReport?.overall.count ?? 0) +
+    (halfTotalsReport?.overall.count ?? 0);
+
+  const marketTabs = isFirstHalf
+    ? ([
+        {
+          id: 'spreads' as const,
+          label: `Spreads (${halfSpreadsReport?.overall.count ?? 0})`,
+          mobileLabel: `Spreads (${halfSpreadsReport?.overall.count ?? 0})`,
+        },
+        {
+          id: 'totals' as const,
+          label: `Over / Under (${halfTotalsReport?.overall.count ?? 0})`,
+          mobileLabel: `O/U (${halfTotalsReport?.overall.count ?? 0})`,
+        },
+      ] as const)
+    : ([
+        {
+          id: 'spreads' as const,
+          label: `Spreads (${fullSpreadsReport?.overall.count ?? 0})`,
+          mobileLabel: `Spreads (${fullSpreadsReport?.overall.count ?? 0})`,
+        },
+        {
+          id: 'totals' as const,
+          label: `Over / Under (${fullTotalsReport?.overall.count ?? 0})`,
+          mobileLabel: `O/U (${fullTotalsReport?.overall.count ?? 0})`,
+        },
+        {
+          id: 'moneyline' as const,
+          label: `ML (${fullMlReport?.overall.count ?? 0})`,
+          mobileLabel: `ML (${fullMlReport?.overall.count ?? 0})`,
+        },
+      ] as const);
 
   const activeLeague: SportFilter = leagueOverride ?? sportFilter;
-  const health = getModelHealthSummary(activeClvData, activeLeague);
+  const health = getModelHealthSummary(activeClvData, activeLeague, resolvedMarketKey);
 
   const allRows = [...(activeClvData?.recent_signals ?? [])].sort((a, b) => {
     const ta = new Date(a.commence_time ?? a.timestamp).getTime();
@@ -262,7 +393,7 @@ export function ClvAuditSection({
       <div className="mb-5 flex flex-wrap items-end justify-between gap-4">
         <div>
           <p className="mono-nums text-xs font-semibold tracking-[0.14em] text-[#9CA3AF] uppercase">
-            Auditoría CLV {isFirstHalf ? '· 1H' : '· Juego completo'}
+            Auditoría CLV · {marketLabelEs}
           </p>
           <h2
             id="clv-audit-heading"
@@ -272,7 +403,36 @@ export function ClvAuditSection({
           </h2>
         </div>
 
-        <div className="flex flex-wrap items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2.5">
+          {/* Market selector: Spreads / Over / Under / ML */}
+          <div
+            role="group"
+            aria-label="Seleccionar mercado de auditoría"
+            className="inline-flex items-center gap-1 rounded-full border border-white/[0.10] bg-[#12141A] p-1"
+          >
+            {marketTabs.map((tab) => {
+              const active = effectiveAuditMarket === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => {
+                    setAuditMarket(tab.id);
+                    setShowAll(false);
+                  }}
+                  className={`mono-nums inline-flex min-h-[44px] items-center rounded-full px-3 text-xs font-semibold transition-colors sm:px-3.5 ${
+                    active ? 'bg-[#C8F135] text-[#090A0D]' : 'text-[#D1D5DB] hover:text-[#F3F4F6]'
+                  }`}
+                >
+                  <span className="sm:hidden">{tab.mobileLabel}</span>
+                  <span className="hidden sm:inline">{tab.label}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Period selector: Completo / 1H */}
           <div
             role="group"
             aria-label="Seleccionar periodo de auditoría"
@@ -303,9 +463,14 @@ export function ClvAuditSection({
               );
             })}
           </div>
+
           <span className="mono-nums hidden items-center gap-1.5 text-xs text-[#9CA3AF] xl:inline-flex">
             <Activity className="h-3.5 w-3.5 text-teal-400" aria-hidden="true" />
-            CLV = línea tomada − cierre sin vig
+            {isMoneyline
+              ? 'CLV = cierre sin vig − prob. tomada'
+              : isTotals
+                ? 'CLV = ventaja en total vs cierre sin vig'
+                : 'CLV = línea tomada − cierre sin vig'}
           </span>
         </div>
       </div>
@@ -367,10 +532,10 @@ export function ClvAuditSection({
                       : 'text-rose-400'
                 }`}
               >
-                {health.bucket.positive_clv_pct.toFixed(1)}% · {formatSpread(health.bucket.avg_clv_points, 2)} pts
+                {health.bucket.positive_clv_pct.toFixed(1)}% · {formatSpread(health.bucket.avg_clv_points, 2)}{health.unitSuffix}
               </p>
               <p className="mt-1.5 text-xs text-[#9CA3AF]">
-                Meta: &gt;55% CLV+ y &gt;+{health.avgTarget.toFixed(2)} pts
+                Meta: &gt;55% CLV+ y &gt;+{health.avgTarget.toFixed(2)}{health.unitSuffix}
               </p>
             </div>
 
@@ -384,16 +549,16 @@ export function ClvAuditSection({
                   health.maeConverges ? 'text-teal-300' : 'text-[#F3F4F6]'
                 }`}
               >
-                {health.maeOpen.toFixed(2)} → {health.maeClose.toFixed(2)} pts
+                {health.maeOpen.toFixed(2)} → {health.maeClose.toFixed(2)}{health.unitSuffix}
               </p>
               <p className="mt-1.5 text-xs text-[#9CA3AF]">
                 {health.maeConverges
-                  ? 'El cierre converge hacia la línea del modelo'
-                  : 'El cierre no converge hacia la línea del modelo'}
+                  ? 'El cierre converge hacia el precio del modelo'
+                  : 'El cierre no converge hacia el precio del modelo'}
               </p>
             </div>
 
-            {/* 4. Real ATS outcome */}
+            {/* 4. Real outcome */}
             <div className="border-l-2 border-white/[0.12] pl-3">
               <p className="text-xs font-medium text-[#D1D5DB]">
                 Acierto y retorno <span className="mono-nums text-[#9CA3AF]">· n={health.bucket.count}</span>
@@ -408,7 +573,8 @@ export function ClvAuditSection({
               </p>
               <p className="mt-1.5 text-xs text-[#9CA3AF]">
                 ROI {health.bucket.roi_pct >= 0 ? '+' : '−'}
-                {Math.abs(health.bucket.roi_pct).toFixed(1)}% (punto de equilibrio 52.4%)
+                {Math.abs(health.bucket.roi_pct).toFixed(1)}%
+                {health.isMoneyline ? ' (momio tomado exacto)' : ' (punto de equilibrio 52.4%)'}
               </p>
             </div>
           </div>
@@ -441,7 +607,7 @@ export function ClvAuditSection({
                         bucket.avg_clv_points >= 0 ? 'text-teal-300' : 'text-rose-400'
                       }`}
                     >
-                      {formatSpread(bucket.avg_clv_points, 2)} pts
+                      {formatSpread(bucket.avg_clv_points, 2)}{clvUnitSuffix}
                     </span>
                     <span className="text-[#9CA3AF]">·</span>
                     <span className="text-[#E5E7EB]">{bucket.positive_clv_pct.toFixed(1)}% CLV+</span>
@@ -458,19 +624,15 @@ export function ClvAuditSection({
           </div>
 
           {/* Cumulative CLV SVG Chart + Median + % Positive CLV */}
-          <CumulativeClvChart rows={confirmRows} />
+          <CumulativeClvChart rows={confirmRows} unit={clvUnit} />
         </div>
       ) : (
         <div className="elevated-card mb-5 rounded-2xl p-5 text-sm text-[#D1D5DB]">
           {isFirstHalf
-            ? 'Aún no hay picks de primera mitad (1H) cerrados en auditoría. En cuanto terminen las primeras mitades de los partidos de hoy, el sistema registrará automáticamente su CLV y resultado ATS de 1H.'
-            : activeLeague === 'NFL'
-              ? 'Sin picks NFL auditados todavía.'
-              : activeLeague === 'NBA'
-                ? 'Sin picks NBA auditados todavía.'
-                : activeLeague === 'NHL'
-                  ? 'Sin picks NHL auditados todavía.'
-                  : 'Sin picks auditados todavía.'}
+            ? `Aún no hay picks de ${marketLabelEs} cerrados en auditoría. En cuanto terminen las primeras mitades de los próximos partidos, el sistema registrará automáticamente su CLV y resultado.`
+            : activeLeague === 'ALL'
+              ? `Sin picks de ${marketLabelEs} auditados todavía. Se registran automáticamente antes del inicio y se califican al cierre de los próximos partidos.`
+              : `Sin picks ${activeLeague} de ${marketLabelEs} auditados todavía.`}
         </div>
       )}
 
@@ -483,10 +645,27 @@ export function ClvAuditSection({
           <div>
             <p className="font-semibold text-[#F3F4F6]">1. Qué mide el CLV</p>
             <p className="mt-1">
-              Compara la línea tomada contra la línea final justo antes del inicio (sin vig). Si la entrada fue{' '}
-              <strong className="text-teal-300">+12.5</strong> y cerró en{' '}
-              <strong className="text-[#F3F4F6]">+8.1</strong>, la ventaja al cierre es{' '}
-              <strong className="text-teal-300">+4.4 pts</strong>.
+              {isMoneyline ? (
+                <>
+                  Compara la probabilidad implícita sin vig al tomar el pick contra el cierre del mercado. Si entraste en{' '}
+                  <strong className="text-teal-300">42.5%</strong> y cerró en{' '}
+                  <strong className="text-[#F3F4F6]">46.0%</strong>, tu ventaja al cierre es{' '}
+                  <strong className="text-teal-300">+3.50%</strong>.
+                </>
+              ) : isTotals ? (
+                <>
+                  Compara el total tomado contra el total de cierre sin vig. En un <strong className="text-[#F3F4F6]">UNDER 48.5</strong> que cierra en{' '}
+                  <strong className="text-[#F3F4F6]">46.5</strong>, ganaste{' '}
+                  <strong className="text-teal-300">+2.00 pts</strong> de valor al cierre.
+                </>
+              ) : (
+                <>
+                  Compara la línea tomada contra la línea final justo antes del inicio (sin vig). Si la entrada fue{' '}
+                  <strong className="text-teal-300">+12.5</strong> y cerró en{' '}
+                  <strong className="text-[#F3F4F6]">+8.1</strong>, la ventaja al cierre es{' '}
+                  <strong className="text-teal-300">+4.4 pts</strong>.
+                </>
+              )}
             </p>
           </div>
           <div className="border-t border-white/[0.08] pt-3 md:border-t-0 md:border-l md:pt-0 md:pl-4">
@@ -649,7 +828,7 @@ export function ClvAuditSection({
                   CLV (ventaja)
                 </th>
                 <th scope="col" className="px-5 py-3.5 text-right">
-                  Resultado ATS
+                  {isMoneyline ? 'Resultado' : isTotals ? 'Resultado O/U' : 'Resultado ATS'}
                 </th>
               </tr>
             </thead>
@@ -658,17 +837,32 @@ export function ClvAuditSection({
                 const clvPos = row.clv_points > 0;
                 const clvFlat = Math.abs(row.clv_points) < 0.01;
                 const dateLabel = formatShortDate(row.commence_time ?? row.timestamp);
+                const matchupTeams = isTotals ? parseMatchupTeams(row.matchup) : null;
+                const rowClvUnit = isMoneyline
+                  ? '%'
+                  : isTotals && row.sport === 'NHL'
+                    ? ' g'
+                    : ' pts';
 
                 return (
                   <tr key={row.id} className="transition-colors">
                     <th scope="row" className="px-5 py-3.5">
                       <div className="flex items-center gap-3">
-                        <TeamLogo
-                          sport={row.sport}
-                          team={row.recommended_side}
-                          size={30}
-                          lazy
-                        />
+                        {isTotals && matchupTeams ? (
+                          <MatchupLogos
+                            sport={row.sport}
+                            awayTeam={matchupTeams[0]}
+                            homeTeam={matchupTeams[1]}
+                            size={24}
+                          />
+                        ) : (
+                          <TeamLogo
+                            sport={row.sport}
+                            team={isMoneyline ? extractTeamFromMlSide(row.recommended_side) : row.recommended_side}
+                            size={30}
+                            lazy
+                          />
+                        )}
                         <div className="min-w-0">
                           <div className="flex flex-wrap items-center gap-1.5">
                             <span className="font-semibold text-[#F3F4F6]">{row.recommended_side}</span>
@@ -709,17 +903,19 @@ export function ClvAuditSection({
 
                     {/* Neutral color for Línea real column per single-meaning color rule */}
                     <td className="mono-nums px-4 py-3.5 text-right text-xs font-semibold text-[#E5E7EB]">
-                      {formatSpread(row.fair_line, 1)}
+                      {formatAuditValue(row.fair_line, resolvedMarketKey, 1)}
                     </td>
 
                     <td className="mono-nums px-4 py-3.5 text-right text-xs">
                       <div className="flex flex-col items-end">
                         <div className="inline-flex items-center justify-end gap-1.5">
                           <span className="font-semibold text-[#F3F4F6]">
-                            {formatSpread(row.market_line_at_signal, 1)}
+                            {formatAuditValue(row.market_line_at_signal, resolvedMarketKey, 1)}
                           </span>
                           <ArrowRight className="h-3 w-3 text-[#9CA3AF]" aria-hidden="true" />
-                          <span className="text-[#D1D5DB]">{formatSpread(row.closing_line, 2)}</span>
+                          <span className="text-[#D1D5DB]">
+                            {formatAuditValue(row.closing_line, resolvedMarketKey, isMoneyline ? 1 : 2)}
+                          </span>
                         </div>
                         <span className="mt-0.5 text-xs text-[#9CA3AF]">
                           {row.bookmaker}
@@ -743,8 +939,8 @@ export function ClvAuditSection({
                             ? `+${row.clv_points.toFixed(2)}`
                             : row.clv_points < 0
                               ? `−${Math.abs(row.clv_points).toFixed(2)}`
-                              : '0.00'}{' '}
-                          pts
+                              : '0.00'}
+                          {rowClvUnit}
                         </span>
                         <span
                           className={`mt-0.5 text-xs ${
@@ -757,7 +953,7 @@ export function ClvAuditSection({
                     </td>
 
                     <td className="px-5 py-3.5 text-right">
-                      <OutcomeBadge row={row} isFirstHalf={isFirstHalf} />
+                      <OutcomeBadge row={row} isFirstHalf={isFirstHalf} isTotals={isTotals} />
                     </td>
                   </tr>
                 );
@@ -768,8 +964,10 @@ export function ClvAuditSection({
       ) : (
         <div className="elevated-card rounded-2xl p-8 text-center text-sm text-[#D1D5DB]">
           {sportRows.length === 0 && activeLeague !== 'ALL'
-            ? `Sin picks ${activeLeague} auditados todavía.`
-            : 'No hay señales auditadas que coincidan con este filtro.'}
+            ? `Sin picks ${activeLeague} de ${marketLabelEs} auditados todavía.`
+            : allRows.length === 0
+              ? `Sin picks de ${marketLabelEs} auditados todavía.`
+              : 'No hay señales auditadas que coincidan con este filtro.'}
         </div>
       )}
 

@@ -4,6 +4,7 @@ import type { AuditedSignalRow } from '../types';
 
 interface CumulativeClvChartProps {
   rows: AuditedSignalRow[];
+  unit?: 'pts' | '%';
 }
 
 function computeMedian(values: number[]): number {
@@ -28,7 +29,9 @@ function formatPickDate(iso: string | null | undefined): string {
  * Pure SVG interactive cumulative CLV chart (zero chart dependencies)
  * supporting mouse hover, touch tap/scrub, and keyboard ArrowLeft/ArrowRight navigation.
  */
-export function CumulativeClvChart({ rows }: CumulativeClvChartProps) {
+export function CumulativeClvChart({ rows, unit = 'pts' }: CumulativeClvChartProps) {
+  const unitSuffix = unit === '%' ? '%' : ' pts';
+  const unitWord = unit === '%' ? 'puntos porcentuales' : 'puntos';
   const titleId = useId();
   const descId = useId();
   const svgRef = useRef<SVGSVGElement>(null);
@@ -142,13 +145,13 @@ export function CumulativeClvChart({ rows }: CumulativeClvChartProps) {
       <div className="lg:col-span-8">
         <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-xs text-[#9CA3AF]">
           <span className="font-medium text-[#D1D5DB]">
-            CLV acumulado (pts) · n={rows.length}
+            CLV acumulado ({unit}) · n={rows.length}
             <span className="ml-1.5 hidden font-normal text-[#9CA3AF] sm:inline">
               · toca o mueve el cursor sobre la curva
             </span>
           </span>
           <span className={`mono-nums font-bold ${isPositiveTotal ? 'text-teal-300' : 'text-rose-400'}`}>
-            {finalCumulative >= 0 ? `+${finalCumulative.toFixed(1)}` : `−${Math.abs(finalCumulative).toFixed(1)}`} pts
+            {finalCumulative >= 0 ? `+${finalCumulative.toFixed(1)}` : `−${Math.abs(finalCumulative).toFixed(1)}`}{unitSuffix}
           </span>
         </div>
 
@@ -180,7 +183,7 @@ export function CumulativeClvChart({ rows }: CumulativeClvChartProps) {
                         : 'text-[#D1D5DB]'
                   }`}
                 >
-                  CLV {activeRow.clv_points >= 0 ? `+${activeRow.clv_points.toFixed(2)}` : `−${Math.abs(activeRow.clv_points).toFixed(2)}`} pts
+                  CLV {activeRow.clv_points >= 0 ? `+${activeRow.clv_points.toFixed(2)}` : `−${Math.abs(activeRow.clv_points).toFixed(2)}`}{unitSuffix}
                 </span>
                 <span className="text-[#9CA3AF]">
                   Acum. {activeCumVal >= 0 ? `+${activeCumVal.toFixed(1)}` : `−${Math.abs(activeCumVal).toFixed(1)}`}
@@ -234,8 +237,8 @@ export function CumulativeClvChart({ rows }: CumulativeClvChartProps) {
           <title id={titleId}>Gráfico interactivo de CLV acumulado</title>
           <desc id={descId}>
             Evolución acumulada del CLV en {rows.length} picks auditados. Total acumulado:{' '}
-            {finalCumulative >= 0 ? `+${finalCumulative.toFixed(1)}` : `−${Math.abs(finalCumulative).toFixed(1)}`} puntos.
-            Mediana por pick: {medianClv >= 0 ? `+${medianClv.toFixed(2)}` : `−${Math.abs(medianClv).toFixed(2)}`} puntos.
+            {finalCumulative >= 0 ? `+${finalCumulative.toFixed(1)}` : `−${Math.abs(finalCumulative).toFixed(1)}`} {unitWord}.
+            Mediana por pick: {medianClv >= 0 ? `+${medianClv.toFixed(2)}` : `−${Math.abs(medianClv).toFixed(2)}`} {unitWord}.
             {positiveCount} de {rows.length} picks ({positivePct.toFixed(1)}%) con CLV positivo.
           </desc>
 
@@ -353,7 +356,7 @@ export function CumulativeClvChart({ rows }: CumulativeClvChartProps) {
               medianClv > 0 ? 'text-teal-300' : medianClv < 0 ? 'text-rose-400' : 'text-[#F3F4F6]'
             }`}
           >
-            {medianClv >= 0 ? `+${medianClv.toFixed(2)}` : `−${Math.abs(medianClv).toFixed(2)}`} pts
+            {medianClv >= 0 ? `+${medianClv.toFixed(2)}` : `−${Math.abs(medianClv).toFixed(2)}`}{unitSuffix}
           </p>
         </div>
 

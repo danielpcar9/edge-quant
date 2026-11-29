@@ -10,6 +10,7 @@ from typing import Any
 
 from config.settings import settings
 from db.database import db_session
+from engine.probability import no_vig_implied_probs
 from ingestors.odds_api import finalize_closing_lines, parse_utc
 
 logger = logging.getLogger(__name__)
@@ -29,9 +30,11 @@ def compute_no_vig_closing_line(
     side_odds: float | None,
     opp_odds: float | None,
     sport: str = "NFL",
+    is_total: bool = False,
+    is_over: bool = True,
 ) -> float:
     """
-    Compute vig-free (no-vig) closing spread from Pinnacle closing line & two-way odds.
+    Compute vig-free (no-vig) closing spread or total from Pinnacle closing line & two-way odds.
     Symmetric odds (-108/-108) => exact line; shaded odds adjust smoothly by probability delta.
     """
     p_side = american_to_implied_prob(side_odds)
@@ -50,8 +53,11 @@ def compute_no_vig_closing_line(
     else:
         prob_per_half_pt = 0.016
     delta_prob = novig_prob - 0.5
-    # Higher win prob on this side means true vig-free spread is tighter (more negative / less positive)
     point_adjustment = (delta_prob / prob_per_half_pt) * 0.5
+    if is_total:
+        # Higher win prob on OVER => true vig-free total is HIGHER; higher prob on UNDER => LOWER
+        return round(side_line + point_adjustment if is_over else side_line - point_adjustment, 2)
+    # Spreads: higher win prob on this side => true vig-free spread is tighter (more negative / less positive)
     return round(side_line - point_adjustment, 2)
 
 
@@ -101,44 +107,87 @@ def update_clv_records(db_path: Path | None = None, now: datetime | None = None)
             except Exception:
                 continue
             sig_market = str(sig["market"] or "spreads")
-            # Prefer Pinnacle closing line as absolute market truth, fallback to Circa/Consensus/retail
-            closing = None
-            for book in ("pinnacle", "circa", "consensus", "draftkings", "fanduel"):
-                closing = conn.execute(
-                    """
-                    SELECT home_line, home_odds, away_line, away_odds
-                    FROM odds_snapshots
-                    WHERE game_id = ? AND bookmaker = ? AND market = ? AND is_closing = 1
-                    ORDER BY timestamp DESC, id DESC
-                    LIMIT 1
-                    """,
-                    (sig["game_id"], book, sig_market),
-                ).fetchone()
-                if closing:
-                    break
-
-            if not closing:
-                continue
-
-            is_home = _side_is_home(sig["recommended_side"], sig["home_team"], sig["away_team"])
-            if is_home:
-                raw_close = float(closing["home_line"])
-                no_vig_close = compute_no_vig_closing_line(
-                    raw_close,
-                    closing["home_odds"],
-                    closing["away_odds"],
-                    sport=sig["sport"],
-                )
+            # Moneyline CLV: closing no-vig win probability (%) minus taken no-vig win probability (%)
+            if sig_market == "moneyline":
+                closing_ml = None
+                for book in ("pinnacle", "circa", "consensus", "draftkings", "fanduel"):
+                    closing_ml = conn.execute(
+                        """
+                        SELECT home_odds, away_odds
+                        FROM moneyline_odds
+                        WHERE game_id = ? AND bookmaker = ? AND is_closing = 1
+                          AND home_odds IS NOT NULL AND away_odds IS NOT NULL
+                        ORDER BY timestamp DESC, id DESC
+                        LIMIT 1
+                        """,
+                        (sig["game_id"], book),
+                    ).fetchone()
+                    if closing_ml:
+                        break
+                if not closing_ml:
+                    continue
+                close_hp, close_ap = no_vig_implied_probs(closing_ml["home_odds"], closing_ml["away_odds"])
+                if close_hp is None or close_ap is None:
+                    continue
+                is_home = _side_is_home(sig["recommended_side"], sig["home_team"], sig["away_team"])
+                no_vig_close = round(close_hp if is_home else close_ap, 2)
+                clv_points = round(no_vig_close - float(sig["market_line_at_signal"]), 2)
             else:
-                raw_close = float(closing["away_line"]) if closing["away_line"] is not None else -float(closing["home_line"])
-                no_vig_close = compute_no_vig_closing_line(
-                    raw_close,
-                    closing["away_odds"],
-                    closing["home_odds"],
-                    sport=sig["sport"],
-                )
+                # Prefer Pinnacle closing line as absolute market truth, fallback to Circa/Consensus/retail
+                closing = None
+                for book in ("pinnacle", "circa", "consensus", "draftkings", "fanduel"):
+                    closing = conn.execute(
+                        """
+                        SELECT home_line, home_odds, away_line, away_odds
+                        FROM odds_snapshots
+                        WHERE game_id = ? AND bookmaker = ? AND market = ? AND is_closing = 1
+                        ORDER BY timestamp DESC, id DESC
+                        LIMIT 1
+                        """,
+                        (sig["game_id"], book, sig_market),
+                    ).fetchone()
+                    if closing:
+                        break
 
-            clv_points = round(float(sig["market_line_at_signal"]) - no_vig_close, 2)
+                if not closing:
+                    continue
+
+                if sig_market in ("totals", "totals_1h"):
+                    is_over = str(sig["recommended_side"]).strip().upper().startswith("OVER")
+                    raw_close = float(closing["home_line"])
+                    side_odds = closing["home_odds"] if is_over else closing["away_odds"]
+                    opp_odds = closing["away_odds"] if is_over else closing["home_odds"]
+                    no_vig_close = compute_no_vig_closing_line(
+                        raw_close,
+                        side_odds,
+                        opp_odds,
+                        sport=sig["sport"],
+                        is_total=True,
+                        is_over=is_over,
+                    )
+                    # OVER benefits when closing total rises; UNDER benefits when closing total drops
+                    taken = float(sig["market_line_at_signal"])
+                    clv_points = round((no_vig_close - taken) if is_over else (taken - no_vig_close), 2)
+                else:
+                    is_home = _side_is_home(sig["recommended_side"], sig["home_team"], sig["away_team"])
+                    if is_home:
+                        raw_close = float(closing["home_line"])
+                        no_vig_close = compute_no_vig_closing_line(
+                            raw_close,
+                            closing["home_odds"],
+                            closing["away_odds"],
+                            sport=sig["sport"],
+                        )
+                    else:
+                        raw_close = float(closing["away_line"]) if closing["away_line"] is not None else -float(closing["home_line"])
+                        no_vig_close = compute_no_vig_closing_line(
+                            raw_close,
+                            closing["away_odds"],
+                            closing["home_odds"],
+                            sport=sig["sport"],
+                        )
+                    clv_points = round(float(sig["market_line_at_signal"]) - no_vig_close, 2)
+
             conn.execute(
                 """
                 UPDATE signals_log

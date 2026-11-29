@@ -753,6 +753,37 @@ def finalize_closing_lines(db_path: Path | None = None, now: datetime | None = N
                 if last_pre:
                     conn.execute("UPDATE odds_snapshots SET is_closing = 1 WHERE id = ?", (last_pre["id"],))
                     updated += 1
+
+            # Also ensure moneyline_odds has its last pre-commence snapshot marked is_closing=1
+            ml_books = conn.execute(
+                "SELECT DISTINCT bookmaker FROM moneyline_odds WHERE game_id = ?",
+                (gid,),
+            ).fetchall()
+            for b_row in ml_books:
+                bm = b_row["bookmaker"]
+                already_ml = conn.execute(
+                    """
+                    SELECT 1 FROM moneyline_odds
+                    WHERE game_id = ? AND bookmaker = ? AND is_closing = 1
+                    LIMIT 1
+                    """,
+                    (gid, bm),
+                ).fetchone()
+                if already_ml:
+                    continue
+                last_pre_ml = conn.execute(
+                    """
+                    SELECT id FROM moneyline_odds
+                    WHERE game_id = ? AND bookmaker = ? AND timestamp <= ?
+                      AND home_odds IS NOT NULL AND away_odds IS NOT NULL
+                    ORDER BY timestamp DESC, id DESC
+                    LIMIT 1
+                    """,
+                    (gid, bm, commence),
+                ).fetchone()
+                if last_pre_ml:
+                    conn.execute("UPDATE moneyline_odds SET is_closing = 1 WHERE id = ?", (last_pre_ml["id"],))
+                    updated += 1
     return updated
 
 

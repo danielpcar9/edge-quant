@@ -909,6 +909,7 @@ export default function App() {
                 clv={clvData}
                 clv1h={clv1hData}
                 periodFilter={effectivePeriod}
+                marketFilter={marketFilter}
                 signals={dayFilteredSignals}
                 sportFilter={sportFilter}
                 nowMs={nowMs}
@@ -980,6 +981,8 @@ export default function App() {
                 clvData={clvData}
                 clv1hData={clv1hData}
                 sportFilter={sportFilter}
+                initialMarket={baseMarket}
+                initialPeriod={effectivePeriod}
               />
               <HowItWorksSection clv={clvData} sportFilter={sportFilter} />
             </>

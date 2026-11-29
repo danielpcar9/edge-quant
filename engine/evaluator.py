@@ -18,8 +18,19 @@ from engine.fair_line import (
     compute_fair_line_for_game,
     get_latest_team_half_profile,
 )
-from engine.market_signals import MarketSignalResult, analyze_game_market
-from engine.probability import no_vig_implied_probs, simulate_spread_probability
+from engine.market_signals import (
+    MarketSignalResult,
+    analyze_game_market,
+    analyze_moneyline_market,
+)
+from engine.probability import (
+    compute_moneyline_ev,
+    compute_moneyline_verdict,
+    compute_total_verdict,
+    no_vig_implied_probs,
+    simulate_joint_scores,
+    simulate_spread_probability,
+)
 from ingestors.odds_api import parse_utc
 
 logger = logging.getLogger(__name__)
@@ -229,6 +240,256 @@ def evaluate_matchup(
     )
 
 
+def evaluate_total_matchup(
+    game: dict[str, Any],
+    fair: FairLineResult,
+    market: MarketSignalResult,
+    market_type: str = "totals",
+) -> EvaluatedSignal | None:
+    """Apply the 3-pillar decision matrix to Over/Under (totals or totals_1h) for strict pre-game CLV logging."""
+    sport = str(game["sport"]).upper()
+    is_1h = market_type == "totals_1h"
+    if sport == "NHL" and is_1h:
+        return None
+    if fair.fair_total is None:
+        return None
+    period = "1h" if is_1h else "full"
+
+    if sport == "NHL":
+        threshold = settings.nhl_total_edge_threshold
+    elif is_1h:
+        threshold = settings.nfl_1h_total_edge_threshold if sport == "NFL" else settings.nba_1h_total_edge_threshold
+    else:
+        threshold = settings.nfl_total_edge_threshold if sport == "NFL" else settings.nba_total_edge_threshold
+
+    m_line = market.current_home_line
+    fair_tot = float(fair.fair_total)
+    lam_h = fair.components.get("lambda_home") if sport == "NHL" else None
+    lam_a = fair.components.get("lambda_away") if sport == "NHL" else None
+
+    def _side_info(s_key: str) -> dict[str, Any]:
+        is_ov = s_key == "over"
+        edge = round((fair_tot - m_line) if is_ov else (m_line - fair_tot), 2)
+        fair_ok = edge >= threshold
+        sharp_ok = bool(market.sharp_money_detected and market.sharp_side == s_key)
+        rlm_ok = bool(market.rlm_detected and market.rlm_side == s_key)
+        s_odds = market.current_home_odds if is_ov else market.current_away_odds
+        return {
+            "key": s_key,
+            "label": f"{'OVER' if is_ov else 'UNDER'} {m_line:.1f}",
+            "edge": edge,
+            "fair_ok": fair_ok,
+            "sharp_ok": sharp_ok,
+            "rlm_ok": rlm_ok,
+            "score": int(fair_ok) + int(sharp_ok) + int(rlm_ok),
+            "market_score": int(sharp_ok) + int(rlm_ok),
+            "odds": float(s_odds) if s_odds is not None else -110.0,
+        }
+
+    sides = sorted(
+        [_side_info("over"), _side_info("under")],
+        key=lambda s: (1 if s["score"] >= 2 else 0, s["edge"] >= 0, s["score"], s["edge"]),
+        reverse=True,
+    )
+    lead, opp = sides[0], sides[1]
+    side_key = lead["key"]
+    opp_has_market = opp["sharp_ok"] or opp["rlm_ok"]
+    tot_adverse = 0.5 if sport == "NHL" else (1.0 if is_1h else 1.5)
+    market_against = (side_key == "over" and market.line_move <= -tot_adverse) or (
+        side_key == "under" and market.line_move >= tot_adverse
+    )
+
+    if market.injury_shock or opp_has_market:
+        return None
+    if lead["score"] == 3:
+        tier, stake = 1, settings.tier1_stake_units
+    elif lead["score"] == 2:
+        tier = 1 if lead["fair_ok"] else 2
+        stake = 0.75 if lead["fair_ok"] else 0.5
+    elif lead["fair_ok"] and lead["edge"] >= round(threshold * settings.tier2_edge_multiplier, 2) and not market_against:
+        tier, stake = 2, settings.tier2_stake_units
+    else:
+        return None
+
+    prob = compute_total_verdict(
+        sport=sport,
+        fair_total=fair_tot,
+        market_total=m_line,
+        side=side_key,
+        side_odds=lead["odds"],
+        tier=tier,
+        fair_edge_ok=lead["fair_ok"],
+        opening_total=m_line,
+        injury_shock=False,
+        any_team_injured=bool(fair.home_injury_flag or fair.away_injury_flag),
+        rlm_detected=lead["rlm_ok"],
+        sharp_money_detected=lead["sharp_ok"],
+        period=period,
+        lambda_home=lam_h,
+        lambda_away=lam_a,
+    )
+    if prob.verdict == "SKIP":
+        return None
+
+    return EvaluatedSignal(
+        game_id=str(game["game_id"]),
+        sport=sport,
+        home_team=str(game["home_team"]),
+        away_team=str(game["away_team"]),
+        commence_time=str(game["commence_time"]),
+        fair_line=fair_tot,
+        market_line_at_signal=m_line,
+        fair_home_spread=fair.fair_home_spread,
+        market_home_line=m_line,
+        stat_edge=lead["edge"],
+        rlm_detected=lead["rlm_ok"],
+        sharp_money_detected=lead["sharp_ok"],
+        recommended_side=lead["label"],
+        side_key=side_key,
+        stake_units=stake,
+        tier=tier,
+        bookmaker=market.bookmaker,
+        injury_shock_blocked=False,
+        notes=prob.verdict_reason,
+        market=market_type,
+    )
+
+
+def evaluate_moneyline_matchup(
+    game: dict[str, Any],
+    fair: FairLineResult,
+    ml_market: MarketSignalResult,
+    ml_snaps: list[dict[str, Any]],
+    spread_market: MarketSignalResult | None = None,
+    total_market: MarketSignalResult | None = None,
+) -> EvaluatedSignal | None:
+    """Apply the 3-pillar decision matrix to full-game Moneyline (NFL/NBA/NHL) for strict pre-game CLV logging."""
+    sport = str(game["sport"]).upper()
+    default_tot = 6.1 if sport == "NHL" else (45.0 if sport == "NFL" else 222.0)
+    fair_tot = float(fair.fair_total) if fair.fair_total is not None else default_tot
+    lam_h = fair.components.get("lambda_home") if sport == "NHL" else None
+    lam_a = fair.components.get("lambda_away") if sport == "NHL" else None
+
+    _, _, joint_sim = simulate_joint_scores(
+        sport=sport,
+        fair_home_spread=fair.fair_home_spread,
+        fair_total=fair_tot,
+        opening_home_spread=spread_market.current_home_line if (spread_market and sport != "NHL") else None,
+        opening_total=total_market.current_home_line if total_market else None,
+        period="full",
+        lambda_home=lam_h,
+        lambda_away=lam_a,
+        opening_home_ml_prob=ml_market.current_home_prob if sport == "NHL" else None,
+    )
+
+    curr_hp = ml_market.current_home_prob if ml_market.current_home_prob is not None else 50.0
+    h_odds = ml_market.current_home_odds if ml_market.current_home_odds is not None else -110.0
+    a_odds = ml_market.current_away_odds if ml_market.current_away_odds is not None else -110.0
+    ml_threshold = settings.ml_edge_prob_threshold
+
+    def _fmt_am(o: float) -> str:
+        r = int(round(o))
+        return f"+{r}" if r > 0 else f"{r}"
+
+    def _ml_side(s_key: str) -> dict[str, Any]:
+        is_h = s_key == "home"
+        team = str(game["home_team"] if is_h else game["away_team"])
+        m_prob = round(curr_hp if is_h else (100.0 - curr_hp), 1)
+        f_prob = joint_sim.home_win_prob_pct if is_h else joint_sim.away_win_prob_pct
+        s_odds = h_odds if is_h else a_odds
+        edge = round(f_prob - m_prob, 1)
+        ev_p = compute_moneyline_ev(f_prob, s_odds) or 0.0
+        fair_ok = (edge >= ml_threshold) and (ev_p > 0.0)
+        sharp_ok = bool(ml_market.sharp_money_detected and ml_market.sharp_side == s_key)
+        rlm_ok = bool(ml_market.rlm_detected and ml_market.rlm_side == s_key)
+        return {
+            "key": s_key,
+            "label": f"{team} ML ({_fmt_am(s_odds)})",
+            "m_prob": m_prob,
+            "f_prob": f_prob,
+            "odds": s_odds,
+            "edge": edge,
+            "fair_ok": fair_ok,
+            "sharp_ok": sharp_ok,
+            "rlm_ok": rlm_ok,
+            "score": int(fair_ok) + int(sharp_ok) + int(rlm_ok),
+            "injured": bool(fair.home_injury_flag if is_h else fair.away_injury_flag),
+        }
+
+    sides = sorted(
+        [_ml_side("away"), _ml_side("home")],
+        key=lambda s: (1 if s["score"] >= 2 else 0, s["edge"] >= 0, s["score"], s["edge"]),
+        reverse=True,
+    )
+    lead, opp = sides[0], sides[1]
+    side_key = lead["key"]
+    opp_has_market = opp["sharp_ok"] or opp["rlm_ok"]
+    ml_injury_shock = bool(ml_market.injury_shock or (spread_market and spread_market.injury_shock))
+
+    ml_probs_series = [
+        p
+        for p in (no_vig_implied_probs(s["home_odds"], s["away_odds"])[0] for s in ml_snaps)
+        if p is not None
+    ]
+    intraday_drop_home = (curr_hp - max(ml_probs_series)) if ml_probs_series else 0.0
+    intraday_rise_home = (curr_hp - min(ml_probs_series)) if ml_probs_series else 0.0
+    sp_move = spread_market.line_move if (spread_market and sport != "NHL") else 0.0
+    sp_adverse_limit = 1.5 if sport in ("NBA", "NFL") else 99.0
+    pm = ml_market.prob_move_pct or 0.0
+    market_against = (
+        (side_key == "home" and (pm <= -settings.rlm_ml_prob_min_move or intraday_drop_home <= -3.0 or sp_move >= sp_adverse_limit))
+        or (side_key == "away" and (pm >= settings.rlm_ml_prob_min_move or intraday_rise_home >= 3.0 or sp_move <= -sp_adverse_limit))
+    )
+
+    if ml_injury_shock or opp_has_market or (market_against and not lead["rlm_ok"]):
+        return None
+    if lead["score"] == 3:
+        tier, stake = 1, settings.tier1_stake_units
+    elif lead["score"] == 2:
+        tier = 1 if lead["fair_ok"] else 2
+        stake = 0.75 if lead["fair_ok"] else 0.5
+    elif lead["fair_ok"] and lead["edge"] >= round(ml_threshold * settings.tier2_edge_multiplier, 1) and not market_against:
+        tier, stake = 2, settings.tier2_stake_units
+    else:
+        return None
+
+    prob = compute_moneyline_verdict(
+        win_prob_pct=lead["f_prob"],
+        side_odds=lead["odds"],
+        tier=tier,
+        fair_edge_ok=lead["fair_ok"],
+        injury_shock=False,
+        recommended_side_injured=lead["injured"],
+        rlm_detected=lead["rlm_ok"],
+        sharp_money_detected=lead["sharp_ok"],
+    )
+    if prob.verdict == "SKIP":
+        return None
+
+    return EvaluatedSignal(
+        game_id=str(game["game_id"]),
+        sport=sport,
+        home_team=str(game["home_team"]),
+        away_team=str(game["away_team"]),
+        commence_time=str(game["commence_time"]),
+        fair_line=lead["f_prob"],
+        market_line_at_signal=lead["m_prob"],
+        fair_home_spread=fair.fair_home_spread,
+        market_home_line=curr_hp,
+        stat_edge=lead["edge"],
+        rlm_detected=lead["rlm_ok"],
+        sharp_money_detected=lead["sharp_ok"],
+        recommended_side=lead["label"],
+        side_key=side_key,
+        stake_units=stake,
+        tier=tier,
+        bookmaker=ml_market.bookmaker,
+        injury_shock_blocked=False,
+        notes=prob.verdict_reason,
+        market="moneyline",
+    )
+
+
 def send_telegram_alert(signal: EvaluatedSignal) -> bool:
     """Send a formatted Telegram Bot API alert for Tier 1 / Tier 2 signals."""
     if signal.injury_shock_blocked or signal.stake_units <= 0:
@@ -395,18 +656,53 @@ def run_signal_evaluation(
                     if send_alerts and not sig.injury_shock_blocked:
                         send_telegram_alert(sig)
 
-        # 2. First-half (1H) spreads evaluation (NFL & NBA only — NHL has 3 periods)
+        # 2. Full-game Over/Under (totals) evaluation
+        tot_market = analyze_game_market(game["game_id"], game["sport"], db_path=db_path, market="totals")
+        if tot_market:
+            sig_tot = evaluate_total_matchup(game, fair, tot_market, market_type="totals")
+            if sig_tot:
+                row_id_tot = persist_signal(sig_tot, db_path=db_path)
+                if row_id_tot is not None:
+                    generated.append(sig_tot)
+
+        # 3. Full-game Moneyline evaluation
+        ml_res = analyze_moneyline_market(game["game_id"], game["sport"], db_path=db_path)
+        if ml_res:
+            ml_mkt, ml_snaps = ml_res
+            sig_ml = evaluate_moneyline_matchup(
+                game,
+                fair,
+                ml_mkt,
+                ml_snaps,
+                spread_market=market,
+                total_market=tot_market,
+            )
+            if sig_ml:
+                row_id_ml = persist_signal(sig_ml, db_path=db_path)
+                if row_id_ml is not None:
+                    generated.append(sig_ml)
+
+        # 4. First-half (1H) spreads & totals evaluation (NFL & NBA only — NHL has 3 periods)
         if str(game["sport"]).upper() != "NHL":
+            h_prof = get_latest_team_half_profile(game["sport"], game["home_team"], db_path=db_path)
+            a_prof = get_latest_team_half_profile(game["sport"], game["away_team"], db_path=db_path)
+            fair_1h = calculate_first_half_fair_line(fair, h_prof, a_prof)
+
             market_1h = analyze_game_market(game["game_id"], game["sport"], db_path=db_path, market="spreads_1h")
             if market_1h:
-                h_prof = get_latest_team_half_profile(game["sport"], game["home_team"], db_path=db_path)
-                a_prof = get_latest_team_half_profile(game["sport"], game["away_team"], db_path=db_path)
-                fair_1h = calculate_first_half_fair_line(fair, h_prof, a_prof)
                 sig_1h = evaluate_matchup(game, fair_1h, market_1h, market_type="spreads_1h")
                 if sig_1h:
                     row_id_1h = persist_signal(sig_1h, db_path=db_path)
                     if row_id_1h is not None:
                         generated.append(sig_1h)
+
+            tot_market_1h = analyze_game_market(game["game_id"], game["sport"], db_path=db_path, market="totals_1h")
+            if tot_market_1h:
+                sig_tot_1h = evaluate_total_matchup(game, fair_1h, tot_market_1h, market_type="totals_1h")
+                if sig_tot_1h:
+                    row_id_tot_1h = persist_signal(sig_tot_1h, db_path=db_path)
+                    if row_id_tot_1h is not None:
+                        generated.append(sig_tot_1h)
 
     logger.info("Signal evaluation complete. New signals logged: %d", len(generated))
     return generated

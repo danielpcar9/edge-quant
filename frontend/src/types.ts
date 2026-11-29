@@ -223,6 +223,7 @@ export interface ClvBucket {
 export interface AuditedSignalRow {
   id: number;
   sport: Sport;
+  market?: MarketFilter;
   game_id: string;
   matchup: string;
   recommended_side: string;
@@ -243,7 +244,8 @@ export interface AuditedSignalRow {
   timestamp: string;
 }
 
-export interface ClvValidationResponse {
+export interface ClvMarketReport {
+  market?: MarketFilter;
   overall: ClvBucket;
   by_sport: {
     NFL: ClvBucket;
@@ -262,6 +264,10 @@ export interface ClvValidationResponse {
     nhl_avg_clv_target?: number;
   };
   recent_signals: AuditedSignalRow[];
+}
+
+export interface ClvValidationResponse extends ClvMarketReport {
+  by_market?: Partial<Record<MarketFilter, ClvMarketReport>>;
 }
 
 export interface QuinielaGameParams {

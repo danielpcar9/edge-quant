@@ -339,6 +339,67 @@ def analyze_game_market(
     )
 
 
+def analyze_moneyline_market(
+    game_id: str,
+    sport: str,
+    db_path: Path | None = None,
+) -> tuple[MarketSignalResult, list[dict[str, Any]]] | None:
+    """Load moneyline_odds snapshots (preferring sharp books) + latest moneyline public splits."""
+    with db_session(db_path=db_path, read_only=False) as conn:
+        chosen_book = None
+        snapshots: list[dict[str, Any]] = []
+        for candidate in (*settings.sharp_bookmakers, *settings.odds_bookmakers):
+            rows = conn.execute(
+                """
+                SELECT * FROM moneyline_odds
+                WHERE game_id = ? AND bookmaker = ? AND home_odds IS NOT NULL AND away_odds IS NOT NULL
+                ORDER BY timestamp ASC, id ASC
+                """,
+                (game_id, candidate),
+            ).fetchall()
+            if rows:
+                chosen_book = candidate
+                snapshots = [dict(r) for r in rows]
+                break
+
+        if not snapshots:
+            rows = conn.execute(
+                """
+                SELECT * FROM moneyline_odds
+                WHERE game_id = ? AND home_odds IS NOT NULL AND away_odds IS NOT NULL
+                ORDER BY timestamp ASC, id ASC
+                """,
+                (game_id,),
+            ).fetchall()
+            if rows:
+                chosen_book = str(rows[-1]["bookmaker"])
+                snapshots = [dict(r) for r in rows if r["bookmaker"] == chosen_book]
+
+        if not snapshots:
+            return None
+
+        split_row = conn.execute(
+            """
+            SELECT * FROM public_splits
+            WHERE game_id = ? AND market = 'moneyline'
+            ORDER BY timestamp DESC, id DESC
+            LIMIT 1
+            """,
+            (game_id,),
+        ).fetchone()
+        latest_split = dict(split_row) if split_row else None
+
+    res = evaluate_moneyline_market_signals(
+        sport=sport,
+        ml_snapshots=snapshots,
+        latest_split=latest_split,
+        bookmaker=chosen_book or "consensus",
+    )
+    if not res:
+        return None
+    return res, snapshots
+
+
 def evaluate_total_market_signals(
     sport: str,
     snapshots: list[dict[str, Any]],

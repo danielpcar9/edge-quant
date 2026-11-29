@@ -5,6 +5,7 @@ from __future__ import annotations
 import hmac
 import logging
 import os
+import re
 import threading
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -1640,11 +1641,15 @@ def create_app(db_path: Path | None = None) -> FastAPI:
 
     @app.get("/api/validation/clv")
     def get_clv_validation(
-        market: str = Query(default="spreads", pattern="^(spreads|spreads_1h)$"),
+        market: str = Query(default="spreads", pattern="^(spreads|totals|moneyline|spreads_1h|totals_1h)$"),
     ) -> dict[str, Any]:
         _ensure_db_exists()
-        is_1h = market == "spreads_1h"
-        with db_session(db_path=target_db, read_only=True) as conn:
+
+        def _build_market_clv(conn: Any, target_market: str) -> dict[str, Any]:
+            is_1h_mkt = target_market.endswith("_1h")
+            is_tot_mkt = target_market in ("totals", "totals_1h")
+            is_ml_mkt = target_market == "moneyline"
+
             rows = conn.execute(
                 """
                 SELECT s.*, g.sport, g.home_team, g.away_team, g.commence_time, g.status,
@@ -1657,7 +1662,7 @@ def create_app(db_path: Path | None = None) -> FastAPI:
                   AND s.stake_units > 0
                 ORDER BY s.timestamp ASC, s.id ASC
                 """,
-                (market,),
+                (target_market,),
             ).fetchall()
 
             records: list[dict[str, Any]] = []
@@ -1674,129 +1679,178 @@ def create_app(db_path: Path | None = None) -> FastAPI:
                     continue
                 seen_games.add(gid)
                 d = dict(r)
-                # For 1H audit, grade against 1H half scores (Q1 + Q2)
-                if is_1h:
+                if is_1h_mkt:
                     d["home_score"] = d.get("home_score_1h")
                     d["away_score"] = d.get("away_score_1h")
-                # Apples-to-apples baseline: compare fair_line vs market_line_at_signal (same injury state) vs closing_line
                 d["opening_line"] = float(d["market_line_at_signal"])
                 records.append(d)
 
-        def _evaluate_bet_outcome(r: dict[str, Any]) -> tuple[str | None, float]:
-            """Compute ATS win/loss/push and unit profit assuming -110 standard juice."""
-            hs, as_ = r.get("home_score"), r.get("away_score")
-            if hs is None or as_ is None:
-                return None, 0.0
-            rec_lower = str(r["recommended_side"]).lower()
-            is_home = str(r["home_team"]).lower() in rec_lower
-            margin = (int(hs) - int(as_)) if is_home else (int(as_) - int(hs))
-            adjusted = margin + float(r["market_line_at_signal"])
-            stake = float(r["stake_units"])
-            if adjusted > 0:
-                return "win", round(stake * (100.0 / 110.0), 3)
-            if adjusted < 0:
-                return "loss", round(-stake, 3)
-            return "push", 0.0
+            def _evaluate_bet_outcome(r: dict[str, Any]) -> tuple[str | None, float]:
+                """Compute win/loss/push and unit profit across spreads, totals, and moneyline."""
+                hs, as_ = r.get("home_score"), r.get("away_score")
+                if hs is None or as_ is None:
+                    return None, 0.0
+                stake = float(r["stake_units"])
+                rec_str = str(r["recommended_side"])
+                rec_upper = rec_str.strip().upper()
+                rec_lower = rec_str.lower()
 
-        def _agg(subset: list[dict[str, Any]]) -> dict[str, Any]:
-            n = len(subset)
-            if n == 0:
-                return {
-                    "count": 0,
-                    "positive_clv_pct": 0.0,
-                    "avg_clv_points": 0.0,
-                    "win_rate_pct": 0.0,
-                    "roi_pct": 0.0,
-                    "net_units": 0.0,
-                    "mae_vs_opening": 0.0,
-                    "mae_vs_closing": 0.0,
-                }
-            pos = sum(1 for r in subset if float(r["clv_points"]) > 0)
-            avg_clv = sum(float(r["clv_points"]) for r in subset) / n
-            mae_open = sum(abs(float(r["fair_line"]) - float(r["opening_line"])) for r in subset) / n
-            mae_close = sum(abs(float(r["fair_line"]) - float(r["closing_line"])) for r in subset) / n
-            wins = losses = 0
-            risked = net = 0.0
-            for r in subset:
-                outcome, profit = _evaluate_bet_outcome(r)
-                if outcome in ("win", "loss"):
-                    risked += float(r["stake_units"])
-                    net += profit
-                    if outcome == "win":
-                        wins += 1
+                if is_tot_mkt:
+                    total_pts = int(hs) + int(as_)
+                    line = float(r["market_line_at_signal"])
+                    is_over = rec_upper.startswith("OVER")
+                    diff = (total_pts - line) if is_over else (line - total_pts)
+                    if diff > 0:
+                        return "win", round(stake * (100.0 / 110.0), 3)
+                    if diff < 0:
+                        return "loss", round(-stake, 3)
+                    return "push", 0.0
+
+                is_home = str(r["home_team"]).lower() in rec_lower
+                if not is_home and str(r["away_team"]).lower() not in rec_lower:
+                    home_mascot = str(r["home_team"]).split()[-1].lower()
+                    is_home = home_mascot in rec_lower
+
+                if is_ml_mkt:
+                    margin = (int(hs) - int(as_)) if is_home else (int(as_) - int(hs))
+                    if margin == 0:
+                        return "push", 0.0
+                    if margin < 0:
+                        return "loss", round(-stake, 3)
+                    # Parse exact American odds from e.g. 'Team ML (+140)' or '(-135)'
+                    m_odds = re.search(r"\(([+-]?\d+)\)", rec_str)
+                    if m_odds:
+                        am = float(m_odds.group(1))
+                        b = (am / 100.0) if am > 0 else (100.0 / abs(am))
                     else:
-                        losses += 1
-            decided = wins + losses
+                        p_taken = max(1.0, min(99.0, float(r["market_line_at_signal"]))) / 100.0
+                        b = (1.0 - p_taken) / p_taken
+                    return "win", round(stake * b, 3)
+
+                margin = (int(hs) - int(as_)) if is_home else (int(as_) - int(hs))
+                adjusted = margin + float(r["market_line_at_signal"])
+                if adjusted > 0:
+                    return "win", round(stake * (100.0 / 110.0), 3)
+                if adjusted < 0:
+                    return "loss", round(-stake, 3)
+                return "push", 0.0
+
+            def _agg(subset: list[dict[str, Any]]) -> dict[str, Any]:
+                n = len(subset)
+                if n == 0:
+                    return {
+                        "count": 0,
+                        "positive_clv_pct": 0.0,
+                        "avg_clv_points": 0.0,
+                        "win_rate_pct": 0.0,
+                        "roi_pct": 0.0,
+                        "net_units": 0.0,
+                        "mae_vs_opening": 0.0,
+                        "mae_vs_closing": 0.0,
+                    }
+                pos = sum(1 for r in subset if float(r["clv_points"]) > 0)
+                avg_clv = sum(float(r["clv_points"]) for r in subset) / n
+                mae_open = sum(abs(float(r["fair_line"]) - float(r["opening_line"])) for r in subset) / n
+                mae_close = sum(abs(float(r["fair_line"]) - float(r["closing_line"])) for r in subset) / n
+                wins = losses = 0
+                risked = net = 0.0
+                for r in subset:
+                    outcome, profit = _evaluate_bet_outcome(r)
+                    if outcome in ("win", "loss"):
+                        risked += float(r["stake_units"])
+                        net += profit
+                        if outcome == "win":
+                            wins += 1
+                        else:
+                            losses += 1
+                decided = wins + losses
+                return {
+                    "count": n,
+                    "positive_clv_pct": round((pos / n) * 100.0, 1),
+                    "avg_clv_points": round(avg_clv, 2),
+                    "win_rate_pct": round((wins / decided) * 100.0, 1) if decided else 0.0,
+                    "roi_pct": round((net / risked) * 100.0, 1) if risked > 0 else 0.0,
+                    "net_units": round(net, 2),
+                    "mae_vs_opening": round(mae_open, 2),
+                    "mae_vs_closing": round(mae_close, 2),
+                }
+
+            nfl_rows = [r for r in records if r["sport"] == "NFL"]
+            nba_rows = [r for r in records if r["sport"] == "NBA"]
+            nhl_rows = [r for r in records if r["sport"] == "NHL"]
+            stats_only = [r for r in records if not r["rlm_detected"] and not r["sharp_money_detected"]]
+            stats_plus_market = [r for r in records if r["rlm_detected"] or r["sharp_money_detected"]]
+
+            recent_signals_payload: list[dict[str, Any]] = []
+            ordered_recent = sorted(
+                records,
+                key=lambda r: (str(r.get("commence_time") or r["timestamp"]), str(r["timestamp"]), int(r["id"])),
+                reverse=True,
+            )[:100]
+            for r in ordered_recent:
+                outcome, profit = _evaluate_bet_outcome(r)
+                recent_signals_payload.append(
+                    {
+                        "id": r["id"],
+                        "sport": r["sport"],
+                        "market": target_market,
+                        "game_id": r["game_id"],
+                        "matchup": f"{r['away_team']} @ {r['home_team']}",
+                        "recommended_side": r["recommended_side"],
+                        "fair_line": round(float(r["fair_line"]), 2),
+                        "market_line_at_signal": float(r["market_line_at_signal"]),
+                        "closing_line": float(r["closing_line"]),
+                        "clv_points": float(r["clv_points"]),
+                        "rlm_detected": bool(r["rlm_detected"]),
+                        "sharp_money_detected": bool(r["sharp_money_detected"]),
+                        "tier": int(r["tier"]),
+                        "stake_units": float(r["stake_units"]),
+                        "bookmaker": str(r.get("bookmaker") or "consensus"),
+                        "home_score": r.get("home_score"),
+                        "away_score": r.get("away_score"),
+                        "outcome": outcome,
+                        "profit_units": round(profit, 2),
+                        "commence_time": r.get("commence_time"),
+                        "timestamp": r["timestamp"],
+                    }
+                )
+
             return {
-                "count": n,
-                "positive_clv_pct": round((pos / n) * 100.0, 1),
-                "avg_clv_points": round(avg_clv, 2),
-                "win_rate_pct": round((wins / decided) * 100.0, 1) if decided else 0.0,
-                "roi_pct": round((net / risked) * 100.0, 1) if risked > 0 else 0.0,
-                "net_units": round(net, 2),
-                "mae_vs_opening": round(mae_open, 2),
-                "mae_vs_closing": round(mae_close, 2),
+                "market": target_market,
+                "overall": _agg(records),
+                "by_sport": {
+                    "NFL": _agg(nfl_rows),
+                    "NBA": _agg(nba_rows),
+                    "NHL": _agg(nhl_rows),
+                },
+                "breakdown": {
+                    "stats_only": _agg(stats_only),
+                    "stats_plus_market": _agg(stats_plus_market),
+                },
+                "targets": {
+                    "min_sample_size": 150,
+                    "positive_clv_pct_target": 55.0,
+                    "nfl_avg_clv_target": 1.0 if is_ml_mkt else 0.5,
+                    "nba_avg_clv_target": 1.0 if is_ml_mkt else 0.7,
+                    "nhl_avg_clv_target": 1.0 if is_ml_mkt else 0.15,
+                },
+                "recent_signals": recent_signals_payload,
             }
 
-        nfl_rows = [r for r in records if r["sport"] == "NFL"]
-        nba_rows = [r for r in records if r["sport"] == "NBA"]
-        nhl_rows = [r for r in records if r["sport"] == "NHL"]
-        stats_only = [r for r in records if not r["rlm_detected"] and not r["sharp_money_detected"]]
-        stats_plus_market = [r for r in records if r["rlm_detected"] or r["sharp_money_detected"]]
-
-        recent_signals_payload: list[dict[str, Any]] = []
-        ordered_recent = sorted(
-            records,
-            key=lambda r: (str(r.get("commence_time") or r["timestamp"]), str(r["timestamp"]), int(r["id"])),
-            reverse=True,
-        )[:100]
-        for r in ordered_recent:
-            outcome, profit = _evaluate_bet_outcome(r)
-            recent_signals_payload.append(
-                {
-                    "id": r["id"],
-                    "sport": r["sport"],
-                    "game_id": r["game_id"],
-                    "matchup": f"{r['away_team']} @ {r['home_team']}",
-                    "recommended_side": r["recommended_side"],
-                    "fair_line": round(float(r["fair_line"]), 2),
-                    "market_line_at_signal": float(r["market_line_at_signal"]),
-                    "closing_line": float(r["closing_line"]),
-                    "clv_points": float(r["clv_points"]),
-                    "rlm_detected": bool(r["rlm_detected"]),
-                    "sharp_money_detected": bool(r["sharp_money_detected"]),
-                    "tier": int(r["tier"]),
-                    "stake_units": float(r["stake_units"]),
-                    "bookmaker": str(r.get("bookmaker") or "consensus"),
-                    "home_score": r.get("home_score"),
-                    "away_score": r.get("away_score"),
-                    "outcome": outcome,
-                    "profit_units": round(profit, 2),
-                    "commence_time": r.get("commence_time"),
-                    "timestamp": r["timestamp"],
+        with db_session(db_path=target_db, read_only=True) as conn:
+            primary = _build_market_clv(conn, market)
+            if market == "spreads":
+                primary["by_market"] = {
+                    "spreads": {k: v for k, v in primary.items() if k != "by_market"},
+                    "totals": _build_market_clv(conn, "totals"),
+                    "moneyline": _build_market_clv(conn, "moneyline"),
                 }
-            )
-
-        return {
-            "overall": _agg(records),
-            "by_sport": {
-                "NFL": _agg(nfl_rows),
-                "NBA": _agg(nba_rows),
-                "NHL": _agg(nhl_rows),
-            },
-            "breakdown": {
-                "stats_only": _agg(stats_only),
-                "stats_plus_market": _agg(stats_plus_market),
-            },
-            "targets": {
-                "min_sample_size": 150,
-                "positive_clv_pct_target": 55.0,
-                "nfl_avg_clv_target": 0.5,
-                "nba_avg_clv_target": 0.7,
-                "nhl_avg_clv_target": 0.15,
-            },
-            "recent_signals": recent_signals_payload,
-        }
+            elif market == "spreads_1h":
+                primary["by_market"] = {
+                    "spreads_1h": {k: v for k, v in primary.items() if k != "by_market"},
+                    "totals_1h": _build_market_clv(conn, "totals_1h"),
+                }
+            return primary
 
     return app
 

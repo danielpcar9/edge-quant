@@ -1487,6 +1487,174 @@ def test_nba_model_audit_fixes_clv_injuries_ridge_and_thresholds(tmp_path: Path)
     assert sig_tot["cover_prob_pct"] > 50.0
 
 
+def test_multimarket_clv_audit_totals_1h_and_moneyline(tmp_path: Path) -> None:
+    """Totals, 1H Totals, and Moneyline signals must log pre-game, finalize closes, compute no-vig CLV, and grade accurately."""
+    import pytest
+    from engine.evaluator import run_signal_evaluation
+    from ingestors.odds_api import finalize_closing_lines
+    from validation.clv_tracker import compute_no_vig_closing_line, update_clv_records
+
+    # 1. Unit check on totals no-vig closing line direction
+    # If Under is juiced (-125) vs Over (+105) at 48.5, vig-free total shifts DOWN (< 48.5)
+    nv_under_juiced = compute_no_vig_closing_line(
+        48.5, side_odds=-125.0, opp_odds=105.0, sport="NFL", is_total=True, is_over=False
+    )
+    assert nv_under_juiced < 48.5
+    # If Over is juiced (-125) vs Under (+105) at 48.5, vig-free total shifts UP (> 48.5)
+    nv_over_juiced = compute_no_vig_closing_line(
+        48.5, side_odds=-125.0, opp_odds=105.0, sport="NFL", is_total=True, is_over=True
+    )
+    assert nv_over_juiced > 48.5
+
+    # 2. End-to-end DB test: pre-game evaluation -> game starts -> closing lines -> CLV -> API by_market grading
+    db_file = tmp_path / "multimarket_clv.db"
+    init_db(db_path=db_file)
+    now_u = datetime.now(timezone.utc)
+    commence_fut = (now_u + timedelta(hours=3)).isoformat()
+    open_iso = (now_u - timedelta(hours=6)).isoformat()
+    curr_iso = (now_u - timedelta(minutes=15)).isoformat()
+
+    with db_session(db_path=db_file) as conn:
+        # NFL game where model projects low total (~42) vs market 48.5 -> strong UNDER pick,
+        # plus away underdog ML (+140) with sharp money & RLM -> strong ML pick.
+        conn.execute(
+            """
+            INSERT INTO games (game_id, sport, home_team, away_team, commence_time, status, is_indoor)
+            VALUES ('nfl_mm_1', 'NFL', 'Cincinnati Bengals', 'Pittsburgh Steelers', ?, 'scheduled', 0)
+            """,
+            (commence_fut,),
+        )
+        conn.executemany(
+            """
+            INSERT INTO team_stats (sport, team, updated_at, off_metric, def_metric, pace_or_tempo, rest_days, injury_flag, net_metric, success_rate)
+            VALUES ('NFL', ?, ?, ?, ?, ?, ?, 0, ?, ?)
+            """,
+            [
+                ("Cincinnati Bengals", curr_iso, -0.05, -0.04, 60.0, 7, -0.01, 0.43),
+                ("Pittsburgh Steelers", curr_iso, 0.04, -0.08, 60.5, 7, 0.12, 0.47),
+            ],
+        )
+        # Totals (49.5 -> 48.5) + Totals 1H (24.5 -> 24.0) + Spreads
+        conn.executemany(
+            """
+            INSERT INTO odds_snapshots (game_id, timestamp, bookmaker, market, home_line, home_odds, away_line, away_odds, is_opening, is_closing)
+            VALUES ('nfl_mm_1', ?, 'consensus', ?, ?, ?, ?, ?, ?, 0)
+            """,
+            [
+                (open_iso, "spreads", -3.0, -110, 3.0, -110, 1),
+                (curr_iso, "spreads", -2.5, -110, 2.5, -110, 0),
+                (open_iso, "totals", 49.5, -110, 49.5, -110, 1),
+                (curr_iso, "totals", 48.5, -110, 48.5, -110, 0),
+                (open_iso, "totals_1h", 24.5, -110, 24.5, -110, 1),
+                (curr_iso, "totals_1h", 24.0, -110, 24.0, -110, 0),
+            ],
+        )
+        # Moneyline (Home -165 / Away +140 open -> Home -145 / Away +125 current, RLM + Sharp on Away)
+        conn.executemany(
+            """
+            INSERT INTO moneyline_odds (game_id, timestamp, bookmaker, home_odds, away_odds, is_opening, is_closing)
+            VALUES ('nfl_mm_1', ?, 'consensus', ?, ?, ?, 0)
+            """,
+            [
+                (open_iso, -165.0, 140.0, 1),
+                (curr_iso, -145.0, 125.0, 0),
+            ],
+        )
+        conn.executemany(
+            """
+            INSERT INTO public_splits (game_id, timestamp, source, market, home_bets_pct, away_bets_pct, home_money_pct, away_money_pct)
+            VALUES ('nfl_mm_1', ?, 'action_network', ?, ?, ?, ?, ?)
+            """,
+            [
+                (curr_iso, "totals", 72.0, 28.0, 38.0, 62.0),
+                (curr_iso, "moneyline", 65.0, 35.0, 35.0, 65.0),
+            ],
+        )
+
+    # Pre-game evaluation logs totals, totals_1h, and moneyline signals
+    logged = run_signal_evaluation(db_path=db_file, send_alerts=False)
+    logged_markets = {s.market for s in logged}
+    assert "totals" in logged_markets
+    assert "totals_1h" in logged_markets
+    assert "moneyline" in logged_markets
+    ml_sig = next(s for s in logged if s.market == "moneyline")
+    assert "ML (+125)" in ml_sig.recommended_side
+
+    # Simulate line move right before kickoff (totals drops to 46.5, totals_1h drops to 23.0, ML moves to -115 / -105)
+    pre_kickoff = (now_u + timedelta(hours=2, minutes=55)).isoformat()
+    with db_session(db_path=db_file) as conn:
+        conn.executemany(
+            """
+            INSERT INTO odds_snapshots (game_id, timestamp, bookmaker, market, home_line, home_odds, away_line, away_odds, is_opening, is_closing)
+            VALUES ('nfl_mm_1', ?, 'consensus', ?, ?, -110, ?, -110, 0, 0)
+            """,
+            [
+                (pre_kickoff, "totals", 46.5, 46.5),
+                (pre_kickoff, "totals_1h", 23.0, 23.0),
+            ],
+        )
+        conn.execute(
+            """
+            INSERT INTO moneyline_odds (game_id, timestamp, bookmaker, home_odds, away_odds, is_opening, is_closing)
+            VALUES ('nfl_mm_1', ?, 'consensus', -115.0, -105.0, 0, 0)
+            """,
+            (pre_kickoff,),
+        )
+        # Mark game final (keep commence_time = commence_fut so pre_kickoff is strictly before kickoff!)
+        conn.execute(
+            """
+            UPDATE games
+            SET status = 'final',
+                home_score = 17, away_score = 24,
+                home_score_1h = 7, away_score_1h = 10
+            WHERE game_id = 'nfl_mm_1'
+            """,
+        )
+
+    # Finalize closing lines & compute CLV after kickoff (commence_fut + 4h)
+    after_game = now_u + timedelta(hours=7)
+    finalize_closing_lines(db_path=db_file, now=after_game)
+    with db_session(db_path=db_file) as conn:
+        ml_close = conn.execute(
+            "SELECT home_odds, away_odds FROM moneyline_odds WHERE game_id = 'nfl_mm_1' AND is_closing = 1"
+        ).fetchone()
+        assert ml_close is not None and ml_close["away_odds"] == -105.0
+
+    clv_updated = update_clv_records(db_path=db_file, now=after_game)
+    assert clv_updated >= 3
+
+    client = TestClient(create_app(db_path=db_file))
+    # Default spreads endpoint embeds by_market for spreads, totals, and moneyline
+    res = client.get("/api/validation/clv?market=spreads").json()
+    assert "by_market" in res
+    assert set(res["by_market"].keys()) == {"spreads", "totals", "moneyline"}
+
+    totals_bucket = res["by_market"]["totals"]
+    assert totals_bucket["overall"]["count"] == 1
+    assert totals_bucket["overall"]["avg_clv_points"] == pytest.approx(2.0, abs=0.05)  # 48.5 taken -> 46.5 close
+    assert totals_bucket["overall"]["win_rate_pct"] == 100.0
+    assert totals_bucket["recent_signals"][0]["outcome"] == "win"
+
+    ml_bucket = res["by_market"]["moneyline"]
+    assert ml_bucket["overall"]["count"] == 1
+    # Taken +125/-145 (~42.9% novig) -> closed -105/-115 (~48.9% novig) => ~+6.0% CLV
+    assert ml_bucket["overall"]["avg_clv_points"] > 4.0
+    assert ml_bucket["overall"]["win_rate_pct"] == 100.0
+    ml_row = ml_bucket["recent_signals"][0]
+    assert ml_row["outcome"] == "win"
+    # +125 payout = 1.25 * stake_units (NOT 0.9091 * stake_units!)
+    assert ml_row["profit_units"] == pytest.approx(ml_row["stake_units"] * 1.25, abs=0.02)
+
+    # 1H endpoint embeds spreads_1h and totals_1h
+    res_1h = client.get("/api/validation/clv?market=spreads_1h").json()
+    assert set(res_1h["by_market"].keys()) == {"spreads_1h", "totals_1h"}
+    t1h_bucket = res_1h["by_market"]["totals_1h"]
+    assert t1h_bucket["overall"]["count"] == 1
+    assert t1h_bucket["overall"]["avg_clv_points"] == pytest.approx(1.0, abs=0.05)  # 24.0 -> 23.0
+    assert t1h_bucket["recent_signals"][0]["outcome"] == "win"
+
+
+
 
 
 
