@@ -17,8 +17,10 @@ import {
   DEFAULT_TD_BOUNDS,
   DEFAULT_TOTAL_PTS_1H_CUTS,
   DEFAULT_TOTAL_PTS_CUTS,
+  getSuggestedCutoffs,
   QUINIELA_TEMPLATES,
   solveQuinielaQuestion,
+  WEEKLY_BALLOT_VERSION,
   type QuinielaBallotItem,
   type QuinielaCutoffs,
   type QuinielaQuestionType,
@@ -70,8 +72,19 @@ function loadSavedBallot(): QuinielaBallotItem[] | null {
     const raw = window.localStorage.getItem(BALLOT_STORAGE_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed) || parsed.length === 0) return null;
-    return parsed as QuinielaBallotItem[];
+    // Auto-invalidate stale ballots from prior Noviquiniela weeks (or legacy unversioned arrays)
+    // so new weekly matchups & custom range cutoffs (e.g. 1-3/4-7/8+ + Empate) load immediately.
+    if (
+      parsed &&
+      typeof parsed === 'object' &&
+      !Array.isArray(parsed) &&
+      parsed.version === WEEKLY_BALLOT_VERSION &&
+      Array.isArray(parsed.items) &&
+      parsed.items.length > 0
+    ) {
+      return parsed.items as QuinielaBallotItem[];
+    }
+    return null;
   } catch {
     return null;
   }
@@ -80,7 +93,10 @@ function loadSavedBallot(): QuinielaBallotItem[] | null {
 function saveBallot(items: QuinielaBallotItem[]): void {
   if (typeof window === 'undefined') return;
   try {
-    window.localStorage.setItem(BALLOT_STORAGE_KEY, JSON.stringify(items));
+    window.localStorage.setItem(
+      BALLOT_STORAGE_KEY,
+      JSON.stringify({ version: WEEKLY_BALLOT_VERSION, items })
+    );
   } catch {
     // Ignore storage quota / private mode errors
   }
@@ -652,12 +668,14 @@ export function QuinielaSection({ data, nowMs, loading = false }: QuinielaSectio
     const usedIds = new Set(ballot.map((b) => b.gameId));
     const nextGame = games.find((g) => !usedIds.has(g.game_id)) ?? games[0];
     const nextType = QUINIELA_TEMPLATES[ballot.length % QUINIELA_TEMPLATES.length].type;
+    const suggestedCutoffs = getSuggestedCutoffs(nextGame, nextType);
     updateBallot((prev) => [
       ...prev,
       {
         id: `q-${Date.now()}-${prev.length + 1}`,
         gameId: nextGame.game_id,
         questionType: nextType,
+        ...(suggestedCutoffs ? { cutoffs: suggestedCutoffs } : {}),
       },
     ]);
   };
@@ -878,16 +896,28 @@ export function QuinielaSection({ data, nowMs, loading = false }: QuinielaSectio
               games={games}
               nowMs={nowMs}
               canDelete={resolvedRows.length > 1}
-              onChangeGame={(gameId) =>
+              onChangeGame={(gameId) => {
+                const targetGame = games.find((g) => g.game_id === gameId);
                 updateBallot((prev) =>
-                  prev.map((it) => (it.id === row.item.id ? { ...it, gameId } : it))
-                )
-              }
-              onChangeType={(questionType) =>
+                  prev.map((it) => {
+                    if (it.id !== row.item.id) return it;
+                    const suggested = targetGame
+                      ? getSuggestedCutoffs(targetGame, it.questionType)
+                      : undefined;
+                    return { ...it, gameId, ...(suggested ? { cutoffs: suggested } : {}) };
+                  })
+                );
+              }}
+              onChangeType={(questionType) => {
+                const suggested = getSuggestedCutoffs(row.game, questionType);
                 updateBallot((prev) =>
-                  prev.map((it) => (it.id === row.item.id ? { ...it, questionType } : it))
-                )
-              }
+                  prev.map((it) =>
+                    it.id === row.item.id
+                      ? { ...it, questionType, ...(suggested ? { cutoffs: suggested } : {}) }
+                      : it
+                  )
+                );
+              }}
               onChangeCutoffs={(cutoffs) =>
                 updateBallot((prev) =>
                   prev.map((it) => (it.id === row.item.id ? { ...it, cutoffs } : it))

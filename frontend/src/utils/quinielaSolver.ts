@@ -529,6 +529,8 @@ export function solveQuinielaQuestion(
  * Automatically matches the active week's Noviquiniela games when present,
  * and falls back cleanly to the top 6 upcoming NFL games in any future week.
  */
+export const WEEKLY_BALLOT_VERSION = '2026-novi-j15-dal-sea-8plus';
+
 const WEEKLY_SUGGESTED_SLOTS: {
   awayKw: string;
   homeKw: string;
@@ -547,6 +549,19 @@ const WEEKLY_SUGGESTED_SLOTS: {
   { awayKw: '49ers', homeKw: 'Giants', questionType: 'first_score' },
   { awayKw: 'Bengals', homeKw: 'Browns', questionType: 'total_fgs' },
 ];
+
+export function getSuggestedCutoffs(
+  game: QuinielaGame,
+  questionType: QuinielaQuestionType
+): QuinielaCutoffs | undefined {
+  const slot = WEEKLY_SUGGESTED_SLOTS.find(
+    (s) =>
+      s.questionType === questionType &&
+      game.away_team.toLowerCase().includes(s.awayKw.toLowerCase()) &&
+      game.home_team.toLowerCase().includes(s.homeKw.toLowerCase())
+  );
+  return slot?.cutoffs ? { ...slot.cutoffs } : undefined;
+}
 
 const ROTATING_FALLBACK_TYPES: QuinielaQuestionType[] = [
   'winning_margin',
