@@ -3959,6 +3959,122 @@ def test_nhl_puckline_flip_does_not_trigger_rlm_or_block_tier2() -> None:
     assert evaluate_matchup(game, fair_home_edge, mkt_adverse_prob) is None
 
 
+def test_nfl_odds_and_splits_preload_next_week_when_current_week_ending(tmp_path: Path, monkeypatch) -> None:
+    """When NFL current_week has <=2 scheduled games left (e.g. MNF), odds & splits preload week+1 games with posted lines."""
+    import ingestors.odds_api as odds_mod
+    from ingestors.odds_api import fetch_action_network_live_schedule_and_odds
+    from ingestors.splits_scraper import scrape_public_splits
+
+    db_path = tmp_path / "nfl_next_week.db"
+    init_db(db_path)
+
+    wk12_payload = {
+        "league": {"current_week": 12, "current_season_type": "reg"},
+        "games": [
+            {
+                "id": 291007,
+                "status": "scheduled",
+                "start_time": "2099-12-01T01:15:00Z",
+                "home_team_id": 1,
+                "away_team_id": 2,
+                "teams": [
+                    {"id": 1, "full_name": "Tampa Bay Buccaneers", "abbr": "TB"},
+                    {"id": 2, "full_name": "Carolina Panthers", "abbr": "CAR"},
+                ],
+                "markets": {
+                    "15": {
+                        "event": {
+                            "spread": [
+                                {"side": "home", "value": -3.0, "odds": -110, "bet_info": {"tickets": {"percent": 60}, "money": {"percent": 55}}},
+                                {"side": "away", "value": 3.0, "odds": -110, "bet_info": {"tickets": {"percent": 40}, "money": {"percent": 45}}},
+                            ],
+                            "total": [
+                                {"side": "over", "value": 44.5, "odds": -110},
+                                {"side": "under", "value": 44.5, "odds": -110},
+                            ],
+                        }
+                    }
+                },
+            }
+        ],
+    }
+
+    wk13_payload = {
+        "league": {"current_week": 13, "current_season_type": "reg"},
+        "games": [
+            {
+                "id": 291021,
+                "status": "scheduled",
+                "start_time": "2099-12-08T01:15:00Z",
+                "home_team_id": 10,
+                "away_team_id": 11,
+                "teams": [
+                    {"id": 10, "full_name": "Seattle Seahawks", "abbr": "SEA"},
+                    {"id": 11, "full_name": "Dallas Cowboys", "abbr": "DAL"},
+                ],
+                "markets": {
+                    "15": {
+                        "event": {
+                            "spread": [
+                                {"side": "home", "value": -6.5, "odds": -110, "bet_info": {"tickets": {"percent": 65}, "money": {"percent": 70}}},
+                                {"side": "away", "value": 6.5, "odds": -110, "bet_info": {"tickets": {"percent": 35}, "money": {"percent": 30}}},
+                            ],
+                            "total": [
+                                {"side": "over", "value": 51.5, "odds": -110},
+                                {"side": "under", "value": 51.5, "odds": -110},
+                            ],
+                        }
+                    }
+                },
+            },
+            {
+                "id": 291099,
+                "status": "scheduled",
+                "start_time": "2099-12-08T01:15:00Z",
+                "home_team_id": 12,
+                "away_team_id": 13,
+                "teams": [
+                    {"id": 12, "full_name": "New England Patriots", "abbr": "NE"},
+                    {"id": 13, "full_name": "Buffalo Bills", "abbr": "BUF"},
+                ],
+                "markets": {},  # No posted lines yet -> must be skipped
+            },
+        ],
+    }
+
+    class _FakeResp:
+        def __init__(self, payload: dict) -> None:
+            self._payload = payload
+            self.status_code = 200
+
+        def raise_for_status(self) -> None:
+            return None
+
+        def json(self) -> dict:
+            return self._payload
+
+    seen_urls: list[str] = []
+
+    def _fake_get(url: str, **kwargs):
+        seen_urls.append(url)
+        return _FakeResp(wk13_payload if "week=13" in url else wk12_payload)
+
+    monkeypatch.setattr(odds_mod.cffi_requests, "get", _fake_get)
+
+    inserted = fetch_action_network_live_schedule_and_odds("NFL", db_path=db_path)
+    assert inserted > 0
+    assert len(seen_urls) == 2 and "week=13" in seen_urls[1]
+
+    with db_session(db_path=db_path, read_only=True) as conn:
+        gids = [r["game_id"] for r in conn.execute("SELECT game_id FROM games WHERE sport='NFL' ORDER BY game_id").fetchall()]
+    assert gids == ["nfl_an_291007", "nfl_an_291021"]  # Week 12 MNF + Week 13 DAL@SEA; empty-market game skipped
+
+    seen_urls.clear()
+    stored_splits = scrape_public_splits("NFL", db_path=db_path)
+    assert stored_splits == 2
+    assert len(seen_urls) == 2 and "week=13" in seen_urls[1]
+
+
 
 
 

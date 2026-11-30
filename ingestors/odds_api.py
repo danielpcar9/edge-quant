@@ -482,9 +482,42 @@ def fetch_action_network_live_schedule_and_odds(
     resp = cffi_requests.get(url, impersonate="chrome", timeout=20)
     resp.raise_for_status()
     payload = resp.json()
-    games = payload.get("games", [])
+    games = list(payload.get("games") or [])
     if not games:
         return 0
+
+    # For NFL, once the current week is nearly complete (<=2 scheduled games left, e.g. Sunday night / MNF),
+    # also preload next week's games that already have posted lines so Quiniela and early openers are ready immediately.
+    if sport_upper == "NFL":
+        remaining_sched = sum(
+            1 for g in games if str(g.get("status", "scheduled")).lower() not in ("complete", "closed", "final", "inprogress", "live")
+        )
+        league_info = payload.get("league") or {}
+        curr_week = league_info.get("current_week")
+        season_type = str(league_info.get("current_season_type") or "").lower()
+        if remaining_sched <= 2 and season_type == "reg" and isinstance(curr_week, int) and 1 <= curr_week < 18:
+            next_week = curr_week + 1
+            next_url = f"https://api.actionnetwork.com/web/v2/scoreboard/nfl?week={next_week}&periods=event,firsthalf"
+            try:
+                next_resp = cffi_requests.get(next_url, impersonate="chrome", timeout=20)
+                next_resp.raise_for_status()
+                seen_ids = {g.get("id") for g in games}
+                next_games = [
+                    ng
+                    for ng in (next_resp.json().get("games") or [])
+                    if ng.get("id") not in seen_ids and (ng.get("markets") or {})
+                ]
+                if next_games:
+                    logger.info(
+                        "Preloaded %d NFL Week %d games alongside Week %d (%d scheduled left).",
+                        len(next_games),
+                        next_week,
+                        curr_week,
+                        remaining_sched,
+                    )
+                    games.extend(next_games)
+            except Exception as exc:
+                logger.warning("Action Network NFL Week %d preload failed (continuing): %s", next_week, exc)
 
     now = datetime.now(timezone.utc)
     now_iso = now.isoformat()

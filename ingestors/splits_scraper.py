@@ -473,17 +473,44 @@ def scrape_public_splits(sport: str, date_str: str | None = None, db_path: Path 
         v2_urls = ["https://api.actionnetwork.com/web/v2/scoreboard/nfl?periods=event,firsthalf"]
 
     seen_split_keys: set[tuple[str | None, str, str, str]] = set()
+    extra_urls: list[str] = []
     for v2_url in v2_urls:
         try:
             v2_resp = cffi_requests.get(v2_url, impersonate="chrome", timeout=20)
             if v2_resp.status_code == 200:
-                for sp in parse_action_network_next_data(sport_upper, v2_resp.json()):
+                v2_json = v2_resp.json()
+                for sp in parse_action_network_next_data(sport_upper, v2_json):
+                    dedupe_key = (sp.get("game_id"), sp["home_team"], sp["away_team"], sp["market"])
+                    if dedupe_key not in seen_split_keys:
+                        seen_split_keys.add(dedupe_key)
+                        splits.append(sp)
+                if sport_upper == "NFL" and "week=" not in v2_url:
+                    raw_games = v2_json.get("games") or []
+                    rem = sum(
+                        1 for g in raw_games
+                        if str(g.get("status", "scheduled")).lower() not in ("complete", "closed", "final", "inprogress", "live")
+                    )
+                    lg = v2_json.get("league") or {}
+                    cw = lg.get("current_week")
+                    st = str(lg.get("current_season_type") or "").lower()
+                    if rem <= 2 and st == "reg" and isinstance(cw, int) and 1 <= cw < 18:
+                        extra_urls.append(
+                            f"https://api.actionnetwork.com/web/v2/scoreboard/nfl?week={cw + 1}&periods=event,firsthalf"
+                        )
+        except Exception as exc:
+            logger.warning("Action Network v2 splits fetch failed for %s (%s): %s", sport_upper, v2_url, exc)
+
+    for next_url in extra_urls:
+        try:
+            next_resp = cffi_requests.get(next_url, impersonate="chrome", timeout=20)
+            if next_resp.status_code == 200:
+                for sp in parse_action_network_next_data(sport_upper, next_resp.json()):
                     dedupe_key = (sp.get("game_id"), sp["home_team"], sp["away_team"], sp["market"])
                     if dedupe_key not in seen_split_keys:
                         seen_split_keys.add(dedupe_key)
                         splits.append(sp)
         except Exception as exc:
-            logger.warning("Action Network v2 splits fetch failed for %s (%s): %s", sport_upper, v2_url, exc)
+            logger.warning("Action Network v2 next-week splits fetch failed for %s (%s): %s", sport_upper, next_url, exc)
 
     # Fallback: HTML page with embedded <script id="__NEXT_DATA__">
     if not splits:
