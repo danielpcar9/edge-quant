@@ -4075,6 +4075,44 @@ def test_nfl_odds_and_splits_preload_next_week_when_current_week_ending(tmp_path
     assert len(seen_urls) == 2 and "week=13" in seen_urls[1]
 
 
+def test_quiniela_total_fgs_model_pmf_and_calibration() -> None:
+    """Noviquiniela v2 must export calibrated total_fgs (0, 1, 2, 3, 4, 5+) defaults, discrete PMF, and expected_total_fgs."""
+    import pytest
+    from engine.quiniela import compute_nfl_quiniela_game, get_quiniela_model_meta, load_calibration_artifact
+
+    load_calibration_artifact.cache_clear()
+    game = compute_nfl_quiniela_game(
+        game_id="nfl_fg_test_cin_cle",
+        home_team="Cleveland Browns",
+        away_team="Cincinnati Bengals",
+        commence_time="2026-12-06T18:00:00+00:00",
+        fair_home_spread=5.4,
+        fair_total=46.1,
+        fair_home_spread_1h=2.8,
+        fair_total_1h=22.8,
+        market_home_spread=5.5,
+        market_total=45.5,
+        is_indoor=False,
+        weather_condition="Clear 10 mph",
+    )
+    fg_defaults = game["defaults"]["total_fgs"]
+    fg_pmf = game["pmfs"]["fgs"]
+    exp_fgs = game["params"]["expected_total_fgs"]
+
+    assert len(fg_defaults) == 6
+    assert sum(fg_defaults) == pytest.approx(100.0, abs=0.2)
+    assert all(0.0 <= p <= 100.0 for p in fg_defaults)
+    assert len(fg_pmf) == 13
+    assert sum(fg_pmf) == pytest.approx(1.0, abs=1e-3)
+    assert 1.5 <= exp_fgs <= 5.0
+
+    # Calibration artifact must include walk-forward OOS validation for total_fgs
+    meta = get_quiniela_model_meta()
+    val_rep = meta.get("validation_report") or {}
+    assert "total_fgs" in val_rep
+    assert val_rep["total_fgs"]["n_oos"] >= 1000
+
+
 
 
 

@@ -284,6 +284,7 @@ export interface QuinielaGameParams {
   home_win_prob_pct: number;
   away_win_prob_pct: number;
   expected_total_tds: number;
+  expected_total_fgs?: number;
   home_td_drive_share: number;
   away_td_drive_share: number;
   home_first_score_prob: number;
@@ -298,12 +299,14 @@ export interface QuinielaGamePmfs {
   total: number[];
   total_1h: number[];
   tds: number[];
+  fgs?: number[];
 }
 
 export interface QuinielaGameDefaults {
   winning_margin: number[];
   ht_ft: number[];
   total_tds: number[];
+  total_fgs?: number[];
   total_points: number[];
   total_points_1h: number[];
   first_score: number[];

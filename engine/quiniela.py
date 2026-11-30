@@ -546,6 +546,30 @@ def compute_nfl_quiniela_game(
         hq_probs = np.array([0.13, 0.36, 0.16, 0.24, 0.11], dtype=np.float64)
     hq_pcts = _round_probs_to_100(hq_probs)
 
+    # -------------------------------------------------------------------------
+    # 8. TOTAL FIELD GOALS (0, 1, 2, 3, 4, 5+ — Residual Ridge + Negative Binomial + 1M MC)
+    # -------------------------------------------------------------------------
+    fg_cfg = models.get("total_fgs") or {}
+    if fg_cfg and "residual_ridge" in fg_cfg:
+        expected_total_fgs = round(max(1.0, _predict_residual_ridge(fg_cfg["residual_ridge"], features)), 2)
+        fg_negbin_r = float(fg_cfg.get("negbin_r", 200.0))
+    else:
+        expected_total_fgs = round(max(1.4, min(5.2, (mu_tot_cal - 6.95 * expected_total_tds - 0.15) / 3.0)), 2)
+        fg_negbin_r = 200.0
+
+    fg_grid, fg_pmf_exact = _build_negbin_td_pmf(expected_total_fgs, fg_negbin_r, max_tds=12)
+    fg_pmf_mc = _run_1m_mc_counts(rng, fg_pmf_exact, n_sims)
+    fg_pcts = _round_probs_to_100(
+        [
+            float(fg_pmf_mc[0]),
+            float(fg_pmf_mc[1]),
+            float(fg_pmf_mc[2]),
+            float(fg_pmf_mc[3]),
+            float(fg_pmf_mc[4]),
+            float(np.sum(fg_pmf_mc[fg_grid >= 5])),
+        ]
+    )
+
     proj_home = round((mu_tot_cal + mu_margin_cal) / 2.0, 1)
     proj_away = round((mu_tot_cal - mu_margin_cal) / 2.0, 1)
     proj_home_1h = round((mu_1h_cal + mkt_home_margin_1h) / 2.0, 1)
@@ -571,6 +595,7 @@ def compute_nfl_quiniela_game(
             "home_win_prob_pct": round(p_home_win * 100.0, 1),
             "away_win_prob_pct": round(p_away_win * 100.0, 1),
             "expected_total_tds": expected_total_tds,
+            "expected_total_fgs": expected_total_fgs,
             "home_td_drive_share": round(h_td_share, 4),
             "away_td_drive_share": round(a_td_share, 4),
             "home_first_score_prob": round(p_home_first, 4),
@@ -582,6 +607,7 @@ def compute_nfl_quiniela_game(
             "winning_margin": wm_pcts,
             "ht_ft": htft_pcts,
             "total_tds": td_pcts,
+            "total_fgs": fg_pcts,
             "total_points": tp_pcts,
             "total_points_1h": tp1h_pcts,
             "first_score": fs_pcts,
@@ -594,5 +620,6 @@ def compute_nfl_quiniela_game(
             "total": [round(float(v), 5) for v in t_pmf_exact],
             "total_1h": [round(float(v), 5) for v in t1h_pmf_exact],
             "tds": [round(float(v), 5) for v in td_pmf_exact],
+            "fgs": [round(float(v), 5) for v in fg_pmf_exact],
         },
     }

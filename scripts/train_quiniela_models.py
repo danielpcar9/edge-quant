@@ -128,8 +128,10 @@ def build_historical_dataset(cache_dir: Path) -> list[dict[str, Any]]:
     """Extract per-game targets & per-game team stats from 2019-2025 nflverse, then compute strictly pre-game lagging features."""
     dataset_cache = cache_dir / "nfl_quiniela_games_2019_2025.json"
     if dataset_cache.exists() and dataset_cache.stat().st_size > 10_000:
-        print(f"Loading cached historical dataset from {dataset_cache}", flush=True)
-        return json.loads(dataset_cache.read_text(encoding="utf-8"))
+        cached = json.loads(dataset_cache.read_text(encoding="utf-8"))
+        if cached and "total_fgs" in cached[0]:
+            print(f"Loading cached historical dataset from {dataset_cache}", flush=True)
+            return cached
 
     games_bytes = _download_cached(GAMES_CSV_URL, cache_dir / "games.csv")
     games_df = pl.read_csv(io.BytesIO(games_bytes), infer_schema_length=5000, null_values=["NA", ""])
@@ -358,6 +360,7 @@ def build_historical_dataset(cache_dir: Path) -> list[dict[str, Any]]:
                     "margin_1h": h1_home - h1_away,
                     "total_1h": h1_home + h1_away,
                     "total_tds": total_tds,
+                    "total_fgs": home_fg_cnt + away_fg_cnt,
                     "first_score_cls": first_score_cls,
                     "hq_cls": hq_cls,
                     "q_tot": q_tot,
@@ -906,6 +909,20 @@ def bin_total_tds(tds: int) -> int:
     return 5
 
 
+def bin_total_fgs(fgs: int) -> int:
+    if fgs <= 0:
+        return 0
+    if fgs == 1:
+        return 1
+    if fgs == 2:
+        return 2
+    if fgs == 3:
+        return 3
+    if fgs == 4:
+        return 4
+    return 5
+
+
 def bin_total_pts(tot: int) -> int:
     if tot <= 34:
         return 0
@@ -1382,6 +1399,93 @@ def run_walk_forward_and_calibrate(dataset: list[dict[str, Any]]) -> dict[str, A
     )
 
     # -------------------------------------------------------------------------
+    # 8. TOTAL FIELD GOALS (0, 1, 2, 3, 4, 5+ — Residual Ridge + Negative Binomial)
+    # -------------------------------------------------------------------------
+    fg_extra_sets: dict[str, list[str]] = {
+        "empirical_prior_only": [],
+        "market_novig": ["mkt_total", "abs_mkt_margin"],
+        "market_dome_wind": ["mkt_total", "abs_mkt_margin", "is_dome", "wind_high"],
+        "market_rz_dome_wind": [
+            "mkt_total",
+            "abs_mkt_margin",
+            "sum_rz_td",
+            "home_td_share",
+            "away_td_share",
+            "is_dome",
+            "wind_high",
+        ],
+    }
+
+    fg_oos_y: list[int] = []
+    fg_preds_v1: list[np.ndarray] = []
+    fg_preds_m0: list[np.ndarray] = []
+    fg_preds_by_set: dict[str, list[np.ndarray]] = {k: [] for k in fg_extra_sets}
+    k_fg_grid = np.arange(0, 13, dtype=np.int64)
+
+    def fg_dist_to_6(probs_k: np.ndarray) -> np.ndarray:
+        out = np.array(
+            [
+                float(probs_k[0]),
+                float(probs_k[1]),
+                float(probs_k[2]),
+                float(probs_k[3]),
+                float(probs_k[4]),
+                float(max(1e-6, 1.0 - np.sum(probs_k[0:5]))),
+            ],
+            dtype=np.float64,
+        )
+        return out / np.sum(out)
+
+    for s in TEST_SEASONS:
+        tr = [r for r in dataset if r["season"] < s]
+        te = [r for r in dataset if r["season"] == s]
+        y_tr_fg = np.array([r["total_fgs"] for r in tr], dtype=np.float64)
+        anc_tr_zero = np.zeros(len(tr), dtype=np.float64)
+
+        ridge_fg = {}
+        r_fg_by_set = {}
+        for fname, fcols in fg_extra_sets.items():
+            X_ex = _extract_X(tr, fcols) if fcols else None
+            m = ResidualRidgeRegressor(anchor_scale=0.0, l2=300.0).fit(anc_tr_zero, X_ex, y_tr_fg)
+            ridge_fg[fname] = m
+            r_fg_by_set[fname] = fit_nb_r(y_tr_fg, m.predict(anc_tr_zero, X_ex))
+
+        for r in te:
+            fg_oos_y.append(bin_total_fgs(r["total_fgs"]))
+            # Naive scoring-identity Poisson baseline: (total - 6.95*(total/8.98)) / 3
+            lam_v1 = max(1.2, (r["mkt_total"] - 6.95 * (r["mkt_total"] / 8.98)) / 3.0)
+            fg_preds_v1.append(fg_dist_to_6(negbin_pmf(k_fg_grid, lam_v1, 200.0)))
+
+            anc_te_zero = np.zeros(1, dtype=np.float64)
+            X_m0 = _extract_X([r], fg_extra_sets["market_novig"])
+            lam_m0 = max(1.0, float(ridge_fg["market_novig"].predict(anc_te_zero, X_m0)[0]))
+            fg_preds_m0.append(fg_dist_to_6(negbin_pmf(k_fg_grid, lam_m0, r_fg_by_set["market_novig"])))
+
+            for fname, fcols in fg_extra_sets.items():
+                X_ex_te = _extract_X([r], fcols) if fcols else None
+                lam_hat = max(1.0, float(ridge_fg[fname].predict(anc_te_zero, X_ex_te)[0]))
+                fg_preds_by_set[fname].append(fg_dist_to_6(negbin_pmf(k_fg_grid, lam_hat, r_fg_by_set[fname])))
+
+    fg_y = np.array(fg_oos_y, dtype=np.int64)
+    fg_v1_arr = np.vstack(fg_preds_v1)
+    fg_m0_arr = np.vstack(fg_preds_m0)
+    fg_best_name = min(fg_extra_sets.keys(), key=lambda k: multiclass_log_loss(fg_y, np.vstack(fg_preds_by_set[k])))
+    fg_best_arr = np.vstack(fg_preds_by_set[fg_best_name])
+
+    y_all_fg = np.array([r["total_fgs"] for r in dataset], dtype=np.float64)
+    anc_all_zero = np.zeros(len(dataset), dtype=np.float64)
+    fg_best_cols = fg_extra_sets[fg_best_name]
+    final_fg_ridge = ResidualRidgeRegressor(anchor_scale=0.0, l2=300.0).fit(
+        anc_all_zero,
+        _extract_X(dataset, fg_best_cols) if fg_best_cols else None,
+        y_all_fg,
+    )
+    final_fg_r = fit_nb_r(
+        y_all_fg,
+        final_fg_ridge.predict(anc_all_zero, _extract_X(dataset, fg_best_cols) if fg_best_cols else None),
+    )
+
+    # -------------------------------------------------------------------------
     # Compile Full Walk-Forward Evaluation Report (Log-Loss, Brier, Hit Rate, 95% Bootstrap CI)
     # -------------------------------------------------------------------------
     def summarize_q(
@@ -1438,6 +1542,7 @@ def run_walk_forward_and_calibrate(dataset: list[dict[str, Any]]) -> dict[str, A
         "total_points_1h": summarize_q("total_points_1h", "Puntos en 1H", tp1h_y, tp1h_v1_arr, tp1h_m0_arr, tp1h_best_arr, tp1h_best_name, tp1h_preds_by_set),
         "first_score": summarize_q("first_score", "Primera anotación", fs_y, fs_v1_arr, fs_m0_arr, fs_best_arr, fs_best_name, fs_preds_by_set),
         "highest_quarter": summarize_q("highest_quarter", "Cuarto con más puntos", hq_y, hq_v1_arr, hq_m0_arr, hq_best_arr, hq_best_name, hq_preds_by_set),
+        "total_fgs": summarize_q("total_fgs", "Total de goles de campo (FG)", fg_y, fg_v1_arr, fg_m0_arr, fg_best_arr, fg_best_name, fg_preds_by_set),
     }
 
     # Joint 6-question log-loss sum (expected log joint probability of getting all 6 right!)
@@ -1490,6 +1595,10 @@ def run_walk_forward_and_calibrate(dataset: list[dict[str, Any]]) -> dict[str, A
             },
             "first_score": final_fs_model.to_dict(fs_feature_sets[fs_best_name]),
             "highest_quarter": final_hq_model.to_dict(hq_feature_sets[hq_best_name]),
+            "total_fgs": {
+                "residual_ridge": final_fg_ridge.to_dict("mkt_total", fg_best_cols),
+                "negbin_r": round(final_fg_r, 3),
+            },
         },
     }
     return artifact

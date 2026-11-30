@@ -4,6 +4,7 @@ export type QuinielaQuestionType =
   | 'winning_margin'
   | 'ht_ft'
   | 'total_tds'
+  | 'total_fgs'
   | 'total_points'
   | 'total_points_1h'
   | 'first_score'
@@ -13,12 +14,16 @@ export type QuinielaQuestionType =
 export interface QuinielaCutoffs {
   /** Winning margin upper bounds of band 1 and band 2: [c1, c2] -> 1-c1, (c1+1)-c2, (c2+1)+ */
   marginCuts?: [number, number];
+  /** Optional 7th 'EMPATE' pill in winning_margin (~0.3% empirical NFL regular-season tie rate) */
+  includeTie?: boolean;
   /** Total points upper bounds of first 4 bands: [c1, c2, c3, c4] -> 0-c1, ..., (c4+1)+ */
   totalPtsCuts?: [number, number, number, number];
   /** First-half total points upper bounds of first 4 bands */
   totalPts1hCuts?: [number, number, number, number];
   /** Total TDs low cap & high floor: [lowCap, highFloor] -> 0-lowCap, ..., highFloor+ */
   tdBounds?: [number, number];
+  /** Total FGs low cap & high floor: [lowCap, highFloor] -> 0-lowCap (or 0), ..., highFloor+ */
+  fgBounds?: [number, number];
 }
 
 export interface QuinielaBallotItem {
@@ -70,6 +75,14 @@ export const QUINIELA_TEMPLATES: QuinielaQuestionTemplate[] = [
       'Mercado sin vig + Red Zone TD% + TDs/partido en play-by-play (Poisson/NegBin).',
   },
   {
+    type: 'total_fgs',
+    shortTitle: 'Total de goles de campo',
+    questionEs: '¿Cuántos goles de campo se anotarán en total?',
+    supportsCustomRanges: true,
+    helperEs:
+      'Calibrado walk-forward sobre 1,960 juegos NFL (total sin vig, margen, domo, viento y Red Zone TD% con Poisson/NegBin).',
+  },
+  {
     type: 'total_points',
     shortTitle: 'Total de puntos',
     questionEs: '¿Cuántos puntos se anotarán en total?',
@@ -115,6 +128,8 @@ export const DEFAULT_MARGIN_CUTS: [number, number] = [4, 9];
 export const DEFAULT_TOTAL_PTS_CUTS: [number, number, number, number] = [34, 41, 48, 55];
 export const DEFAULT_TOTAL_PTS_1H_CUTS: [number, number, number, number] = [17, 21, 25, 29];
 export const DEFAULT_TD_BOUNDS: [number, number] = [2, 7];
+export const DEFAULT_FG_BOUNDS: [number, number] = [0, 5];
+const NFL_EMPIRICAL_TIE_PROB = 0.003; // ~0.3% NFL regular-season tie rate after OT
 
 const NFL_DF = 7;
 const NFL_MARGIN_STD = 13.5;
@@ -323,6 +338,21 @@ export function solveQuinielaQuestion(
       probs = roundProbsTo100(counts);
     }
 
+    const includeTie = Boolean(cutoffs?.includeTie);
+    if (includeTie) {
+      const scaled = probs.map((v) => v * (1 - NFL_EMPIRICAL_TIE_PROB));
+      const probsWithTie = roundProbsTo100([...scaled, NFL_EMPIRICAL_TIE_PROB * 100]);
+      return decorateOptions([
+        { key: 'a1', label: `${awayShort} POR 1-${c1}`, prob: probsWithTie[0] ?? 0 },
+        { key: 'a2', label: `${awayShort} POR ${c1 + 1}-${c2}`, prob: probsWithTie[1] ?? 0 },
+        { key: 'a3', label: `${awayShort} POR ${c2 + 1}+`, prob: probsWithTie[2] ?? 0 },
+        { key: 'h1', label: `${homeShort} POR 1-${c1}`, prob: probsWithTie[3] ?? 0 },
+        { key: 'h2', label: `${homeShort} POR ${c1 + 1}-${c2}`, prob: probsWithTie[4] ?? 0 },
+        { key: 'h3', label: `${homeShort} POR ${c2 + 1}+`, prob: probsWithTie[5] ?? 0 },
+        { key: 'tie', label: 'EMPATE', prob: probsWithTie[6] ?? 0 },
+      ]);
+    }
+
     return decorateOptions([
       { key: 'a1', label: `${awayShort} POR 1-${c1}`, prob: probs[0] ?? 0 },
       { key: 'a2', label: `${awayShort} POR ${c1 + 1}-${c2}`, prob: probs[1] ?? 0 },
@@ -331,6 +361,61 @@ export function solveQuinielaQuestion(
       { key: 'h2', label: `${homeShort} POR ${c1 + 1}-${c2}`, prob: probs[4] ?? 0 },
       { key: 'h3', label: `${homeShort} POR ${c2 + 1}+`, prob: probs[5] ?? 0 },
     ]);
+  }
+
+  if (questionType === 'total_fgs') {
+    const rawBounds = cutoffs?.fgBounds ?? DEFAULT_FG_BOUNDS;
+    const lowCap = Math.max(0, Math.min(3, Math.round(rawBounds[0])));
+    const highFloor = Math.max(lowCap + 2, Math.min(9, Math.round(rawBounds[1])));
+    const isDefault = lowCap === DEFAULT_FG_BOUNDS[0] && highFloor === DEFAULT_FG_BOUNDS[1];
+
+    const labels: { key: string; label: string }[] = [
+      { key: `fg_0_${lowCap}`, label: lowCap === 0 ? '0' : `0-${lowCap}` },
+    ];
+    for (let k = lowCap + 1; k < highFloor; k += 1) {
+      labels.push({ key: `fg_${k}`, label: `${k}` });
+    }
+    labels.push({ key: `fg_${highFloor}_plus`, label: `${highFloor}+` });
+
+    if (isDefault && game.defaults.total_fgs && game.defaults.total_fgs.length === labels.length) {
+      return decorateOptions(
+        labels.map((item, i) => ({ ...item, prob: game.defaults.total_fgs?.[i] ?? 0 }))
+      );
+    }
+
+    if (game.pmfs?.fgs?.length) {
+      const fgPmf = game.pmfs.fgs;
+      const rawProbs: number[] = [];
+      let pLow = 0;
+      for (let k = 0; k <= lowCap && k < fgPmf.length; k += 1) pLow += fgPmf[k] ?? 0;
+      rawProbs.push(pLow);
+      for (let k = lowCap + 1; k < highFloor; k += 1) {
+        rawProbs.push(fgPmf[k] ?? 0);
+      }
+      let pHigh = 0;
+      for (let k = highFloor; k < fgPmf.length; k += 1) pHigh += fgPmf[k] ?? 0;
+      rawProbs.push(pHigh);
+      const probs = roundProbsTo100(rawProbs);
+      return decorateOptions(labels.map((item, i) => ({ ...item, prob: probs[i] ?? 0 })));
+    }
+
+    // Analytic Poisson fallback when older quiniela.json lacks pmfs.fgs
+    const estFgs =
+      p.expected_total_fgs ??
+      Math.max(1.4, Math.min(5.2, (p.eff_total - 6.95 * p.expected_total_tds - 0.15) / 3.0));
+    const rawProbs: number[] = [];
+    let pLow = 0;
+    for (let k = 0; k <= lowCap; k += 1) pLow += poissonPmf(k, estFgs);
+    rawProbs.push(pLow);
+    let cum = pLow;
+    for (let k = lowCap + 1; k < highFloor; k += 1) {
+      const pk = poissonPmf(k, estFgs);
+      rawProbs.push(pk);
+      cum += pk;
+    }
+    rawProbs.push(Math.max(0, 1 - cum));
+    const probs = roundProbsTo100(rawProbs);
+    return decorateOptions(labels.map((item, i) => ({ ...item, prob: probs[i] ?? 0 })));
   }
 
   if (questionType === 'total_tds') {
@@ -448,22 +533,28 @@ const WEEKLY_SUGGESTED_SLOTS: {
   awayKw: string;
   homeKw: string;
   questionType: QuinielaQuestionType;
+  cutoffs?: QuinielaCutoffs;
 }[] = [
-  { awayKw: 'Seahawks', homeKw: '49ers', questionType: 'winning_margin' },
-  { awayKw: 'Patriots', homeKw: 'Chargers', questionType: 'ht_ft' },
-  { awayKw: 'Ravens', homeKw: 'Texans', questionType: 'total_tds' },
-  { awayKw: 'Falcons', homeKw: 'Vikings', questionType: 'total_points' },
-  { awayKw: 'Raiders', homeKw: 'Browns', questionType: 'first_score' },
-  { awayKw: 'Panthers', homeKw: 'Buccaneers', questionType: 'highest_quarter' },
+  {
+    awayKw: 'Cowboys',
+    homeKw: 'Seahawks',
+    questionType: 'winning_margin',
+    cutoffs: { marginCuts: [3, 7], includeTie: true },
+  },
+  { awayKw: 'Bills', homeKw: 'Patriots', questionType: 'ht_ft' },
+  { awayKw: 'Texans', homeKw: 'Steelers', questionType: 'total_points' },
+  { awayKw: 'Eagles', homeKw: 'Cardinals', questionType: 'total_tds' },
+  { awayKw: '49ers', homeKw: 'Giants', questionType: 'first_score' },
+  { awayKw: 'Bengals', homeKw: 'Browns', questionType: 'total_fgs' },
 ];
 
 const ROTATING_FALLBACK_TYPES: QuinielaQuestionType[] = [
   'winning_margin',
   'ht_ft',
-  'total_tds',
   'total_points',
+  'total_tds',
   'first_score',
-  'highest_quarter',
+  'total_fgs',
 ];
 
 export function buildDefaultBallot(games: QuinielaGame[]): QuinielaBallotItem[] {
@@ -484,6 +575,7 @@ export function buildDefaultBallot(games: QuinielaGame[]): QuinielaBallotItem[] 
         id: `q-${i + 1}-${g.game_id}`,
         gameId: g.game_id,
         questionType: slot.questionType,
+        ...(slot.cutoffs ? { cutoffs: slot.cutoffs } : {}),
       });
       usedGameIds.add(g.game_id);
     }

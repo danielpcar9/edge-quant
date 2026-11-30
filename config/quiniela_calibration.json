@@ -186,6 +186,30 @@
         "market_qshares": 1.44418,
         "market_full_dvoa_proxy": 1.44733
       }
+    },
+    "total_fgs": {
+      "question_key": "total_fgs",
+      "label_es": "Total de goles de campo (FG)",
+      "n_oos": 1424,
+      "logloss_v1": 1.6789,
+      "logloss_market": 1.6564,
+      "logloss_v2": 1.6531,
+      "logloss_delta_vs_v1": -0.0258,
+      "logloss_ci95_vs_v1": [
+        -0.0374,
+        -0.0148
+      ],
+      "brier_v1": 0.807,
+      "brier_v2": 0.7972,
+      "hit_rate_v1_pct": 22.8,
+      "hit_rate_v2_pct": 23.8,
+      "winner_features": "market_rz_dome_wind",
+      "ablation_logloss": {
+        "empirical_prior_only": 1.65991,
+        "market_novig": 1.65644,
+        "market_dome_wind": 1.65325,
+        "market_rz_dome_wind": 1.65314
+      }
     }
   },
   "models": {
@@ -649,6 +673,51 @@
         -0.457812
       ],
       "l2": 80.0
+    },
+    "total_fgs": {
+      "residual_ridge": {
+        "anchor_name": "mkt_total",
+        "anchor_scale": 0.0,
+        "bias": 3.296939,
+        "feature_names": [
+          "mkt_total",
+          "abs_mkt_margin",
+          "sum_rz_td",
+          "home_td_share",
+          "away_td_share",
+          "is_dome",
+          "wind_high"
+        ],
+        "mean": [
+          45.21199,
+          5.344898,
+          1.148243,
+          0.606762,
+          0.606023,
+          0.305612,
+          0.073469
+        ],
+        "std": [
+          4.421057,
+          3.544099,
+          0.092324,
+          0.044763,
+          0.045872,
+          0.460666,
+          0.260905
+        ],
+        "w": [
+          -0.048891,
+          -0.100429,
+          0.022008,
+          -0.081957,
+          -0.077165,
+          0.123892,
+          -0.024718
+        ],
+        "l2": 300.0
+      },
+      "negbin_r": 200.0
     }
   }
 }

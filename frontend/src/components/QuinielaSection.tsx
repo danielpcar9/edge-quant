@@ -12,6 +12,7 @@ import {
 import type { QuinielaGame, QuinielaResponse } from '../types';
 import {
   buildDefaultBallot,
+  DEFAULT_FG_BOUNDS,
   DEFAULT_MARGIN_CUTS,
   DEFAULT_TD_BOUNDS,
   DEFAULT_TOTAL_PTS_1H_CUTS,
@@ -55,6 +56,12 @@ const TD_PRESETS: { label: string; bounds: [number, number] }[] = [
   { label: '0-2 … 7+', bounds: [2, 7] },
   { label: '0-3 … 8+', bounds: [3, 8] },
   { label: '0-1 … 6+', bounds: [1, 6] },
+];
+
+const FG_PRESETS: { label: string; bounds: [number, number] }[] = [
+  { label: '0 … 5+', bounds: [0, 5] },
+  { label: '0-1 … 6+', bounds: [1, 6] },
+  { label: '0 … 4+', bounds: [0, 4] },
 ];
 
 function loadSavedBallot(): QuinielaBallotItem[] | null {
@@ -130,14 +137,16 @@ function QuinielaCard({
   const homeShort = game.home_team.split(' ').slice(-1)[0];
 
   const marginCuts = item.cutoffs?.marginCuts ?? DEFAULT_MARGIN_CUTS;
+  const includeTie = Boolean(item.cutoffs?.includeTie);
   const totalPtsCuts = item.cutoffs?.totalPtsCuts ?? DEFAULT_TOTAL_PTS_CUTS;
   const totalPts1hCuts = item.cutoffs?.totalPts1hCuts ?? DEFAULT_TOTAL_PTS_1H_CUTS;
   const tdBounds = item.cutoffs?.tdBounds ?? DEFAULT_TD_BOUNDS;
+  const fgBounds = item.cutoffs?.fgBounds ?? DEFAULT_FG_BOUNDS;
 
   const gridColsClass =
     options.length === 2
       ? 'grid-cols-2'
-      : options.length === 6
+      : options.length === 6 || options.length === 7
         ? 'grid-cols-2 sm:grid-cols-3'
         : 'grid-cols-2 sm:grid-cols-5';
 
@@ -244,7 +253,9 @@ function QuinielaCard({
             Proy. {awayShort} {game.params.projected_away_pts.toFixed(0)}–
             {game.params.projected_home_pts.toFixed(0)} {homeShort} · Total{' '}
             {game.params.eff_total.toFixed(1)} · 1H {game.params.eff_total_1h.toFixed(1)} ·{' '}
-            {game.params.expected_total_tds.toFixed(1)} TDs est.
+            {item.questionType === 'total_fgs' && game.params.expected_total_fgs !== undefined
+              ? `${game.params.expected_total_fgs.toFixed(1)} FGs est.`
+              : `${game.params.expected_total_tds.toFixed(1)} TDs est.`}
           </p>
         </div>
 
@@ -255,10 +266,13 @@ function QuinielaCard({
         >
           {options.map((opt) => {
             const barWidth = Math.max(4, Math.min(100, opt.prob));
+            const isFullWidthTie = options.length === 7 && opt.key === 'tie';
             return (
               <li
                 key={opt.key}
                 className={`relative flex flex-col justify-between overflow-hidden rounded-xl border px-2.5 py-2.5 text-center transition-colors ${
+                  isFullWidthTie ? 'col-span-2 sm:col-span-3' : ''
+                } ${
                   opt.isBest
                     ? 'border-teal-400/75 bg-teal-500/16 text-[#F3F4F6] ring-1 ring-teal-400/35'
                     : opt.isRunnerUp
@@ -338,6 +352,20 @@ function QuinielaCard({
                         {preset.label}
                       </button>
                     ))}
+                    <button
+                      type="button"
+                      aria-pressed={includeTie}
+                      onClick={() =>
+                        onChangeCutoffs({ ...item.cutoffs, includeTie: !includeTie })
+                      }
+                      className={`mono-nums min-h-[44px] rounded-lg border px-2.5 text-xs font-semibold transition-colors ${
+                        includeTie
+                          ? 'border-teal-400/75 bg-teal-500/16 text-teal-300'
+                          : 'border-white/[0.12] bg-white/[0.03] text-[#D1D5DB] hover:border-white/25'
+                      }`}
+                    >
+                      {includeTie ? '✓ Con Empate' : '+ Empate'}
+                    </button>
                   </div>
                   <div className="grid grid-cols-2 gap-2.5">
                     <div>
@@ -374,6 +402,69 @@ function QuinielaCard({
                             Math.min(35, parseIntSafe(e.target.value, marginCuts[1]))
                           );
                           onChangeCutoffs({ ...item.cutoffs, marginCuts: [marginCuts[0], v] });
+                        }}
+                        className="mono-nums mt-1 min-h-[44px] w-full rounded-lg border border-white/[0.14] bg-[#12141A] px-2.5 text-base text-[#F3F4F6] sm:text-xs"
+                      />
+                    </div>
+                  </div>
+                </>
+              )}
+
+              {item.questionType === 'total_fgs' && (
+                <>
+                  <div className="flex flex-wrap gap-1.5">
+                    {FG_PRESETS.map((preset) => (
+                      <button
+                        key={preset.label}
+                        type="button"
+                        onClick={() =>
+                          onChangeCutoffs({ ...item.cutoffs, fgBounds: preset.bounds })
+                        }
+                        className={`mono-nums min-h-[44px] rounded-lg border px-2.5 text-xs font-semibold transition-colors ${
+                          fgBounds[0] === preset.bounds[0] && fgBounds[1] === preset.bounds[1]
+                            ? 'border-[#C8F135] bg-[#C8F135]/15 text-[#C8F135]'
+                            : 'border-white/[0.12] bg-white/[0.03] text-[#D1D5DB] hover:border-white/25'
+                        }`}
+                      >
+                        {preset.label}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <div>
+                      <label htmlFor={`${idBase}-fg1`} className="block text-xs text-[#9CA3AF]">
+                        Banda baja (0–X)
+                      </label>
+                      <input
+                        id={`${idBase}-fg1`}
+                        name={`fg1-${index}`}
+                        type="text"
+                        inputMode="numeric"
+                        value={fgBounds[0]}
+                        onChange={(e) => {
+                          const lo = Math.max(0, Math.min(3, parseIntSafe(e.target.value, fgBounds[0])));
+                          const hi = Math.max(lo + 2, fgBounds[1]);
+                          onChangeCutoffs({ ...item.cutoffs, fgBounds: [lo, hi] });
+                        }}
+                        className="mono-nums mt-1 min-h-[44px] w-full rounded-lg border border-white/[0.14] bg-[#12141A] px-2.5 text-base text-[#F3F4F6] sm:text-xs"
+                      />
+                    </div>
+                    <div>
+                      <label htmlFor={`${idBase}-fg2`} className="block text-xs text-[#9CA3AF]">
+                        Banda alta (X+)
+                      </label>
+                      <input
+                        id={`${idBase}-fg2`}
+                        name={`fg2-${index}`}
+                        type="text"
+                        inputMode="numeric"
+                        value={fgBounds[1]}
+                        onChange={(e) => {
+                          const hi = Math.max(
+                            fgBounds[0] + 2,
+                            Math.min(9, parseIntSafe(e.target.value, fgBounds[1]))
+                          );
+                          onChangeCutoffs({ ...item.cutoffs, fgBounds: [fgBounds[0], hi] });
                         }}
                         className="mono-nums mt-1 min-h-[44px] w-full rounded-lg border border-white/[0.14] bg-[#12141A] px-2.5 text-base text-[#F3F4F6] sm:text-xs"
                       />
@@ -523,6 +614,8 @@ const FEATURE_SET_LABELS: Record<string, string> = {
   market_rz_td: 'Mercado sin vig + Red Zone TD% + TDs PBP',
   market_novig_key_totals: 'Mercado sin vig + Totales clave NFL',
   market_epa_pace: 'Mercado sin vig + EPA + Ritmo + Domo/Viento',
+  market_dome_wind: 'Mercado sin vig + Margen + Domo/Viento',
+  market_rz_dome_wind: 'Mercado sin vig + Red Zone TD% + Domo/Viento',
   empirical_prior_only: 'Mercado sin vig (Total + |Spread|)',
 };
 
