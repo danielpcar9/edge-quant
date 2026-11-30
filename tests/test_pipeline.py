@@ -4113,6 +4113,182 @@ def test_quiniela_total_fgs_model_pmf_and_calibration() -> None:
     assert val_rep["total_fgs"]["n_oos"] >= 1000
 
 
+def test_quiniela_recalibration_cmp_1h_zerobias_margin_anchor_and_fallback_hygiene() -> None:
+    """Regression suite for the 5-part Noviquiniela recalibration:
+    1) total_tds CMP MLE + sum_rz_td pruned;
+    2) total_fgs CMP MLE + sum_rz_td pruned + Recent3Y window;
+    3) total_points_1h zero-bias 0.495*mkt_total + key multipliers (no extra features);
+    4) winning_margin sign mass anchored to mkt_home_win_prob (fixes HeavyFav drift);
+    5) Fallback hygiene: 0.53*cur_spread for missing 1H spread & no wind double-count under fair_fallback.
+    """
+    import numpy as np
+    import pytest
+    from engine.quiniela import (
+        _build_cmp_pmf,
+        _has_high_wind,
+        compute_nfl_quiniela_game,
+        devig_moneyline_home_prob,
+        load_calibration_artifact,
+    )
+
+    load_calibration_artifact.cache_clear()
+    art = load_calibration_artifact()
+    models = art["models"]
+
+    # 1) total_tds: CMP nu > 1.0 and sum_rz_td pruned
+    td_m = models["total_tds"]
+    assert td_m["cmp_nu"] > 1.0
+    assert "sum_rz_td" not in td_m["residual_ridge"]["feature_names"]
+
+    # 2) total_fgs: CMP nu > 1.0, sum_rz_td pruned, Recent3Y window (2023-2025)
+    fg_m = models["total_fgs"]
+    assert fg_m["cmp_nu"] > 1.0
+    assert "sum_rz_td" not in fg_m["residual_ridge"]["feature_names"]
+    assert fg_m["train_window"] == "recent_3y"
+    assert fg_m["train_seasons"] == [2023, 2024, 2025]
+    assert fg_m["residual_ridge"]["bias"] >= 3.35
+
+    # 3) total_points_1h: zero-bias 0.495 * mkt_total + total_multipliers, no extra features
+    tp1h_m = models["total_points_1h"]
+    assert tp1h_m["bias"] == 0.0
+    assert tp1h_m["residual_ridge"]["bias"] == 0.0
+    assert tp1h_m["residual_ridge"]["anchor_scale"] == 0.495
+    assert tp1h_m["residual_ridge"]["feature_names"] == []
+    assert len(tp1h_m["total_multipliers"]) == 66
+
+    # 4) CMP PMF exact mean preservation & genuine underdispersion (Var < Mean when nu > 1)
+    g_cmp, p_cmp = _build_cmp_pmf(mean_val=4.8, nu=1.25, max_k=15)
+    mean_cmp = float(np.sum(g_cmp * p_cmp))
+    var_cmp = float(np.sum(((g_cmp - mean_cmp) ** 2) * p_cmp))
+    assert mean_cmp == pytest.approx(4.8, abs=1e-4)
+    assert var_cmp < 4.8 - 0.5  # strictly underdispersed vs Poisson (var=4.8)
+
+    # 5) winning_margin anchored to mkt_home_win_prob on HeavyFav (-450 / +340) + key numbers intact
+    assert models["winning_margin"]["win_prob_anchored"] is True
+    expected_hw = devig_moneyline_home_prob(-450, 340, 9.5)
+    heavy_fav = compute_nfl_quiniela_game(
+        game_id="nfl_recal_heavy_fav",
+        home_team="Buffalo Bills",
+        away_team="New York Jets",
+        commence_time="2026-12-06T18:00:00+00:00",
+        fair_home_spread=-9.0,
+        fair_total=46.0,
+        fair_home_spread_1h=-1.0,  # deliberately wrong to test 0.53*cur_spread fallback
+        fair_total_1h=22.5,
+        market_home_spread=-9.5,
+        market_total=46.0,
+        home_ml_odds=-450,
+        away_ml_odds=340,
+        is_indoor=False,
+        weather_condition="Clear 6 mph",
+    )
+    m_min = heavy_fav["pmfs"]["margin_min"]
+    m_pmf = np.asarray(heavy_fav["pmfs"]["margin"], dtype=np.float64)
+    m_grid = np.arange(m_min, m_min + len(m_pmf))
+    assert float(np.sum(m_pmf[m_grid > 0])) == pytest.approx(expected_hw, abs=2e-3)
+    assert heavy_fav["params"]["home_win_prob_pct"] == pytest.approx(expected_hw * 100.0, abs=0.15)
+    # Key-number spikes preserved within home-win side
+    idx_p3 = int(np.where(m_grid == 3)[0][0])
+    idx_p2 = int(np.where(m_grid == 2)[0][0])
+    idx_p7 = int(np.where(m_grid == 7)[0][0])
+    idx_p5 = int(np.where(m_grid == 5)[0][0])
+    assert m_pmf[idx_p3] > m_pmf[idx_p2]
+    assert m_pmf[idx_p7] > m_pmf[idx_p5]
+
+    # 6) total_points_1h invariance to EPA/Pace/Dome/Wind (pure 0.495 * mkt_total, bias=0.0)
+    heavy_fav_noisy = compute_nfl_quiniela_game(
+        game_id="nfl_recal_heavy_fav",
+        home_team="Buffalo Bills",
+        away_team="New York Jets",
+        commence_time="2026-12-06T18:00:00+00:00",
+        fair_home_spread=-9.0,
+        fair_total=46.0,
+        fair_home_spread_1h=-1.0,
+        fair_total_1h=22.5,
+        market_home_spread=-9.5,
+        market_total=46.0,
+        home_ml_odds=-450,
+        away_ml_odds=340,
+        is_indoor=True,
+        weather_condition="Rain · 25 mph",
+        home_team_stats={"off_metric": 0.25, "def_metric": -0.20, "pace_or_tempo": 70.0},
+        away_team_stats={"off_metric": 0.20, "def_metric": -0.15, "pace_or_tempo": 69.0},
+    )
+    assert heavy_fav["params"]["eff_total_1h"] == pytest.approx(round(46.0 * 0.495, 1), abs=0.05)
+    assert heavy_fav_noisy["params"]["eff_total_1h"] == heavy_fav["params"]["eff_total_1h"]
+    assert heavy_fav_noisy["pmfs"]["total_1h"] == heavy_fav["pmfs"]["total_1h"]
+
+    # 7) Fallback hygiene: missing 1H spread derives 0.53 * cur_spread (NOT fair_home_spread_1h)
+    assert heavy_fav["params"]["anchor_source"] == "market"
+    assert heavy_fav["params"]["eff_home_spread_1h"] == round(-9.5 * 0.53, 2)
+
+    # 8) Fallback hygiene: under fair_fallback (no market/opening total), wind_high is suppressed (no double-count)
+    # while _has_high_wind itself remains untouched and active when market_total exists.
+    assert _has_high_wind("Rain · 22 mph") == 1.0
+    assert _has_high_wind("Clear 4 mph") == 0.0
+
+    fb_windy = compute_nfl_quiniela_game(
+        game_id="nfl_recal_fb_wind",
+        home_team="Cleveland Browns",
+        away_team="Cincinnati Bengals",
+        commence_time="2026-12-06T18:00:00+00:00",
+        fair_home_spread=4.0,
+        fair_total=41.5,
+        fair_home_spread_1h=2.1,
+        fair_total_1h=20.5,
+        is_indoor=False,
+        weather_condition="Rain · 22 mph",
+    )
+    fb_calm = compute_nfl_quiniela_game(
+        game_id="nfl_recal_fb_wind",
+        home_team="Cleveland Browns",
+        away_team="Cincinnati Bengals",
+        commence_time="2026-12-06T18:00:00+00:00",
+        fair_home_spread=4.0,
+        fair_total=41.5,
+        fair_home_spread_1h=2.1,
+        fair_total_1h=20.5,
+        is_indoor=False,
+        weather_condition="Clear 4 mph",
+    )
+    assert fb_windy["params"]["anchor_source"] == "fair_fallback"
+    assert fb_windy["params"]["expected_total_fgs"] == fb_calm["params"]["expected_total_fgs"]
+    assert fb_windy["pmfs"]["fgs"] == fb_calm["pmfs"]["fgs"]
+
+    # When market_total IS present, wind_high still applies to total_fgs normally
+    mkt_windy = compute_nfl_quiniela_game(
+        game_id="nfl_recal_mkt_wind",
+        home_team="Cleveland Browns",
+        away_team="Cincinnati Bengals",
+        commence_time="2026-12-06T18:00:00+00:00",
+        fair_home_spread=4.0,
+        fair_total=41.5,
+        fair_home_spread_1h=2.1,
+        fair_total_1h=20.5,
+        market_home_spread=4.0,
+        market_total=44.5,
+        is_indoor=False,
+        weather_condition="Rain · 22 mph",
+    )
+    mkt_calm = compute_nfl_quiniela_game(
+        game_id="nfl_recal_mkt_wind",
+        home_team="Cleveland Browns",
+        away_team="Cincinnati Bengals",
+        commence_time="2026-12-06T18:00:00+00:00",
+        fair_home_spread=4.0,
+        fair_total=41.5,
+        fair_home_spread_1h=2.1,
+        fair_total_1h=20.5,
+        market_home_spread=4.0,
+        market_total=44.5,
+        is_indoor=False,
+        weather_condition="Clear 4 mph",
+    )
+    assert mkt_windy["params"]["anchor_source"] == "market"
+    assert mkt_windy["params"]["expected_total_fgs"] < mkt_calm["params"]["expected_total_fgs"]
+
+
+
 
 
 

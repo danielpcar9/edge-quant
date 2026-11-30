@@ -170,6 +170,29 @@ def _build_margin_pmf(mu_home: float, sigma: float, abs_mult: list[float]) -> tu
     return grid, pmf
 
 
+def _anchor_margin_pmf_to_win_prob(
+    grid: np.ndarray,
+    pmf: np.ndarray,
+    target_home_prob: float,
+) -> np.ndarray:
+    """Anchor positive (home win) vs negative (away win) mass to no-vig mkt_home_win_prob
+    while preserving conditional NFL key-number shape within each side."""
+    t_home = float(min(0.97, max(0.03, target_home_prob)))
+    t_away = 1.0 - t_home
+    out = np.asarray(pmf, dtype=np.float64).copy()
+    pos_mask = grid > 0
+    neg_mask = grid < 0
+    pos_sum = float(np.sum(out[pos_mask]))
+    neg_sum = float(np.sum(out[neg_mask]))
+    if pos_sum > 1e-12 and neg_sum > 1e-12:
+        tie_mass = float(np.sum(out[grid == 0]))
+        non_tie = max(1e-9, 1.0 - tie_mass)
+        out[pos_mask] *= (t_home * non_tie) / pos_sum
+        out[neg_mask] *= (t_away * non_tie) / neg_sum
+        out /= float(np.sum(out))
+    return out
+
+
 def _build_total_pmf(mu: float, sigma: float, mult: list[float] | None, max_pts: int) -> tuple[np.ndarray, np.ndarray]:
     if mult:
         max_pts = len(mult) - 1
@@ -193,6 +216,38 @@ def _build_negbin_td_pmf(mean_tds: float, r_disp: float, max_tds: int = 15) -> t
         probs[k] = math.exp(log_c + r_disp * math.log(p) + k * math.log(1.0 - p))
     probs[max_tds] = max(0.0, 1.0 - float(np.sum(probs[:max_tds])))
     probs /= np.sum(probs)
+    return grid, probs
+
+
+def _build_cmp_pmf(mean_val: float, nu: float, max_k: int = 15) -> tuple[np.ndarray, np.ndarray]:
+    """Mean-parameterized Conway-Maxwell-Poisson (CMP) PMF: P(K=k) ∝ λ^k / (k!)^ν.
+    Captures NFL TD/FG underdispersion (ν > 1) while matching E[K] = mean_val exactly."""
+    mu = max(0.5, float(mean_val))
+    nu_c = min(4.0, max(0.5, float(nu)))
+    grid = np.arange(0, max_k + 1, dtype=np.int64)
+    k_ext_max = max(max_k, 24)
+    k_ext = np.arange(0, k_ext_max + 1, dtype=np.float64)
+    log_fact = np.array([math.lgamma(int(k) + 1) for k in k_ext], dtype=np.float64)
+
+    log_lam = nu_c * math.log(max(0.25, mu + (nu_c - 1.0) / (2.0 * nu_c)))
+    probs_ext = np.empty_like(k_ext)
+    for _ in range(15):
+        lu = k_ext * log_lam - nu_c * log_fact
+        lu -= float(np.max(lu))
+        w = np.exp(lu)
+        probs_ext = w / float(np.sum(w))
+        e_k = float(np.sum(k_ext * probs_ext))
+        err = e_k - mu
+        if abs(err) < 1e-7:
+            break
+        var_k = float(np.sum(((k_ext - e_k) ** 2) * probs_ext))
+        step = max(-2.0, min(2.0, err / max(1e-6, var_k)))
+        log_lam -= step
+
+    probs = probs_ext[: max_k + 1].copy()
+    if k_ext_max > max_k:
+        probs[-1] += float(np.sum(probs_ext[max_k + 1 :]))
+    probs /= float(np.sum(probs))
     return grid, probs
 
 
@@ -278,6 +333,15 @@ def compute_nfl_quiniela_game(
 
     # Anchor on live CURRENT no-vig market line (best sharp consensus for a free contest);
     # fall back cleanly to opening line or model fair line if market odds are unavailable.
+    has_mkt_spread = (market_home_spread is not None) or (opening_home_spread is not None)
+    has_mkt_total = (market_total is not None) or (opening_total is not None)
+    if market_home_spread is not None and market_total is not None:
+        anchor_source = "market"
+    elif has_mkt_spread and has_mkt_total:
+        anchor_source = "opening"
+    else:
+        anchor_source = "fair_fallback"
+
     cur_spread = (
         float(market_home_spread)
         if market_home_spread is not None
@@ -288,11 +352,14 @@ def compute_nfl_quiniela_game(
         if market_total is not None
         else (float(opening_total) if opening_total is not None else float(fair_total))
     )
-    cur_spread_1h = (
-        float(market_home_spread_1h)
-        if market_home_spread_1h is not None
-        else (float(opening_home_spread_1h) if opening_home_spread_1h is not None else float(fair_home_spread_1h))
-    )
+    if market_home_spread_1h is not None:
+        cur_spread_1h = float(market_home_spread_1h)
+    elif opening_home_spread_1h is not None:
+        cur_spread_1h = float(opening_home_spread_1h)
+    elif has_mkt_spread:
+        cur_spread_1h = round(cur_spread * 0.53, 2)
+    else:
+        cur_spread_1h = float(fair_home_spread_1h)
     cur_total_1h = (
         float(market_total_1h)
         if market_total_1h is not None
@@ -356,7 +423,9 @@ def compute_nfl_quiniela_game(
         q_shares = list(NFL_DEFAULT_QUARTER_SHARES)
 
     is_div = 1.0 if (NFL_DIVISIONS.get(home_team) and NFL_DIVISIONS.get(home_team) == NFL_DIVISIONS.get(away_team)) else 0.0
-    wind_high = 0.0 if is_indoor else _has_high_wind(weather_condition)
+    # Under fair_fallback (no market/opening total), fair_total already embeds extreme-weather
+    # adjustment, so suppress wind_high to prevent double-counting wind.
+    wind_high = 0.0 if (is_indoor or not has_mkt_total) else _has_high_wind(weather_condition)
 
     features: dict[str, float] = {
         "mkt_home_margin": mkt_home_margin,
@@ -405,6 +474,7 @@ def compute_nfl_quiniela_game(
         abs_mult = [1.0] * 46
 
     m_grid, m_pmf_exact = _build_margin_pmf(mu_margin_cal, sigma_margin, abs_mult)
+    m_pmf_exact = _anchor_margin_pmf_to_win_prob(m_grid, m_pmf_exact, mkt_home_win_prob)
     m_pmf_mc = _run_1m_mc_counts(rng, m_pmf_exact, n_sims)
     wm_pcts = _round_probs_to_100(
         [
@@ -446,17 +516,22 @@ def compute_nfl_quiniela_game(
     htft_pcts = _round_probs_to_100(htft_probs)
 
     # -------------------------------------------------------------------------
-    # 3. TOTAL TOUCHDOWNS (Residual Ridge Market + Red Zone TD% + PBP TD/gm + 1M MC)
+    # 3. TOTAL TOUCHDOWNS (Residual Ridge Market + PBP TD/gm + CMP + 1M MC)
     # -------------------------------------------------------------------------
     td_cfg = models.get("total_tds") or {}
     if td_cfg and "residual_ridge" in td_cfg:
         expected_total_tds = round(max(1.8, _predict_residual_ridge(td_cfg["residual_ridge"], features)), 2)
+        td_cmp_nu = td_cfg.get("cmp_nu")
         negbin_r = float(td_cfg.get("negbin_r", 200.0))
     else:
         expected_total_tds = round(max(2.0, cur_total / 8.98), 2)
+        td_cmp_nu = None
         negbin_r = 200.0
 
-    td_grid, td_pmf_exact = _build_negbin_td_pmf(expected_total_tds, negbin_r, max_tds=15)
+    if td_cmp_nu is not None:
+        td_grid, td_pmf_exact = _build_cmp_pmf(expected_total_tds, float(td_cmp_nu), max_k=15)
+    else:
+        td_grid, td_pmf_exact = _build_negbin_td_pmf(expected_total_tds, negbin_r, max_tds=15)
     td_pmf_mc = _run_1m_mc_counts(rng, td_pmf_exact, n_sims)
     td_pcts = _round_probs_to_100(
         [
@@ -547,17 +622,22 @@ def compute_nfl_quiniela_game(
     hq_pcts = _round_probs_to_100(hq_probs)
 
     # -------------------------------------------------------------------------
-    # 8. TOTAL FIELD GOALS (0, 1, 2, 3, 4, 5+ — Residual Ridge + Negative Binomial + 1M MC)
+    # 8. TOTAL FIELD GOALS (0, 1, 2, 3, 4, 5+ — Recent3Y Residual Ridge + CMP + 1M MC)
     # -------------------------------------------------------------------------
     fg_cfg = models.get("total_fgs") or {}
     if fg_cfg and "residual_ridge" in fg_cfg:
         expected_total_fgs = round(max(1.0, _predict_residual_ridge(fg_cfg["residual_ridge"], features)), 2)
+        fg_cmp_nu = fg_cfg.get("cmp_nu")
         fg_negbin_r = float(fg_cfg.get("negbin_r", 200.0))
     else:
         expected_total_fgs = round(max(1.4, min(5.2, (mu_tot_cal - 6.95 * expected_total_tds - 0.15) / 3.0)), 2)
+        fg_cmp_nu = None
         fg_negbin_r = 200.0
 
-    fg_grid, fg_pmf_exact = _build_negbin_td_pmf(expected_total_fgs, fg_negbin_r, max_tds=12)
+    if fg_cmp_nu is not None:
+        fg_grid, fg_pmf_exact = _build_cmp_pmf(expected_total_fgs, float(fg_cmp_nu), max_k=12)
+    else:
+        fg_grid, fg_pmf_exact = _build_negbin_td_pmf(expected_total_fgs, fg_negbin_r, max_tds=12)
     fg_pmf_mc = _run_1m_mc_counts(rng, fg_pmf_exact, n_sims)
     fg_pcts = _round_probs_to_100(
         [
@@ -588,6 +668,7 @@ def compute_nfl_quiniela_game(
             "eff_total_1h": round(mu_1h_cal, 1),
             "market_home_spread": round(cur_spread, 2),
             "market_total": round(cur_total, 1),
+            "anchor_source": anchor_source,
             "projected_home_pts": proj_home,
             "projected_away_pts": proj_away,
             "projected_home_1h": proj_home_1h,

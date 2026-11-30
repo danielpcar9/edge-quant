@@ -728,6 +728,29 @@ def predict_margin_pmf(mu: float, sigma: float, abs_mult: list[float], resolve_t
     return grid, pmf
 
 
+def anchor_margin_pmf_to_win_prob(
+    grid: np.ndarray,
+    pmf: np.ndarray,
+    target_home_prob: float,
+) -> np.ndarray:
+    """Anchor total positive (home win) vs negative (away win) mass to no-vig mkt_home_win_prob
+    while preserving conditional NFL key-number shape within each side."""
+    t_home = float(min(0.97, max(0.03, target_home_prob)))
+    t_away = 1.0 - t_home
+    out = np.asarray(pmf, dtype=np.float64).copy()
+    pos_mask = grid > 0
+    neg_mask = grid < 0
+    pos_sum = float(np.sum(out[pos_mask]))
+    neg_sum = float(np.sum(out[neg_mask]))
+    if pos_sum > 1e-12 and neg_sum > 1e-12:
+        tie_mass = float(np.sum(out[grid == 0]))
+        non_tie = max(1e-9, 1.0 - tie_mass)
+        out[pos_mask] *= (t_home * non_tie) / pos_sum
+        out[neg_mask] *= (t_away * non_tie) / neg_sum
+        out /= float(np.sum(out))
+    return out
+
+
 class ResidualRidgeRegressor:
     """
     Market-anchored residual Ridge regression:
@@ -792,12 +815,13 @@ def fit_nfl_total_key_multipliers(
     key_col: str,
     anchor_scale: float = 1.0,
     max_pts: int = 90,
+    zero_bias: bool = False,
 ) -> dict[str, Any]:
     """Fit empirical NFL integer-total key-number multipliers & residual std (captures 37, 41, 44, 47, 51 & 1H 17, 20, 24 spikes)."""
     totals = np.array([r[key_col] for r in train_rows], dtype=np.int64)
     mus = np.array([r["mkt_total"] * anchor_scale for r in train_rows], dtype=np.float64)
-    bias = float(np.mean(totals - mus))
-    sigma = float(np.std(totals - (mus + bias)))
+    bias = 0.0 if zero_bias else float(np.mean(totals - mus))
+    sigma = float(np.sqrt(np.mean((totals - (mus + bias)) ** 2))) if zero_bias else float(np.std(totals - (mus + bias)))
 
     grid = np.arange(0, max_pts + 1, dtype=np.float64)
     obs = np.zeros(max_pts + 1, dtype=np.float64)
@@ -860,6 +884,79 @@ def negbin_pmf(k_vals: np.ndarray, mean: float, r_disp: float) -> np.ndarray:
         log_p[i] = log_coeff + r_disp * math.log(p) + ki * math.log(1.0 - p)
     probs = np.exp(log_p)
     return probs
+
+
+def cmp_pmf(k_vals: np.ndarray, mean: float, nu: float) -> np.ndarray:
+    """Mean-parameterized Conway-Maxwell-Poisson (CMP) PMF: P(K=k) ∝ λ^k / (k!)^ν.
+    Captures NFL TD/FG underdispersion (ν > 1) cleanly while matching E[K] = mean exactly."""
+    mu = max(0.5, float(mean))
+    nu_c = min(4.0, max(0.5, float(nu)))
+    k_max = int(k_vals[-1])
+    k_ext_max = max(k_max, 24)
+    k_ext = np.arange(0, k_ext_max + 1, dtype=np.float64)
+    log_fact = np.array([math.lgamma(int(k) + 1) for k in k_ext], dtype=np.float64)
+
+    # Asymptotic CMP starting point for log(λ) given target mean μ and dispersion ν
+    log_lam = nu_c * math.log(max(0.25, mu + (nu_c - 1.0) / (2.0 * nu_c)))
+    probs_ext = np.empty_like(k_ext)
+    for _ in range(15):
+        lu = k_ext * log_lam - nu_c * log_fact
+        lu -= float(np.max(lu))
+        w = np.exp(lu)
+        probs_ext = w / float(np.sum(w))
+        e_k = float(np.sum(k_ext * probs_ext))
+        err = e_k - mu
+        if abs(err) < 1e-7:
+            break
+        var_k = float(np.sum(((k_ext - e_k) ** 2) * probs_ext))
+        step = max(-2.0, min(2.0, err / max(1e-6, var_k)))
+        log_lam -= step
+
+    out = probs_ext[: len(k_vals)].copy()
+    if k_ext_max > k_max:
+        out[-1] += float(np.sum(probs_ext[len(k_vals) :]))
+    out /= float(np.sum(out))
+    return out
+
+
+def fit_cmp_nu(y_arr: np.ndarray, mu_arr: np.ndarray, max_k: int) -> float:
+    """Fit CMP dispersion parameter ν by discrete MLE strictly inside the training fold."""
+    y_int = np.clip(np.asarray(y_arr, dtype=np.int64), 0, max_k)
+    mu_vec = np.maximum(0.5, np.asarray(mu_arr, dtype=np.float64))
+    k_ext_max = max(max_k, 24)
+    k_ext = np.arange(0, k_ext_max + 1, dtype=np.float64)
+    log_fact = np.array([math.lgamma(int(k) + 1) for k in k_ext], dtype=np.float64)
+    n_rows = len(y_int)
+    row_idx = np.arange(n_rows, dtype=np.int64)
+
+    def eval_nll(nu_val: float) -> float:
+        log_lam = nu_val * np.log(np.maximum(0.25, mu_vec + (nu_val - 1.0) / (2.0 * nu_val)))
+        probs = np.empty((n_rows, len(k_ext)), dtype=np.float64)
+        for _ in range(12):
+            lu = log_lam[:, None] * k_ext[None, :] - nu_val * log_fact[None, :]
+            lu -= np.max(lu, axis=1, keepdims=True)
+            w = np.exp(lu)
+            probs = w / np.sum(w, axis=1, keepdims=True)
+            e_k = probs @ k_ext
+            err = e_k - mu_vec
+            if float(np.max(np.abs(err))) < 1e-6:
+                break
+            var_k = np.sum(((k_ext[None, :] - e_k[:, None]) ** 2) * probs, axis=1)
+            step = np.clip(err / np.maximum(1e-6, var_k), -2.0, 2.0)
+            log_lam -= step
+        if k_ext_max > max_k:
+            p_trunc = probs[:, : max_k + 1].copy()
+            p_trunc[:, -1] += np.sum(probs[:, max_k + 1 :], axis=1)
+        else:
+            p_trunc = probs
+        p_y = np.maximum(1e-12, p_trunc[row_idx, y_int])
+        return float(-np.mean(np.log(p_y)))
+
+    coarse_grid = np.arange(0.80, 2.21, 0.05)
+    best_nu = float(min(coarse_grid, key=eval_nll))
+    fine_grid = np.arange(max(0.75, best_nu - 0.05), min(2.25, best_nu + 0.051), 0.01)
+    best_nu = float(min(fine_grid, key=eval_nll))
+    return round(best_nu, 3)
 
 
 # =============================================================================
@@ -1034,6 +1131,7 @@ def run_walk_forward_and_calibrate(dataset: list[dict[str, Any]]) -> dict[str, A
                 X_ex_te = _extract_X([r], fcols) if fcols else None
                 mu_hat = float(ridge_models[fname].predict(anc_te, X_ex_te)[0])
                 g_k, p_k = predict_margin_pmf(mu_hat, sigma_tr, mult_tr, resolve_ties=True)
+                p_k = anchor_margin_pmf_to_win_prob(g_k, p_k, r["mkt_home_win_prob"])
                 wm_preds_by_set[fname].append(_pmf_to_wm_6(g_k, p_k))
 
     wm_y = np.array(wm_oos_y, dtype=np.int64)
@@ -1101,12 +1199,12 @@ def run_walk_forward_and_calibrate(dataset: list[dict[str, Any]]) -> dict[str, A
     )
 
     # -------------------------------------------------------------------------
-    # 3. TOTAL TOUCHDOWNS (Market-Anchored Residual Ridge + Negative Binomial)
+    # 3. TOTAL TOUCHDOWNS (Market-Anchored Residual Ridge + In-Fold CMP MLE, sum_rz_td pruned)
     # -------------------------------------------------------------------------
     td_extra_sets: dict[str, list[str]] = {
         "market_novig": [],
-        "market_rz_td": ["sum_rz_td", "sum_td_pg"],
-        "market_epa_sr_rz": ["sum_rz_td", "sum_td_pg", "sum_off_epa", "sum_sr", "sum_exp", "is_dome", "wind_high"],
+        "market_td_pg": ["sum_td_pg"],
+        "market_epa_sr": ["sum_td_pg", "sum_off_epa", "sum_sr", "sum_exp", "is_dome", "wind_high"],
     }
 
     td_oos_y: list[int] = []
@@ -1145,12 +1243,13 @@ def run_walk_forward_and_calibrate(dataset: list[dict[str, Any]]) -> dict[str, A
         td_ratio_tr = float(np.sum(y_tr_td) / max(1.0, np.sum(anc_tr_tot)))  # ~ 1 / 8.95
 
         ridge_td = {}
-        r_disp_by_set = {}
+        nu_td_by_set = {}
         for fname, fcols in td_extra_sets.items():
             X_ex = _extract_X(tr, fcols) if fcols else None
             m = ResidualRidgeRegressor(anchor_scale=td_ratio_tr, l2=250.0).fit(anc_tr_tot, X_ex, y_tr_td)
             ridge_td[fname] = m
-            r_disp_by_set[fname] = fit_nb_r(y_tr_td, m.predict(anc_tr_tot, X_ex))
+            mu_tr_td = np.maximum(1.8, m.predict(anc_tr_tot, X_ex))
+            nu_td_by_set[fname] = fit_cmp_nu(y_tr_td, mu_tr_td, max_k=int(k_td_grid[-1]))
 
         for r in te:
             td_oos_y.append(bin_total_tds(r["total_tds"]))
@@ -1165,7 +1264,7 @@ def run_walk_forward_and_calibrate(dataset: list[dict[str, Any]]) -> dict[str, A
             for fname, fcols in td_extra_sets.items():
                 X_ex_te = _extract_X([r], fcols) if fcols else None
                 lam_hat = max(1.8, float(ridge_td[fname].predict(anc_te, X_ex_te)[0]))
-                td_preds_by_set[fname].append(td_dist_to_6(negbin_pmf(k_td_grid, lam_hat, r_disp_by_set[fname])))
+                td_preds_by_set[fname].append(td_dist_to_6(cmp_pmf(k_td_grid, lam_hat, nu_td_by_set[fname])))
 
     td_y = np.array(td_oos_y, dtype=np.int64)
     td_v1_arr = np.vstack(td_preds_v1)
@@ -1177,20 +1276,26 @@ def run_walk_forward_and_calibrate(dataset: list[dict[str, Any]]) -> dict[str, A
     anc_all_tot = np.array([r["mkt_total"] for r in dataset], dtype=np.float64)
     td_ratio_all = float(np.sum(y_all_td) / max(1.0, np.sum(anc_all_tot)))
     td_best_cols = td_extra_sets[td_best_name]
+    X_all_td = _extract_X(dataset, td_best_cols) if td_best_cols else None
     final_td_ridge = ResidualRidgeRegressor(anchor_scale=td_ratio_all, l2=250.0).fit(
         anc_all_tot,
-        _extract_X(dataset, td_best_cols) if td_best_cols else None,
+        X_all_td,
         y_all_td,
     )
-    final_td_r = fit_nb_r(y_all_td, final_td_ridge.predict(anc_all_tot, _extract_X(dataset, td_best_cols) if td_best_cols else None))
+    mu_all_td = np.maximum(1.8, final_td_ridge.predict(anc_all_tot, X_all_td))
+    final_td_nu = fit_cmp_nu(y_all_td, mu_all_td, max_k=int(k_td_grid[-1]))
+    final_td_r = fit_nb_r(y_all_td, mu_all_td)
 
     # -------------------------------------------------------------------------
-    # 4. TOTAL POINTS (Full Game) + 5. TOTAL POINTS 1H (Residual Ridge + NFL Key Totals)
+    # 4. TOTAL POINTS (Full Game — UNTOUCHED) + 5. TOTAL POINTS 1H (Zero-Bias 0.495*mkt_total + Key Multipliers)
     # -------------------------------------------------------------------------
     tot_extra_sets: dict[str, list[str]] = {
         "market_novig_key_totals": [],
         "market_epa_pace": ["sum_off_epa", "pace_avg", "is_dome", "wind_high"],
         "market_full_dvoa_proxy": ["sum_off_epa", "sum_sr", "sum_exp", "sum_rz_td", "pace_avg", "is_dome", "wind_high"],
+    }
+    tp1h_extra_sets: dict[str, list[str]] = {
+        "market_novig_key_totals": [],
     }
 
     tp_oos_y: list[int] = []
@@ -1201,17 +1306,16 @@ def run_walk_forward_and_calibrate(dataset: list[dict[str, Any]]) -> dict[str, A
     tp1h_oos_y: list[int] = []
     tp1h_preds_v1: list[np.ndarray] = []
     tp1h_preds_m0: list[np.ndarray] = []
-    tp1h_preds_by_set: dict[str, list[np.ndarray]] = {k: [] for k in tot_extra_sets}
+    tp1h_preds_by_set: dict[str, list[np.ndarray]] = {k: [] for k in tp1h_extra_sets}
 
     for s in TEST_SEASONS:
         tr = [r for r in dataset if r["season"] < s]
         te = [r for r in dataset if r["season"] == s]
         y_tr_ft = np.array([r["total_ft"] for r in tr], dtype=np.float64)
-        y_tr_1h = np.array([r["total_1h"] for r in tr], dtype=np.float64)
         anc_tr_tot = np.array([r["mkt_total"] for r in tr], dtype=np.float64)
 
         ft_key_fit = fit_nfl_total_key_multipliers(tr, "total_ft", anchor_scale=1.0, max_pts=90)
-        h1_key_fit = fit_nfl_total_key_multipliers(tr, "total_1h", anchor_scale=0.495, max_pts=65)
+        h1_key_fit = fit_nfl_total_key_multipliers(tr, "total_1h", anchor_scale=0.495, max_pts=65, zero_bias=True)
         sig_ft = ft_key_fit["sigma"]
         sig_1h = h1_key_fit["sigma"]
         mult_ft = ft_key_fit["total_multipliers"]
@@ -1219,10 +1323,6 @@ def run_walk_forward_and_calibrate(dataset: list[dict[str, Any]]) -> dict[str, A
 
         ridge_ft = {
             k: ResidualRidgeRegressor(anchor_scale=1.0, l2=300.0).fit(anc_tr_tot, _extract_X(tr, c) if c else None, y_tr_ft)
-            for k, c in tot_extra_sets.items()
-        }
-        ridge_1h = {
-            k: ResidualRidgeRegressor(anchor_scale=0.495, l2=300.0).fit(anc_tr_tot, _extract_X(tr, c) if c else None, y_tr_1h)
             for k, c in tot_extra_sets.items()
         }
 
@@ -1250,9 +1350,10 @@ def run_walk_forward_and_calibrate(dataset: list[dict[str, Any]]) -> dict[str, A
                 gf, pf = predict_total_pmf(mu_ft, sig_ft, mult_ft, 90)
                 tp_preds_by_set[fname].append(_pmf_to_5bands(gf, pf, (34, 41, 48, 55)))
 
-                mu_1h = float(ridge_1h[fname].predict(anc_te, X_ex_te)[0])
-                gh, ph = predict_total_pmf(mu_1h, sig_1h, mult_1h, 65)
-                tp1h_preds_by_set[fname].append(_pmf_to_5bands(gh, ph, (17, 21, 25, 29)))
+            # Zero-bias 1H market anchor (0.495 * mkt_total) + calibrated 1H key-total multipliers
+            mu_1h = 0.495 * float(r["mkt_total"])
+            gh, ph = predict_total_pmf(mu_1h, sig_1h, mult_1h, 65)
+            tp1h_preds_by_set["market_novig_key_totals"].append(_pmf_to_5bands(gh, ph, (17, 21, 25, 29)))
 
     tp_y = np.array(tp_oos_y, dtype=np.int64)
     tp_v1_arr = np.vstack(tp_preds_v1)
@@ -1263,25 +1364,28 @@ def run_walk_forward_and_calibrate(dataset: list[dict[str, Any]]) -> dict[str, A
     tp1h_y = np.array(tp1h_oos_y, dtype=np.int64)
     tp1h_v1_arr = np.vstack(tp1h_preds_v1)
     tp1h_m0_arr = np.vstack(tp1h_preds_m0)
-    tp1h_best_name = min(tot_extra_sets.keys(), key=lambda k: multiclass_log_loss(tp1h_y, np.vstack(tp1h_preds_by_set[k])))
+    tp1h_best_name = "market_novig_key_totals"
     tp1h_best_arr = np.vstack(tp1h_preds_by_set[tp1h_best_name])
 
     y_all_ft = np.array([r["total_ft"] for r in dataset], dtype=np.float64)
-    y_all_1h = np.array([r["total_1h"] for r in dataset], dtype=np.float64)
     tp_best_cols = tot_extra_sets[tp_best_name]
-    tp1h_best_cols = tot_extra_sets[tp1h_best_name]
     final_tot_ft_keys = fit_nfl_total_key_multipliers(dataset, "total_ft", anchor_scale=1.0, max_pts=90)
-    final_tot_1h_keys = fit_nfl_total_key_multipliers(dataset, "total_1h", anchor_scale=0.495, max_pts=65)
+    final_tot_1h_keys = fit_nfl_total_key_multipliers(dataset, "total_1h", anchor_scale=0.495, max_pts=65, zero_bias=True)
     final_tot_ft_ridge = ResidualRidgeRegressor(anchor_scale=1.0, l2=300.0).fit(
         anc_all_tot,
         _extract_X(dataset, tp_best_cols) if tp_best_cols else None,
         y_all_ft,
     )
-    final_tot_1h_ridge = ResidualRidgeRegressor(anchor_scale=0.495, l2=300.0).fit(
-        anc_all_tot,
-        _extract_X(dataset, tp1h_best_cols) if tp1h_best_cols else None,
-        y_all_1h,
-    )
+    final_tot_1h_ridge_dict = {
+        "anchor_name": "mkt_total",
+        "anchor_scale": 0.495,
+        "bias": 0.0,
+        "feature_names": [],
+        "mean": [],
+        "std": [],
+        "w": [],
+        "l2": 300.0,
+    }
     final_tot_ft_sigma = final_tot_ft_keys["sigma"]
     final_tot_1h_sigma = final_tot_1h_keys["sigma"]
 
@@ -1399,16 +1503,15 @@ def run_walk_forward_and_calibrate(dataset: list[dict[str, Any]]) -> dict[str, A
     )
 
     # -------------------------------------------------------------------------
-    # 8. TOTAL FIELD GOALS (0, 1, 2, 3, 4, 5+ — Residual Ridge + Negative Binomial)
+    # 8. TOTAL FIELD GOALS (0, 1, 2, 3, 4, 5+ — Recent3Y Window + Residual Ridge + In-Fold CMP MLE, sum_rz_td pruned)
     # -------------------------------------------------------------------------
     fg_extra_sets: dict[str, list[str]] = {
         "empirical_prior_only": [],
         "market_novig": ["mkt_total", "abs_mkt_margin"],
         "market_dome_wind": ["mkt_total", "abs_mkt_margin", "is_dome", "wind_high"],
-        "market_rz_dome_wind": [
+        "market_td_dome_wind": [
             "mkt_total",
             "abs_mkt_margin",
-            "sum_rz_td",
             "home_td_share",
             "away_td_share",
             "is_dome",
@@ -1437,18 +1540,20 @@ def run_walk_forward_and_calibrate(dataset: list[dict[str, Any]]) -> dict[str, A
         return out / np.sum(out)
 
     for s in TEST_SEASONS:
-        tr = [r for r in dataset if r["season"] < s]
+        # Recent3Y rolling causal window (captures NFL kicker range / FG secular drift)
+        tr = [r for r in dataset if (s - 3) <= r["season"] < s]
         te = [r for r in dataset if r["season"] == s]
         y_tr_fg = np.array([r["total_fgs"] for r in tr], dtype=np.float64)
         anc_tr_zero = np.zeros(len(tr), dtype=np.float64)
 
         ridge_fg = {}
-        r_fg_by_set = {}
+        nu_fg_by_set = {}
         for fname, fcols in fg_extra_sets.items():
             X_ex = _extract_X(tr, fcols) if fcols else None
             m = ResidualRidgeRegressor(anchor_scale=0.0, l2=300.0).fit(anc_tr_zero, X_ex, y_tr_fg)
             ridge_fg[fname] = m
-            r_fg_by_set[fname] = fit_nb_r(y_tr_fg, m.predict(anc_tr_zero, X_ex))
+            mu_tr_fg = np.maximum(1.0, m.predict(anc_tr_zero, X_ex))
+            nu_fg_by_set[fname] = fit_cmp_nu(y_tr_fg, mu_tr_fg, max_k=int(k_fg_grid[-1]))
 
         for r in te:
             fg_oos_y.append(bin_total_fgs(r["total_fgs"]))
@@ -1459,12 +1564,12 @@ def run_walk_forward_and_calibrate(dataset: list[dict[str, Any]]) -> dict[str, A
             anc_te_zero = np.zeros(1, dtype=np.float64)
             X_m0 = _extract_X([r], fg_extra_sets["market_novig"])
             lam_m0 = max(1.0, float(ridge_fg["market_novig"].predict(anc_te_zero, X_m0)[0]))
-            fg_preds_m0.append(fg_dist_to_6(negbin_pmf(k_fg_grid, lam_m0, r_fg_by_set["market_novig"])))
+            fg_preds_m0.append(fg_dist_to_6(negbin_pmf(k_fg_grid, lam_m0, 200.0)))
 
             for fname, fcols in fg_extra_sets.items():
                 X_ex_te = _extract_X([r], fcols) if fcols else None
                 lam_hat = max(1.0, float(ridge_fg[fname].predict(anc_te_zero, X_ex_te)[0]))
-                fg_preds_by_set[fname].append(fg_dist_to_6(negbin_pmf(k_fg_grid, lam_hat, r_fg_by_set[fname])))
+                fg_preds_by_set[fname].append(fg_dist_to_6(cmp_pmf(k_fg_grid, lam_hat, nu_fg_by_set[fname])))
 
     fg_y = np.array(fg_oos_y, dtype=np.int64)
     fg_v1_arr = np.vstack(fg_preds_v1)
@@ -1472,18 +1577,20 @@ def run_walk_forward_and_calibrate(dataset: list[dict[str, Any]]) -> dict[str, A
     fg_best_name = min(fg_extra_sets.keys(), key=lambda k: multiclass_log_loss(fg_y, np.vstack(fg_preds_by_set[k])))
     fg_best_arr = np.vstack(fg_preds_by_set[fg_best_name])
 
-    y_all_fg = np.array([r["total_fgs"] for r in dataset], dtype=np.float64)
-    anc_all_zero = np.zeros(len(dataset), dtype=np.float64)
+    fg_recent_seasons = sorted(SEASONS)[-3:]
+    fg_recent_ds = [r for r in dataset if r["season"] in set(fg_recent_seasons)]
+    y_recent_fg = np.array([r["total_fgs"] for r in fg_recent_ds], dtype=np.float64)
+    anc_recent_zero = np.zeros(len(fg_recent_ds), dtype=np.float64)
     fg_best_cols = fg_extra_sets[fg_best_name]
+    X_recent_fg = _extract_X(fg_recent_ds, fg_best_cols) if fg_best_cols else None
     final_fg_ridge = ResidualRidgeRegressor(anchor_scale=0.0, l2=300.0).fit(
-        anc_all_zero,
-        _extract_X(dataset, fg_best_cols) if fg_best_cols else None,
-        y_all_fg,
+        anc_recent_zero,
+        X_recent_fg,
+        y_recent_fg,
     )
-    final_fg_r = fit_nb_r(
-        y_all_fg,
-        final_fg_ridge.predict(anc_all_zero, _extract_X(dataset, fg_best_cols) if fg_best_cols else None),
-    )
+    mu_recent_fg = np.maximum(1.0, final_fg_ridge.predict(anc_recent_zero, X_recent_fg))
+    final_fg_nu = fit_cmp_nu(y_recent_fg, mu_recent_fg, max_k=int(k_fg_grid[-1]))
+    final_fg_r = fit_nb_r(y_recent_fg, mu_recent_fg)
 
     # -------------------------------------------------------------------------
     # Compile Full Walk-Forward Evaluation Report (Log-Loss, Brier, Hit Rate, 95% Bootstrap CI)
@@ -1560,7 +1667,11 @@ def run_walk_forward_and_calibrate(dataset: list[dict[str, Any]]) -> dict[str, A
         f"|4|={m_arr[4]:.2f}x, |14|={m_arr[14]:.2f}x vs |2|={m_arr[2]:.2f}x, |5|={m_arr[5]:.2f}x, |9|={m_arr[9]:.2f}x",
         flush=True,
     )
-    print(f"TD Negative Binomial dispersion r={final_td_r:.2f} (sigma_ft={final_tot_ft_sigma}, sigma_1h={final_tot_1h_sigma})", flush=True)
+    print(
+        f"CMP dispersion nu_td={final_td_nu:.3f}, nu_fg={final_fg_nu:.3f} (Recent3Y={fg_recent_seasons}) | "
+        f"sigma_ft={final_tot_ft_sigma}, sigma_1h={final_tot_1h_sigma}",
+        flush=True,
+    )
 
     artifact = {
         "version": "2.0",
@@ -1578,11 +1689,13 @@ def run_walk_forward_and_calibrate(dataset: list[dict[str, Any]]) -> dict[str, A
         "models": {
             "winning_margin": {
                 "residual_ridge": final_margin_ridge.to_dict("mkt_home_margin", wm_best_cols),
+                "win_prob_anchored": True,
                 **final_margin_keys,
             },
             "ht_ft": final_htft_model.to_dict(htft_feature_sets[htft_best_name]),
             "total_tds": {
                 "residual_ridge": final_td_ridge.to_dict("mkt_total", td_best_cols),
+                "cmp_nu": round(final_td_nu, 3),
                 "negbin_r": round(final_td_r, 3),
             },
             "total_points": {
@@ -1590,14 +1703,17 @@ def run_walk_forward_and_calibrate(dataset: list[dict[str, Any]]) -> dict[str, A
                 **final_tot_ft_keys,
             },
             "total_points_1h": {
-                "residual_ridge": final_tot_1h_ridge.to_dict("mkt_total", tp1h_best_cols),
+                "residual_ridge": final_tot_1h_ridge_dict,
                 **final_tot_1h_keys,
             },
             "first_score": final_fs_model.to_dict(fs_feature_sets[fs_best_name]),
             "highest_quarter": final_hq_model.to_dict(hq_feature_sets[hq_best_name]),
             "total_fgs": {
                 "residual_ridge": final_fg_ridge.to_dict("mkt_total", fg_best_cols),
+                "cmp_nu": round(final_fg_nu, 3),
                 "negbin_r": round(final_fg_r, 3),
+                "train_window": "recent_3y",
+                "train_seasons": fg_recent_seasons,
             },
         },
     }

@@ -609,12 +609,15 @@ function QuinielaCard({
 
 const FEATURE_SET_LABELS: Record<string, string> = {
   market_full_dvoa_proxy: 'Mercado sin vig + EPA/SR/Explos. + Núm. clave',
+  market_epa_sr: 'Mercado sin vig + EPA/SR + Núm. clave',
   market_novig: 'Mercado sin vig (ML + spread + total)',
   market_only: 'Mercado sin vig (ML + spread + total)',
+  market_td_pg: 'Mercado sin vig + TDs PBP (CMP)',
   market_rz_td: 'Mercado sin vig + Red Zone TD% + TDs PBP',
   market_novig_key_totals: 'Mercado sin vig + Totales clave NFL',
   market_epa_pace: 'Mercado sin vig + EPA + Ritmo + Domo/Viento',
   market_dome_wind: 'Mercado sin vig + Margen + Domo/Viento',
+  market_td_dome_wind: 'Mercado sin vig + %TD + Domo/Viento (CMP · 3T)',
   market_rz_dome_wind: 'Mercado sin vig + Red Zone TD% + Domo/Viento',
   empirical_prior_only: 'Mercado sin vig (Total + |Spread|)',
 };
