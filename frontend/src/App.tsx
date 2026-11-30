@@ -28,9 +28,12 @@ import {
   useMinuteClock,
 } from './utils/timeFormat';
 import {
+  formatMxn,
+  formatUnitsValue,
   loadBankrollConfig,
   loadTrackedPicks,
   pickStorageId,
+  reconcileTrackedPicksWithAudit,
   saveBankrollConfig,
   saveTrackedPicks,
   signalToTrackedPick,
@@ -114,6 +117,8 @@ export default function App() {
   });
   const [trackedPicks, setTrackedPicks] = useState<TrackedPick[]>(() => loadTrackedPicks());
   const [bankroll, setBankroll] = useState<BankrollConfig>(() => loadBankrollConfig());
+  const [trackToast, setTrackToast] = useState<string | null>(null);
+  const trackToastTimerRef = useRef<number | null>(null);
 
   const prefersReducedMotion = useReducedMotion();
   const nowMs = useMinuteClock();
@@ -145,13 +150,46 @@ export default function App() {
     [trackedPicks]
   );
 
-  const handleToggleTrack = useCallback((signal: ActiveSignal) => {
-    const id = pickStorageId(signal);
+  const showTrackToast = useCallback((msg: string) => {
+    setTrackToast(msg);
+    if (typeof window !== 'undefined') {
+      if (trackToastTimerRef.current !== null) {
+        window.clearTimeout(trackToastTimerRef.current);
+      }
+      trackToastTimerRef.current = window.setTimeout(() => {
+        setTrackToast(null);
+        trackToastTimerRef.current = null;
+      }, 4000);
+    }
+  }, []);
+
+  const handleToggleTrack = useCallback(
+    (signal: ActiveSignal) => {
+      const id = pickStorageId(signal);
+      setTrackedPicks((prev) => {
+        const exists = prev.some((p) => p.id === id);
+        if (exists) {
+          const next = prev.filter((p) => p.id !== id);
+          saveTrackedPicks(next);
+          showTrackToast(`Quitado de Mis picks: ${signal.recommended_side}`);
+          return next;
+        }
+        const added = signalToTrackedPick(signal, bankroll, prev);
+        const next = [added, ...prev];
+        saveTrackedPicks(next);
+        const mxnText = added.risk_mxn !== undefined ? ` (${formatMxn(added.risk_mxn)})` : '';
+        showTrackToast(
+          `Siguiendo ${added.recommended_side} · ${formatUnitsValue(added.stake_units)}${mxnText}`
+        );
+        return next;
+      });
+    },
+    [bankroll, showTrackToast]
+  );
+
+  const handleUpdateTracked = useCallback((id: string, patch: Partial<TrackedPick>) => {
     setTrackedPicks((prev) => {
-      const exists = prev.some((p) => p.id === id);
-      const next = exists
-        ? prev.filter((p) => p.id !== id)
-        : [signalToTrackedPick(signal), ...prev];
+      const next = prev.map((p) => (p.id === id ? { ...p, ...patch } : p));
       saveTrackedPicks(next);
       return next;
     });
@@ -175,6 +213,33 @@ export default function App() {
     saveBankrollConfig(next);
   }, []);
 
+  const handleImportTrackedBackup = useCallback(
+    (nextBankroll: BankrollConfig, nextPicks: TrackedPick[]) => {
+      setBankroll(nextBankroll);
+      saveBankrollConfig(nextBankroll);
+      setTrackedPicks(nextPicks);
+      saveTrackedPicks(nextPicks);
+    },
+    []
+  );
+
+  const syncAuditOutcomes = useCallback(
+    (nextClv: ClvValidationResponse | null, nextClv1h: ClvValidationResponse | null) => {
+      setTrackedPicks((prev) => {
+        const { picks: reconciled, changed } = reconcileTrackedPicksWithAudit(
+          prev,
+          nextClv,
+          nextClv1h
+        );
+        if (changed) {
+          saveTrackedPicks(reconciled);
+        }
+        return reconciled;
+      });
+    },
+    []
+  );
+
   const fetchDashboard = useCallback(
     async (
       sport: SportFilter,
@@ -192,6 +257,7 @@ export default function App() {
         setActiveData(res.active);
         setClvData(res.clv);
         setClv1hData(res.clv1h);
+        syncAuditOutcomes(res.clv, res.clv1h);
         setQuinielaData(res.quiniela);
         setStaticMode(true);
         setLastUpdatedAt(res.exportedAt);
@@ -241,6 +307,7 @@ export default function App() {
         setActiveData(sigJson);
         setClvData(clvJson);
         setClv1hData(clv1hJson);
+        syncAuditOutcomes(clvJson, clv1hJson);
         setQuinielaData(quinielaJson);
         setStaticMode(false);
         setLastUpdatedAt(new Date().toISOString());
@@ -263,7 +330,7 @@ export default function App() {
         }
       }
     },
-    []
+    [syncAuditOutcomes]
   );
 
   const handleLiveSync = useCallback(async () => {
@@ -958,9 +1025,12 @@ export default function App() {
               picks={trackedPicks}
               bankroll={bankroll}
               nowMs={nowMs}
+              activeSignals={activeData?.signals ?? []}
               onChangeBankroll={handleChangeBankroll}
+              onUpdatePick={handleUpdateTracked}
               onRemovePick={handleRemoveTracked}
               onClearAll={handleClearTracked}
+              onImportBackup={handleImportTrackedBackup}
               onGoToSignals={() => handleSelectView('senales')}
             />
           )}
@@ -1015,6 +1085,29 @@ export default function App() {
             )}
           </div>
         </footer>
+
+        {/* Instant follow/unfollow feedback toast */}
+        {trackToast && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="fixed right-4 bottom-20 left-4 z-50 mx-auto flex max-w-md items-center justify-between gap-2 rounded-2xl border border-[#C8F135]/45 bg-[#12141A] px-3.5 py-2.5 text-xs shadow-lg md:bottom-5 md:left-auto"
+          >
+            <span className="mono-nums font-semibold text-[#F3F4F6]">{trackToast}</span>
+            {activeView !== 'mispicks' && (
+              <button
+                type="button"
+                onClick={() => {
+                  setTrackToast(null);
+                  handleSelectView('mispicks');
+                }}
+                className="shrink-0 rounded-full bg-[#C8F135] px-2.5 py-1 text-[11px] font-bold text-[#090A0D]"
+              >
+                Ver Mis picks
+              </button>
+            )}
+          </div>
+        )}
 
         {/* Mobile-only fixed bottom navigation bar (switches primary views directly, >= 44px touch targets) */}
         <nav
