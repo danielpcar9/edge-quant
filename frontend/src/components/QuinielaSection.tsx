@@ -731,10 +731,10 @@ export function QuinielaSection({ data, nowMs, loading = false }: QuinielaSectio
             </p>
             <h2
               id="quiniela-heading"
-              className="mt-1 flex items-center gap-2 text-2xl font-bold tracking-tight text-[#F3F4F6] sm:text-3xl"
+              className="font-display-condensed mt-1 flex items-center gap-2 text-3xl font-extrabold text-[#F8FAFC] sm:text-4xl"
             >
               <Trophy className="h-6 w-6 shrink-0 text-[#C8F135]" aria-hidden="true" />
-              <span>Boleta semanal NFL</span>
+              <span>Quiniela NFL · Boleta semanal</span>
             </h2>
             <p className="mt-1.5 text-xs leading-relaxed text-[#D1D5DB] sm:text-sm">
               Modelos calibrados individualmente por pregunta contra el mercado sin vig, EPA ajustado, Success Rate,

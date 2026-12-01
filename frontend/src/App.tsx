@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { MotionConfig, motion, useReducedMotion } from 'framer-motion';
+import { AnimatePresence, MotionConfig, motion, useReducedMotion } from 'framer-motion';
 import { BarChart3, Bookmark, Pause, Play, RefreshCw, Trophy, Zap } from 'lucide-react';
 import { AmbientGrid } from './components/AmbientGrid';
 import { BrandLockup } from './components/BrandMark';
@@ -7,6 +7,7 @@ import { ClvAuditSection } from './components/ClvAuditSection';
 import { HeroMetrics, HowItWorksSection } from './components/HeroMetrics';
 import { InstallAppButton } from './components/InstallAppButton';
 import { MyPicksSection } from './components/MyPicksSection';
+import { ProjectionsTable } from './components/ProjectionsTable';
 import { QuinielaSection } from './components/QuinielaSection';
 import { SignalsList } from './components/SignalsList';
 import { ThemeToggle } from './components/ThemeToggle';
@@ -93,6 +94,7 @@ function viewToHash(view: AppView): string {
 
 export default function App() {
   const [activeView, setActiveView] = useState<AppView>(() => parseHashView());
+  const [boardMode, setBoardMode] = useState<'senales' | 'proyecciones'>('senales');
   const [sportFilter, setSportFilter] = useState<SportFilter>('ALL');
   const [baseMarket, setBaseMarket] = useState<BaseMarketFilter>('spreads');
   const [periodFilter, setPeriodFilter] = useState<PeriodFilter>('full');
@@ -132,7 +134,13 @@ export default function App() {
   const [ladderSignalsLoading, setLadderSignalsLoading] = useState(false);
   const ladderLoadedRef = useRef(false);
   const [trackToast, setTrackToast] = useState<string | null>(null);
+  const [toastNonce, setToastNonce] = useState(0);
+  const [badgePulseNonce, setBadgePulseNonce] = useState(0);
+  const [recentTrackedIds, setRecentTrackedIds] = useState<Set<string>>(() => new Set());
+  const [newlySyncedPickIds, setNewlySyncedPickIds] = useState<Set<string>>(() => new Set());
   const trackToastTimerRef = useRef<number | null>(null);
+  const seenPicksByMarketRef = useRef<Map<MarketFilter, Set<string>>>(new Map());
+  const newlySyncedTimerRef = useRef<number | null>(null);
 
   const prefersReducedMotion = useReducedMotion();
   const nowMs = useMinuteClock();
@@ -166,6 +174,7 @@ export default function App() {
 
   const showTrackToast = useCallback((msg: string) => {
     setTrackToast(msg);
+    setToastNonce((n) => n + 1);
     if (typeof window !== 'undefined') {
       if (trackToastTimerRef.current !== null) {
         window.clearTimeout(trackToastTimerRef.current);
@@ -177,9 +186,40 @@ export default function App() {
     }
   }, []);
 
+  useEffect(() => {
+    return () => {
+      if (trackToastTimerRef.current !== null) {
+        window.clearTimeout(trackToastTimerRef.current);
+      }
+      if (newlySyncedTimerRef.current !== null) {
+        window.clearTimeout(newlySyncedTimerRef.current);
+      }
+    };
+  }, []);
+
+  const handleAcknowledgeRecentPicks = useCallback(() => {
+    setRecentTrackedIds((prev) => (prev.size === 0 ? prev : new Set()));
+  }, []);
+
   const handleToggleTrack = useCallback(
     (signal: ActiveSignal) => {
       const id = pickStorageId(signal);
+      const willRemove = trackedIds.has(id);
+      if (willRemove) {
+        setRecentTrackedIds((prev) => {
+          if (!prev.has(id)) return prev;
+          const next = new Set(prev);
+          next.delete(id);
+          return next;
+        });
+      } else {
+        setBadgePulseNonce((n) => n + 1);
+        setRecentTrackedIds((prev) => {
+          const next = new Set(prev);
+          next.add(id);
+          return next;
+        });
+      }
       setTrackedPicks((prev) => {
         const exists = prev.some((p) => p.id === id);
         if (exists) {
@@ -198,7 +238,7 @@ export default function App() {
         return next;
       });
     },
-    [bankroll, showTrackToast]
+    [bankroll, showTrackToast, trackedIds]
   );
 
   const handleUpdateTracked = useCallback((id: string, patch: Partial<TrackedPick>) => {
@@ -220,6 +260,7 @@ export default function App() {
   const handleClearTracked = useCallback(() => {
     setTrackedPicks([]);
     saveTrackedPicks([]);
+    setRecentTrackedIds(new Set());
   }, []);
 
   const handleChangeBankroll = useCallback((next: BankrollConfig) => {
@@ -469,6 +510,7 @@ export default function App() {
             }
           }
           await fetchDashboard(sportFilter, marketFilter, true);
+          void loadLadderSignals(true);
           if (!updated) {
             setSyncFailed(true);
             setError('La actualización tardó más de lo normal; recarga en unos segundos para ver los datos nuevos');
@@ -480,6 +522,7 @@ export default function App() {
 
         setSyncFailed(false);
         await fetchDashboard(sportFilter, marketFilter, true);
+        void loadLadderSignals(true);
       } catch {
         setSyncFailed(true);
         try {
@@ -503,6 +546,7 @@ export default function App() {
       await resp.json();
       setSyncFailed(false);
       await fetchDashboard(sportFilter, marketFilter);
+      void loadLadderSignals(true);
     } catch (err) {
       setSyncFailed(true);
       setError(
@@ -512,11 +556,28 @@ export default function App() {
       setSyncing(false);
       setSyncStatusText(null);
     }
-  }, [fetchDashboard, lastUpdatedAt, marketFilter, sportFilter, staticMode, syncing]);
+  }, [fetchDashboard, lastUpdatedAt, loadLadderSignals, marketFilter, sportFilter, staticMode, syncing]);
 
   useEffect(() => {
     fetchDashboard(sportFilter, marketFilter);
   }, [sportFilter, marketFilter, fetchDashboard]);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetchAllMarketsSignals(FORCE_STATIC || staticMode, API_BASE, false)
+      .then((all) => {
+        if (!cancelled) {
+          setLadderSignals(all);
+          ladderLoadedRef.current = true;
+        }
+      })
+      .catch(() => {
+        // Fallback handled on demand
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [staticMode]);
 
   const lastUpdatedAtRef = useRef<string | null>(null);
   const syncingRef = useRef<boolean>(false);
@@ -551,6 +612,7 @@ export default function App() {
         if (nextExportedAt && nextExportedAt !== lastUpdatedAtRef.current) {
           clearStaticHistoryCache();
           await fetchDashboard(sportFilter, marketFilter, true, true);
+          void loadLadderSignals(true);
         }
       } catch {
         // Ignore transient offline/network errors during silent background checks
@@ -575,7 +637,29 @@ export default function App() {
       window.removeEventListener('focus', onVisibilityOrFocus);
       window.clearInterval(intervalId);
     };
-  }, [staticMode, sportFilter, marketFilter, fetchDashboard]);
+  }, [staticMode, sportFilter, marketFilter, fetchDashboard, loadLadderSignals]);
+
+  useEffect(() => {
+    if (!activeData) return;
+    const currentPickIds = activeData.signals
+      .filter((s) => s.verdict === 'PICK' && !s.injury_shock)
+      .map((s) => pickStorageId(s));
+    const prevSet = seenPicksByMarketRef.current.get(marketFilter);
+    seenPicksByMarketRef.current.set(marketFilter, new Set(currentPickIds));
+
+    if (!prevSet) return;
+    const added = currentPickIds.filter((id) => !prevSet.has(id));
+    if (added.length > 0) {
+      setNewlySyncedPickIds(new Set(added));
+      if (newlySyncedTimerRef.current !== null) {
+        window.clearTimeout(newlySyncedTimerRef.current);
+      }
+      newlySyncedTimerRef.current = window.setTimeout(() => {
+        setNewlySyncedPickIds(new Set());
+        newlySyncedTimerRef.current = null;
+      }, 1200);
+    }
+  }, [activeData, marketFilter]);
 
   // Build chronological local-timezone day filter pills from current signals
   const dayOptions = useMemo(() => {
@@ -638,11 +722,62 @@ export default function App() {
     });
   }, [activeData, activeDayKey]);
 
-  const featuredPick = useMemo(
-    () => dayFilteredSignals.find((s) => !s.injury_shock && s.verdict === 'PICK') ?? null,
-    [dayFilteredSignals]
+  const sportDayFilteredPool = useMemo(() => {
+    const pool = ladderSignals.length > 0 ? ladderSignals : (activeData?.signals ?? []);
+    return pool.filter((s) => {
+      const is1H = s.market === 'spreads_1h' || s.market === 'totals_1h';
+      if (effectivePeriod === '1h' ? !is1H : is1H) return false;
+      if (sportFilter !== 'ALL' && s.sport !== sportFilter) return false;
+      if (activeDayKey) {
+        const dt = new Date(s.commence_time);
+        if (Number.isNaN(dt.getTime()) || getLocalDayKey(dt) !== activeDayKey) {
+          return false;
+        }
+      }
+      return true;
+    });
+  }, [ladderSignals, activeData, effectivePeriod, sportFilter, activeDayKey]);
+
+  const topFiveSignals = useMemo(() => {
+    return sportDayFilteredPool
+      .filter((s) => !s.injury_shock && (s.verdict === 'PICK' || s.verdict === 'MAYBE'))
+      .sort((a, b) => {
+        if (a.verdict !== b.verdict) return a.verdict === 'PICK' ? -1 : 1;
+        if (a.confluence_score !== b.confluence_score) {
+          return b.confluence_score - a.confluence_score;
+        }
+        if (Math.abs(b.ev_pct - a.ev_pct) > 1e-6) return b.ev_pct - a.ev_pct;
+        return b.stat_edge - a.stat_edge;
+      })
+      .slice(0, 5);
+  }, [sportDayFilteredPool]);
+
+  const topTotalGamesCount = useMemo(
+    () => new Set(sportDayFilteredPool.map((s) => s.game_id)).size,
+    [sportDayFilteredPool]
   );
-  const featuredPickId = featuredPick ? pickStorageId(featuredPick) : null;
+  const topPickCount = useMemo(
+    () =>
+      sportDayFilteredPool.filter((s) => !s.injury_shock && s.verdict === 'PICK')
+        .length,
+    [sportDayFilteredPool]
+  );
+  const topValueCount = useMemo(
+    () =>
+      sportDayFilteredPool.filter((s) => !s.injury_shock && s.verdict === 'MAYBE')
+        .length,
+    [sportDayFilteredPool]
+  );
+
+  const projectionSpreadSignals = useMemo(() => {
+    const targetMarket = effectivePeriod === '1h' ? 'spreads_1h' : 'spreads';
+    return sportDayFilteredPool.filter((s) => s.market === targetMarket);
+  }, [sportDayFilteredPool, effectivePeriod]);
+
+  const projectionTotalSignals = useMemo(() => {
+    const targetMarket = effectivePeriod === '1h' ? 'totals_1h' : 'totals';
+    return sportDayFilteredPool.filter((s) => s.market === targetMarket);
+  }, [sportDayFilteredPool, effectivePeriod]);
 
   const refreshButtonLabel = syncing ? 'Actualizando...' : 'Actualizar datos';
   const refreshButtonShortLabel = syncing ? 'Cargando...' : 'Actualizar';
@@ -682,22 +817,22 @@ export default function App() {
 
   return (
     <MotionConfig reducedMotion="user">
-      <div className="relative min-h-dvh text-[#F3F4F6]">
+      <div className="relative min-h-dvh text-[#F8FAFC]">
         <a
           href="#main-content"
-          className="visually-hidden fixed top-4 left-4 z-50 rounded-xl bg-[#C8F135] px-4 py-2 text-sm font-bold text-[#090A0D]"
+          className="visually-hidden fixed top-4 left-4 z-50 rounded-xl bg-[#C8F135] px-4 py-2 text-sm font-bold text-[#080C18]"
         >
           Ir al contenido principal
         </a>
 
         <AmbientGrid paused={bgPaused} />
 
-        {/* Slim Non-Sticky Top Bar with Primary 3-View Navigation on Desktop */}
-        <header className="border-b border-white/[0.08] bg-[#090A0D]/88 pt-[env(safe-area-inset-top,0px)]">
+        {/* Slim Non-Sticky Top Bar with Primary 4-View Navigation on Desktop */}
+        <header className="border-b border-white/[0.08] bg-[#080C18]/92 pt-[env(safe-area-inset-top,0px)]">
           <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 sm:px-8 sm:py-3">
             {/* Brand + Desktop Freshness */}
             <div className="flex items-center gap-2 sm:gap-2.5">
-              <h1 className="m-0 text-[15px] font-bold tracking-tight text-[#F3F4F6] sm:text-lg">
+              <h1 className="m-0 text-[15px] font-bold tracking-tight text-[#F8FAFC] sm:text-lg">
                 <button
                   type="button"
                   onClick={() => handleSelectView('senales')}
@@ -719,10 +854,10 @@ export default function App() {
               </span>
             </div>
 
-            {/* Desktop Primary View Navigation (Señales · Mis picks · Auditoría) */}
+            {/* Desktop Primary View Navigation (Clean white/navy active pill) */}
             <nav
               aria-label="Vistas principales"
-              className="hidden items-center rounded-full border border-white/[0.10] bg-[#12141A] p-1 md:inline-flex"
+              className="seg-tray hidden items-center rounded-full p-1 md:inline-flex"
             >
               {navItems.map((item) => {
                 const isCurrent = activeView === item.id;
@@ -733,17 +868,41 @@ export default function App() {
                     aria-current={isCurrent ? 'page' : undefined}
                     onClick={() => handleSelectView(item.id)}
                     className={`mono-nums relative z-10 inline-flex min-h-[44px] items-center gap-1.5 rounded-full px-3.5 text-xs font-semibold transition-colors lg:px-4 ${
-                      isCurrent ? 'text-[#090A0D]' : 'text-[#D1D5DB] hover:text-[#F3F4F6]'
+                      isCurrent ? 'seg-btn-active' : 'text-[#CBD5E1] hover:text-[#F8FAFC]'
                     }`}
                   >
                     {isCurrent && (
                       <motion.span
                         layoutId="mainViewPill"
                         transition={prefersReducedMotion ? { duration: 0 } : SPRING}
-                        className="absolute inset-0 -z-10 rounded-full bg-[#C8F135]"
+                        className="seg-pill-active absolute inset-0 -z-10 rounded-full"
                       />
                     )}
-                    <span>{item.desktopLabel}</span>
+                    {item.id === 'mispicks' && item.badge !== undefined ? (
+                      <span>
+                        Mis picks (
+                        <motion.span
+                          key={`desk-${item.badge}-${badgePulseNonce}`}
+                          initial={
+                            badgePulseNonce > 0 && !prefersReducedMotion
+                              ? { scale: 0.72, opacity: 0.5 }
+                              : false
+                          }
+                          animate={{ scale: 1, opacity: 1 }}
+                          transition={
+                            prefersReducedMotion
+                              ? { duration: 0 }
+                              : { type: 'spring', stiffness: 540, damping: 20 }
+                          }
+                          className="inline-block"
+                        >
+                          {item.badge}
+                        </motion.span>
+                        )
+                      </span>
+                    ) : (
+                      <span>{item.desktopLabel}</span>
+                    )}
                   </button>
                 );
               })}
@@ -784,47 +943,49 @@ export default function App() {
           </div>
         </header>
 
-        {/* Single Unified Sticky Filter Bar (ONLY in Señales view; < 12% viewport height) */}
+        {/* Single Unified Sticky Filter Bar (ONLY in Partidos view; < 12% viewport height) */}
         {activeView === 'senales' && (
-          <div className="sticky top-0 z-30 border-b border-white/[0.08] bg-[#090A0D]/92 backdrop-blur-md">
+          <div className="sticky top-0 z-30 border-b border-white/[0.08] bg-[#080C18]/92 backdrop-blur-md">
             <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2 px-3.5 py-2 sm:px-8">
               <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
-                <div
-                  role="group"
-                  aria-label="Seleccionar mercado"
-                  className="relative inline-flex rounded-full border border-white/[0.10] bg-[#12141A] p-0.5"
-                >
-                  {BASE_MARKET_TABS.map((tab) => {
-                    const isActive = baseMarket === tab.id;
-                    return (
-                      <button
-                        key={tab.id}
-                        type="button"
-                        aria-pressed={isActive}
-                        onClick={() => setBaseMarket(tab.id)}
-                        className={`relative z-10 inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full px-2.5 text-xs font-semibold transition-colors sm:px-3.5 ${
-                          isActive ? 'text-[#090A0D]' : 'text-[#D1D5DB] hover:text-[#F3F4F6]'
-                        }`}
-                      >
-                        {isActive && (
-                          <motion.span
-                            layoutId="marketFilterPill"
-                            transition={prefersReducedMotion ? { duration: 0 } : SPRING}
-                            className="absolute inset-0 -z-10 rounded-full bg-[#C8F135]"
-                          />
-                        )}
-                        <span className="lg:hidden">{tab.shortLabel}</span>
-                        <span className="hidden lg:inline">{tab.label}</span>
-                      </button>
-                    );
-                  })}
-                </div>
+                {boardMode === 'senales' && (
+                  <div
+                    role="group"
+                    aria-label="Seleccionar mercado"
+                    className="seg-tray relative inline-flex rounded-full p-0.5"
+                  >
+                    {BASE_MARKET_TABS.map((tab) => {
+                      const isActive = baseMarket === tab.id;
+                      return (
+                        <button
+                          key={tab.id}
+                          type="button"
+                          aria-pressed={isActive}
+                          onClick={() => setBaseMarket(tab.id)}
+                          className={`relative z-10 inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full px-2.5 text-xs font-semibold transition-colors sm:px-3.5 ${
+                            isActive ? 'seg-btn-active' : 'text-[#CBD5E1] hover:text-[#F8FAFC]'
+                          }`}
+                        >
+                          {isActive && (
+                            <motion.span
+                              layoutId="marketFilterPill"
+                              transition={prefersReducedMotion ? { duration: 0 } : SPRING}
+                              className="seg-pill-active absolute inset-0 -z-10 rounded-full"
+                            />
+                          )}
+                          <span className="lg:hidden">{tab.shortLabel}</span>
+                          <span className="hidden lg:inline">{tab.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
 
                 {canUseFirstHalf && (
                   <div
                     role="group"
                     aria-label="Seleccionar periodo"
-                    className="relative inline-flex rounded-full border border-white/[0.10] bg-[#12141A] p-0.5"
+                    className="seg-tray relative inline-flex rounded-full p-0.5"
                   >
                     {PERIOD_TABS.map((tab) => {
                       const isActive = effectivePeriod === tab.id;
@@ -835,14 +996,14 @@ export default function App() {
                           aria-pressed={isActive}
                           onClick={() => setPeriodFilter(tab.id)}
                           className={`mono-nums relative z-10 inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full px-2.5 text-xs font-semibold transition-colors sm:px-3.5 ${
-                            isActive ? 'text-[#090A0D]' : 'text-[#D1D5DB] hover:text-[#F3F4F6]'
+                            isActive ? 'seg-btn-active' : 'text-[#CBD5E1] hover:text-[#F8FAFC]'
                           }`}
                         >
                           {isActive && (
                             <motion.span
                               layoutId="periodFilterPill"
                               transition={prefersReducedMotion ? { duration: 0 } : SPRING}
-                              className="absolute inset-0 -z-10 rounded-full bg-[#C8F135]"
+                              className="seg-pill-active absolute inset-0 -z-10 rounded-full"
                             />
                           )}
                           <span>{tab.label}</span>
@@ -855,7 +1016,7 @@ export default function App() {
                 <div
                   role="group"
                   aria-label="Seleccionar liga"
-                  className="relative inline-flex rounded-full border border-white/[0.10] bg-[#12141A] p-0.5"
+                  className="seg-tray relative inline-flex rounded-full p-0.5"
                 >
                   {SPORT_TABS.map((tab) => {
                     const isActive = sportFilter === tab.id;
@@ -866,14 +1027,14 @@ export default function App() {
                         aria-pressed={isActive}
                         onClick={() => setSportFilter(tab.id)}
                         className={`relative z-10 inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full px-2.5 text-xs font-semibold transition-colors sm:px-3.5 ${
-                          isActive ? 'text-[#090A0D]' : 'text-[#D1D5DB] hover:text-[#F3F4F6]'
+                          isActive ? 'seg-btn-active' : 'text-[#CBD5E1] hover:text-[#F8FAFC]'
                         }`}
                       >
                         {isActive && (
                           <motion.span
                             layoutId="sportFilterPill"
                             transition={prefersReducedMotion ? { duration: 0 } : SPRING}
-                            className="absolute inset-0 -z-10 rounded-full bg-[#C8F135]"
+                            className="seg-pill-active absolute inset-0 -z-10 rounded-full"
                           />
                         )}
                         <span className="sm:hidden">{tab.shortLabel}</span>
@@ -897,8 +1058,8 @@ export default function App() {
                     onClick={() => setDaySelection('all')}
                     className={`mono-nums inline-flex min-h-[44px] items-center rounded-xl border px-3 text-xs font-semibold transition-colors ${
                       activeDayKey === null
-                        ? 'border-[#C8F135] bg-[#C8F135]/15 text-[#C8F135]'
-                        : 'border-white/[0.10] bg-[#12141A] text-[#D1D5DB] hover:border-white/25 hover:text-[#F3F4F6]'
+                        ? 'seg-pill-active seg-btn-active border-transparent'
+                        : 'border-white/[0.10] bg-[#10192E] text-[#CBD5E1] hover:border-white/25 hover:text-[#F8FAFC]'
                     }`}
                   >
                     Todos
@@ -914,18 +1075,20 @@ export default function App() {
                         onClick={() => setDaySelection(isDayActive ? 'all' : day.key)}
                         className={`mono-nums inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border px-3 text-xs font-semibold transition-colors ${
                           isDayActive
-                            ? 'border-[#C8F135] bg-[#C8F135]/15 text-[#C8F135]'
-                            : 'border-white/[0.10] bg-[#12141A] text-[#D1D5DB] hover:border-white/25 hover:text-[#F3F4F6]'
+                            ? 'seg-pill-active seg-btn-active border-transparent'
+                            : 'border-white/[0.10] bg-[#10192E] text-[#CBD5E1] hover:border-white/25 hover:text-[#F8FAFC]'
                         }`}
                       >
                         {day.hasPick && (
                           <span
-                            className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#C8F135]"
+                            className={`h-1.5 w-1.5 shrink-0 rounded-full ${
+                              isDayActive ? 'bg-[#65A30D]' : 'bg-[#C8F135]'
+                            }`}
                             aria-hidden="true"
                           />
                         )}
                         <span>{day.compactLabel}</span>
-                        <span className={isDayActive ? 'text-[#C8F135]/80' : 'text-[#9CA3AF]'}>
+                        <span className={isDayActive ? 'opacity-75' : 'text-[#8B9BB8]'}>
                           ({day.count})
                         </span>
                       </button>
@@ -981,8 +1144,8 @@ export default function App() {
                       onClick={() => setDaySelection('all')}
                       className={`mono-nums inline-flex min-h-[44px] items-center rounded-xl border px-3.5 text-xs font-semibold transition-colors ${
                         activeDayKey === null
-                          ? 'border-[#C8F135] bg-[#C8F135]/15 text-[#C8F135]'
-                          : 'border-white/[0.10] bg-[#12141A] text-[#D1D5DB]'
+                          ? 'seg-pill-active seg-btn-active border-transparent'
+                          : 'border-white/[0.10] bg-[#10192E] text-[#CBD5E1]'
                       }`}
                     >
                       Todos ({activeData?.signals.length ?? 0})
@@ -1000,18 +1163,20 @@ export default function App() {
                           }}
                           className={`mono-nums inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border px-3.5 text-xs font-semibold transition-colors ${
                             isDayActive
-                              ? 'border-[#C8F135] bg-[#C8F135]/15 text-[#C8F135]'
-                              : 'border-white/[0.10] bg-[#12141A] text-[#D1D5DB]'
+                              ? 'seg-pill-active seg-btn-active border-transparent'
+                              : 'border-white/[0.10] bg-[#10192E] text-[#CBD5E1]'
                           }`}
                         >
                           {day.hasPick && (
                             <span
-                              className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#C8F135]"
+                              className={`h-1.5 w-1.5 shrink-0 rounded-full ${
+                                isDayActive ? 'bg-[#65A30D]' : 'bg-[#C8F135]'
+                              }`}
                               aria-hidden="true"
                             />
                           )}
                           <span>{day.fullLabel}</span>
-                          <span className={isDayActive ? 'text-[#C8F135]/80' : 'text-[#9CA3AF]'}>
+                          <span className={isDayActive ? 'opacity-75' : 'text-[#8B9BB8]'}>
                             ({day.count})
                           </span>
                         </button>
@@ -1021,13 +1186,16 @@ export default function App() {
                 </div>
               )}
 
-              {/* Slim KPI bar + Pick destacado (with inline Detalles) */}
+              {/* Slim KPI bar + Top 5 Horizontal Carousel */}
               <HeroMetrics
                 clv={clvData}
                 clv1h={clv1hData}
                 periodFilter={effectivePeriod}
                 marketFilter={marketFilter}
-                signals={dayFilteredSignals}
+                topFiveSignals={topFiveSignals}
+                totalGamesCount={topTotalGamesCount}
+                pickCount={topPickCount}
+                valueCount={topValueCount}
                 sportFilter={sportFilter}
                 nowMs={nowMs}
                 lastUpdatedAt={lastUpdatedAt}
@@ -1038,8 +1206,50 @@ export default function App() {
                 onOpenAudit={() => handleSelectView('auditoria')}
               />
 
-              {/* Remaining Picks (if 2+) -> Valor -> collapsed Skip (no duplicate Pick above) */}
-              <section aria-label="Listado de señales" className="mt-3 sm:mt-4">
+              {/* Board sub-tabs: Señales vs Proyecciones (Our vs Market) */}
+              <section aria-label="Tablero de señales y proyecciones" className="mt-4 space-y-3 sm:mt-6">
+                <div className="flex flex-wrap items-center justify-between gap-2.5">
+                  <h2 className="font-display-condensed text-2xl font-extrabold text-[#F8FAFC] sm:text-3xl">
+                    {boardMode === 'proyecciones' ? 'PROYECCIONES' : 'TABLERO DE SEÑALES'}
+                  </h2>
+
+                  <div
+                    role="tablist"
+                    aria-label="Modo del tablero"
+                    className="seg-tray relative inline-flex rounded-full p-1"
+                  >
+                    {(
+                      [
+                        { id: 'senales', label: 'Señales' },
+                        { id: 'proyecciones', label: 'Proyecciones' },
+                      ] as const
+                    ).map((tab) => {
+                      const isActive = boardMode === tab.id;
+                      return (
+                        <button
+                          key={tab.id}
+                          type="button"
+                          role="tab"
+                          aria-selected={isActive}
+                          onClick={() => setBoardMode(tab.id)}
+                          className={`relative z-10 inline-flex min-h-[38px] items-center rounded-full px-3.5 text-xs font-bold transition-colors ${
+                            isActive ? 'seg-btn-active' : 'text-[#CBD5E1] hover:text-[#F8FAFC]'
+                          }`}
+                        >
+                          {isActive && (
+                            <motion.span
+                              layoutId="boardModePill"
+                              transition={prefersReducedMotion ? { duration: 0 } : SPRING}
+                              className="seg-pill-active absolute inset-0 -z-10 rounded-full"
+                            />
+                          )}
+                          <span>{tab.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
                 {loading && !activeData ? (
                   <div className="space-y-3">
                     {[1, 2, 3].map((n) => (
@@ -1049,10 +1259,23 @@ export default function App() {
                       />
                     ))}
                   </div>
+                ) : boardMode === 'proyecciones' ? (
+                  <ProjectionsTable
+                    spreadSignals={projectionSpreadSignals}
+                    totalSignals={projectionTotalSignals}
+                    periodFilter={effectivePeriod}
+                    nowMs={nowMs}
+                    lastUpdatedAt={lastUpdatedAt}
+                    apiBaseUrl={API_BASE}
+                    staticMode={staticMode}
+                    trackedIds={trackedIds}
+                    onToggleTrack={handleToggleTrack}
+                  />
                 ) : activeData && dayFilteredSignals.length > 0 ? (
                   <SignalsList
                     signals={dayFilteredSignals}
-                    excludeId={featuredPickId}
+                    excludeId={null}
+                    newlySyncedPickIds={newlySyncedPickIds}
                     apiBaseUrl={API_BASE}
                     staticMode={staticMode}
                     nowMs={nowMs}
@@ -1061,7 +1284,7 @@ export default function App() {
                     onToggleTrack={handleToggleTrack}
                   />
                 ) : (
-                  <div className="elevated-card rounded-2xl p-8 text-center text-sm text-[#D1D5DB]">
+                  <div className="elevated-card rounded-2xl p-8 text-center text-sm text-[#CBD5E1]">
                     No hay partidos programados con datos activos para el filtro seleccionado.
                   </div>
                 )}
@@ -1079,6 +1302,8 @@ export default function App() {
               ladderState={ladderState}
               ladderSignals={ladderSignals}
               ladderSignalsLoading={ladderSignalsLoading}
+              recentTrackedIds={recentTrackedIds}
+              onAcknowledgeRecentPicks={handleAcknowledgeRecentPicks}
               onChangeBankroll={handleChangeBankroll}
               onUpdatePick={handleUpdateTracked}
               onRemovePick={handleRemoveTracked}
@@ -1143,32 +1368,51 @@ export default function App() {
         </footer>
 
         {/* Instant follow/unfollow feedback toast */}
-        {trackToast && (
-          <div
-            role="status"
-            aria-live="polite"
-            className="fixed right-4 bottom-20 left-4 z-50 mx-auto flex max-w-md items-center justify-between gap-2 rounded-2xl border border-[#C8F135]/45 bg-[#12141A] px-3.5 py-2.5 text-xs shadow-lg md:bottom-5 md:left-auto"
-          >
-            <span className="mono-nums font-semibold text-[#F3F4F6]">{trackToast}</span>
-            {activeView !== 'mispicks' && (
-              <button
-                type="button"
-                onClick={() => {
-                  setTrackToast(null);
-                  handleSelectView('mispicks');
-                }}
-                className="shrink-0 rounded-full bg-[#C8F135] px-2.5 py-1 text-[11px] font-bold text-[#090A0D]"
+        <AnimatePresence>
+          {trackToast && (
+            <motion.div
+              key="track-toast"
+              role="status"
+              aria-live="polite"
+              initial={prefersReducedMotion ? false : { opacity: 0, y: 12, scale: 0.94 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: 8, scale: 0.96 }}
+              transition={
+                prefersReducedMotion
+                  ? { duration: 0 }
+                  : { type: 'spring', stiffness: 520, damping: 28, mass: 0.7 }
+              }
+              className="fixed right-4 bottom-20 left-4 z-50 mx-auto flex max-w-md items-center justify-between gap-2 rounded-2xl border border-[#C8F135]/45 bg-[#12141A] px-3.5 py-2.5 text-xs shadow-lg md:bottom-5 md:left-auto"
+            >
+              <motion.span
+                key={toastNonce}
+                initial={prefersReducedMotion ? false : { opacity: 0.7, scale: 0.97 }}
+                animate={{ opacity: 1, scale: 1 }}
+                transition={prefersReducedMotion ? { duration: 0 } : { duration: 0.16 }}
+                className="mono-nums font-semibold text-[#F3F4F6]"
               >
-                Ver Mis picks
-              </button>
-            )}
-          </div>
-        )}
+                {trackToast}
+              </motion.span>
+              {activeView !== 'mispicks' && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTrackToast(null);
+                    handleSelectView('mispicks');
+                  }}
+                  className="shrink-0 rounded-full bg-[#C8F135] px-2.5 py-1 text-[11px] font-bold text-[#090A0D]"
+                >
+                  Ver Mis picks
+                </button>
+              )}
+            </motion.div>
+          )}
+        </AnimatePresence>
 
-        {/* Mobile-only fixed bottom navigation bar (switches primary views directly, >= 44px touch targets) */}
+        {/* Mobile-only fixed bottom navigation bar (clean navy bar + lime active icon/text) */}
         <nav
           aria-label="Navegación principal móvil"
-          className="fixed inset-x-0 bottom-0 z-40 border-t border-white/[0.10] bg-[#090A0D]/95 pr-[env(safe-area-inset-right,0px)] pb-[env(safe-area-inset-bottom,0px)] pl-[env(safe-area-inset-left,0px)] backdrop-blur-md md:hidden"
+          className="fixed inset-x-0 bottom-0 z-40 border-t border-white/[0.10] bg-[#080C18]/96 pr-[env(safe-area-inset-right,0px)] pb-[env(safe-area-inset-bottom,0px)] pl-[env(safe-area-inset-left,0px)] backdrop-blur-md md:hidden"
         >
           <div className="mx-auto grid max-w-md grid-cols-4">
             {navItems.map((item) => {
@@ -1187,27 +1431,37 @@ export default function App() {
                   type="button"
                   aria-current={isCurrent ? 'page' : undefined}
                   onClick={() => handleSelectView(item.id)}
-                  className={`relative flex min-h-[60px] flex-col items-center justify-center gap-1 pt-2 pb-1.5 text-xs transition-colors ${
-                    isCurrent ? 'font-bold text-[#C8F135]' : 'font-medium text-[#9CA3AF] hover:text-[#E5E7EB]'
+                  className={`relative flex min-h-[58px] flex-col items-center justify-center gap-1 pt-2 pb-1.5 text-[11px] transition-colors ${
+                    isCurrent ? 'font-bold text-[#C8F135]' : 'font-medium text-[#8B9BB8] hover:text-[#F8FAFC]'
                   }`}
                 >
                   {/* Non-color-alone top bar indicator for active view (WCAG 1.4.1) */}
                   {isCurrent && (
                     <span
                       aria-hidden="true"
-                      className="absolute top-0 h-[3px] w-10 rounded-b-full bg-[#C8F135]"
+                      className="absolute top-0 h-[2.5px] w-7 rounded-b-full bg-[#C8F135]"
                     />
                   )}
-                  <span
-                    className={`relative inline-flex items-center justify-center rounded-full px-3.5 py-0.5 ${
-                      isCurrent ? 'bg-[#C8F135]/14' : ''
-                    }`}
-                  >
-                    <Icon className="h-4 w-4" aria-hidden="true" />
+                  <span className="relative inline-flex items-center justify-center">
+                    <Icon className="h-5 w-5" aria-hidden="true" />
                     {item.badge !== undefined && (
-                      <span className="mono-nums -top-1 -right-1.5 absolute rounded-full bg-[#C8F135] px-1.5 text-[10px] leading-tight font-bold text-[#090A0D]">
+                      <motion.span
+                        key={`mob-${item.badge}-${badgePulseNonce}`}
+                        initial={
+                          badgePulseNonce > 0 && !prefersReducedMotion
+                            ? { scale: 0.72, opacity: 0.5 }
+                            : false
+                        }
+                        animate={{ scale: 1, opacity: 1 }}
+                        transition={
+                          prefersReducedMotion
+                            ? { duration: 0 }
+                            : { type: 'spring', stiffness: 540, damping: 20 }
+                        }
+                        className="mono-nums -top-1.5 -right-2.5 absolute rounded-full bg-[#C8F135] px-1.5 text-[10px] leading-tight font-bold text-[#080C18]"
+                      >
                         {item.badge}
-                      </span>
+                      </motion.span>
                     )}
                   </span>
                   <span>{item.label}</span>

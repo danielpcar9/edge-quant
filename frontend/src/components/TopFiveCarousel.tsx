@@ -1,0 +1,735 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
+import {
+  Bookmark,
+  BookmarkCheck,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  X,
+} from 'lucide-react';
+import type { ActiveSignal } from '../types';
+import {
+  buildSignalSummaryContext,
+  formatCondensedPickHeadline,
+  formatEdgeValue,
+  formatOdds,
+  getEdgeUnit,
+  getSignalAxisValues,
+} from '../utils/signalSummary';
+import { getTeamBranding } from '../utils/teamLogos';
+import { formatGameSchedule } from '../utils/timeFormat';
+import { pickStorageId } from '../utils/trackedPicks';
+import { AnimatedNumber } from './AnimatedNumber';
+import { LineAxis } from './LineAxis';
+import { PillarDots } from './PillarDots';
+import { ShareSignalButton } from './ShareSignalButton';
+import { SignalDetailsPanel } from './SignalDetailsPanel';
+import { MatchupLogos, TeamLogo } from './TeamLogo';
+
+interface TopFiveCarouselProps {
+  signals: ActiveSignal[];
+  totalGamesCount: number;
+  pickCount: number;
+  valueCount: number;
+  nowMs: number;
+  lastUpdatedAt?: string | null;
+  apiBaseUrl: string;
+  staticMode?: boolean;
+  trackedIds: Set<string>;
+  onToggleTrack: (signal: ActiveSignal) => void;
+}
+
+function formatStakeUnits(units: number): string {
+  return units % 1 === 0 ? `${units.toFixed(1)}u` : `${units}u`;
+}
+
+export function TopFiveCarousel({
+  signals,
+  totalGamesCount,
+  pickCount,
+  valueCount,
+  nowMs,
+  lastUpdatedAt = null,
+  apiBaseUrl,
+  staticMode = false,
+  trackedIds,
+  onToggleTrack,
+}: TopFiveCarouselProps) {
+  const prefersReducedMotion = useReducedMotion();
+  const trackRef = useRef<HTMLDivElement>(null);
+  const slideRefs = useRef<(HTMLElement | null)[]>([]);
+  const heroRectRef = useRef<DOMRect | null>(null);
+  const lastSweepAtRef = useRef(0);
+  const followPopTimerRef = useRef<number | null>(null);
+  const scrollRafRef = useRef<number | null>(null);
+  const scrollEndDebounceRef = useRef<number | null>(null);
+  const userInteractedRef = useRef(false);
+  const pendingIdxRef = useRef<number | null>(null);
+  const lastAnnouncedIdxRef = useRef(0);
+
+  const [activeIdx, setActiveIdx] = useState(0);
+  const [liveStatus, setLiveStatus] = useState('');
+  const [expandedSignalId, setExpandedSignalId] = useState<string | null>(null);
+  const [hoverSweepCount, setHoverSweepCount] = useState(0);
+  const [poppingFollowId, setPoppingFollowId] = useState<string | null>(null);
+
+  const leadSignal = signals[0] ?? null;
+  const leadId = leadSignal ? pickStorageId(leadSignal) : null;
+
+  const [trackedLead, setTrackedLead] = useState<{
+    current: string | null;
+    hadPrevious: boolean;
+  }>({ current: leadId, hadPrevious: false });
+  if (trackedLead.current !== leadId) {
+    setTrackedLead({
+      current: leadId,
+      hadPrevious: trackedLead.current !== null || trackedLead.hadPrevious,
+    });
+  }
+  const isLeadChanged = trackedLead.hadPrevious;
+
+  const expandedSignal =
+    signals.find((s) => pickStorageId(s) === expandedSignalId) ?? null;
+
+  useEffect(() => {
+    if (!leadId || prefersReducedMotion) return;
+    lastSweepAtRef.current = Date.now();
+  }, [leadId, prefersReducedMotion]);
+
+  useEffect(() => {
+    return () => {
+      if (followPopTimerRef.current !== null) {
+        window.clearTimeout(followPopTimerRef.current);
+      }
+      if (scrollRafRef.current !== null) {
+        window.cancelAnimationFrame(scrollRafRef.current);
+      }
+      if (scrollEndDebounceRef.current !== null) {
+        window.clearTimeout(scrollEndDebounceRef.current);
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    const el = slideRefs.current[0];
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const updateRect = () => {
+      heroRectRef.current = el.getBoundingClientRect();
+    };
+    updateRect();
+    const ro = new ResizeObserver(updateRect);
+    ro.observe(el);
+    window.addEventListener('scroll', updateRect, { passive: true });
+    return () => {
+      ro.disconnect();
+      window.removeEventListener('scroll', updateRect);
+    };
+  }, [leadId, signals.length]);
+
+  const computeNearestSlideIdx = useCallback((): number => {
+    const track = trackRef.current;
+    if (!track || signals.length === 0) return 0;
+    const trackRect = track.getBoundingClientRect();
+    const trackCenter = trackRect.left + trackRect.width / 2;
+    let bestIdx = 0;
+    let bestDist = Number.POSITIVE_INFINITY;
+    for (let i = 0; i < signals.length; i += 1) {
+      const slide = slideRefs.current[i];
+      if (!slide) continue;
+      const r = slide.getBoundingClientRect();
+      const center = r.left + r.width / 2;
+      const dist = Math.abs(center - trackCenter);
+      if (dist < bestDist) {
+        bestDist = dist;
+        bestIdx = i;
+      }
+    }
+    return bestIdx;
+  }, [signals.length]);
+
+  useEffect(() => {
+    const track = trackRef.current;
+    if (!track || signals.length <= 1) return;
+    const supportsScrollEnd = 'onscrollend' in track;
+
+    const handleSettled = () => {
+      pendingIdxRef.current = null;
+      const idx = computeNearestSlideIdx();
+      setActiveIdx(idx);
+      if (userInteractedRef.current && idx !== lastAnnouncedIdxRef.current) {
+        lastAnnouncedIdxRef.current = idx;
+        setLiveStatus(`Jugada ${idx + 1} de ${signals.length}`);
+      }
+    };
+
+    const onScroll = () => {
+      userInteractedRef.current = true;
+      if (pendingIdxRef.current === null) {
+        if (scrollRafRef.current !== null) {
+          window.cancelAnimationFrame(scrollRafRef.current);
+        }
+        scrollRafRef.current = window.requestAnimationFrame(() => {
+          scrollRafRef.current = null;
+          const nearest = computeNearestSlideIdx();
+          setActiveIdx((prev) => (prev === nearest ? prev : nearest));
+        });
+      }
+      if (!supportsScrollEnd) {
+        if (scrollEndDebounceRef.current !== null) {
+          window.clearTimeout(scrollEndDebounceRef.current);
+        }
+        scrollEndDebounceRef.current = window.setTimeout(handleSettled, 130);
+      }
+    };
+
+    track.addEventListener('scroll', onScroll, { passive: true });
+    if (supportsScrollEnd) {
+      track.addEventListener('scrollend', handleSettled);
+    }
+    return () => {
+      track.removeEventListener('scroll', onScroll);
+      if (supportsScrollEnd) {
+        track.removeEventListener('scrollend', handleSettled);
+      }
+    };
+  }, [computeNearestSlideIdx, signals.length]);
+
+  const scrollToSlide = (targetIdx: number) => {
+    const track = trackRef.current;
+    const slide = slideRefs.current[targetIdx];
+    if (!track || !slide) return;
+    userInteractedRef.current = true;
+    pendingIdxRef.current = targetIdx;
+    setActiveIdx(targetIdx);
+    lastAnnouncedIdxRef.current = targetIdx;
+    setLiveStatus(`Jugada ${targetIdx + 1} de ${signals.length}`);
+
+    const trackRect = track.getBoundingClientRect();
+    const slideRect = slide.getBoundingClientRect();
+    const targetLeft =
+      track.scrollLeft +
+      (slideRect.left - trackRect.left) -
+      (trackRect.width - slideRect.width) / 2;
+
+    track.scrollTo({
+      left: Math.max(0, targetLeft),
+      behavior: prefersReducedMotion ? 'auto' : 'smooth',
+    });
+  };
+
+  const handlePrev = () => {
+    if (signals.length <= 1) return;
+    const current = pendingIdxRef.current ?? activeIdx;
+    const next = current <= 0 ? signals.length - 1 : current - 1;
+    scrollToSlide(next);
+  };
+
+  const handleNext = () => {
+    if (signals.length <= 1) return;
+    const current = pendingIdxRef.current ?? activeIdx;
+    const next = current >= signals.length - 1 ? 0 : current + 1;
+    scrollToSlide(next);
+  };
+
+  const handleLeadPointerEnter = (e: React.PointerEvent<HTMLElement>) => {
+    if (e.pointerType !== 'mouse' || prefersReducedMotion) return;
+    const now = Date.now();
+    if (now - lastSweepAtRef.current > 650) {
+      lastSweepAtRef.current = now;
+      setHoverSweepCount((c) => c + 1);
+    }
+  };
+
+  const handleLeadPointerMove = (e: React.PointerEvent<HTMLElement>) => {
+    if (e.pointerType !== 'mouse') return;
+    const el = slideRefs.current[0];
+    if (!el) return;
+    const rect = heroRectRef.current ?? el.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return;
+    const x = ((e.clientX - rect.left) / rect.width) * 100;
+    const y = ((e.clientY - rect.top) / rect.height) * 100;
+    el.style.setProperty('--mouse-x', `${x.toFixed(1)}%`);
+    el.style.setProperty('--mouse-y', `${y.toFixed(1)}%`);
+  };
+
+  const handleFollowClick = (signal: ActiveSignal) => {
+    const id = pickStorageId(signal);
+    if (!trackedIds.has(id) && !prefersReducedMotion) {
+      if (followPopTimerRef.current !== null) {
+        window.clearTimeout(followPopTimerRef.current);
+      }
+      setPoppingFollowId(id);
+      followPopTimerRef.current = window.setTimeout(() => {
+        setPoppingFollowId(null);
+        followPopTimerRef.current = null;
+      }, 260);
+    }
+    onToggleTrack(signal);
+  };
+
+  const detailsTransition = prefersReducedMotion
+    ? { duration: 0 }
+    : { duration: 0.22, ease: [0.22, 1, 0.36, 1] as const };
+
+  return (
+    <section
+      aria-roledescription="carousel"
+      aria-label="Top 5 jugadas de hoy"
+      className="space-y-3"
+    >
+      {/* Header: Condensed title + honest counts + desktop carousel controls */}
+      <div className="flex flex-wrap items-end justify-between gap-2">
+        <div>
+          <h2 className="font-display-condensed text-3xl font-extrabold text-[#F8FAFC] sm:text-4xl">
+            TOP 5 DE HOY
+          </h2>
+          <p className="mono-nums mt-0.5 text-xs text-[#8B9BB8]">
+            {totalGamesCount} {totalGamesCount === 1 ? 'partido' : 'partidos'} ·{' '}
+            <strong className={pickCount > 0 ? 'text-[#C8F135]' : 'text-[#CBD5E1]'}>
+              {pickCount} {pickCount === 1 ? 'pick' : 'picks'}
+            </strong>{' '}
+            · {valueCount} valor
+          </p>
+        </div>
+
+        {signals.length > 1 && (
+          <div className="hidden items-center gap-1.5 sm:inline-flex">
+            <button
+              type="button"
+              onClick={handlePrev}
+              aria-label="Jugada anterior del Top 5"
+              className="inline-flex h-10 w-10 items-center justify-center rounded-full border border-white/[0.14] bg-[#10192E] text-[#CBD5E1] transition-colors hover:border-white/30 hover:text-[#F8FAFC]"
+            >
+              <ChevronLeft className="h-4 w-4" aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              onClick={handleNext}
+              aria-label="Siguiente jugada del Top 5"
+              className="inline-flex h-10 w-10 items-center justify-center rounded-full border border-white/[0.14] bg-[#10192E] text-[#CBD5E1] transition-colors hover:border-white/30 hover:text-[#F8FAFC]"
+            >
+              <ChevronRight className="h-4 w-4" aria-hidden="true" />
+            </button>
+          </div>
+        )}
+      </div>
+
+      {signals.length === 0 ? (
+        <article className="elevated-card rounded-2xl px-4 py-4 sm:px-5">
+          <p className="text-sm font-bold text-[#F8FAFC] sm:text-base">
+            Hoy no hay pick en este filtro. No apostar también es resultado.
+          </p>
+          <p className="mt-1 text-xs text-[#8B9BB8]">
+            No hay jugadas PICK ni VALOR activas en esta combinación de liga, periodo y día.
+          </p>
+        </article>
+      ) : (
+        <>
+          <div
+            ref={trackRef}
+            tabIndex={0}
+            role="group"
+            aria-label="Tarjetas del Top 5"
+            className="top5-carousel-track -mx-1 px-1 py-0.5"
+          >
+            {signals.map((signal, idx) => {
+              const id = pickStorageId(signal);
+              const isLeadPick = idx === 0 && signal.verdict === 'PICK';
+              const isPick = signal.verdict === 'PICK';
+              const isTracked = trackedIds.has(id);
+              const isExpanded = expandedSignalId === id;
+              const isSpreadOrMl =
+                signal.market === 'spreads' ||
+                signal.market === 'spreads_1h' ||
+                signal.market === 'moneyline';
+              const sched = formatGameSchedule(signal.commence_time, nowMs);
+              const stakeStr =
+                signal.stake_units > 0 ? formatStakeUnits(signal.stake_units) : '0.5u';
+              const headline = formatCondensedPickHeadline(signal);
+              const edgeUnit = getEdgeUnit(signal);
+              const axis = getSignalAxisValues(signal);
+              const summaryCtx = buildSignalSummaryContext(signal);
+              const awayColor =
+                getTeamBranding(signal.sport, signal.away_team)?.color ?? '#38BDF8';
+              const homeColor =
+                getTeamBranding(signal.sport, signal.home_team)?.color ?? '#C8F135';
+              const cardContent = (
+                <>
+                  {/* Dual-team subtle ambient glow on #1 featured card */}
+                  {isLeadPick && (
+                    <>
+                      <div
+                        aria-hidden="true"
+                        className="pointer-events-none absolute inset-0 -z-10 opacity-90"
+                        style={{
+                          backgroundImage: `radial-gradient(ellipse 52% 65% at 6% 0%, ${awayColor}26, transparent 70%), radial-gradient(ellipse 52% 65% at 94% 0%, ${homeColor}26, transparent 70%)`,
+                        }}
+                      />
+                      <div className="hero-spotlight-ring" aria-hidden="true" />
+                      {!prefersReducedMotion && leadId && (
+                        <div
+                          key={`${leadId}-${hoverSweepCount}`}
+                          className="hero-light-sweep hero-light-sweep-run"
+                          aria-hidden="true"
+                        />
+                      )}
+                    </>
+                  )}
+
+                  {/* Top row: Logo + Matchup + Badges + Rank # */}
+                  <div className="flex items-start justify-between gap-2.5">
+                    <div className="flex min-w-0 items-center gap-2.5">
+                      {isSpreadOrMl ? (
+                        <TeamLogo
+                          sport={signal.sport}
+                          team={signal.recommended_team}
+                          size={38}
+                          priority={idx === 0 ? 'high' : undefined}
+                        />
+                      ) : (
+                        <MatchupLogos
+                          sport={signal.sport}
+                          awayTeam={signal.away_team}
+                          homeTeam={signal.home_team}
+                          size={30}
+                          priority={idx === 0 ? 'high' : undefined}
+                        />
+                      )}
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span
+                            className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${
+                              isPick
+                                ? 'bg-[#C8F135] text-[#080C18]'
+                                : 'border border-amber-300/45 bg-amber-400/14 text-amber-200'
+                            }`}
+                          >
+                            {isPick ? (idx === 0 ? 'Pick destacado' : 'Pick') : 'Valor'}
+                          </span>
+                          <span className="mono-nums rounded-full border border-white/[0.14] bg-white/[0.04] px-2 py-0.5 text-[10px] font-semibold text-[#CBD5E1]">
+                            {signal.sport} · {headline.marketBadge}
+                          </span>
+                          {sched.relativeDay !== 'today' && (
+                            <span
+                              className={`mono-nums rounded-full border px-2 py-0.5 text-[10px] font-semibold ${
+                                sched.relativeDay === 'tomorrow'
+                                  ? 'border-[#8B5CF6]/45 bg-[#8B5CF6]/18 text-[#DDD6FE]'
+                                  : 'border-white/15 bg-white/[0.05] text-[#CBD5E1]'
+                              }`}
+                            >
+                              {sched.dayTag}
+                            </span>
+                          )}
+                        </div>
+                        <p className="mono-nums mt-1 truncate text-[11px] text-[#8B9BB8]">
+                          {signal.away_team} @ {signal.home_team} ·{' '}
+                          <span className={sched.isLive ? 'font-semibold text-amber-200' : ''}>
+                            {sched.fullLabel}
+                          </span>
+                        </p>
+                      </div>
+                    </div>
+
+                    <span
+                      aria-hidden="true"
+                      className="font-display-condensed shrink-0 text-2xl font-extrabold text-[#8B9BB8]/60"
+                    >
+                      {idx + 1}
+                    </span>
+                  </div>
+
+                  {/* Condensed bi-color sportsbook pick headline */}
+                  <h3 className="font-display-condensed mt-2.5 text-[28px] font-extrabold sm:text-[32px]">
+                    <span className={isPick ? 'text-[#C8F135]' : 'text-teal-300'}>
+                      {headline.accent}
+                    </span>{' '}
+                    <span className="text-[#F8FAFC]">{headline.suffix}</span>
+                  </h3>
+
+                  {/* Inner navy projection box with 3-marker LineAxis */}
+                  <div className="navy-inset mt-2.5 rounded-xl p-2.5 sm:p-3">
+                    <LineAxis
+                      compact
+                      accentTone={isPick ? 'lime' : 'teal'}
+                      openingLine={axis.openingVal}
+                      currentLine={axis.currentVal}
+                      modelLine={axis.modelVal}
+                      edgePts={signal.stat_edge}
+                      edgeUnit={edgeUnit}
+                      bookmaker={signal.bookmaker}
+                      market={signal.market}
+                      sideLabel={signal.recommended_side}
+                      handicapLine={
+                        signal.sport === 'NHL' && signal.market === 'spreads'
+                          ? signal.side_market_line
+                          : null
+                      }
+                      openingOdds={signal.side_opening_odds ?? null}
+                      currentOdds={signal.side_odds}
+                    />
+                    <div className="mono-nums mt-2 flex flex-wrap items-center justify-between gap-1.5 border-t border-white/[0.08] pt-2 text-[11px] text-[#8B9BB8]">
+                      <span>
+                        Prob. modelo{' '}
+                        <strong className="text-[#F8FAFC]">
+                          {signal.cover_prob_pct.toFixed(1)}%
+                        </strong>
+                      </span>
+                      <span>
+                        Implícita{' '}
+                        <strong className="text-[#CBD5E1]">
+                          {signal.implied_prob_pct.toFixed(1)}%
+                        </strong>{' '}
+                        ({formatOdds(signal.side_odds)})
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* 1-sentence reason */}
+                  <p className="mt-2.5 line-clamp-2 text-xs leading-relaxed text-[#CBD5E1]">
+                    {summaryCtx.cleanedVerdictReason}
+                  </p>
+
+                  {/* 3 compact stat tiles: EV · Ventaja · Señales */}
+                  <div className="mt-2.5 grid grid-cols-3 gap-2">
+                    <div className="navy-inset rounded-xl px-2.5 py-2">
+                      <p className="text-[10px] font-medium text-[#8B9BB8]">EV est.</p>
+                      <p
+                        className={`mono-nums mt-0.5 text-sm font-bold ${
+                          signal.ev_pct > 0
+                            ? 'text-[#C8F135]'
+                            : signal.ev_pct < 0
+                              ? 'text-rose-400'
+                              : 'text-[#F8FAFC]'
+                        }`}
+                      >
+                        {idx === 0 ? (
+                          <AnimatedNumber
+                            value={signal.ev_pct}
+                            format={(v) =>
+                              v >= 0 ? `+${v.toFixed(1)}%` : `−${Math.abs(v).toFixed(1)}%`
+                            }
+                            durationMs={220}
+                          />
+                        ) : signal.ev_pct >= 0 ? (
+                          `+${signal.ev_pct.toFixed(1)}%`
+                        ) : (
+                          `−${Math.abs(signal.ev_pct).toFixed(1)}%`
+                        )}
+                      </p>
+                    </div>
+
+                    <div className="navy-inset rounded-xl px-2.5 py-2">
+                      <p className="text-[10px] font-medium text-[#8B9BB8]">Ventaja</p>
+                      <p
+                        className={`mono-nums mt-0.5 truncate text-sm font-bold ${
+                          isPick ? 'text-[#C8F135]' : 'text-teal-300'
+                        }`}
+                      >
+                        {formatEdgeValue(signal.stat_edge, edgeUnit)}
+                      </p>
+                    </div>
+
+                    <div className="navy-inset flex flex-col justify-between rounded-xl px-2.5 py-2">
+                      <p className="text-[10px] font-medium text-[#8B9BB8]">Señales</p>
+                      <div className="mt-0.5 flex items-center justify-between gap-1">
+                        <PillarDots
+                          pillars={signal.confluence_pillars}
+                          score={signal.confluence_score}
+                          compact
+                        />
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Primary full-width Lime CTA + Secondary Detalles / Compartir */}
+                  <div className="mt-3 space-y-2">
+                    <button
+                      type="button"
+                      onClick={() => handleFollowClick(signal)}
+                      aria-pressed={isTracked}
+                      className={`btn-overshoot inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold transition-colors ${
+                        poppingFollowId === id ? 'btn-overshoot-pop' : ''
+                      } ${
+                        isTracked
+                          ? 'border border-[#C8F135]/60 bg-[#C8F135]/15 text-[#C8F135]'
+                          : 'bg-[#C8F135] text-[#080C18] hover:opacity-90'
+                      }`}
+                    >
+                      <motion.span
+                        key={isTracked ? 'tracked' : 'untracked'}
+                        initial={prefersReducedMotion ? false : { scale: 0.75 }}
+                        animate={{ scale: 1 }}
+                        transition={
+                          prefersReducedMotion
+                            ? { duration: 0 }
+                            : { type: 'spring', stiffness: 460, damping: 22 }
+                        }
+                        className="inline-flex items-center"
+                      >
+                        {isTracked ? (
+                          <BookmarkCheck className="h-4 w-4 shrink-0" aria-hidden="true" />
+                        ) : (
+                          <Bookmark className="h-4 w-4 shrink-0" aria-hidden="true" />
+                        )}
+                      </motion.span>
+                      <span>
+                        {isTracked ? `Siguiendo · ${stakeStr}` : `Seguir pick · ${stakeStr}`}
+                      </span>
+                    </button>
+
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setExpandedSignalId((prev) => (prev === id ? null : id))
+                        }
+                        aria-expanded={isExpanded}
+                        className={`inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold transition-colors ${
+                          isExpanded
+                            ? 'border-[#C8F135]/55 bg-[#C8F135]/12 text-[#C8F135]'
+                            : 'border-white/[0.14] bg-white/[0.04] text-[#CBD5E1] hover:border-white/25 hover:text-[#F8FAFC]'
+                        }`}
+                      >
+                        <span>{isExpanded ? 'Ocultar detalles' : 'Detalles y Calc. MX'}</span>
+                        <ChevronDown
+                          className={`h-3.5 w-3.5 transition-transform ${
+                            isExpanded ? 'rotate-180' : ''
+                          }`}
+                          aria-hidden="true"
+                        />
+                      </button>
+                      <ShareSignalButton signal={signal} compact />
+                    </div>
+                  </div>
+                </>
+              );
+
+              if (idx === 0) {
+                return (
+                  <motion.article
+                    key={id}
+                    ref={(el) => {
+                      slideRefs.current[idx] = el;
+                    }}
+                    role="group"
+                    aria-roledescription="slide"
+                    aria-label={`${idx + 1} de ${signals.length}: ${signal.recommended_side}`}
+                    onPointerEnter={isLeadPick ? handleLeadPointerEnter : undefined}
+                    onPointerMove={isLeadPick ? handleLeadPointerMove : undefined}
+                    initial={
+                      isLeadChanged && !prefersReducedMotion
+                        ? { opacity: 0, y: 6, scale: 0.985 }
+                        : false
+                    }
+                    animate={{ opacity: 1, y: 0, scale: 1 }}
+                    transition={
+                      prefersReducedMotion
+                        ? { duration: 0 }
+                        : { duration: 0.22, ease: [0.22, 1, 0.36, 1] }
+                    }
+                    className={`top5-slide elevated-card relative flex flex-col justify-between overflow-hidden rounded-2xl p-3.5 sm:p-4 ${
+                      isLeadPick
+                        ? 'hero-spotlight-card ring-1 ring-[#C8F135]/35'
+                        : isPick
+                          ? 'ring-1 ring-[#C8F135]/30'
+                          : ''
+                    }`}
+                  >
+                    {cardContent}
+                  </motion.article>
+                );
+              }
+
+              return (
+                <article
+                  key={id}
+                  ref={(el) => {
+                    slideRefs.current[idx] = el;
+                  }}
+                  role="group"
+                  aria-roledescription="slide"
+                  aria-label={`${idx + 1} de ${signals.length}: ${signal.recommended_side}`}
+                  className={`top5-slide elevated-card relative flex flex-col justify-between overflow-hidden rounded-2xl p-3.5 sm:p-4 ${
+                    isPick ? 'ring-1 ring-[#C8F135]/28' : ''
+                  }`}
+                >
+                  {cardContent}
+                </article>
+              );
+            })}
+          </div>
+
+          <p className="visually-hidden" role="status" aria-live="polite">
+            {liveStatus}
+          </p>
+
+          {/* Accessible pagination dots (>= 24x24px target size, width + color affordance) */}
+          {signals.length > 1 && (
+            <nav
+              aria-label="Seleccionar jugada del Top 5"
+              className="flex items-center justify-center gap-1"
+            >
+              {signals.map((sig, i) => {
+                const isActive = activeIdx === i;
+                return (
+                  <button
+                    key={pickStorageId(sig)}
+                    type="button"
+                    onClick={() => scrollToSlide(i)}
+                    aria-current={isActive ? 'true' : undefined}
+                    aria-label={`Ir a jugada ${i + 1} de ${signals.length}: ${sig.recommended_side}`}
+                    className="top5-dot-btn"
+                  >
+                    <span className="top5-dot-indicator" aria-hidden="true" />
+                  </button>
+                );
+              })}
+            </nav>
+          )}
+
+          {/* Full-width expanded Details / Calc. MX panel for the selected carousel card */}
+          <AnimatePresence initial={false}>
+            {expandedSignal && (
+              <motion.div
+                key={`top5-details-${pickStorageId(expandedSignal)}`}
+                initial={prefersReducedMotion ? false : { opacity: 0, height: 0 }}
+                animate={{ opacity: 1, height: 'auto' }}
+                exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, height: 0 }}
+                transition={detailsTransition}
+                className="overflow-hidden"
+              >
+                <div className="elevated-card rounded-2xl p-3.5 sm:p-5">
+                  <div className="mb-2 flex items-center justify-between gap-2 border-b border-white/[0.08] pb-2">
+                    <p className="mono-nums text-xs font-semibold text-[#F8FAFC]">
+                      Detalles · {expandedSignal.recommended_side}{' '}
+                      <span className="font-normal text-[#8B9BB8]">
+                        ({expandedSignal.away_team} @ {expandedSignal.home_team})
+                      </span>
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => setExpandedSignalId(null)}
+                      aria-label="Cerrar panel de detalles"
+                      className="inline-flex min-h-[36px] items-center gap-1 rounded-full border border-white/[0.14] px-2.5 text-xs font-medium text-[#CBD5E1] hover:text-[#F8FAFC]"
+                    >
+                      <X className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>Cerrar</span>
+                    </button>
+                  </div>
+                  <SignalDetailsPanel
+                    signal={expandedSignal}
+                    apiBaseUrl={apiBaseUrl}
+                    staticMode={staticMode}
+                    nowMs={nowMs}
+                    lastUpdatedAt={lastUpdatedAt}
+                  />
+                </div>
+              </motion.div>
+            )}
+          </AnimatePresence>
+        </>
+      )}
+    </section>
+  );
+}

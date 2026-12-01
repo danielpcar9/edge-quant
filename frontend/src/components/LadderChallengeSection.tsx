@@ -1,4 +1,5 @@
-import { useId, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import {
   AlertTriangle,
   Check,
@@ -39,6 +40,7 @@ import {
   formatSignedMxn,
   roundMoney,
 } from '../utils/trackedPicks';
+import { AnimatedNumber } from './AnimatedNumber';
 import { MatchupLogos, TeamLogo } from './TeamLogo';
 
 interface LadderChallengeSectionProps {
@@ -112,6 +114,17 @@ export function LadderChallengeSection({
   const [include1H, setInclude1H] = useState<boolean>(false);
   const [editingStepId, setEditingStepId] = useState<string | null>(null);
   const [oddsDraftByStepId, setOddsDraftByStepId] = useState<Record<string, string>>({});
+  const [confirmingKey, setConfirmingKey] = useState<string | null>(null);
+  const confirmTimerRef = useRef<number | null>(null);
+  const prefersReducedMotion = useReducedMotion();
+
+  useEffect(() => {
+    return () => {
+      if (confirmTimerRef.current !== null) {
+        window.clearTimeout(confirmTimerRef.current);
+      }
+    };
+  }, []);
 
   const active = ladderState.active;
   const metrics = useMemo(() => (active ? computeLadderMetrics(active) : null), [active]);
@@ -282,6 +295,24 @@ export function LadderChallengeSection({
   const canAddNextStep = !active || (metrics !== null && !metrics.hasPendingStep && !metrics.isBusted && !metrics.targetReached);
   const currentStepLabel = active && metrics ? `Escalón #${metrics.nextStepNumber}` : 'Escalón #1';
 
+  const handleSelectStepWithOvershoot = (signal: ActiveSignal) => {
+    const key = `${signal.market}:${signal.game_id}`;
+    if (!canAddNextStep || confirmingKey !== null) return;
+    if (prefersReducedMotion) {
+      handlePickForNextStep(signal);
+      return;
+    }
+    setConfirmingKey(key);
+    if (confirmTimerRef.current !== null) {
+      window.clearTimeout(confirmTimerRef.current);
+    }
+    confirmTimerRef.current = window.setTimeout(() => {
+      confirmTimerRef.current = null;
+      handlePickForNextStep(signal);
+      setConfirmingKey(null);
+    }, 180);
+  };
+
   return (
     <div className="space-y-4">
       {/* 1. SETUP OR ACTIVE LADDER HEADER CARD */}
@@ -291,12 +322,12 @@ export function LadderChallengeSection({
             <p className="mono-nums text-xs font-semibold tracking-[0.14em] text-[#9CA3AF] uppercase">
               Reto escalera · Presupuesto aparte
             </p>
-            <h3 className="mt-1 flex items-center gap-2 text-xl font-bold tracking-tight text-[#F3F4F6] sm:text-2xl">
+            <h3 className="font-display-condensed mt-1 flex items-center gap-2 text-2xl font-extrabold text-[#F8FAFC] sm:text-3xl">
               <Flame className="h-5 w-5 text-[#C8F135]" aria-hidden="true" />
               <span>
                 {active
                   ? `Escalera activa (${formatMxn(active.initial_mxn)} → ${formatMxn(active.target_mxn)})`
-                  : 'Configura tu reto escalera EV+'}
+                  : 'Reto escalera EV+'}
               </span>
             </h3>
             <p className="mt-1 text-xs text-[#9CA3AF]">
@@ -586,7 +617,7 @@ export function LadderChallengeSection({
                 </div>
                 <div className="mt-1.5 h-2.5 w-full overflow-hidden rounded-full bg-white/[0.08]">
                   <div
-                    className="h-full rounded-full bg-[#C8F135] transition-all duration-300"
+                    className="h-full rounded-full bg-[#C8F135] transition-[width] duration-250 motion-reduce:transition-none"
                     style={{ width: `${Math.max(3, metrics.progressPct)}%` }}
                   />
                 </div>
@@ -597,7 +628,11 @@ export function LadderChallengeSection({
                 <div className="rounded-xl border border-white/[0.08] bg-[#090A0D]/60 p-3">
                   <p className="text-[11px] font-medium text-[#9CA3AF]">En juego (próx. escalón)</p>
                   <p className="mono-nums mt-1 text-lg font-bold text-[#F3F4F6]">
-                    {formatMxn(metrics.activePotMxn)}
+                    <AnimatedNumber
+                      value={metrics.activePotMxn}
+                      format={formatMxn}
+                      durationMs={260}
+                    />
                   </p>
                   <p className="mono-nums mt-0.5 text-[11px] text-[#9CA3AF]">
                     Faltan {formatMxn(metrics.remainingToTargetMxn)} a meta
@@ -607,7 +642,11 @@ export function LadderChallengeSection({
                 <div className="rounded-xl border border-white/[0.08] bg-[#090A0D]/60 p-3">
                   <p className="text-[11px] font-medium text-[#9CA3AF]">Bóveda asegurada</p>
                   <p className="mono-nums mt-1 text-lg font-bold text-teal-300">
-                    {formatMxn(metrics.vaultMxn)}
+                    <AnimatedNumber
+                      value={metrics.vaultMxn}
+                      format={formatMxn}
+                      durationMs={260}
+                    />
                   </p>
                   <p className="mono-nums mt-0.5 text-[11px] text-[#9CA3AF]">
                     {active.mode === 'vault' ? `${active.vault_pct}% de cada ganancia` : 'Modo 100% rollover'}
@@ -617,7 +656,11 @@ export function LadderChallengeSection({
                 <div className="rounded-xl border border-white/[0.08] bg-[#090A0D]/60 p-3">
                   <p className="text-[11px] font-medium text-[#9CA3AF]">Total acumulado</p>
                   <p className="mono-nums mt-1 text-lg font-bold text-[#F3F4F6]">
-                    {formatMxn(metrics.totalEquityMxn)}
+                    <AnimatedNumber
+                      value={metrics.totalEquityMxn}
+                      format={formatMxn}
+                      durationMs={260}
+                    />
                   </p>
                   <p
                     className={`mono-nums mt-0.5 text-[11px] font-semibold ${
@@ -628,7 +671,12 @@ export function LadderChallengeSection({
                           : 'text-[#9CA3AF]'
                     }`}
                   >
-                    P&amp;L {formatSignedMxn(metrics.netPnlMxn)}
+                    P&amp;L{' '}
+                    <AnimatedNumber
+                      value={metrics.netPnlMxn}
+                      format={formatSignedMxn}
+                      durationMs={240}
+                    />
                   </p>
                 </div>
 
@@ -654,9 +702,9 @@ export function LadderChallengeSection({
             <p className="mono-nums text-xs font-semibold tracking-[0.14em] text-[#9CA3AF] uppercase">
               Radar EV+ para {currentStepLabel}
             </p>
-            <h3 className="mt-1 flex items-center gap-2 text-lg font-bold tracking-tight text-[#F3F4F6] sm:text-xl">
+            <h3 className="font-display-condensed mt-1 flex items-center gap-2 text-2xl font-extrabold text-[#F8FAFC] sm:text-3xl">
               <Sparkles className="h-5 w-5 text-[#C8F135]" aria-hidden="true" />
-              <span>Picks recomendados por el modelo</span>
+              <span>Radar EV+ · Picks del modelo</span>
             </h3>
             <p className="mono-nums mt-1 text-[11px] text-[#9CA3AF]">
               Filtro: EV ≥ +{LADDER_MIN_EV_PCT.toFixed(1)}% · Prob. − impl. ≥ +
@@ -710,6 +758,8 @@ export function LadderChallengeSection({
           <div className="mt-4 space-y-3">
             {candidates.slice(0, 6).map((cand, idx) => {
               const s = cand.signal;
+              const candKey = `${s.market}:${s.game_id}`;
+              const isConfirming = confirmingKey === candKey;
               const isTop = idx === 0;
               const sched = formatGameSchedule(s.commence_time, nowMs);
               const oddsStr = formatAmericanOdds(s.side_odds);
@@ -778,16 +828,21 @@ export function LadderChallengeSection({
 
                     <button
                       type="button"
-                      disabled={!canAddNextStep}
-                      onClick={() => handlePickForNextStep(s)}
-                      className={`inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-full px-4 py-2 text-xs font-bold transition-opacity disabled:opacity-40 ${
-                        isTop
-                          ? 'bg-[#C8F135] text-[#090A0D] hover:opacity-90'
-                          : 'border border-[#C8F135]/50 bg-[#C8F135]/14 text-[#C8F135] hover:bg-[#C8F135]/20'
+                      disabled={
+                        (!canAddNextStep && !isConfirming) ||
+                        (confirmingKey !== null && !isConfirming)
+                      }
+                      onClick={() => handleSelectStepWithOvershoot(s)}
+                      className={`btn-overshoot inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-full px-4 py-2 text-xs font-bold transition-colors disabled:opacity-40 ${
+                        isConfirming
+                          ? 'btn-overshoot-pop bg-[#C8F135] text-[#090A0D]'
+                          : isTop
+                            ? 'bg-[#C8F135] text-[#090A0D] hover:opacity-90'
+                            : 'border border-[#C8F135]/50 bg-[#C8F135]/14 text-[#C8F135] hover:bg-[#C8F135]/20'
                       }`}
                     >
                       <Check className="h-3.5 w-3.5" aria-hidden="true" />
-                      <span>Elegir para {currentStepLabel}</span>
+                      <span>{isConfirming ? 'Elegido ✓' : `Elegir para ${currentStepLabel}`}</span>
                     </button>
                   </div>
 
@@ -800,7 +855,18 @@ export function LadderChallengeSection({
                         <strong className="text-teal-300">(+{cand.probEdgePp.toFixed(1)} pp)</strong>
                       </span>
                       <span>
-                        EV: <strong className="text-teal-300">+{s.ev_pct.toFixed(1)}%</strong>
+                        EV:{' '}
+                        <strong className="text-[#C8F135]">
+                          {isTop ? (
+                            <AnimatedNumber
+                              value={s.ev_pct}
+                              format={(v) => `+${v.toFixed(1)}%`}
+                              durationMs={220}
+                            />
+                          ) : (
+                            `+${s.ev_pct.toFixed(1)}%`
+                          )}
+                        </strong>
                       </span>
                       <span className="text-[#9CA3AF]">Conf. {s.confluence_score}/3</span>
                     </div>
@@ -980,16 +1046,35 @@ export function LadderChallengeSection({
             Bitácora de escalones ({active.steps.length})
           </h3>
           <ul className="mt-2 divide-y divide-white/[0.08]">
-            {active.steps.map((step) => {
-              const sched = formatGameSchedule(step.commence_time, nowMs);
-              const oddsStr = formatAmericanOdds(step.side_odds);
-              const b = americanToDecimalNet(step.side_odds);
-              const potProfit = roundMoney(step.stake_mxn * b);
-              const isEditing = editingStepId === step.id;
-              const oddsDraft = oddsDraftByStepId[step.id] ?? oddsStr;
+            <AnimatePresence initial={false}>
+              {active.steps.map((step) => {
+                const sched = formatGameSchedule(step.commence_time, nowMs);
+                const oddsStr = formatAmericanOdds(step.side_odds);
+                const b = americanToDecimalNet(step.side_odds);
+                const potProfit = roundMoney(step.stake_mxn * b);
+                const isEditing = editingStepId === step.id;
+                const oddsDraft = oddsDraftByStepId[step.id] ?? oddsStr;
 
-              return (
-                <li key={step.id} className="space-y-2.5 py-3">
+                return (
+                  <motion.li
+                    key={step.id}
+                    layout={prefersReducedMotion ? false : 'position'}
+                    initial={
+                      prefersReducedMotion ? false : { opacity: 0, y: -8, scale: 0.975 }
+                    }
+                    animate={{ opacity: 1, y: 0, scale: 1 }}
+                    exit={
+                      prefersReducedMotion
+                        ? { opacity: 0 }
+                        : { opacity: 0, scale: 0.975 }
+                    }
+                    transition={
+                      prefersReducedMotion
+                        ? { duration: 0 }
+                        : { duration: 0.22, ease: [0.22, 1, 0.36, 1] }
+                    }
+                    className="space-y-2.5 py-3"
+                  >
                   <div className="flex flex-wrap items-start justify-between gap-2">
                     <div className="min-w-0">
                       <p className="flex flex-wrap items-center gap-1.5 text-sm font-bold text-[#F3F4F6]">
@@ -1150,9 +1235,10 @@ export function LadderChallengeSection({
                       </div>
                     </div>
                   )}
-                </li>
-              );
-            })}
+                  </motion.li>
+                );
+              })}
+            </AnimatePresence>
           </ul>
         </div>
       )}
@@ -1177,7 +1263,11 @@ export function LadderChallengeSection({
                       : 'text-[#F3F4F6]'
                 }
               >
-                {formatSignedMxn(historySummary.netPnlMxn)}
+                <AnimatedNumber
+                  value={historySummary.netPnlMxn}
+                  format={formatSignedMxn}
+                  durationMs={240}
+                />
               </strong>
             </p>
           </div>

@@ -1,4 +1,5 @@
-import { useId, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { AnimatePresence, motion, useReducedMotion, type Variants } from 'framer-motion';
 import {
   ArrowRight,
   Bookmark,
@@ -35,6 +36,7 @@ import {
   type TrackedPick,
 } from '../utils/trackedPicks';
 import { formatGameSchedule } from '../utils/timeFormat';
+import { AnimatedNumber } from './AnimatedNumber';
 import { LadderChallengeSection } from './LadderChallengeSection';
 import { MatchupLogos, TeamLogo } from './TeamLogo';
 
@@ -46,6 +48,8 @@ interface MyPicksSectionProps {
   ladderState: LadderState;
   ladderSignals: ActiveSignal[];
   ladderSignalsLoading: boolean;
+  recentTrackedIds?: Set<string>;
+  onAcknowledgeRecentPicks?: () => void;
   onChangeBankroll: (next: BankrollConfig) => void;
   onUpdatePick: (id: string, patch: Partial<TrackedPick>) => void;
   onRemovePick: (id: string) => void;
@@ -110,6 +114,8 @@ export function MyPicksSection({
   ladderState,
   ladderSignals,
   ladderSignalsLoading,
+  recentTrackedIds,
+  onAcknowledgeRecentPicks,
   onChangeBankroll,
   onUpdatePick,
   onRemovePick,
@@ -137,6 +143,39 @@ export function MyPicksSection({
     kind: 'ok' | 'err';
     text: string;
   } | null>(null);
+
+  const prefersReducedMotion = useReducedMotion();
+  const [highlightedNewIds, setHighlightedNewIds] = useState<Set<string>>(
+    () => new Set(recentTrackedIds ?? [])
+  );
+
+  useEffect(() => {
+    if (recentTrackedIds && recentTrackedIds.size > 0) {
+      onAcknowledgeRecentPicks?.();
+    }
+    if (highlightedNewIds.size === 0) return;
+    const timer = window.setTimeout(() => {
+      setHighlightedNewIds(new Set());
+    }, 450);
+    return () => window.clearTimeout(timer);
+  }, [recentTrackedIds, onAcknowledgeRecentPicks, highlightedNewIds.size]);
+
+  const subTabDir = subTab === 'ladder' ? 1 : -1;
+  const subTabVariants: Variants = {
+    enter: (dir: number) =>
+      prefersReducedMotion ? { opacity: 1, x: 0 } : { opacity: 0, x: dir * 12 },
+    center: {
+      opacity: 1,
+      x: 0,
+      transition: prefersReducedMotion
+        ? { duration: 0 }
+        : { duration: 0.14, ease: [0.22, 1, 0.36, 1] },
+    },
+    exit: (dir: number) =>
+      prefersReducedMotion
+        ? { opacity: 0, transition: { duration: 0 } }
+        : { opacity: 0, x: dir * -10, transition: { duration: 0.09, ease: 'easeIn' } },
+  };
 
   // Simulator state (overrideBank = null follows live currentBankrollMxn automatically)
   const [simBankOverride, setSimBankOverride] = useState<number | null>(null);
@@ -358,43 +397,69 @@ export function MyPicksSection({
         <div
           role="tablist"
           aria-label="Herramientas de Mis picks"
-          className="inline-flex rounded-full border border-white/[0.10] bg-[#12141A] p-1"
+          className="seg-tray relative inline-flex max-w-full rounded-full p-1"
         >
           <button
+            id={`${bankrollId}-tab-bankroll`}
             type="button"
             role="tab"
             aria-selected={subTab === 'bankroll'}
+            aria-controls={`${bankrollId}-panel-bankroll`}
             onClick={() => setSubTab('bankroll')}
-            className={`inline-flex min-h-[40px] items-center gap-1.5 whitespace-nowrap rounded-full px-3.5 text-xs font-bold transition-colors ${
+            className={`relative z-10 inline-flex min-h-[40px] items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 text-xs font-bold transition-colors sm:px-3.5 ${
               subTab === 'bankroll'
-                ? 'bg-[#C8F135] text-[#090A0D]'
-                : 'text-[#D1D5DB] hover:text-[#F3F4F6]'
+                ? 'seg-btn-active'
+                : 'text-[#CBD5E1] hover:text-[#F8FAFC]'
             }`}
           >
-            <Bookmark className="h-3.5 w-3.5" aria-hidden="true" />
+            {subTab === 'bankroll' && (
+              <motion.span
+                layoutId="myPicksSubTabPill"
+                transition={
+                  prefersReducedMotion
+                    ? { duration: 0 }
+                    : { type: 'spring', stiffness: 420, damping: 32, mass: 0.8 }
+                }
+                className="seg-pill-active absolute inset-0 -z-10 rounded-full"
+              />
+            )}
+            <Bookmark className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
             <span>Seguimiento y Bankroll</span>
           </button>
           <button
+            id={`${bankrollId}-tab-ladder`}
             type="button"
             role="tab"
             aria-selected={subTab === 'ladder'}
+            aria-controls={`${bankrollId}-panel-ladder`}
             onClick={() => {
               setSubTab('ladder');
               onOpenLadderTab();
             }}
-            className={`inline-flex min-h-[40px] items-center gap-1.5 whitespace-nowrap rounded-full px-3.5 text-xs font-bold transition-colors ${
+            className={`relative z-10 inline-flex min-h-[40px] items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 text-xs font-bold transition-colors sm:px-3.5 ${
               subTab === 'ladder'
-                ? 'bg-[#C8F135] text-[#090A0D]'
-                : 'text-[#D1D5DB] hover:text-[#F3F4F6]'
+                ? 'seg-btn-active'
+                : 'text-[#CBD5E1] hover:text-[#F8FAFC]'
             }`}
           >
-            <Flame className="h-3.5 w-3.5" aria-hidden="true" />
+            {subTab === 'ladder' && (
+              <motion.span
+                layoutId="myPicksSubTabPill"
+                transition={
+                  prefersReducedMotion
+                    ? { duration: 0 }
+                    : { type: 'spring', stiffness: 420, damping: 32, mass: 0.8 }
+                }
+                className="seg-pill-active absolute inset-0 -z-10 rounded-full"
+              />
+            )}
+            <Flame className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
             <span>Reto Escalera</span>
             {ladderState.active && (
               <span
                 className={`mono-nums rounded-full px-1.5 py-0.5 text-[10px] font-bold ${
                   subTab === 'ladder'
-                    ? 'bg-[#090A0D]/15 text-[#090A0D]'
+                    ? 'bg-[#C8F135] text-[#080C18]'
                     : 'border border-[#C8F135]/45 bg-[#C8F135]/14 text-[#C8F135]'
                 }`}
               >
@@ -405,18 +470,43 @@ export function MyPicksSection({
         </div>
       </div>
 
-      {subTab === 'ladder' ? (
-        <LadderChallengeSection
-          ladderState={ladderState}
-          allSignals={ladderSignals}
-          signalsLoading={ladderSignalsLoading}
-          mainBankrollMxn={summary.currentBankrollMxn}
-          nowMs={nowMs}
-          onChangeLadderState={onChangeLadderState}
-          onRefreshSignals={onRefreshLadderSignals}
-        />
-      ) : (
-        <>
+      <div className="overflow-x-clip">
+        <AnimatePresence mode="wait" initial={false} custom={subTabDir}>
+          {subTab === 'ladder' ? (
+            <motion.div
+              key="ladder"
+              id={`${bankrollId}-panel-ladder`}
+              role="tabpanel"
+              aria-labelledby={`${bankrollId}-tab-ladder`}
+              custom={subTabDir}
+              variants={subTabVariants}
+              initial="enter"
+              animate="center"
+              exit="exit"
+            >
+              <LadderChallengeSection
+                ladderState={ladderState}
+                allSignals={ladderSignals}
+                signalsLoading={ladderSignalsLoading}
+                mainBankrollMxn={summary.currentBankrollMxn}
+                nowMs={nowMs}
+                onChangeLadderState={onChangeLadderState}
+                onRefreshSignals={onRefreshLadderSignals}
+              />
+            </motion.div>
+          ) : (
+            <motion.div
+              key="bankroll"
+              id={`${bankrollId}-panel-bankroll`}
+              role="tabpanel"
+              aria-labelledby={`${bankrollId}-tab-bankroll`}
+              custom={subTabDir}
+              variants={subTabVariants}
+              initial="enter"
+              animate="center"
+              exit="exit"
+              className="space-y-4"
+            >
           <div className="elevated-card rounded-2xl p-4 sm:rounded-3xl sm:p-6">
         {/* Header + Export / Import / Clear actions */}
         <div className="flex flex-wrap items-end justify-between gap-3 border-b border-white/[0.08] pb-4">
@@ -426,10 +516,10 @@ export function MyPicksSection({
             </p>
             <h2
               id="my-picks-heading"
-              className="mt-1 flex items-center gap-2 text-xl font-bold tracking-tight text-[#F3F4F6] sm:text-2xl"
+              className="font-display-condensed mt-1 flex items-center gap-2 text-2xl font-extrabold text-[#F8FAFC] sm:text-3xl"
             >
               <Bookmark className="h-5 w-5 text-[#C8F135]" aria-hidden="true" />
-              <span>Seguimiento y gestión de bankroll</span>
+              <span>Seguimiento y bankroll</span>
             </h2>
           </div>
 
@@ -496,7 +586,11 @@ export function MyPicksSection({
           <div className="rounded-xl border border-white/[0.08] bg-[#090A0D]/60 p-3">
             <p className="text-[11px] font-medium text-[#9CA3AF]">Bankroll actual</p>
             <p className="mono-nums mt-1 text-lg font-bold text-[#F3F4F6] sm:text-xl">
-              {formatMxn(summary.currentBankrollMxn)}
+              <AnimatedNumber
+                value={summary.currentBankrollMxn}
+                format={formatMxn}
+                durationMs={260}
+              />
             </p>
             <p className="mono-nums mt-0.5 text-[11px] text-[#9CA3AF]">
               Inicial {formatMxn(summary.initialBankrollMxn)} · Disp.{' '}
@@ -507,7 +601,11 @@ export function MyPicksSection({
           <div className="rounded-xl border border-white/[0.08] bg-[#090A0D]/60 p-3">
             <p className="text-[11px] font-medium text-[#9CA3AF]">P&amp;L neto cerrado</p>
             <p className={`mono-nums mt-1 text-lg font-bold sm:text-xl ${pnlColorClass}`}>
-              {formatSignedMxn(summary.settledProfitMxn)}
+              <AnimatedNumber
+                value={summary.settledProfitMxn}
+                format={formatSignedMxn}
+                durationMs={260}
+              />
             </p>
             <p className="mono-nums mt-0.5 text-[11px] text-[#9CA3AF]">
               {summary.settledUnitsNet > 0 ? '+' : ''}
@@ -519,9 +617,15 @@ export function MyPicksSection({
           <div className="rounded-xl border border-white/[0.08] bg-[#090A0D]/60 p-3">
             <p className="text-[11px] font-medium text-[#9CA3AF]">ROI real</p>
             <p className={`mono-nums mt-1 text-lg font-bold sm:text-xl ${roiColorClass}`}>
-              {summary.roiPct == null
-                ? '—'
-                : `${summary.roiPct > 0 ? '+' : ''}${summary.roiPct.toFixed(1)}%`}
+              {summary.roiPct == null ? (
+                '—'
+              ) : (
+                <AnimatedNumber
+                  value={summary.roiPct}
+                  format={(v) => `${v > 0 ? '+' : ''}${v.toFixed(1)}%`}
+                  durationMs={260}
+                />
+              )}
             </p>
             <p className="mono-nums mt-0.5 text-[11px] text-[#9CA3AF]">
               {summary.settledRiskMxn > 0
@@ -639,7 +743,7 @@ export function MyPicksSection({
             <div
               role="group"
               aria-label="Filtrar Mis picks por estado"
-              className="inline-flex rounded-full border border-white/[0.10] bg-[#12141A] p-1"
+              className="seg-tray inline-flex rounded-full p-1"
             >
               {(
                 [
@@ -657,8 +761,8 @@ export function MyPicksSection({
                     onClick={() => setFilter(tab.id)}
                     className={`mono-nums min-h-[38px] whitespace-nowrap rounded-full px-2.5 text-xs font-semibold transition-colors sm:px-3 ${
                       active
-                        ? 'bg-[#C8F135] text-[#090A0D]'
-                        : 'text-[#D1D5DB] hover:text-[#F3F4F6]'
+                        ? 'seg-pill-active seg-btn-active'
+                        : 'text-[#CBD5E1] hover:text-[#F8FAFC]'
                     }`}
                   >
                     {tab.label}
@@ -675,7 +779,8 @@ export function MyPicksSection({
         {/* Followed picks list */}
         {filteredPicks.length > 0 ? (
           <ul className="mt-3 divide-y divide-white/[0.08]">
-            {filteredPicks.map((pick) => {
+            <AnimatePresence initial={false}>
+              {filteredPicks.map((pick) => {
               const res: PickResult = pick.result ?? 'pending';
               const calc = calculatePickMxn(pick, bankroll, summary.currentBankrollMxn);
               const sched = formatGameSchedule(pick.commence_time, nowMs);
@@ -712,7 +817,27 @@ export function MyPicksSection({
               };
 
               return (
-                <li key={pick.id} className="space-y-3 py-3.5">
+                <motion.li
+                  key={pick.id}
+                  layout={prefersReducedMotion ? false : 'position'}
+                  initial={
+                    prefersReducedMotion ? false : { opacity: 0, y: -6, scale: 0.98 }
+                  }
+                  animate={{ opacity: 1, y: 0, scale: 1 }}
+                  exit={
+                    prefersReducedMotion
+                      ? { opacity: 0 }
+                      : { opacity: 0, scale: 0.98 }
+                  }
+                  transition={
+                    prefersReducedMotion
+                      ? { duration: 0 }
+                      : { duration: 0.2, ease: [0.22, 1, 0.36, 1] }
+                  }
+                  className={`space-y-3 py-3.5 ${
+                    highlightedNewIds.has(pick.id) ? 'pick-pop-in' : ''
+                  }`}
+                >
                   {/* Top row: Matchup + Pick + Stake/P&L */}
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div className="flex min-w-0 items-center gap-3">
@@ -970,9 +1095,10 @@ export function MyPicksSection({
                       </div>
                     </div>
                   )}
-                </li>
+                </motion.li>
               );
             })}
+            </AnimatePresence>
           </ul>
         ) : picks.length > 0 ? (
           <p className="mt-4 text-sm text-[#9CA3AF]">
@@ -1006,9 +1132,9 @@ export function MyPicksSection({
             <p className="mono-nums text-xs font-semibold tracking-[0.14em] text-[#9CA3AF] uppercase">
               Optimizador ¼ Kelly · Tope 5%
             </p>
-            <h3 className="mt-1 flex items-center gap-2 text-lg font-bold tracking-tight text-[#F3F4F6] sm:text-xl">
+            <h3 className="font-display-condensed mt-1 flex items-center gap-2 text-2xl font-extrabold text-[#F8FAFC] sm:text-3xl">
               <Calculator className="h-5 w-5 text-[#C8F135]" aria-hidden="true" />
-              <span>Cuánto apostar según tu bankroll y cuota</span>
+              <span>Optimizador ¼ Kelly</span>
             </h3>
             <p className="mt-1 text-xs text-[#9CA3AF]">
               Calcula el monto óptimo para maximizar crecimiento compuesto sin sobreexponer tu bank. Ajusta tu
@@ -1149,7 +1275,11 @@ export function MyPicksSection({
             {simSuggestion.hasValue ? (
               <>
                 <p className="mono-nums mt-1 text-2xl font-bold text-[#F3F4F6]">
-                  {formatMxn(simSuggestion.suggestedMxn)}
+                  <AnimatedNumber
+                    value={simSuggestion.suggestedMxn}
+                    format={formatMxn}
+                    durationMs={220}
+                  />
                 </p>
                 <p className="mono-nums mt-1 text-[11px] text-[#D1D5DB]">
                   {simSuggestion.appliedPct.toFixed(2)}% del bank
@@ -1158,7 +1288,13 @@ export function MyPicksSection({
                 </p>
                 <p className="mono-nums text-[11px] text-[#9CA3AF]">
                   Prob. {simEffectiveProb.probPct.toFixed(1)}% vs mín.{' '}
-                  {simSuggestion.impliedProbPct.toFixed(1)}% (EV +{simSuggestion.evPct.toFixed(1)}%)
+                  {simSuggestion.impliedProbPct.toFixed(1)}% (EV{' '}
+                  <AnimatedNumber
+                    value={simSuggestion.evPct}
+                    format={(v) => `+${v.toFixed(1)}%`}
+                    durationMs={220}
+                  />
+                  )
                 </p>
               </>
             ) : (
@@ -1240,8 +1376,10 @@ export function MyPicksSection({
           monto para proteger tu bankroll. Toca cualquier fila para cargarla en el simulador.
         </p>
       </div>
-        </>
-      )}
+            </motion.div>
+          )}
+        </AnimatePresence>
+      </div>
     </section>
   );
 }

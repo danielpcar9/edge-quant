@@ -1,8 +1,8 @@
 export type ThemeMode = 'dark' | 'light';
 
 export const THEME_STORAGE_KEY = 'edge_quant_theme';
-export const DARK_THEME_COLOR = '#090A0D';
-export const LIGHT_THEME_COLOR = '#F3F5F8';
+export const DARK_THEME_COLOR = '#080C18';
+export const LIGHT_THEME_COLOR = '#F1F5F9';
 
 export function readStoredTheme(): ThemeMode {
   if (typeof window === 'undefined') return 'dark';

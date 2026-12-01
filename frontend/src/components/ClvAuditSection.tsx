@@ -18,6 +18,7 @@ import type {
   PeriodFilter,
   SportFilter,
 } from '../types';
+import { AnimatedNumber } from './AnimatedNumber';
 import { CumulativeClvChart } from './CumulativeClvChart';
 import { MatchupLogos, TeamLogo } from './TeamLogo';
 
@@ -397,9 +398,9 @@ export function ClvAuditSection({
           </p>
           <h2
             id="clv-audit-heading"
-            className="mt-1 text-2xl font-bold tracking-tight text-[#F3F4F6] sm:text-3xl"
+            className="font-display-condensed mt-1 text-3xl font-extrabold text-[#F8FAFC] sm:text-4xl"
           >
-            Historial de cierre de mercado
+            Auditoría CLV · Cierre de mercado
           </h2>
         </div>
 
@@ -408,7 +409,7 @@ export function ClvAuditSection({
           <div
             role="group"
             aria-label="Seleccionar mercado de auditoría"
-            className="inline-flex items-center gap-1 rounded-full border border-white/[0.10] bg-[#12141A] p-1"
+            className="seg-tray inline-flex items-center gap-1 rounded-full p-1"
           >
             {marketTabs.map((tab) => {
               const active = effectiveAuditMarket === tab.id;
@@ -422,7 +423,7 @@ export function ClvAuditSection({
                     setShowAll(false);
                   }}
                   className={`mono-nums inline-flex min-h-[44px] items-center rounded-full px-3 text-xs font-semibold transition-colors sm:px-3.5 ${
-                    active ? 'bg-[#C8F135] text-[#090A0D]' : 'text-[#D1D5DB] hover:text-[#F3F4F6]'
+                    active ? 'seg-pill-active seg-btn-active' : 'text-[#CBD5E1] hover:text-[#F8FAFC]'
                   }`}
                 >
                   <span className="sm:hidden">{tab.mobileLabel}</span>
@@ -436,7 +437,7 @@ export function ClvAuditSection({
           <div
             role="group"
             aria-label="Seleccionar periodo de auditoría"
-            className="inline-flex items-center gap-1 rounded-full border border-white/[0.10] bg-[#12141A] p-1"
+            className="seg-tray inline-flex items-center gap-1 rounded-full p-1"
           >
             {(
               [
@@ -455,7 +456,7 @@ export function ClvAuditSection({
                     setShowAll(false);
                   }}
                   className={`mono-nums inline-flex min-h-[44px] items-center rounded-full px-3.5 text-xs font-semibold transition-colors ${
-                    active ? 'bg-[#C8F135] text-[#090A0D]' : 'text-[#D1D5DB] hover:text-[#F3F4F6]'
+                    active ? 'seg-pill-active seg-btn-active' : 'text-[#CBD5E1] hover:text-[#F8FAFC]'
                   }`}
                 >
                   {tab.label}
@@ -568,12 +569,20 @@ export function ClvAuditSection({
                   health.atsProfitable ? 'text-teal-300' : 'text-[#F3F4F6]'
                 }`}
               >
-                {health.bucket.win_rate_pct.toFixed(1)}% · {health.bucket.net_units >= 0 ? '+' : '−'}
-                {Math.abs(health.bucket.net_units).toFixed(2)}u
+                {health.bucket.win_rate_pct.toFixed(1)}% ·{' '}
+                <AnimatedNumber
+                  value={health.bucket.net_units}
+                  format={(v) => `${v >= 0 ? '+' : '−'}${Math.abs(v).toFixed(2)}u`}
+                  durationMs={260}
+                />
               </p>
               <p className="mt-1.5 text-xs text-[#9CA3AF]">
-                ROI {health.bucket.roi_pct >= 0 ? '+' : '−'}
-                {Math.abs(health.bucket.roi_pct).toFixed(1)}%
+                ROI{' '}
+                <AnimatedNumber
+                  value={health.bucket.roi_pct}
+                  format={(v) => `${v >= 0 ? '+' : '−'}${Math.abs(v).toFixed(1)}%`}
+                  durationMs={260}
+                />
                 {health.isMoneyline ? ' (momio tomado exacto)' : ' (punto de equilibrio 52.4%)'}
               </p>
             </div>
@@ -693,7 +702,7 @@ export function ClvAuditSection({
           <div
             role="group"
             aria-label="Filtrar auditoría por liga"
-            className="inline-flex flex-wrap items-center gap-1 rounded-full border border-white/[0.10] bg-[#12141A] p-1"
+            className="seg-tray inline-flex flex-wrap items-center gap-1 rounded-full p-1"
           >
             {(
               [
@@ -714,7 +723,7 @@ export function ClvAuditSection({
                     setShowAll(false);
                   }}
                   className={`mono-nums inline-flex min-h-[44px] items-center rounded-full px-3.5 text-xs font-semibold transition-colors ${
-                    active ? 'bg-[#C8F135] text-[#090A0D]' : 'text-[#D1D5DB] hover:text-[#F3F4F6]'
+                    active ? 'seg-pill-active seg-btn-active' : 'text-[#CBD5E1] hover:text-[#F8FAFC]'
                   }`}
                 >
                   {tab.label}
@@ -727,7 +736,7 @@ export function ClvAuditSection({
           <div
             role="group"
             aria-label="Filtrar auditoría por confirmación"
-            className="inline-flex flex-wrap items-center gap-1 rounded-2xl border border-white/[0.10] bg-[#12141A] p-1 sm:rounded-full"
+            className="seg-tray inline-flex flex-wrap items-center gap-1 rounded-2xl p-1 sm:rounded-full"
           >
             {(
               [
@@ -748,7 +757,7 @@ export function ClvAuditSection({
                     setShowAll(false);
                   }}
                   className={`mono-nums inline-flex min-h-[44px] items-center rounded-full px-3.5 text-xs font-semibold transition-colors ${
-                    active ? 'bg-[#C8F135] text-[#090A0D]' : 'text-[#D1D5DB] hover:text-[#F3F4F6]'
+                    active ? 'seg-pill-active seg-btn-active' : 'text-[#CBD5E1] hover:text-[#F8FAFC]'
                   }`}
                 >
                   {tab.label}
@@ -762,7 +771,7 @@ export function ClvAuditSection({
           <div
             role="group"
             aria-label="Filtrar historial por resultado"
-            className="inline-flex w-full flex-wrap items-center gap-1 rounded-2xl border border-white/[0.10] bg-[#12141A] p-1 sm:w-auto sm:rounded-full"
+            className="seg-tray inline-flex w-full flex-wrap items-center gap-1 rounded-2xl p-1 sm:w-auto sm:rounded-full"
           >
             {(
               [
@@ -781,8 +790,8 @@ export function ClvAuditSection({
                   onClick={() => setRowFilter(tab.id)}
                   className={`mono-nums inline-flex min-h-[44px] items-center rounded-full px-3.5 text-xs font-semibold transition-colors ${
                     active
-                      ? 'bg-[#C8F135] text-[#090A0D]'
-                      : 'text-[#D1D5DB] hover:text-[#F3F4F6]'
+                      ? 'seg-pill-active seg-btn-active'
+                      : 'text-[#CBD5E1] hover:text-[#F8FAFC]'
                   }`}
                 >
                   {tab.label}

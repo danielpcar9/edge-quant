@@ -15,6 +15,7 @@ interface LineAxisProps {
   currentOdds?: number | null;
   isSkip?: boolean;
   compact?: boolean;
+  accentTone?: 'teal' | 'lime';
 }
 
 /**
@@ -36,6 +37,7 @@ export function LineAxis({
   currentOdds = null,
   isSkip = false,
   compact = false,
+  accentTone = 'teal',
 }: LineAxisProps) {
   const isProbAxis = edgeUnit === 'prob_pct' || market === 'moneyline';
   const isTotals = market === 'totals' || market === 'totals_1h';
@@ -89,24 +91,31 @@ export function LineAxis({
 
   const isPositive = edgePts > 0.05 && !isSkip;
   const isNegative = edgePts < -0.05 && !isSkip;
+  const useLime = isPositive && accentTone === 'lime';
 
-  const gapBarClass = isPositive
-    ? 'bg-teal-400/60'
-    : isNegative
-      ? 'bg-rose-400/55'
-      : 'bg-white/25';
+  const gapBarClass = useLime
+    ? 'bg-[#C8F135]/70'
+    : isPositive
+      ? 'bg-teal-400/60'
+      : isNegative
+        ? 'bg-rose-400/55'
+        : 'bg-white/25';
 
-  const gapBadgeClass = isPositive
-    ? 'border-teal-400/45 bg-teal-500/15 text-teal-300'
-    : isNegative
-      ? 'border-rose-400/45 bg-rose-500/15 text-rose-200'
-      : 'border-white/15 bg-white/[0.06] text-[#D1D5DB]';
+  const gapBadgeClass = useLime
+    ? 'border-[#C8F135]/50 bg-[#C8F135]/15 text-[#C8F135]'
+    : isPositive
+      ? 'border-teal-400/45 bg-teal-500/15 text-teal-300'
+      : isNegative
+        ? 'border-rose-400/45 bg-rose-500/15 text-rose-200'
+        : 'border-white/15 bg-white/[0.06] text-[#D1D5DB]';
 
-  const modelDotClass = isPositive
-    ? 'bg-teal-400 ring-2 ring-teal-400/35'
-    : isNegative
-      ? 'bg-rose-400 ring-2 ring-rose-400/35'
-      : 'bg-[#D1D5DB] ring-2 ring-white/20';
+  const modelDotClass = useLime
+    ? 'bg-[#C8F135] ring-2 ring-[#C8F135]/40'
+    : isPositive
+      ? 'bg-teal-400 ring-2 ring-teal-400/35'
+      : isNegative
+        ? 'bg-rose-400 ring-2 ring-rose-400/35'
+        : 'bg-[#D1D5DB] ring-2 ring-white/20';
 
   const edgeLabel = formatEdgeValue(edgePts, edgeUnit);
   const compactCallout = isProbAxis
@@ -170,7 +179,13 @@ export function LineAxis({
         {/* Floating gap callout centered above the shaded gap */}
         <span
           className={`mono-nums pointer-events-none absolute -top-1.5 -translate-x-1/2 text-xs font-semibold ${
-            isPositive ? 'text-teal-300' : isNegative ? 'text-rose-300' : 'text-[#D1D5DB]'
+            useLime
+              ? 'text-[#C8F135]'
+              : isPositive
+                ? 'text-teal-300'
+                : isNegative
+                  ? 'text-rose-300'
+                  : 'text-[#D1D5DB]'
           }`}
           style={{ left: `${Math.min(82, Math.max(18, gapCenter))}%` }}
         >
@@ -217,7 +232,13 @@ export function LineAxis({
           <dt className="flex items-center justify-end gap-1.5 text-[#9CA3AF]">
             <span
               className={`h-2 w-2 shrink-0 rounded-full ${
-                isPositive ? 'bg-teal-400' : isNegative ? 'bg-rose-400' : 'bg-[#D1D5DB]'
+                useLime
+                  ? 'bg-[#C8F135]'
+                  : isPositive
+                    ? 'bg-teal-400'
+                    : isNegative
+                      ? 'bg-rose-400'
+                      : 'bg-[#D1D5DB]'
               }`}
               aria-hidden="true"
             />
@@ -225,7 +246,13 @@ export function LineAxis({
           </dt>
           <dd
             className={`mt-0.5 font-semibold ${
-              isPositive ? 'text-teal-300' : isNegative ? 'text-rose-400' : 'text-[#F3F4F6]'
+              useLime
+                ? 'text-[#C8F135]'
+                : isPositive
+                  ? 'text-teal-300'
+                  : isNegative
+                    ? 'text-rose-400'
+                    : 'text-[#F3F4F6]'
             }`}
           >
             <span className="block">{modelDisplay.primary}</span>

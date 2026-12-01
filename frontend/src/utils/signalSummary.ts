@@ -179,6 +179,60 @@ export function cleanVerdictReason(reason: string): string {
     .trim();
 }
 
+const TWO_WORD_MASCOTS = [
+  'Trail Blazers',
+  'Maple Leafs',
+  'Red Wings',
+  'Blue Jackets',
+  'Golden Knights',
+];
+
+export function getShortTeamMascot(teamName: string): string {
+  const trimmed = teamName.trim();
+  if (!trimmed) return '';
+  for (const mascot of TWO_WORD_MASCOTS) {
+    if (trimmed.toLowerCase().endsWith(mascot.toLowerCase())) {
+      return mascot.toUpperCase();
+    }
+  }
+  const parts = trimmed.split(/\s+/);
+  return (parts[parts.length - 1] ?? trimmed).toUpperCase();
+}
+
+export function formatCondensedPickHeadline(
+  signal: Pick<
+    ActiveSignal,
+    'recommended_side' | 'recommended_team' | 'market' | 'sport' | 'side_market_line' | 'side_odds'
+  >
+): { accent: string; suffix: string; marketBadge: string } {
+  const is1H = signal.market === 'spreads_1h' || signal.market === 'totals_1h';
+  if (signal.market === 'totals' || signal.market === 'totals_1h') {
+    const isUnder = /\bunder\b/i.test(signal.recommended_side);
+    const dirLabel = isUnder ? 'UNDER' : 'OVER';
+    const unitLabel = signal.sport === 'NHL' ? 'GOLES' : 'PUNTOS';
+    return {
+      accent: `${dirLabel} ${signal.side_market_line.toFixed(1)}`,
+      suffix: `${unitLabel}${is1H ? ' 1H' : ''}`,
+      marketBadge: is1H ? 'O/U 1H' : 'O/U',
+    };
+  }
+
+  const shortTeam = getShortTeamMascot(signal.recommended_team || signal.recommended_side);
+  if (signal.market === 'moneyline') {
+    return {
+      accent: `${shortTeam} ML`,
+      suffix: formatOdds(signal.side_odds),
+      marketBadge: 'ML',
+    };
+  }
+
+  return {
+    accent: `${shortTeam} ${formatSpread(signal.side_market_line)}`,
+    suffix: signal.sport === 'NHL' ? 'PUCK LINE' : is1H ? 'SPREAD 1H' : 'SPREAD',
+    marketBadge: is1H ? 'SPREAD 1H' : signal.sport === 'NHL' ? 'PUCK LINE' : 'SPREAD',
+  };
+}
+
 export function extractBookQuotes(
   historyData: OddsHistoryResponse | null,
   signal: ActiveSignal

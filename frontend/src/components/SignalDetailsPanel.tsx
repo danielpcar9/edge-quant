@@ -20,6 +20,7 @@ import {
 } from '../utils/signalSummary';
 import { fetchStaticGameHistory } from '../utils/staticFallback';
 import { formatVerifiedAgo } from '../utils/timeFormat';
+import { AnimatedNumber } from './AnimatedNumber';
 import { LineAxis } from './LineAxis';
 import { MoneySplitBar } from './MoneySplitBar';
 import { TeamLogo } from './TeamLogo';
@@ -32,6 +33,9 @@ interface SignalDetailsPanelProps {
   lastUpdatedAt?: string | null;
   hideLineAxis?: boolean;
 }
+
+const formatEvSigned = (v: number): string =>
+  v >= 0 ? `+${v.toFixed(1)}%` : `−${Math.abs(v).toFixed(1)}%`;
 
 type DetailTabId = 'resumen' | 'mercado' | 'bajas' | 'calc';
 
@@ -689,7 +693,7 @@ export function SignalDetailsPanel({
                           : 'text-[#D1D5DB]'
                   }`}
                 >
-                  EV {signal.ev_pct >= 0 ? `+${signal.ev_pct.toFixed(1)}%` : `−${Math.abs(signal.ev_pct).toFixed(1)}%`}{' '}
+                  EV <AnimatedNumber value={signal.ev_pct} format={formatEvSigned} durationMs={220} />{' '}
                   <span className="text-xs font-normal text-[#9CA3AF]">
                     ({formatOdds(signal.side_odds)})
                   </span>
@@ -1419,13 +1423,21 @@ export function SignalDetailsPanel({
                       currentEval.evPct > 0 ? 'text-teal-300' : 'text-rose-300'
                     }`}
                   >
-                    {currentEval.evPct > 0
-                      ? isMoneyline
-                        ? `EV+ en ML (${currentEval.evPct >= 0 ? '+' : ''}${currentEval.evPct.toFixed(1)}% a ${formatOdds(calcSideOdds)})`
-                        : `EV+ en ${formatLine(calcMarketLine)} (${currentEval.evPct >= 0 ? '+' : ''}${currentEval.evPct.toFixed(1)}% a ${useDynamicOddsPresets ? formatOdds(calcSideOdds) : '-110'})`
-                      : isMoneyline
-                        ? `Sin EV+ en ML a ${formatOdds(calcSideOdds)}`
-                        : `Sin EV+ en ${formatLine(calcMarketLine)} a ${useDynamicOddsPresets ? formatOdds(calcSideOdds) : '-110'}`}
+                    {currentEval.evPct > 0 ? (
+                      <>
+                        {isMoneyline ? 'EV+ en ML (' : `EV+ en ${formatLine(calcMarketLine)} (`}
+                        <AnimatedNumber
+                          value={currentEval.evPct}
+                          format={formatEvSigned}
+                          durationMs={220}
+                        />
+                        {` a ${isMoneyline || useDynamicOddsPresets ? formatOdds(calcSideOdds) : '-110'})`}
+                      </>
+                    ) : isMoneyline ? (
+                      `Sin EV+ en ML a ${formatOdds(calcSideOdds)}`
+                    ) : (
+                      `Sin EV+ en ${formatLine(calcMarketLine)} a ${useDynamicOddsPresets ? formatOdds(calcSideOdds) : '-110'}`
+                    )}
                   </span>
                 </div>
                 <div className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-[#D1D5DB]">
@@ -1781,9 +1793,11 @@ export function SignalDetailsPanel({
                                 : 'text-[#9CA3AF]'
                           }`}
                         >
-                          {custom.evPct >= 0
-                            ? `+${custom.evPct.toFixed(1)}%`
-                            : `−${Math.abs(custom.evPct).toFixed(1)}%`}{' '}
+                          <AnimatedNumber
+                            value={custom.evPct}
+                            format={formatEvSigned}
+                            durationMs={200}
+                          />{' '}
                           ({formatEdgeValue(custom.customEdge, edgeUnit)})
                         </p>
                       </div>

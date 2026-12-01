@@ -1,4 +1,4 @@
-import { Fragment, useId, useState } from 'react';
+import { Fragment, useEffect, useId, useRef, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import {
   ArrowDown,
@@ -25,6 +25,7 @@ const GROUP_ORDER_TOOLTIP =
 interface SignalsListProps {
   signals: ActiveSignal[];
   excludeId?: string | null;
+  newlySyncedPickIds?: Set<string>;
   apiBaseUrl: string;
   staticMode?: boolean;
   nowMs: number;
@@ -127,6 +128,7 @@ interface SignalsGroupViewProps {
   signals: ActiveSignal[];
   caption: string;
   isSkipGroup?: boolean;
+  newlySyncedPickIds?: Set<string>;
   sortField: SortField;
   sortDirection: SortDirection;
   onSort: (field: SortField) => void;
@@ -144,6 +146,7 @@ function SignalsGroupView({
   signals,
   caption,
   isSkipGroup = false,
+  newlySyncedPickIds,
   sortField,
   sortDirection,
   onSort,
@@ -157,6 +160,31 @@ function SignalsGroupView({
   lastUpdatedAt,
 }: SignalsGroupViewProps) {
   const prefersReducedMotion = useReducedMotion();
+  const [poppingFollowId, setPoppingFollowId] = useState<string | null>(null);
+  const followPopTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (followPopTimerRef.current !== null) {
+        window.clearTimeout(followPopTimerRef.current);
+      }
+    };
+  }, []);
+
+  const handleToggleFollow = (signal: ActiveSignal, rowId: string, isTracked: boolean) => {
+    if (!isTracked && !prefersReducedMotion) {
+      if (followPopTimerRef.current !== null) {
+        window.clearTimeout(followPopTimerRef.current);
+      }
+      setPoppingFollowId(rowId);
+      followPopTimerRef.current = window.setTimeout(() => {
+        setPoppingFollowId(null);
+        followPopTimerRef.current = null;
+      }, 260);
+    }
+    onToggleTrack(signal);
+  };
+
   const detailsTransition = prefersReducedMotion
     ? { duration: 0 }
     : { duration: 0.22, ease: [0.22, 1, 0.36, 1] as const };
@@ -255,10 +283,15 @@ function SignalsGroupView({
               const isFirstHalf = signal.market === 'spreads_1h' || signal.market === 'totals_1h';
               const sched = formatGameSchedule(signal.commence_time, nowMs);
               const stakeStr = signal.stake_units > 0 ? formatStakeUnits(signal.stake_units) : null;
+              const isNewPick = Boolean(newlySyncedPickIds?.has(rowId));
 
               return (
                 <Fragment key={rowId}>
-                  <tr className="transition-colors hover:bg-white/[0.03]">
+                  <tr
+                    className={`transition-colors hover:bg-white/[0.03] ${
+                      isNewPick ? 'pick-row-pop-in' : ''
+                    }`}
+                  >
                     {/* Pick + Matchup */}
                     <td className="px-3.5 py-3">
                       <div className="flex items-center gap-3">
@@ -360,7 +393,9 @@ function SignalsGroupView({
                           <span
                             className={`text-xs font-semibold ${
                               signal.ev_pct > 0
-                                ? 'text-teal-300'
+                                ? signal.verdict === 'PICK'
+                                  ? 'text-[#C8F135]'
+                                  : 'text-teal-300'
                                 : signal.ev_pct < 0
                                   ? 'text-rose-400'
                                   : 'text-[#D1D5DB]'
@@ -406,9 +441,11 @@ function SignalsGroupView({
                         {!isSkip && (
                           <button
                             type="button"
-                            onClick={() => onToggleTrack(signal)}
+                            onClick={() => handleToggleFollow(signal, rowId, isTracked)}
                             aria-pressed={isTracked}
-                            className={`inline-flex min-h-[44px] items-center gap-1 rounded-full border px-3 py-2 text-xs font-medium transition-colors ${
+                            className={`btn-overshoot inline-flex min-h-[44px] items-center gap-1 rounded-full border px-3 py-2 text-xs font-medium transition-colors ${
+                              poppingFollowId === rowId ? 'btn-overshoot-pop' : ''
+                            } ${
                               isTracked
                                 ? 'border-[#C8F135]/60 bg-[#C8F135]/15 text-[#C8F135]'
                                 : 'border-white/[0.14] bg-white/[0.04] text-[#E5E7EB] hover:border-[#C8F135]/50 hover:text-[#C8F135]'
@@ -490,13 +527,14 @@ function SignalsGroupView({
           const isFirstHalf = signal.market === 'spreads_1h' || signal.market === 'totals_1h';
           const sched = formatGameSchedule(signal.commence_time, nowMs);
           const stakeStr = signal.stake_units > 0 ? formatStakeUnits(signal.stake_units) : null;
+          const isNewPick = Boolean(newlySyncedPickIds?.has(rowId));
 
           return (
             <article
               key={rowId}
               className={`signal-card elevated-card rounded-2xl p-3.5 ${
                 signal.verdict === 'PICK' ? 'ring-1 ring-[#C8F135]/30' : ''
-              }`}
+              } ${isNewPick ? 'pick-pop-in' : ''}`}
             >
               {/* Line 1: Pick + Edge + Stake */}
               <div className="flex items-start justify-between gap-2.5">
@@ -621,9 +659,11 @@ function SignalsGroupView({
                   <div className="flex items-center gap-1.5">
                     <button
                       type="button"
-                      onClick={() => onToggleTrack(signal)}
+                      onClick={() => handleToggleFollow(signal, rowId, isTracked)}
                       aria-pressed={isTracked}
-                      className={`inline-flex min-h-[44px] items-center gap-1 rounded-full border px-3.5 py-2 text-xs font-medium transition-colors ${
+                      className={`btn-overshoot inline-flex min-h-[44px] items-center gap-1 rounded-full border px-3.5 py-2 text-xs font-medium transition-colors ${
+                        poppingFollowId === rowId ? 'btn-overshoot-pop' : ''
+                      } ${
                         isTracked
                           ? 'border-[#C8F135]/60 bg-[#C8F135]/15 text-[#C8F135]'
                           : 'border-white/[0.14] bg-white/[0.04] text-[#E5E7EB]'
@@ -682,6 +722,7 @@ function SignalsGroupView({
 export function SignalsList({
   signals,
   excludeId = null,
+  newlySyncedPickIds,
   apiBaseUrl,
   staticMode = false,
   nowMs,
@@ -755,7 +796,7 @@ export function SignalsList({
           <div
             role="group"
             aria-label="Ordenar señales"
-            className="inline-flex rounded-full border border-white/[0.10] bg-[#12141A] p-0.5"
+            className="seg-tray inline-flex rounded-full p-0.5"
           >
             {(
               [
@@ -772,7 +813,7 @@ export function SignalsList({
                   aria-pressed={active}
                   onClick={() => handleSort(opt.id)}
                   className={`inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1 rounded-full px-3.5 text-xs font-semibold transition-colors ${
-                    active ? 'bg-[#C8F135] text-[#090A0D]' : 'text-[#D1D5DB]'
+                    active ? 'seg-pill-active seg-btn-active' : 'text-[#CBD5E1]'
                   }`}
                 >
                   <span>{opt.label}</span>
@@ -798,6 +839,7 @@ export function SignalsList({
           <SignalsGroupView
             signals={remainingPicks}
             caption="Picks confirmados adicionales (2 o 3 señales)"
+            newlySyncedPickIds={newlySyncedPickIds}
             sortField={sortField}
             sortDirection={sortDirection}
             onSort={handleSort}
