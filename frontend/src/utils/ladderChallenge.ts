@@ -18,6 +18,9 @@ export type LadderStatus = 'active' | 'completed' | 'cashed_out' | 'busted';
 export const LADDER_MIN_EV_PCT = 3.0;
 export const LADDER_MIN_PROB_EDGE_PP = 2.5;
 export const LADDER_MIN_COVER_PROB_PCT = 54.0;
+export const LADDER_EV_RANK_CAP_PCT = 12.0;
+export const LADDER_CONTRA_MONEY_WARN_PCT = 70.0;
+export const LADDER_HORIZON_WARN_HOURS = 72.0;
 export const LADDER_MAX_ROADMAP_STEPS = 15;
 export const LADDER_STORAGE_KEY = 'edge_quant_ladder_v1';
 
@@ -107,6 +110,9 @@ export interface RankedLadderCandidate {
   probEdgePp: number;
   ladderScore: number;
   marketLabel: string;
+  contraMoneyPct: number | null;
+  hoursToKickoff: number | null;
+  warnings: string[];
 }
 
 export interface LadderNearMiss {
@@ -295,6 +301,39 @@ export function projectLadderRoadmap(
   };
 }
 
+function getContraMoneyPct(signal: ActiveSignal): number | null {
+  const isHomeOrOver = signal.side_key === 'home' || signal.side_key === 'over';
+  const oppMoney = isHomeOrOver ? signal.away_money_pct : signal.home_money_pct;
+  if (typeof oppMoney === 'number' && Number.isFinite(oppMoney) && oppMoney > 0 && oppMoney < 100) {
+    return oppMoney;
+  }
+  return null;
+}
+
+/**
+ * Strict deterministic comparator for Ladder candidates:
+ *   1. Official PICK always ranks strictly above MAYBE regardless of EV
+ *   2. Higher confluence_score (3/3 -> 2/3 -> 1/3)
+ *   3. Higher survival * EV (EV capped at 12% so outlier projections don't distort ranking)
+ *   4. Tiebreaker: higher cover_prob_pct
+ */
+export function compareLadderCandidates(
+  a: RankedLadderCandidate,
+  b: RankedLadderCandidate
+): number {
+  const aPick = a.signal.verdict === 'PICK' ? 1 : 0;
+  const bPick = b.signal.verdict === 'PICK' ? 1 : 0;
+  if (bPick !== aPick) return bPick - aPick;
+
+  const aConf = a.signal.confluence_score ?? 0;
+  const bConf = b.signal.confluence_score ?? 0;
+  if (bConf !== aConf) return bConf - aConf;
+
+  if (b.ladderScore !== a.ladderScore) return b.ladderScore - a.ladderScore;
+
+  return (b.signal.cover_prob_pct ?? 0) - (a.signal.cover_prob_pct ?? 0);
+}
+
 /**
  * Filter & rank multi-sport, multi-market signals strictly for Ladder Challenge survival + EV+.
  * Hard gates:
@@ -302,7 +341,8 @@ export function projectLadderRoadmap(
  *   - EV >= +3.0%
  *   - cover_prob_pct - implied_prob_pct >= +2.5 pp
  *   - cover_prob_pct >= 54.0%
- * Deduplicates by game_id (keeps only the single highest-scoring market per matchup).
+ * Strict hierarchy: official PICK > MAYBE, then confluence_score, then survival * min(EV, 12%).
+ * Deduplicates by game_id using the exact same comparator.
  */
 export function rankLadderCandidates(
   signals: ActiveSignal[],
@@ -356,28 +396,41 @@ export function rankLadderCandidates(
       continue;
     }
 
-    // Survival-weighted Ladder Score: rewards high win prob * capped EV * prob edge, prioritizing official PICK
-    const verdictMult = s.verdict === 'PICK' ? 1.35 : 1.0;
-    const confMult = 1 + 0.06 * (s.confluence_score ?? 0);
-    const cappedEv = Math.min(20, evPct);
-    const score = (coverPct / 100) * cappedEv * (1 + probEdgePp / 100) * verdictMult * confMult;
+    // Survival * EV capped at 12% (used within the same verdict + confluence tier)
+    const cappedEv = Math.min(LADDER_EV_RANK_CAP_PCT, evPct);
+    const score = (coverPct / 100) * cappedEv;
+
+    const contraMoneyPct = getContraMoneyPct(s);
+    const hoursToKickoff = Number.isFinite(kickoffMs)
+      ? Math.round(((kickoffMs - nowMs) / 3_600_000) * 10) / 10
+      : null;
+
+    const warnings: string[] = [];
+    if (contraMoneyPct !== null && contraMoneyPct > LADDER_CONTRA_MONEY_WARN_PCT) {
+      warnings.push(`${Math.round(contraMoneyPct)}% del dinero en contra`);
+    }
+    if (hoursToKickoff !== null && hoursToKickoff > LADDER_HORIZON_WARN_HOURS) {
+      const daysAway = Math.max(3, Math.round(hoursToKickoff / 24));
+      warnings.push(`Falta >72h (~${daysAway}d) · línea/clima pueden cambiar`);
+    }
 
     const cand: RankedLadderCandidate = {
       signal: s,
       probEdgePp,
       ladderScore: Math.round(score * 1000) / 1000,
       marketLabel: marketShortLabel(s.market),
+      contraMoneyPct,
+      hoursToKickoff,
+      warnings,
     };
 
     const existing = bestByGame.get(s.game_id);
-    if (!existing || cand.ladderScore > existing.ladderScore) {
+    if (!existing || compareLadderCandidates(cand, existing) < 0) {
       bestByGame.set(s.game_id, cand);
     }
   }
 
-  const candidates = Array.from(bestByGame.values()).sort(
-    (a, b) => b.ladderScore - a.ladderScore
-  );
+  const candidates = Array.from(bestByGame.values()).sort(compareLadderCandidates);
 
   // Exclude games that already qualified via another market from nearMisses
   const nearMisses = Array.from(nearMissByGame.values())

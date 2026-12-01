@@ -659,9 +659,9 @@ export function LadderChallengeSection({
               <span>Picks recomendados por el modelo</span>
             </h3>
             <p className="mono-nums mt-1 text-[11px] text-[#9CA3AF]">
-              Filtro estricto: EV ≥ +{LADDER_MIN_EV_PCT.toFixed(1)}% · Prob. real − implícita ≥ +
-              {LADDER_MIN_PROB_EDGE_PP.toFixed(1)} pp · Prob. ≥ {LADDER_MIN_COVER_PROB_PCT.toFixed(0)}% · Sin SKIP
-              ni shock de lesión.
+              Filtro: EV ≥ +{LADDER_MIN_EV_PCT.toFixed(1)}% · Prob. − impl. ≥ +
+              {LADDER_MIN_PROB_EDGE_PP.toFixed(1)} pp · Prob. ≥ {LADDER_MIN_COVER_PROB_PCT.toFixed(0)}% · Orden:
+              PICK &gt; VALOR → Confluencia → Supervivencia × EV (tope 12%).
             </p>
           </div>
 
@@ -825,6 +825,21 @@ export function LadderChallengeSection({
                       </div>
                     )}
                   </div>
+
+                  {/* Risk warnings: >70% contra money or >72h to kickoff */}
+                  {cand.warnings.length > 0 && (
+                    <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                      {cand.warnings.map((warn) => (
+                        <span
+                          key={warn}
+                          className="mono-nums inline-flex items-center gap-1 rounded-full border border-amber-300/45 bg-amber-400/12 px-2.5 py-0.5 text-[11px] font-semibold text-amber-200"
+                        >
+                          <AlertTriangle className="h-3 w-3 shrink-0" aria-hidden="true" />
+                          <span>{warn}</span>
+                        </span>
+                      ))}
+                    </div>
+                  )}
                 </article>
               );
             })}
