@@ -100,6 +100,7 @@ export interface TrackedPicksBackupPayload {
   exported_at: string;
   bankroll: BankrollConfig;
   picks: TrackedPick[];
+  ladder?: unknown;
 }
 
 export const QUARTER_KELLY_FACTOR = 0.25;
@@ -605,7 +606,8 @@ export function saveBankrollConfig(cfg: BankrollConfig): void {
 
 export function buildBackupPayload(
   bankroll: BankrollConfig,
-  picks: TrackedPick[]
+  picks: TrackedPick[],
+  ladder?: unknown
 ): TrackedPicksBackupPayload {
   return {
     app: 'ODDSLOCK',
@@ -613,12 +615,13 @@ export function buildBackupPayload(
     exported_at: new Date().toISOString(),
     bankroll,
     picks,
+    ...(ladder ? { ladder } : {}),
   };
 }
 
 export function parseBackupPayload(
   rawText: string
-): { bankroll: BankrollConfig; picks: TrackedPick[] } | null {
+): { bankroll: BankrollConfig; picks: TrackedPick[]; ladder?: unknown } | null {
   try {
     const parsed = JSON.parse(rawText) as Partial<TrackedPicksBackupPayload>;
     if (!parsed || typeof parsed !== 'object' || !Array.isArray(parsed.picks)) {
@@ -643,7 +646,11 @@ export function parseBackupPayload(
           ? b.fixedUnitMxn
           : undefined,
     };
-    return { bankroll, picks: cleanPicks };
+    return {
+      bankroll,
+      picks: cleanPicks,
+      ...(parsed.ladder !== undefined ? { ladder: parsed.ladder } : {}),
+    };
   } catch {
     return null;
   }

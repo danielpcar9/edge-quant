@@ -20,7 +20,17 @@ import type {
   QuinielaResponse,
   SportFilter,
 } from './types';
-import { clearStaticHistoryCache, fetchStaticDashboard } from './utils/staticFallback';
+import {
+  clearStaticHistoryCache,
+  fetchAllMarketsSignals,
+  fetchStaticDashboard,
+} from './utils/staticFallback';
+import {
+  loadLadderState,
+  reconcileLadderWithAudit,
+  saveLadderState,
+  type LadderState,
+} from './utils/ladderChallenge';
 import {
   formatDayPillLabel,
   getFreshnessStatus,
@@ -117,6 +127,10 @@ export default function App() {
   });
   const [trackedPicks, setTrackedPicks] = useState<TrackedPick[]>(() => loadTrackedPicks());
   const [bankroll, setBankroll] = useState<BankrollConfig>(() => loadBankrollConfig());
+  const [ladderState, setLadderState] = useState<LadderState>(() => loadLadderState());
+  const [ladderSignals, setLadderSignals] = useState<ActiveSignal[]>([]);
+  const [ladderSignalsLoading, setLadderSignalsLoading] = useState(false);
+  const ladderLoadedRef = useRef(false);
   const [trackToast, setTrackToast] = useState<string | null>(null);
   const trackToastTimerRef = useRef<number | null>(null);
 
@@ -213,12 +227,41 @@ export default function App() {
     saveBankrollConfig(next);
   }, []);
 
+  const handleChangeLadderState = useCallback((next: LadderState) => {
+    setLadderState(next);
+    saveLadderState(next);
+  }, []);
+
+  const loadLadderSignals = useCallback(
+    async (bustCache = false) => {
+      setLadderSignalsLoading(true);
+      try {
+        const all = await fetchAllMarketsSignals(FORCE_STATIC || staticMode, API_BASE, bustCache);
+        setLadderSignals(all);
+        ladderLoadedRef.current = true;
+      } finally {
+        setLadderSignalsLoading(false);
+      }
+    },
+    [staticMode]
+  );
+
+  const handleOpenLadderTab = useCallback(() => {
+    if (!ladderLoadedRef.current && !ladderSignalsLoading) {
+      void loadLadderSignals(false);
+    }
+  }, [ladderSignalsLoading, loadLadderSignals]);
+
   const handleImportTrackedBackup = useCallback(
-    (nextBankroll: BankrollConfig, nextPicks: TrackedPick[]) => {
+    (nextBankroll: BankrollConfig, nextPicks: TrackedPick[], nextLadder?: LadderState) => {
       setBankroll(nextBankroll);
       saveBankrollConfig(nextBankroll);
       setTrackedPicks(nextPicks);
       saveTrackedPicks(nextPicks);
+      if (nextLadder) {
+        setLadderState(nextLadder);
+        saveLadderState(nextLadder);
+      }
     },
     []
   );
@@ -233,6 +276,13 @@ export default function App() {
         );
         if (changed) {
           saveTrackedPicks(reconciled);
+        }
+        return reconciled;
+      });
+      setLadderState((prev) => {
+        const { state: reconciled, changed } = reconcileLadderWithAudit(prev, nextClv, nextClv1h);
+        if (changed) {
+          saveLadderState(reconciled);
         }
         return reconciled;
       });
@@ -1026,11 +1076,17 @@ export default function App() {
               bankroll={bankroll}
               nowMs={nowMs}
               activeSignals={activeData?.signals ?? []}
+              ladderState={ladderState}
+              ladderSignals={ladderSignals}
+              ladderSignalsLoading={ladderSignalsLoading}
               onChangeBankroll={handleChangeBankroll}
               onUpdatePick={handleUpdateTracked}
               onRemovePick={handleRemoveTracked}
               onClearAll={handleClearTracked}
               onImportBackup={handleImportTrackedBackup}
+              onChangeLadderState={handleChangeLadderState}
+              onOpenLadderTab={handleOpenLadderTab}
+              onRefreshLadderSignals={() => void loadLadderSignals(true)}
               onGoToSignals={() => handleSelectView('senales')}
             />
           )}

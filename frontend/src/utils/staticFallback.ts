@@ -1,4 +1,5 @@
 import type {
+  ActiveSignal,
   ActiveSignalsResponse,
   ClvValidationResponse,
   MarketFilter,
@@ -152,4 +153,50 @@ export async function fetchStaticGameHistory(
 
 export function clearStaticHistoryCache(): void {
   cachedHistoryPromise = null;
+}
+
+const ALL_LADDER_MARKETS: MarketFilter[] = [
+  'moneyline',
+  'spreads',
+  'totals',
+  'spreads_1h',
+  'totals_1h',
+];
+
+/**
+ * Fetch signals across all markets (ML, Spreads, Totals, 1H) for the Ladder Challenge scanner.
+ * Supports both static JSON snapshots (/data/*.json) and live FastAPI endpoints with graceful fallback.
+ */
+export async function fetchAllMarketsSignals(
+  useStaticOnly: boolean,
+  apiBase: string,
+  bustCache = false
+): Promise<ActiveSignal[]> {
+  const qs = bustCache ? `?t=${Date.now()}` : '';
+  const results = await Promise.all(
+    ALL_LADDER_MARKETS.map(async (market): Promise<ActiveSignal[]> => {
+      if (!useStaticOnly) {
+        try {
+          const resp = await fetch(`${apiBase}/api/signals/active?market=${market}`);
+          if (isJsonResponse(resp)) {
+            const json = (await resp.json()) as ActiveSignalsResponse;
+            if (Array.isArray(json.signals)) return json.signals;
+          }
+        } catch {
+          // Fall through to static snapshot
+        }
+      }
+      try {
+        const resp = await fetch(`/data/${market}.json${qs}`);
+        if (isJsonResponse(resp)) {
+          const json = (await resp.json()) as ActiveSignalsResponse;
+          if (Array.isArray(json.signals)) return json.signals;
+        }
+      } catch {
+        // Optional market missing
+      }
+      return [];
+    })
+  );
+  return results.flat();
 }

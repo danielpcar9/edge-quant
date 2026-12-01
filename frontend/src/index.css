@@ -799,7 +799,8 @@ th[aria-sort="descending"] .sort-indicator {
 
   /* Segmented control pill trays look sharpest with soft slate-100 inset on white chrome */
   nav.bg-\[\#12141A\],
-  [role="group"].bg-\[\#12141A\] {
+  [role="group"].bg-\[\#12141A\],
+  [role="tablist"].bg-\[\#12141A\] {
     background-color: #EEF2F6;
   }
 

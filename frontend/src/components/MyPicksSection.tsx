@@ -5,6 +5,7 @@ import {
   Calculator,
   Check,
   Download,
+  Flame,
   Pencil,
   RotateCcw,
   Sparkles,
@@ -12,6 +13,10 @@ import {
   Upload,
 } from 'lucide-react';
 import type { ActiveSignal } from '../types';
+import {
+  normalizeLadderState,
+  type LadderState,
+} from '../utils/ladderChallenge';
 import {
   buildBackupPayload,
   buildOddsReferenceTable,
@@ -30,6 +35,7 @@ import {
   type TrackedPick,
 } from '../utils/trackedPicks';
 import { formatGameSchedule } from '../utils/timeFormat';
+import { LadderChallengeSection } from './LadderChallengeSection';
 import { MatchupLogos, TeamLogo } from './TeamLogo';
 
 interface MyPicksSectionProps {
@@ -37,14 +43,25 @@ interface MyPicksSectionProps {
   bankroll: BankrollConfig;
   nowMs: number;
   activeSignals?: ActiveSignal[];
+  ladderState: LadderState;
+  ladderSignals: ActiveSignal[];
+  ladderSignalsLoading: boolean;
   onChangeBankroll: (next: BankrollConfig) => void;
   onUpdatePick: (id: string, patch: Partial<TrackedPick>) => void;
   onRemovePick: (id: string) => void;
   onClearAll: () => void;
-  onImportBackup: (bankroll: BankrollConfig, picks: TrackedPick[]) => void;
+  onImportBackup: (
+    bankroll: BankrollConfig,
+    picks: TrackedPick[],
+    ladder?: LadderState
+  ) => void;
+  onChangeLadderState: (next: LadderState) => void;
+  onOpenLadderTab: () => void;
+  onRefreshLadderSignals: () => void;
   onGoToSignals?: () => void;
 }
 
+type MyPicksSubTab = 'bankroll' | 'ladder';
 type ResultFilter = 'all' | 'pending' | 'settled';
 
 const SIM_ODDS_PRESETS = [-150, -110, 100, 150, 200] as const;
@@ -90,11 +107,17 @@ export function MyPicksSection({
   bankroll,
   nowMs,
   activeSignals = [],
+  ladderState,
+  ladderSignals,
+  ladderSignalsLoading,
   onChangeBankroll,
   onUpdatePick,
   onRemovePick,
   onClearAll,
   onImportBackup,
+  onChangeLadderState,
+  onOpenLadderTab,
+  onRefreshLadderSignals,
   onGoToSignals,
 }: MyPicksSectionProps) {
   const bankrollId = useId();
@@ -106,6 +129,7 @@ export function MyPicksSection({
   const simProbId = useId();
   const importInputRef = useRef<HTMLInputElement | null>(null);
 
+  const [subTab, setSubTab] = useState<MyPicksSubTab>('bankroll');
   const [filter, setFilter] = useState<ResultFilter>('all');
   const [editingId, setEditingId] = useState<string | null>(null);
   const [oddsDraftById, setOddsDraftById] = useState<Record<string, string>>({});
@@ -232,7 +256,7 @@ export function MyPicksSection({
 
   const handleExportJson = () => {
     try {
-      const payload = buildBackupPayload(bankroll, picks);
+      const payload = buildBackupPayload(bankroll, picks, ladderState);
       const blob = new Blob([JSON.stringify(payload, null, 2)], {
         type: 'application/json',
       });
@@ -247,7 +271,7 @@ export function MyPicksSection({
       URL.revokeObjectURL(url);
       setBackupFeedback({
         kind: 'ok',
-        text: `Respaldo exportado (${picks.length} picks).`,
+        text: `Respaldo exportado (${picks.length} picks + escaleras).`,
       });
     } catch {
       setBackupFeedback({ kind: 'err', text: 'No se pudo exportar el respaldo.' });
@@ -268,7 +292,9 @@ export function MyPicksSection({
         });
         return;
       }
-      onImportBackup(parsed.bankroll, parsed.picks);
+      const nextLadder =
+        parsed.ladder !== undefined ? normalizeLadderState(parsed.ladder) : undefined;
+      onImportBackup(parsed.bankroll, parsed.picks, nextLadder);
       setBackupFeedback({
         kind: 'ok',
         text: `Respaldo importado: ${parsed.picks.length} picks y bankroll ${formatMxn(parsed.bankroll.bankrollMxn)}.`,
@@ -327,7 +353,71 @@ export function MyPicksSection({
       aria-labelledby="my-picks-heading"
       className="mt-4 space-y-4 sm:mt-6"
     >
-      <div className="elevated-card rounded-2xl p-4 sm:rounded-3xl sm:p-6">
+      {/* Sub-tab navigation inside Mis picks: Seguimiento y Bankroll | Reto Escalera */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div
+          role="tablist"
+          aria-label="Herramientas de Mis picks"
+          className="inline-flex rounded-full border border-white/[0.10] bg-[#12141A] p-1"
+        >
+          <button
+            type="button"
+            role="tab"
+            aria-selected={subTab === 'bankroll'}
+            onClick={() => setSubTab('bankroll')}
+            className={`inline-flex min-h-[40px] items-center gap-1.5 whitespace-nowrap rounded-full px-3.5 text-xs font-bold transition-colors ${
+              subTab === 'bankroll'
+                ? 'bg-[#C8F135] text-[#090A0D]'
+                : 'text-[#D1D5DB] hover:text-[#F3F4F6]'
+            }`}
+          >
+            <Bookmark className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>Seguimiento y Bankroll</span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={subTab === 'ladder'}
+            onClick={() => {
+              setSubTab('ladder');
+              onOpenLadderTab();
+            }}
+            className={`inline-flex min-h-[40px] items-center gap-1.5 whitespace-nowrap rounded-full px-3.5 text-xs font-bold transition-colors ${
+              subTab === 'ladder'
+                ? 'bg-[#C8F135] text-[#090A0D]'
+                : 'text-[#D1D5DB] hover:text-[#F3F4F6]'
+            }`}
+          >
+            <Flame className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>Reto Escalera</span>
+            {ladderState.active && (
+              <span
+                className={`mono-nums rounded-full px-1.5 py-0.5 text-[10px] font-bold ${
+                  subTab === 'ladder'
+                    ? 'bg-[#090A0D]/15 text-[#090A0D]'
+                    : 'border border-[#C8F135]/45 bg-[#C8F135]/14 text-[#C8F135]'
+                }`}
+              >
+                #{ladderState.active.steps.length + 1}
+              </span>
+            )}
+          </button>
+        </div>
+      </div>
+
+      {subTab === 'ladder' ? (
+        <LadderChallengeSection
+          ladderState={ladderState}
+          allSignals={ladderSignals}
+          signalsLoading={ladderSignalsLoading}
+          mainBankrollMxn={summary.currentBankrollMxn}
+          nowMs={nowMs}
+          onChangeLadderState={onChangeLadderState}
+          onRefreshSignals={onRefreshLadderSignals}
+        />
+      ) : (
+        <>
+          <div className="elevated-card rounded-2xl p-4 sm:rounded-3xl sm:p-6">
         {/* Header + Export / Import / Clear actions */}
         <div className="flex flex-wrap items-end justify-between gap-3 border-b border-white/[0.08] pb-4">
           <div>
@@ -1150,6 +1240,8 @@ export function MyPicksSection({
           monto para proteger tu bankroll. Toca cualquier fila para cargarla en el simulador.
         </p>
       </div>
+        </>
+      )}
     </section>
   );
 }
