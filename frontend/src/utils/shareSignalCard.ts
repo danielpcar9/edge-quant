@@ -3,11 +3,13 @@ import {
   buildSignalSummaryContext,
   extractBookQuotes,
   formatAxisMarker,
+  formatCondensedPickHeadline,
   formatEdgeValue,
   formatMarketLine,
   formatOdds,
   type BookQuote,
   type MarketNarrative,
+  type SignalSummaryContext,
 } from './signalSummary';
 import { fetchStaticGameHistory } from './staticFallback';
 import { getTeamBranding } from './teamLogos';
@@ -15,12 +17,20 @@ import type { ThemeMode } from './theme';
 import { formatGameSchedule } from './timeFormat';
 
 export type ShareCardOutcome = 'shared' | 'copied' | 'downloaded' | 'cancelled';
+export type ShareCardMode = 'card' | 'full';
 
-const CARD_WIDTH = 560;
+export interface ShareCardOptions {
+  mode?: ShareCardMode;
+  rank?: number;
+}
+
+const FULL_WIDTH = 560;
+const COMPACT_CARD_WIDTH = 480;
 const SCALE = 2;
 const OUTER_PAD = 18;
 const INNER_PAD = 22;
 const DISPLAY_FONT = '"Space Grotesk", system-ui, -apple-system, sans-serif';
+const CONDENSED_FONT = '"Barlow Condensed", "Space Grotesk", system-ui, -apple-system, sans-serif';
 const MONO_FONT = '"JetBrains Mono", ui-monospace, SFMono-Regular, monospace';
 const SITE_LABEL = 'edge-quant.eldanypalomo.workers.dev';
 
@@ -56,6 +66,11 @@ interface CardPalette {
   limeSolidBg: string;
   limeSolidBorder: string;
   limeSolidText: string;
+  limeText: string;
+  limeSolid: string;
+  limeGapBar: string;
+  limeRing: string;
+  limeTint: ToneStyle;
   teal: ToneStyle;
   tealSolid: string;
   tealGapBar: string;
@@ -66,6 +81,7 @@ interface CardPalette {
   roseGapBar: string;
   roseRing: string;
   sky: ToneStyle;
+  violet: ToneStyle;
   purple: ToneStyle;
   purpleSolid: string;
   neutral: ToneStyle;
@@ -108,6 +124,15 @@ const DARK_PALETTE: CardPalette = {
   limeSolidBg: '#C8F135',
   limeSolidBorder: '#C8F135',
   limeSolidText: '#080C18',
+  limeText: '#C8F135',
+  limeSolid: '#C8F135',
+  limeGapBar: 'rgba(200, 241, 53, 0.72)',
+  limeRing: 'rgba(200, 241, 53, 0.34)',
+  limeTint: {
+    bg: 'rgba(200, 241, 53, 0.14)',
+    border: 'rgba(200, 241, 53, 0.50)',
+    text: '#C8F135',
+  },
   teal: {
     bg: 'rgba(20, 184, 166, 0.15)',
     border: 'rgba(45, 212, 191, 0.45)',
@@ -133,6 +158,11 @@ const DARK_PALETTE: CardPalette = {
     bg: 'rgba(14, 165, 233, 0.14)',
     border: 'rgba(56, 189, 248, 0.45)',
     text: '#7DD3FC',
+  },
+  violet: {
+    bg: 'rgba(139, 92, 246, 0.18)',
+    border: 'rgba(139, 92, 246, 0.45)',
+    text: '#DDD6FE',
   },
   purple: {
     bg: 'rgba(139, 92, 246, 0.20)',
@@ -184,6 +214,15 @@ const LIGHT_PALETTE: CardPalette = {
   limeSolidBg: '#C8F135',
   limeSolidBorder: 'rgba(63, 98, 18, 0.42)',
   limeSolidText: '#080C18',
+  limeText: '#3F6212',
+  limeSolid: '#65A30D',
+  limeGapBar: 'rgba(132, 204, 22, 0.72)',
+  limeRing: 'rgba(77, 124, 15, 0.30)',
+  limeTint: {
+    bg: 'rgba(132, 204, 22, 0.16)',
+    border: 'rgba(77, 124, 15, 0.45)',
+    text: '#3F6212',
+  },
   teal: {
     bg: 'rgba(13, 148, 136, 0.11)',
     border: 'rgba(13, 148, 136, 0.42)',
@@ -209,6 +248,11 @@ const LIGHT_PALETTE: CardPalette = {
     bg: 'rgba(2, 132, 199, 0.11)',
     border: 'rgba(2, 132, 199, 0.42)',
     text: '#0369A1',
+  },
+  violet: {
+    bg: 'rgba(124, 58, 237, 0.11)',
+    border: 'rgba(124, 58, 237, 0.42)',
+    text: '#6D28D9',
   },
   purple: {
     bg: 'rgba(124, 58, 237, 0.11)',
@@ -447,7 +491,748 @@ function toneForMarket(tone: MarketNarrative['tone'], pal: CardPalette): ToneSty
   return pal.neutral;
 }
 
-function drawSignalCardLayout(
+interface BackdropOptions {
+  cardWidth: number;
+  totalHeight: number;
+  highlightBorder: boolean;
+  teamGlow?: { awayColor: string; homeColor: string } | null;
+}
+
+function drawCardBackdropAndShell(
+  ctx: CanvasRenderingContext2D,
+  pal: CardPalette,
+  opts: BackdropOptions
+) {
+  const { cardWidth, totalHeight, highlightBorder, teamGlow = null } = opts;
+  const cardX = OUTER_PAD;
+  const cardY = OUTER_PAD;
+  const cardW = cardWidth - OUTER_PAD * 2;
+  const cardH = totalHeight - OUTER_PAD * 2;
+
+  ctx.fillStyle = pal.backdrop;
+  ctx.fillRect(0, 0, cardWidth, totalHeight);
+
+  // Subtle dot grid
+  ctx.fillStyle = pal.dotGrid;
+  for (let gx = 14; gx < cardWidth; gx += 24) {
+    for (let gy = 14; gy < totalHeight; gy += 24) {
+      ctx.beginPath();
+      ctx.arc(gx, gy, 0.85, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  // Restrained ambient glows
+  const limeGlow = ctx.createRadialGradient(80, 60, 10, 80, 60, 280);
+  limeGlow.addColorStop(0, pal.limeMist);
+  limeGlow.addColorStop(1, 'rgba(0, 0, 0, 0)');
+  ctx.fillStyle = limeGlow;
+  ctx.fillRect(0, 0, cardWidth, totalHeight);
+
+  const violetGlow = ctx.createRadialGradient(
+    cardWidth - 60,
+    totalHeight * 0.45,
+    10,
+    cardWidth - 60,
+    totalHeight * 0.45,
+    260
+  );
+  violetGlow.addColorStop(0, pal.violetMist);
+  violetGlow.addColorStop(1, 'rgba(0, 0, 0, 0)');
+  ctx.fillStyle = violetGlow;
+  ctx.fillRect(0, 0, cardWidth, totalHeight);
+
+  // Elevated card shell
+  ctx.save();
+  if (pal.cardShadow) {
+    ctx.shadowColor = pal.cardShadow;
+    ctx.shadowBlur = 20;
+    ctx.shadowOffsetY = 6;
+  }
+  fillStrokeRounded(
+    ctx,
+    cardX,
+    cardY,
+    cardW,
+    cardH,
+    22,
+    pal.cardBg,
+    highlightBorder ? pal.cardBorderTier1 : pal.cardBorder,
+    1.2
+  );
+  ctx.restore();
+
+  // Optional dual-team subtle corner glow inside card shell
+  if (teamGlow) {
+    ctx.save();
+    roundRectPath(ctx, cardX + 1, cardY + 1, cardW - 2, cardH - 2, 21);
+    ctx.clip();
+    const awayAlpha = pal.mode === 'light' ? '14' : '24';
+    const homeAlpha = pal.mode === 'light' ? '14' : '24';
+
+    const leftTeamGlow = ctx.createRadialGradient(
+      cardX + cardW * 0.08,
+      cardY + 12,
+      8,
+      cardX + cardW * 0.08,
+      cardY + 12,
+      190
+    );
+    leftTeamGlow.addColorStop(0, `${teamGlow.awayColor}${awayAlpha}`);
+    leftTeamGlow.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    ctx.fillStyle = leftTeamGlow;
+    ctx.fillRect(cardX, cardY, cardW, 180);
+
+    const rightTeamGlow = ctx.createRadialGradient(
+      cardX + cardW * 0.92,
+      cardY + 12,
+      8,
+      cardX + cardW * 0.92,
+      cardY + 12,
+      190
+    );
+    rightTeamGlow.addColorStop(0, `${teamGlow.homeColor}${homeAlpha}`);
+    rightTeamGlow.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    ctx.fillStyle = rightTeamGlow;
+    ctx.fillRect(cardX, cardY, cardW, 180);
+    ctx.restore();
+  }
+
+  // Top accent hairline for highlighted picks
+  if (highlightBorder) {
+    const topGrad = ctx.createLinearGradient(cardX + 32, cardY, cardX + cardW - 32, cardY);
+    topGrad.addColorStop(0, 'rgba(0, 0, 0, 0)');
+    topGrad.addColorStop(0.5, pal.topAccentMid);
+    topGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    ctx.fillStyle = topGrad;
+    ctx.fillRect(cardX + 32, cardY, cardW - 64, 2);
+  }
+}
+
+function drawBrandLockup(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  pal: CardPalette,
+  compact = false
+) {
+  const boxSize = compact ? 24 : 28;
+  const iconScale = compact ? 17 / 64 : 20 / 64;
+  const iconOffset = compact ? 3.5 : 4;
+  fillStrokeRounded(ctx, x, y - 1, boxSize, boxSize, compact ? 7 : 8, pal.brandBoxBg, pal.brandBoxBorder, 1);
+
+  ctx.save();
+  ctx.translate(x + iconOffset, y - 1 + iconOffset);
+  ctx.scale(iconScale, iconScale);
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.beginPath();
+  ctx.arc(30, 34, 20, (-5 * Math.PI) / 180, (285 * Math.PI) / 180, false);
+  ctx.strokeStyle = pal.textPrimary;
+  ctx.lineWidth = 5.6;
+  ctx.stroke();
+
+  ctx.beginPath();
+  ctx.moveTo(21, 34);
+  ctx.lineTo(29.5, 42.5);
+  ctx.lineTo(54, 14);
+  ctx.strokeStyle = pal.brandAccent;
+  ctx.lineWidth = 6.6;
+  ctx.stroke();
+  ctx.restore();
+
+  const textX = x + boxSize + 8;
+  const midY = y + boxSize / 2;
+  ctx.textBaseline = 'middle';
+  ctx.textAlign = 'left';
+  ctx.font = `700 ${compact ? 14 : 15.5}px ${DISPLAY_FONT}`;
+  ctx.fillStyle = pal.textPrimary;
+  const brandName = 'ODDSLOCK';
+  ctx.fillText(brandName, textX, midY);
+  const brandW = ctx.measureText(brandName).width;
+
+  const sepX = textX + brandW + 7;
+  ctx.strokeStyle = pal.brandBoxBorder;
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(sepX, y + 2.5);
+  ctx.lineTo(sepX, y + boxSize - 3.5);
+  ctx.stroke();
+
+  ctx.font = `700 ${compact ? 8 : 8.5}px ${MONO_FONT}`;
+  ctx.fillStyle = pal.brandAccent;
+  ctx.textAlign = 'left';
+  ctx.fillText('利', sepX + 5, midY - 4.5);
+  ctx.fillText('確', sepX + 5, midY + 5);
+}
+
+function drawBiColorHeadline(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  maxWidth: number,
+  signal: ActiveSignal,
+  pal: CardPalette,
+  baseFontSize: number
+): number {
+  const headline = formatCondensedPickHeadline(signal);
+  const fullText = `${headline.accent} ${headline.suffix}`;
+  const isPick = signal.verdict === 'PICK';
+  const isSkip = signal.verdict === 'SKIP';
+
+  let fontSize = baseFontSize;
+  ctx.font = `800 ${fontSize}px ${CONDENSED_FONT}`;
+  while (fontSize > 21 && ctx.measureText(fullText).width > maxWidth) {
+    fontSize -= 1;
+    ctx.font = `800 ${fontSize}px ${CONDENSED_FONT}`;
+  }
+
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'top';
+
+  const accentText = headline.accent;
+  const accentColor = isSkip ? pal.textMuted : isPick ? pal.limeText : pal.teal.text;
+  const suffixColor = isSkip ? pal.textMuted : pal.textPrimary;
+
+  const accentW = ctx.measureText(accentText).width;
+  if (accentW >= maxWidth) {
+    ctx.fillStyle = accentColor;
+    ctx.fillText(truncateText(ctx, accentText, maxWidth), x, y);
+    return Math.ceil(fontSize * 1.02);
+  }
+
+  ctx.fillStyle = accentColor;
+  ctx.fillText(accentText, x, y);
+
+  const spaceW = ctx.measureText(' ').width;
+  const suffixX = x + accentW + spaceW;
+  const remainingW = Math.max(24, maxWidth - accentW - spaceW);
+  ctx.fillStyle = suffixColor;
+  ctx.fillText(truncateText(ctx, headline.suffix, remainingW), suffixX, y);
+
+  return Math.ceil(fontSize * 1.02);
+}
+
+function drawThreeMarkerAxis(
+  ctx: CanvasRenderingContext2D,
+  axX: number,
+  axW: number,
+  trackY: number,
+  legY: number,
+  signal: ActiveSignal,
+  summary: SignalSummaryContext,
+  pal: CardPalette,
+  accentLime: boolean
+) {
+  const { isMoneyline, isTotals, isSkip, edgeUnit, axisValues } = summary;
+  const isNhlPuckLineAxis = axisValues.isProbAxis && !isMoneyline && signal.sport === 'NHL';
+  const isPos = signal.stat_edge > 0.05 && !isSkip;
+  const isNeg = signal.stat_edge < -0.05 && !isSkip;
+
+  const vals = [axisValues.openingVal, axisValues.currentVal, axisValues.modelVal];
+  const rawMin = Math.min(...vals);
+  const rawMax = Math.max(...vals);
+  const minSpan = axisValues.isProbAxis ? 8.0 : edgeUnit === 'goals' ? 1.0 : 2.0;
+  const rawSpan = Math.max(minSpan, rawMax - rawMin);
+  const pad = rawSpan * 0.16;
+  const minVal = rawMin - pad;
+  const maxVal = rawMax + pad;
+  const totalSpan = Math.max(0.1, maxVal - minVal);
+  const toPct = (v: number) => Math.min(0.96, Math.max(0.04, (v - minVal) / totalSpan));
+
+  const openX = axX + toPct(axisValues.openingVal) * axW;
+  const currX = axX + toPct(axisValues.currentVal) * axW;
+  const modelX = axX + toPct(axisValues.modelVal) * axW;
+  const gapLeftX = Math.min(currX, modelX);
+  const gapW = Math.max(6, Math.abs(modelX - currX));
+  const gapCenterX = Math.min(
+    axX + axW * 0.85,
+    Math.max(axX + axW * 0.15, gapLeftX + gapW / 2)
+  );
+
+  const posTextColor = accentLime ? pal.limeText : pal.teal.text;
+  const posSolidColor = accentLime ? pal.limeSolid : pal.tealSolid;
+  const posRingColor = accentLime ? pal.limeRing : pal.tealRing;
+  const posGapColor = accentLime ? pal.limeGapBar : pal.tealGapBar;
+
+  // Floating gap label
+  ctx.font = `700 10.5px ${MONO_FONT}`;
+  ctx.fillStyle = isPos ? posTextColor : isNeg ? pal.rose.text : pal.textSecondary;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'bottom';
+  const calloutStr = axisValues.isProbAxis
+    ? `${signal.stat_edge >= 0 ? '+' : '−'}${Math.abs(signal.stat_edge).toFixed(1)}%`
+    : `${signal.stat_edge >= 0 ? '+' : '−'}${Math.abs(signal.stat_edge).toFixed(edgeUnit === 'goals' ? 2 : 1)}`;
+  ctx.fillText(calloutStr, gapCenterX, trackY - 5);
+
+  const trackH = 7;
+  fillStrokeRounded(ctx, axX, trackY, axW, trackH, 3.5, pal.axisTrack);
+  fillStrokeRounded(
+    ctx,
+    gapLeftX,
+    trackY,
+    gapW,
+    trackH,
+    3.5,
+    isPos ? posGapColor : isNeg ? pal.roseGapBar : pal.pillarOffDot
+  );
+
+  const midY = trackY + trackH / 2;
+
+  // Marker 1: Apertura (hollow ring)
+  ctx.beginPath();
+  ctx.arc(openX, midY, 5.5, 0, Math.PI * 2);
+  ctx.fillStyle = pal.axisOpenBg;
+  ctx.fill();
+  ctx.lineWidth = 2;
+  ctx.strokeStyle = pal.axisOpenBorder;
+  ctx.stroke();
+
+  // Marker 2: Momio actual (solid contrast dot)
+  ctx.beginPath();
+  ctx.arc(currX, midY, 6.2, 0, Math.PI * 2);
+  ctx.fillStyle = pal.axisCurrBg;
+  ctx.fill();
+  ctx.lineWidth = 2;
+  ctx.strokeStyle = pal.axisDotOutline;
+  ctx.stroke();
+
+  // Marker 3: Modelo (ringed accent dot)
+  const modelDotColor = isPos ? posSolidColor : isNeg ? pal.roseSolid : pal.axisNeutralDot;
+  const modelRingColor = isPos ? posRingColor : isNeg ? pal.roseRing : pal.pillarOffDot;
+  ctx.beginPath();
+  ctx.arc(modelX, midY, 9, 0, Math.PI * 2);
+  ctx.fillStyle = modelRingColor;
+  ctx.fill();
+  ctx.beginPath();
+  ctx.arc(modelX, midY, 6.2, 0, Math.PI * 2);
+  ctx.fillStyle = modelDotColor;
+  ctx.fill();
+  ctx.lineWidth = 2;
+  ctx.strokeStyle = pal.axisDotOutline;
+  ctx.stroke();
+
+  // 3-column legend underneath
+  const openDisp = formatAxisMarker({
+    val: axisValues.openingVal,
+    isProbAxis: axisValues.isProbAxis,
+    isTotals,
+    handicapLine: isNhlPuckLineAxis ? signal.side_market_line : null,
+    explicitOdds: signal.side_opening_odds ?? null,
+  });
+  const currDisp = formatAxisMarker({
+    val: axisValues.currentVal,
+    isProbAxis: axisValues.isProbAxis,
+    isTotals,
+    handicapLine: isNhlPuckLineAxis ? signal.side_market_line : null,
+    explicitOdds: signal.side_odds,
+  });
+  const modelDisp = formatAxisMarker({
+    val: axisValues.modelVal,
+    isProbAxis: axisValues.isProbAxis,
+    isTotals,
+    handicapLine: isNhlPuckLineAxis ? signal.side_market_line : null,
+  });
+
+  // Col 1: Apertura
+  ctx.beginPath();
+  ctx.arc(axX + 4, legY + 5, 3.5, 0, Math.PI * 2);
+  ctx.fillStyle = pal.axisOpenBg;
+  ctx.fill();
+  ctx.lineWidth = 1.4;
+  ctx.strokeStyle = pal.axisOpenBorder;
+  ctx.stroke();
+  ctx.font = `500 10px ${MONO_FONT}`;
+  ctx.fillStyle = pal.textMuted;
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'top';
+  ctx.fillText('Apertura', axX + 12, legY);
+  ctx.font = `600 11.5px ${MONO_FONT}`;
+  ctx.fillStyle = pal.textSecondary;
+  ctx.fillText(openDisp.primary, axX, legY + 15);
+  if (openDisp.secondary) {
+    ctx.font = `400 10px ${MONO_FONT}`;
+    ctx.fillStyle = pal.textMuted;
+    ctx.fillText(openDisp.secondary, axX, legY + 30);
+  }
+
+  // Col 2: Momio actual
+  const col2X = axX + axW * 0.34;
+  ctx.beginPath();
+  ctx.arc(col2X + 4, legY + 5, 3.5, 0, Math.PI * 2);
+  ctx.fillStyle = pal.axisCurrBg;
+  ctx.fill();
+  ctx.font = `500 10px ${MONO_FONT}`;
+  ctx.fillStyle = pal.textMuted;
+  ctx.fillText('Momio actual', col2X + 12, legY);
+  ctx.font = `600 11.5px ${MONO_FONT}`;
+  ctx.fillStyle = pal.textPrimary;
+  ctx.fillText(currDisp.primary, col2X, legY + 15);
+  const currValW = ctx.measureText(currDisp.primary).width;
+  if (currDisp.secondary) {
+    ctx.font = `400 10px ${MONO_FONT}`;
+    ctx.fillStyle = pal.textMuted;
+    ctx.fillText(
+      truncateText(ctx, `${currDisp.secondary} (${signal.bookmaker})`, axW * 0.38),
+      col2X,
+      legY + 30
+    );
+  } else {
+    ctx.font = `400 10px ${MONO_FONT}`;
+    ctx.fillStyle = pal.textMuted;
+    ctx.fillText(
+      truncateText(ctx, ` (${signal.bookmaker})`, Math.max(30, axW * 0.36 - currValW)),
+      col2X + currValW,
+      legY + 16
+    );
+  }
+
+  // Col 3: Modelo (right-aligned)
+  const rightEdge = axX + axW;
+  ctx.font = `500 10px ${MONO_FONT}`;
+  const modeloLblW = ctx.measureText('Modelo').width;
+  ctx.beginPath();
+  ctx.arc(rightEdge - modeloLblW - 8, legY + 5, 3.5, 0, Math.PI * 2);
+  ctx.fillStyle = modelDotColor;
+  ctx.fill();
+  ctx.fillStyle = pal.textMuted;
+  ctx.textAlign = 'right';
+  ctx.fillText('Modelo', rightEdge, legY);
+  ctx.font = `700 11.5px ${MONO_FONT}`;
+  ctx.fillStyle = isPos ? posTextColor : isNeg ? pal.rose.text : pal.textPrimary;
+  ctx.fillText(modelDisp.primary, rightEdge, legY + 15);
+  if (modelDisp.secondary) {
+    ctx.font = `400 10px ${MONO_FONT}`;
+    ctx.fillStyle = pal.textMuted;
+    ctx.fillText(modelDisp.secondary, rightEdge, legY + 30);
+  }
+}
+
+function drawFooterWatermark(
+  ctx: CanvasRenderingContext2D,
+  contentX: number,
+  contentW: number,
+  y: number,
+  pal: CardPalette
+) {
+  ctx.strokeStyle = pal.divider;
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(contentX, y + 2);
+  ctx.lineTo(contentX + contentW, y + 2);
+  ctx.stroke();
+
+  ctx.textBaseline = 'middle';
+  ctx.textAlign = 'left';
+  ctx.font = `700 11px ${MONO_FONT}`;
+  ctx.fillStyle = pal.brandAccent;
+  ctx.fillText('ODDSLOCK · 利確', contentX, y + 20);
+
+  ctx.textAlign = 'right';
+  ctx.font = `500 10.5px ${MONO_FONT}`;
+  ctx.fillStyle = pal.textMuted;
+  ctx.fillText(SITE_LABEL, contentX + contentW, y + 20);
+}
+
+function drawTopFiveCardLayout(
+  ctx: CanvasRenderingContext2D,
+  signal: ActiveSignal,
+  logos: Map<string, HTMLImageElement | null>,
+  bestBook: BookQuote | null,
+  pal: CardPalette,
+  dryRun: boolean,
+  rank?: number,
+  totalHeight = 620
+): number {
+  const summary = buildSignalSummaryContext(signal);
+  const { isMoneyline, isTotals, isSkip, edgeUnit, axisValues } = summary;
+  const formatLine = (val: number) => formatMarketLine(val, isTotals, isMoneyline);
+  const isPick = signal.verdict === 'PICK';
+  const headline = formatCondensedPickHeadline(signal);
+  const sched = formatGameSchedule(signal.commence_time, Date.now());
+
+  const cardX = OUTER_PAD;
+  const cardY = OUTER_PAD;
+  const cardW = COMPACT_CARD_WIDTH - OUTER_PAD * 2;
+  const contentX = cardX + INNER_PAD;
+  const contentW = cardW - INNER_PAD * 2;
+
+  if (!dryRun) {
+    const awayColor = getTeamBranding(signal.sport, signal.away_team)?.color ?? '#38BDF8';
+    const homeColor = getTeamBranding(signal.sport, signal.home_team)?.color ?? '#C8F135';
+    drawCardBackdropAndShell(ctx, pal, {
+      cardWidth: COMPACT_CARD_WIDTH,
+      totalHeight,
+      highlightBorder: isPick,
+      teamGlow: isPick || rank === 1 ? { awayColor, homeColor } : null,
+    });
+  }
+
+  let y = cardY + INNER_PAD;
+
+  // --- 1. Compact Top Brand + Rank Bar ---
+  if (!dryRun) {
+    drawBrandLockup(ctx, contentX, y, pal, true);
+    ctx.textAlign = 'right';
+    ctx.textBaseline = 'middle';
+    if (rank !== undefined && rank >= 1) {
+      ctx.font = `800 22px ${CONDENSED_FONT}`;
+      ctx.fillStyle = pal.textMuted;
+      ctx.fillText(`${rank}`, contentX + contentW, y + 12);
+    } else {
+      ctx.font = `700 10px ${MONO_FONT}`;
+      ctx.fillStyle = pal.textMuted;
+      ctx.fillText('SEÑAL ACTIVA', contentX + contentW, y + 12);
+    }
+  }
+  y += 34;
+
+  // --- 2. Matchup Row: Logo(s) + Verdict/Market/Day Pills + Matchup & Schedule ---
+  const matchupRowH = 44;
+  if (!dryRun) {
+    let lx = contentX;
+    if (!isTotals) {
+      drawTeamLogo(ctx, signal.sport, signal.recommended_team, logos.get(signal.recommended_team), lx, y + 3, 38, pal);
+      lx += 48;
+    } else {
+      drawTeamLogo(ctx, signal.sport, signal.away_team, logos.get(signal.away_team), lx, y + 9, 24, pal);
+      ctx.font = `600 10px ${MONO_FONT}`;
+      ctx.fillStyle = pal.textMuted;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('@', lx + 30, y + 21);
+      drawTeamLogo(ctx, signal.sport, signal.home_team, logos.get(signal.home_team), lx + 36, y + 9, 24, pal);
+      lx += 68;
+    }
+
+    const verdictSpec = isPick
+      ? {
+          text: rank === 1 ? 'Pick destacado' : 'Pick',
+          bg: pal.limeSolidBg,
+          border: pal.limeSolidBorder,
+          color: pal.limeSolidText,
+        }
+      : signal.verdict === 'MAYBE'
+        ? { text: 'Valor', bg: pal.amber.bg, border: pal.amber.border, color: pal.amber.text }
+        : { text: 'Skip', bg: pal.neutral.bg, border: pal.neutral.border, color: pal.neutral.text };
+
+    let bx = lx;
+    ctx.font = `700 10.5px ${MONO_FONT}`;
+    const vW = ctx.measureText(verdictSpec.text).width + 16;
+    fillStrokeRounded(ctx, bx, y + 1, vW, 20, 10, verdictSpec.bg, verdictSpec.border, 1);
+    ctx.fillStyle = verdictSpec.color;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(verdictSpec.text, bx + vW / 2, y + 11.5);
+    bx += vW + 6;
+
+    const mktPillText = `${signal.sport} · ${headline.marketBadge}`;
+    ctx.font = `600 10px ${MONO_FONT}`;
+    const mW = ctx.measureText(mktPillText).width + 14;
+    fillStrokeRounded(ctx, bx, y + 1, mW, 20, 10, pal.metaBg, pal.metaBorder, 1);
+    ctx.fillStyle = pal.textSecondary;
+    ctx.fillText(mktPillText, bx + mW / 2, y + 11.5);
+    bx += mW + 6;
+
+    if (sched.relativeDay !== 'today') {
+      const dayTone = sched.relativeDay === 'tomorrow' ? pal.violet : pal.neutral;
+      ctx.font = `600 10px ${MONO_FONT}`;
+      const dW = ctx.measureText(sched.dayTag).width + 14;
+      if (bx + dW <= contentX + contentW) {
+        fillStrokeRounded(ctx, bx, y + 1, dW, 20, 10, dayTone.bg, dayTone.border, 1);
+        ctx.fillStyle = dayTone.text;
+        ctx.fillText(sched.dayTag, bx + dW / 2, y + 11.5);
+      }
+    }
+
+    // Matchup + time line underneath
+    const infoMaxW = contentX + contentW - lx;
+    const prefixStr = `${signal.away_team} @ ${signal.home_team} · `;
+    ctx.font = `500 11px ${MONO_FONT}`;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    const schedW = ctx.measureText(sched.fullLabel).width;
+    const maxPrefixW = Math.max(60, infoMaxW - schedW);
+    const trimmedPrefix =
+      ctx.measureText(prefixStr).width <= maxPrefixW
+        ? prefixStr
+        : truncateText(ctx, `${signal.away_team} @ ${signal.home_team}`, Math.max(50, maxPrefixW - 14)) + ' · ';
+    const drawnPrefixW = ctx.measureText(trimmedPrefix).width;
+    ctx.fillStyle = pal.textMuted;
+    ctx.fillText(trimmedPrefix, lx, y + 33);
+    ctx.fillStyle = sched.isLive ? pal.amber.text : pal.textMuted;
+    ctx.fillText(sched.fullLabel, lx + drawnPrefixW, y + 33);
+  }
+  y += matchupRowH + 10;
+
+  // --- 3. Large Condensed Bi-Color Headline ---
+  const headlineH = dryRun ? 37 : drawBiColorHeadline(ctx, contentX, y, contentW, signal, pal, 36);
+  y += headlineH + 12;
+
+  // --- 4. Inner Navy Projection Box (Compact 3-Marker Axis + Prob. modelo / Implícita) ---
+  const axisBoxH = axisValues.isProbAxis ? 118 : 104;
+  if (!dryRun) {
+    fillStrokeRounded(ctx, contentX, y, contentW, axisBoxH, 14, pal.subSurface, pal.subSurfaceBorder, 1);
+    const axX = contentX + 14;
+    const axW = contentW - 28;
+
+    drawThreeMarkerAxis(ctx, axX, axW, y + 22, y + 40, signal, summary, pal, isPick);
+
+    const footerLineY = axisValues.isProbAxis ? y + 88 : y + 74;
+    ctx.strokeStyle = pal.divider;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(axX, footerLineY);
+    ctx.lineTo(axX + axW, footerLineY);
+    ctx.stroke();
+
+    const rowCenterY = footerLineY + 15;
+    ctx.textBaseline = 'middle';
+    ctx.textAlign = 'left';
+    ctx.font = `500 10.5px ${MONO_FONT}`;
+    ctx.fillStyle = pal.textMuted;
+    const modLbl = 'Prob. modelo ';
+    ctx.fillText(modLbl, axX, rowCenterY);
+    const modLblW = ctx.measureText(modLbl).width;
+    ctx.font = `700 10.5px ${MONO_FONT}`;
+    ctx.fillStyle = pal.textPrimary;
+    ctx.fillText(`${signal.cover_prob_pct.toFixed(1)}%`, axX + modLblW, rowCenterY);
+
+    const oddsPart = ` (${formatOdds(signal.side_odds)})`;
+    const impVal = `${signal.implied_prob_pct.toFixed(1)}%`;
+    const impLbl = 'Implícita ';
+    ctx.textAlign = 'right';
+    ctx.font = `500 10.5px ${MONO_FONT}`;
+    ctx.fillStyle = pal.textMuted;
+    ctx.fillText(oddsPart, axX + axW, rowCenterY);
+    const oddsW = ctx.measureText(oddsPart).width;
+    ctx.font = `700 10.5px ${MONO_FONT}`;
+    ctx.fillStyle = pal.textSecondary;
+    ctx.fillText(impVal, axX + axW - oddsW, rowCenterY);
+    const impValW = ctx.measureText(impVal).width;
+    ctx.font = `500 10.5px ${MONO_FONT}`;
+    ctx.fillStyle = pal.textMuted;
+    ctx.fillText(impLbl, axX + axW - oddsW - impValW, rowCenterY);
+  }
+  y += axisBoxH + 12;
+
+  // --- 5. 1-Sentence Reason ---
+  ctx.font = `500 12px ${DISPLAY_FONT}`;
+  const reasonLines = wrapLines(ctx, summary.cleanedVerdictReason, contentW, 2);
+  if (!dryRun) {
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'top';
+    ctx.fillStyle = pal.textSecondary;
+    reasonLines.forEach((line, idx) => {
+      ctx.fillText(line, contentX, y + idx * 17);
+    });
+  }
+  y += reasonLines.length * 17 + 12;
+
+  // --- 6. 3 Compact Stat Tiles (EV est. | Ventaja | Señales) ---
+  const tilesH = 52;
+  if (!dryRun) {
+    const gap = 8;
+    const tileW = (contentW - gap * 2) / 3;
+
+    // Tile 1: EV est.
+    fillStrokeRounded(ctx, contentX, y, tileW, tilesH, 12, pal.subSurface, pal.subSurfaceBorder, 1);
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'top';
+    ctx.font = `500 10px ${DISPLAY_FONT}`;
+    ctx.fillStyle = pal.textMuted;
+    ctx.fillText('EV est.', contentX + 11, y + 9);
+    ctx.font = `700 14.5px ${MONO_FONT}`;
+    ctx.fillStyle =
+      isSkip
+        ? pal.textMuted
+        : signal.ev_pct > 0
+          ? pal.limeText
+          : signal.ev_pct < 0
+            ? pal.rose.text
+            : pal.textPrimary;
+    const evTileStr =
+      signal.ev_pct >= 0 ? `+${signal.ev_pct.toFixed(1)}%` : `−${Math.abs(signal.ev_pct).toFixed(1)}%`;
+    ctx.fillText(evTileStr, contentX + 11, y + 25);
+
+    // Tile 2: Ventaja
+    const t2x = contentX + tileW + gap;
+    fillStrokeRounded(ctx, t2x, y, tileW, tilesH, 12, pal.subSurface, pal.subSurfaceBorder, 1);
+    ctx.font = `500 10px ${DISPLAY_FONT}`;
+    ctx.fillStyle = pal.textMuted;
+    ctx.fillText('Ventaja', t2x + 11, y + 9);
+    ctx.font = `700 14px ${MONO_FONT}`;
+    ctx.fillStyle = isSkip ? pal.textMuted : isPick ? pal.limeText : pal.teal.text;
+    ctx.fillText(truncateText(ctx, formatEdgeValue(signal.stat_edge, edgeUnit), tileW - 20), t2x + 11, y + 25);
+
+    // Tile 3: Señales
+    const t3x = contentX + (tileW + gap) * 2;
+    fillStrokeRounded(ctx, t3x, y, tileW, tilesH, 12, pal.subSurface, pal.subSurfaceBorder, 1);
+    ctx.font = `500 10px ${DISPLAY_FONT}`;
+    ctx.fillStyle = pal.textMuted;
+    ctx.fillText('Señales', t3x + 11, y + 9);
+
+    const p = signal.confluence_pillars;
+    const dotColors = [
+      p.fair_line ? pal.tealSolid : pal.pillarOffDot,
+      p.sharp_money ? pal.purpleSolid : pal.pillarOffDot,
+      p.rlm ? pal.tealSolid : pal.pillarOffDot,
+    ];
+    dotColors.forEach((col, i) => {
+      ctx.beginPath();
+      ctx.arc(t3x + 15 + i * 12, y + 33, 4, 0, Math.PI * 2);
+      ctx.fillStyle = col;
+      ctx.fill();
+    });
+    ctx.font = `700 12.5px ${MONO_FONT}`;
+    ctx.fillStyle = pal.textSecondary;
+    ctx.textAlign = 'right';
+    ctx.fillText(`${signal.confluence_score}/3`, t3x + tileW - 11, y + 26);
+  }
+  y += tilesH + 12;
+
+  // --- 7. Bottom Lime Summary Band (replaces Seguir/Detalles buttons) ---
+  const bandH = 40;
+  if (!dryRun) {
+    const verdictWord = isPick ? 'PICK' : signal.verdict === 'MAYBE' ? 'VALOR' : 'SKIP';
+    const stakeLabel =
+      !isSkip && signal.stake_units > 0 ? formatStakeUnits(signal.stake_units) : 'Sin apuesta';
+    const bookSummary = bestBook
+      ? isMoneyline
+        ? `${bestBook.book} ${formatOdds(bestBook.odds)}`
+        : `${bestBook.book} ${formatLine(bestBook.line)} (${formatOdds(bestBook.odds)})`
+      : `${signal.bookmaker} (${formatOdds(signal.side_odds)})`;
+    const bandText = `${verdictWord} · ${stakeLabel} · ${bookSummary}`;
+
+    fillStrokeRounded(
+      ctx,
+      contentX,
+      y,
+      contentW,
+      bandH,
+      12,
+      isSkip ? pal.subSurface : pal.limeSolidBg,
+      isSkip ? pal.subSurfaceBorder : pal.limeSolidBorder,
+      1
+    );
+    ctx.font = `700 12px ${MONO_FONT}`;
+    ctx.fillStyle = isSkip ? pal.textMuted : pal.limeSolidText;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(truncateText(ctx, bandText, contentW - 24), contentX + contentW / 2, y + bandH / 2 + 0.5);
+  }
+  y += bandH + 12;
+
+  // --- 8. Branded Footer Watermark ---
+  if (!dryRun) {
+    drawFooterWatermark(ctx, contentX, contentW, y, pal);
+  }
+  y += 30;
+
+  return y + INNER_PAD + OUTER_PAD;
+}
+
+function drawFullSignalCardLayout(
   ctx: CanvasRenderingContext2D,
   signal: ActiveSignal,
   logos: Map<string, HTMLImageElement | null>,
@@ -470,130 +1255,28 @@ function drawSignalCardLayout(
     marketRead,
   } = summary;
   const formatLine = (val: number) => formatMarketLine(val, isTotals, isMoneyline);
+  const isPick = signal.verdict === 'PICK';
   const isTier1 = signal.tier === 1 && !signal.injury_shock;
 
   const cardX = OUTER_PAD;
   const cardY = OUTER_PAD;
-  const cardW = CARD_WIDTH - OUTER_PAD * 2;
+  const cardW = FULL_WIDTH - OUTER_PAD * 2;
   const contentX = cardX + INNER_PAD;
   const contentW = cardW - INNER_PAD * 2;
 
   if (!dryRun) {
-    // Backdrop canvas
-    ctx.fillStyle = pal.backdrop;
-    ctx.fillRect(0, 0, CARD_WIDTH, totalHeight);
-
-    // Subtle dot grid
-    ctx.fillStyle = pal.dotGrid;
-    for (let gx = 14; gx < CARD_WIDTH; gx += 24) {
-      for (let gy = 14; gy < totalHeight; gy += 24) {
-        ctx.beginPath();
-        ctx.arc(gx, gy, 0.85, 0, Math.PI * 2);
-        ctx.fill();
-      }
-    }
-
-    // Restrained ambient glows
-    const limeGlow = ctx.createRadialGradient(80, 60, 10, 80, 60, 280);
-    limeGlow.addColorStop(0, pal.limeMist);
-    limeGlow.addColorStop(1, 'rgba(0, 0, 0, 0)');
-    ctx.fillStyle = limeGlow;
-    ctx.fillRect(0, 0, CARD_WIDTH, totalHeight);
-
-    const violetGlow = ctx.createRadialGradient(
-      CARD_WIDTH - 60,
-      totalHeight * 0.45,
-      10,
-      CARD_WIDTH - 60,
-      totalHeight * 0.45,
-      260
-    );
-    violetGlow.addColorStop(0, pal.violetMist);
-    violetGlow.addColorStop(1, 'rgba(0, 0, 0, 0)');
-    ctx.fillStyle = violetGlow;
-    ctx.fillRect(0, 0, CARD_WIDTH, totalHeight);
-
-    // Elevated card shell
-    const cardH = totalHeight - OUTER_PAD * 2;
-    ctx.save();
-    if (pal.cardShadow) {
-      ctx.shadowColor = pal.cardShadow;
-      ctx.shadowBlur = 20;
-      ctx.shadowOffsetY = 6;
-    }
-    fillStrokeRounded(
-      ctx,
-      cardX,
-      cardY,
-      cardW,
-      cardH,
-      22,
-      pal.cardBg,
-      isTier1 ? pal.cardBorderTier1 : pal.cardBorder,
-      1.2
-    );
-    ctx.restore();
-
-    // Top accent hairline for Tier 1
-    if (isTier1) {
-      const topGrad = ctx.createLinearGradient(cardX + 32, cardY, cardX + cardW - 32, cardY);
-      topGrad.addColorStop(0, 'rgba(0, 0, 0, 0)');
-      topGrad.addColorStop(0.5, pal.topAccentMid);
-      topGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
-      ctx.fillStyle = topGrad;
-      ctx.fillRect(cardX + 32, cardY, cardW - 64, 2);
-    }
+    drawCardBackdropAndShell(ctx, pal, {
+      cardWidth: FULL_WIDTH,
+      totalHeight,
+      highlightBorder: isPick || isTier1,
+    });
   }
 
   let y = cardY + INNER_PAD;
 
   // --- 1. Top Bar: Brand (Pick Confirmado + ODDSLOCK + vertical 利確) + Sport · Market · Kickoff ---
   if (!dryRun) {
-    fillStrokeRounded(ctx, contentX, y - 1, 28, 28, 8, pal.brandBoxBg, pal.brandBoxBorder, 1);
-
-    // Pick Confirmado emblem (open precision ring + sharp checkmark)
-    ctx.save();
-    ctx.translate(contentX + 4, y + 3);
-    ctx.scale(20 / 64, 20 / 64);
-    ctx.lineCap = 'round';
-    ctx.lineJoin = 'round';
-    ctx.beginPath();
-    ctx.arc(30, 34, 20, (-5 * Math.PI) / 180, (285 * Math.PI) / 180, false);
-    ctx.strokeStyle = pal.textPrimary;
-    ctx.lineWidth = 5.6;
-    ctx.stroke();
-
-    ctx.beginPath();
-    ctx.moveTo(21, 34);
-    ctx.lineTo(29.5, 42.5);
-    ctx.lineTo(54, 14);
-    ctx.strokeStyle = pal.brandAccent;
-    ctx.lineWidth = 6.6;
-    ctx.stroke();
-    ctx.restore();
-
-    // ODDSLOCK wordmark + vertical 利確 kanji stamp
-    ctx.textBaseline = 'middle';
-    ctx.textAlign = 'left';
-    ctx.font = `700 15.5px ${DISPLAY_FONT}`;
-    ctx.fillStyle = pal.textPrimary;
-    const brandName = 'ODDSLOCK';
-    ctx.fillText(brandName, contentX + 36, y + 13.5);
-    const brandW = ctx.measureText(brandName).width;
-
-    const sepX = contentX + 36 + brandW + 7;
-    ctx.strokeStyle = pal.brandBoxBorder;
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.moveTo(sepX, y + 3.5);
-    ctx.lineTo(sepX, y + 22.5);
-    ctx.stroke();
-
-    ctx.font = `700 8.5px ${MONO_FONT}`;
-    ctx.fillStyle = pal.brandAccent;
-    ctx.textAlign = 'left';
-    ctx.fillText('利', sepX + 5, y + 8);
-    ctx.fillText('確', sepX + 5, y + 18.5);
+    drawBrandLockup(ctx, contentX, y, pal, false);
 
     const marketTag = isMoneyline
       ? 'ML'
@@ -622,12 +1305,13 @@ function drawSignalCardLayout(
     );
     ctx.fillStyle = pal.textSecondary;
     ctx.textAlign = 'right';
+    ctx.textBaseline = 'middle';
     ctx.fillText(metaText, contentX + contentW - 9, y + 13.5);
   }
   y += 38;
 
-  // --- 2. Pick Header Row (mirrors live row: Frameless Logo + Pick + Badges + Edge / Stake / PillarDots) ---
-  const heroH = 54;
+  // --- 2. Pick Header Row (Condensed Bi-Color Headline + Frameless Logo + Edge/Stake/PillarDots) ---
+  const heroH = 68;
   if (!dryRun) {
     const edgeHeroStr = formatEdgeValue(signal.stat_edge, edgeUnit);
     ctx.font = `700 19px ${MONO_FONT}`;
@@ -636,13 +1320,15 @@ function drawSignalCardLayout(
       isSkip
         ? pal.textMuted
         : signal.stat_edge > 0.05
-          ? pal.teal.text
+          ? isPick
+            ? pal.limeText
+            : pal.teal.text
           : signal.stat_edge < -0.05
             ? pal.rose.text
             : pal.textPrimary;
     ctx.textAlign = 'right';
     ctx.textBaseline = 'top';
-    ctx.fillText(edgeHeroStr, contentX + contentW, y + 2);
+    ctx.fillText(edgeHeroStr, contentX + contentW, y + 4);
 
     // Stake + PillarDots row underneath right-aligned edge
     const stakeText =
@@ -655,7 +1341,7 @@ function drawSignalCardLayout(
     const pillPadX = 8;
     const pillW = dotsBlockW + pillPadX * 2;
     const pillX = contentX + contentW - pillW;
-    const pillY = y + 29;
+    const pillY = y + 34;
     fillStrokeRounded(ctx, pillX, pillY, pillW, 20, 10, pal.metaBg, pal.metaBorder, 1);
 
     const dotColors = [
@@ -684,59 +1370,44 @@ function drawSignalCardLayout(
 
     const rightReserve = Math.max(edgeHeroW, pillW + 8 + stakeW) + 14;
 
-    // Left: Frameless logo + Pick Title + Verdict/1H badge + Matchup line
+    // Left: Frameless logo(s) + Verdict/1H pills + Condensed Bi-Color Headline + Matchup
     let lx = contentX;
     if (!isTotals) {
-      drawTeamLogo(ctx, signal.sport, signal.recommended_team, logos.get(signal.recommended_team), lx, y + 6, 38, pal);
+      drawTeamLogo(ctx, signal.sport, signal.recommended_team, logos.get(signal.recommended_team), lx, y + 14, 38, pal);
       lx += 48;
     } else {
-      drawTeamLogo(ctx, signal.sport, signal.away_team, logos.get(signal.away_team), lx, y + 11, 22, pal);
-      drawTeamLogo(ctx, signal.sport, signal.home_team, logos.get(signal.home_team), lx + 26, y + 11, 22, pal);
+      drawTeamLogo(ctx, signal.sport, signal.away_team, logos.get(signal.away_team), lx, y + 21, 22, pal);
+      drawTeamLogo(ctx, signal.sport, signal.home_team, logos.get(signal.home_team), lx + 26, y + 21, 22, pal);
       lx += 56;
     }
 
     const leftMaxW = contentX + contentW - rightReserve - lx;
 
-    // Verdict pill dimensions
-    const verdictSpec =
-      signal.verdict === 'PICK'
-        ? { text: 'Pick', bg: pal.limeSolidBg, border: pal.limeSolidBorder, color: pal.limeSolidText }
-        : signal.verdict === 'MAYBE'
-          ? { text: 'Valor', bg: pal.amber.bg, border: pal.amber.border, color: pal.amber.text }
-          : { text: 'Skip', bg: pal.neutral.bg, border: pal.neutral.border, color: pal.neutral.text };
+    const verdictSpec = isPick
+      ? { text: 'Pick', bg: pal.limeSolidBg, border: pal.limeSolidBorder, color: pal.limeSolidText }
+      : signal.verdict === 'MAYBE'
+        ? { text: 'Valor', bg: pal.amber.bg, border: pal.amber.border, color: pal.amber.text }
+        : { text: 'Skip', bg: pal.neutral.bg, border: pal.neutral.border, color: pal.neutral.text };
 
-    ctx.font = `700 10.5px ${MONO_FONT}`;
-    const vPillW = ctx.measureText(verdictSpec.text).width + 16;
-    const h1PillW = isFirstHalf ? ctx.measureText('1H').width + 14 : 0;
-    const badgesW = vPillW + (isFirstHalf ? h1PillW + 5 : 0) + 8;
+    ctx.font = `700 10px ${MONO_FONT}`;
+    const vPillW = ctx.measureText(verdictSpec.text).width + 14;
+    const h1PillW = isFirstHalf ? ctx.measureText('1H').width + 12 : 0;
 
-    let titleSize = 18;
-    ctx.font = `700 ${titleSize}px ${DISPLAY_FONT}`;
-    while (titleSize > 13.5 && ctx.measureText(signal.recommended_side).width > leftMaxW - badgesW) {
-      titleSize -= 0.5;
-      ctx.font = `700 ${titleSize}px ${DISPLAY_FONT}`;
-    }
-    const titleStr = truncateText(ctx, signal.recommended_side, Math.max(80, leftMaxW - badgesW));
-    const titleW = ctx.measureText(titleStr).width;
-    ctx.fillStyle = isSkip ? pal.textMuted : pal.textPrimary;
-    ctx.textAlign = 'left';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(titleStr, lx, y + 16);
-
-    let bx = lx + titleW + 8;
-    fillStrokeRounded(ctx, bx, y + 6, vPillW, 20, 10, verdictSpec.bg, verdictSpec.border, 1);
-    ctx.font = `700 10.5px ${MONO_FONT}`;
+    fillStrokeRounded(ctx, lx, y, vPillW, 18, 9, verdictSpec.bg, verdictSpec.border, 1);
     ctx.fillStyle = verdictSpec.color;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(verdictSpec.text, bx + vPillW / 2, y + 16.5);
-    bx += vPillW + 5;
+    ctx.fillText(verdictSpec.text, lx + vPillW / 2, y + 9.5);
 
+    let bx = lx + vPillW + 5;
     if (isFirstHalf) {
-      fillStrokeRounded(ctx, bx, y + 6, h1PillW, 20, 10, pal.sky.bg, pal.sky.border, 1);
+      fillStrokeRounded(ctx, bx, y, h1PillW, 18, 9, pal.sky.bg, pal.sky.border, 1);
       ctx.fillStyle = pal.sky.text;
-      ctx.fillText('1H', bx + h1PillW / 2, y + 16.5);
+      ctx.fillText('1H', bx + h1PillW / 2, y + 9.5);
+      bx += h1PillW + 5;
     }
+
+    drawBiColorHeadline(ctx, lx, y + 22, leftMaxW, signal, pal, 28);
 
     // Matchup subtitle underneath pick
     ctx.font = `500 11.5px ${DISPLAY_FONT}`;
@@ -746,7 +1417,7 @@ function drawSignalCardLayout(
     ctx.fillText(
       truncateText(ctx, `${signal.away_team} @ ${signal.home_team}`, leftMaxW),
       lx,
-      y + 39
+      y + 59
     );
   }
   y += heroH + 10;
@@ -762,7 +1433,7 @@ function drawSignalCardLayout(
   }
   y += 14;
 
-  // --- 3. Context Capsule + Best Line Pill (exact mirror of top of Detalles → Resumen) ---
+  // --- 3. Context Capsule + Best Line Pill ---
   const injuryPart =
     totalInjuries > 0
       ? `${totalInjuries} ${totalInjuries === 1 ? 'baja' : 'bajas'}`
@@ -792,7 +1463,6 @@ function drawSignalCardLayout(
   const pillsFitSameRow = !bestBook || ctxPillW + bestPillW + 8 <= contentW;
   const capsuleH = 26;
   if (!dryRun) {
-    // Context capsule
     fillStrokeRounded(ctx, contentX, y, ctxPillW, capsuleH, 9, pal.subSurface, pal.subSurfaceBorder, 1);
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
@@ -807,11 +1477,11 @@ function drawSignalCardLayout(
       y + capsuleH / 2 + 0.5
     );
 
-    // Best book pill
     if (bestBook) {
       const bx = pillsFitSameRow ? contentX + contentW - bestPillW : contentX;
       const by = pillsFitSameRow ? y : y + capsuleH + 7;
-      fillStrokeRounded(ctx, bx, by, bestPillW, capsuleH, 9, pal.teal.bg, pal.teal.border, 1);
+      const bestTone = isPick ? pal.limeTint : pal.teal;
+      fillStrokeRounded(ctx, bx, by, bestPillW, capsuleH, 9, bestTone.bg, bestTone.border, 1);
       ctx.font = `500 10.5px ${MONO_FONT}`;
       ctx.fillStyle = pal.textSecondary;
       ctx.textAlign = 'left';
@@ -819,7 +1489,7 @@ function drawSignalCardLayout(
       ctx.fillText(bestPrefix, bx + 11, by + capsuleH / 2 + 0.5);
       const bpW = ctx.measureText(bestPrefix).width;
       ctx.font = `700 10.5px ${MONO_FONT}`;
-      ctx.fillStyle = pal.teal.text;
+      ctx.fillStyle = bestTone.text;
       ctx.fillText(
         truncateText(ctx, bestVal, Math.max(50, bestPillW - 22 - bpW)),
         bx + 11 + bpW,
@@ -829,7 +1499,7 @@ function drawSignalCardLayout(
   }
   y += (pillsFitSameRow ? capsuleH : capsuleH * 2 + 7) + 14;
 
-  // --- 4. Visual 3-Marker LineAxis (exact mirror of LineAxis.tsx) ---
+  // --- 4. Visual 3-Marker LineAxis ---
   const isNhlPuckLineAxis = axisValues.isProbAxis && !isMoneyline && signal.sport === 'NHL';
   const axisBoxH = axisValues.isProbAxis ? 124 : 110;
   if (!dryRun) {
@@ -840,7 +1510,6 @@ function drawSignalCardLayout(
     const isPos = signal.stat_edge > 0.05 && !isSkip;
     const isNeg = signal.stat_edge < -0.05 && !isSkip;
 
-    // Header row
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
     ctx.font = `600 11px ${DISPLAY_FONT}`;
@@ -860,7 +1529,7 @@ function drawSignalCardLayout(
     );
 
     const edgeBadgeStr = formatEdgeValue(signal.stat_edge, edgeUnit);
-    const gapTone = isPos ? pal.teal : isNeg ? pal.rose : pal.neutral;
+    const gapTone = isPos ? (isPick ? pal.limeTint : pal.teal) : isNeg ? pal.rose : pal.neutral;
     ctx.font = `700 10.5px ${MONO_FONT}`;
     const ebW = ctx.measureText(edgeBadgeStr).width + 14;
     fillStrokeRounded(ctx, axX + axW - ebW, y + 8, ebW, 20, 10, gapTone.bg, gapTone.border, 1);
@@ -868,176 +1537,11 @@ function drawSignalCardLayout(
     ctx.textAlign = 'center';
     ctx.fillText(edgeBadgeStr, axX + axW - ebW / 2, y + 18.5);
 
-    // Track math (identical to LineAxis.tsx)
-    const vals = [axisValues.openingVal, axisValues.currentVal, axisValues.modelVal];
-    const rawMin = Math.min(...vals);
-    const rawMax = Math.max(...vals);
-    const minSpan = axisValues.isProbAxis ? 8.0 : edgeUnit === 'goals' ? 1.0 : 2.0;
-    const rawSpan = Math.max(minSpan, rawMax - rawMin);
-    const pad = rawSpan * 0.16;
-    const minVal = rawMin - pad;
-    const maxVal = rawMax + pad;
-    const totalSpan = Math.max(0.1, maxVal - minVal);
-    const toPct = (v: number) => Math.min(0.96, Math.max(0.04, (v - minVal) / totalSpan));
-
-    const openX = axX + toPct(axisValues.openingVal) * axW;
-    const currX = axX + toPct(axisValues.currentVal) * axW;
-    const modelX = axX + toPct(axisValues.modelVal) * axW;
-    const gapLeftX = Math.min(currX, modelX);
-    const gapW = Math.max(6, Math.abs(modelX - currX));
-    const gapCenterX = Math.min(axX + axW * 0.85, Math.max(axX + axW * 0.15, gapLeftX + gapW / 2));
-
-    const trackY = y + 50;
-    const trackH = 7;
-
-    // Floating gap label
-    ctx.font = `600 10.5px ${MONO_FONT}`;
-    ctx.fillStyle = isPos ? pal.teal.text : isNeg ? pal.rose.text : pal.textSecondary;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'bottom';
-    const calloutStr = axisValues.isProbAxis
-      ? `${signal.stat_edge >= 0 ? '+' : '−'}${Math.abs(signal.stat_edge).toFixed(1)}%`
-      : `${signal.stat_edge >= 0 ? '+' : '−'}${Math.abs(signal.stat_edge).toFixed(edgeUnit === 'goals' ? 2 : 1)}`;
-    ctx.fillText(calloutStr, gapCenterX, trackY - 5);
-
-    // Base track + shaded gap bar
-    fillStrokeRounded(ctx, axX, trackY, axW, trackH, 3.5, pal.axisTrack);
-    fillStrokeRounded(
-      ctx,
-      gapLeftX,
-      trackY,
-      gapW,
-      trackH,
-      3.5,
-      isPos ? pal.tealGapBar : isNeg ? pal.roseGapBar : pal.pillarOffDot
-    );
-
-    const midY = trackY + trackH / 2;
-
-    // Marker 1: Apertura (hollow ring)
-    ctx.beginPath();
-    ctx.arc(openX, midY, 5.5, 0, Math.PI * 2);
-    ctx.fillStyle = pal.axisOpenBg;
-    ctx.fill();
-    ctx.lineWidth = 2;
-    ctx.strokeStyle = pal.axisOpenBorder;
-    ctx.stroke();
-
-    // Marker 2: Momio actual (solid contrast dot)
-    ctx.beginPath();
-    ctx.arc(currX, midY, 6.2, 0, Math.PI * 2);
-    ctx.fillStyle = pal.axisCurrBg;
-    ctx.fill();
-    ctx.lineWidth = 2;
-    ctx.strokeStyle = pal.axisDotOutline;
-    ctx.stroke();
-
-    // Marker 3: Modelo (ringed accent dot)
-    const modelDotColor = isPos ? pal.tealSolid : isNeg ? pal.roseSolid : pal.axisNeutralDot;
-    const modelRingColor = isPos ? pal.tealRing : isNeg ? pal.roseRing : pal.pillarOffDot;
-    ctx.beginPath();
-    ctx.arc(modelX, midY, 9, 0, Math.PI * 2);
-    ctx.fillStyle = modelRingColor;
-    ctx.fill();
-    ctx.beginPath();
-    ctx.arc(modelX, midY, 6.2, 0, Math.PI * 2);
-    ctx.fillStyle = modelDotColor;
-    ctx.fill();
-    ctx.lineWidth = 2;
-    ctx.strokeStyle = pal.axisDotOutline;
-    ctx.stroke();
-
-    // 3-column legend underneath
-    const legY = y + 72;
-    const openDisp = formatAxisMarker({
-      val: axisValues.openingVal,
-      isProbAxis: axisValues.isProbAxis,
-      isTotals,
-      handicapLine: isNhlPuckLineAxis ? signal.side_market_line : null,
-      explicitOdds: signal.side_opening_odds ?? null,
-    });
-    const currDisp = formatAxisMarker({
-      val: axisValues.currentVal,
-      isProbAxis: axisValues.isProbAxis,
-      isTotals,
-      handicapLine: isNhlPuckLineAxis ? signal.side_market_line : null,
-      explicitOdds: signal.side_odds,
-    });
-    const modelDisp = formatAxisMarker({
-      val: axisValues.modelVal,
-      isProbAxis: axisValues.isProbAxis,
-      isTotals,
-      handicapLine: isNhlPuckLineAxis ? signal.side_market_line : null,
-    });
-
-    // Col 1: Apertura
-    ctx.beginPath();
-    ctx.arc(axX + 4, legY + 5, 3.5, 0, Math.PI * 2);
-    ctx.fillStyle = pal.axisOpenBg;
-    ctx.fill();
-    ctx.lineWidth = 1.4;
-    ctx.strokeStyle = pal.axisOpenBorder;
-    ctx.stroke();
-    ctx.font = `500 10px ${MONO_FONT}`;
-    ctx.fillStyle = pal.textMuted;
-    ctx.textAlign = 'left';
-    ctx.textBaseline = 'top';
-    ctx.fillText('Apertura', axX + 12, legY);
-    ctx.font = `600 11.5px ${MONO_FONT}`;
-    ctx.fillStyle = pal.textSecondary;
-    ctx.fillText(openDisp.primary, axX, legY + 15);
-    if (openDisp.secondary) {
-      ctx.font = `400 10px ${MONO_FONT}`;
-      ctx.fillStyle = pal.textMuted;
-      ctx.fillText(openDisp.secondary, axX, legY + 30);
-    }
-
-    // Col 2: Momio actual
-    const col2X = axX + axW * 0.34;
-    ctx.beginPath();
-    ctx.arc(col2X + 4, legY + 5, 3.5, 0, Math.PI * 2);
-    ctx.fillStyle = pal.axisCurrBg;
-    ctx.fill();
-    ctx.font = `500 10px ${MONO_FONT}`;
-    ctx.fillStyle = pal.textMuted;
-    ctx.fillText('Momio actual', col2X + 12, legY);
-    ctx.font = `600 11.5px ${MONO_FONT}`;
-    ctx.fillStyle = pal.textPrimary;
-    ctx.fillText(currDisp.primary, col2X, legY + 15);
-    const currValW = ctx.measureText(currDisp.primary).width;
-    if (currDisp.secondary) {
-      ctx.font = `400 10px ${MONO_FONT}`;
-      ctx.fillStyle = pal.textMuted;
-      ctx.fillText(`${currDisp.secondary} (${signal.bookmaker})`, col2X, legY + 30);
-    } else {
-      ctx.font = `400 10px ${MONO_FONT}`;
-      ctx.fillStyle = pal.textMuted;
-      ctx.fillText(` (${signal.bookmaker})`, col2X + currValW, legY + 16);
-    }
-
-    // Col 3: Modelo (right-aligned)
-    const rightEdge = axX + axW;
-    ctx.font = `500 10px ${MONO_FONT}`;
-    const modeloLblW = ctx.measureText('Modelo').width;
-    ctx.beginPath();
-    ctx.arc(rightEdge - modeloLblW - 8, legY + 5, 3.5, 0, Math.PI * 2);
-    ctx.fillStyle = modelDotColor;
-    ctx.fill();
-    ctx.fillStyle = pal.textMuted;
-    ctx.textAlign = 'right';
-    ctx.fillText('Modelo', rightEdge, legY);
-    ctx.font = `700 11.5px ${MONO_FONT}`;
-    ctx.fillStyle = isPos ? pal.teal.text : isNeg ? pal.rose.text : pal.textPrimary;
-    ctx.fillText(modelDisp.primary, rightEdge, legY + 15);
-    if (modelDisp.secondary) {
-      ctx.font = `400 10px ${MONO_FONT}`;
-      ctx.fillStyle = pal.textMuted;
-      ctx.fillText(modelDisp.secondary, rightEdge, legY + 30);
-    }
+    drawThreeMarkerAxis(ctx, axX, axW, y + 50, y + 72, signal, summary, pal, isPick);
   }
   y += axisBoxH + 12;
 
-  // --- 5. EV Box (exact mirror of Detalles → Resumen EV block) ---
+  // --- 5. EV Box ---
   ctx.font = `500 11px ${DISPLAY_FONT}`;
   const verdictLines = wrapLines(ctx, summary.cleanedVerdictReason, contentW - 28, 2);
   const evBoxH = 56 + verdictLines.length * 15 + 10;
@@ -1069,7 +1573,6 @@ function drawSignalCardLayout(
     ctx.fillStyle = pal.textMuted;
     ctx.fillText('estimado por el modelo', ex + ew, y + 12);
 
-    // Prob. + impl. (left) | EV + odds (right)
     ctx.textAlign = 'left';
     ctx.font = `700 13px ${MONO_FONT}`;
     ctx.fillStyle = pal.textPrimary;
@@ -1094,13 +1597,14 @@ function drawSignalCardLayout(
     ctx.fillStyle = isSkip
       ? pal.textMuted
       : signal.ev_pct > 0
-        ? pal.teal.text
+        ? isPick
+          ? pal.limeText
+          : pal.teal.text
         : signal.ev_pct < 0
           ? pal.rose.text
           : pal.textSecondary;
     ctx.fillText(evStr, ex + ew - oddsW, y + 31);
 
-    // Clean verdict reason
     ctx.textAlign = 'left';
     ctx.font = `500 11px ${DISPLAY_FONT}`;
     ctx.fillStyle = pal.textMuted;
@@ -1110,12 +1614,12 @@ function drawSignalCardLayout(
   }
   y += evBoxH + 14;
 
-  // --- 6. 3 Numbered Key Reasons (exact mirror of Detalles → Resumen) ---
+  // --- 6. 3 Numbered Key Reasons ---
   const reasons = [
     {
       num: '1',
       title: 'Modelo',
-      tone: signal.stat_edge > 0.05 && !isSkip ? pal.teal : pal.neutral,
+      tone: signal.stat_edge > 0.05 && !isSkip ? (isPick ? pal.limeTint : pal.teal) : pal.neutral,
       body: summary.reason1Text,
     },
     {
@@ -1308,51 +1812,50 @@ function drawSignalCardLayout(
 
   // --- 8. Branded Footer Watermark ---
   if (!dryRun) {
-    ctx.strokeStyle = pal.divider;
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.moveTo(contentX, y + 2);
-    ctx.lineTo(contentX + contentW, y + 2);
-    ctx.stroke();
-
-    ctx.textBaseline = 'middle';
-    ctx.textAlign = 'left';
-    ctx.font = `700 11px ${MONO_FONT}`;
-    ctx.fillStyle = pal.brandAccent;
-    ctx.fillText('ODDSLOCK · 利確', contentX, y + 20);
-
-    ctx.textAlign = 'right';
-    ctx.font = `500 10.5px ${MONO_FONT}`;
-    ctx.fillStyle = pal.textMuted;
-    ctx.fillText(SITE_LABEL, contentX + contentW, y + 20);
+    drawFooterWatermark(ctx, contentX, contentW, y, pal);
   }
   y += 30;
 
   return y + INNER_PAD + OUTER_PAD;
 }
 
-export async function renderSignalCardBlob(signal: ActiveSignal): Promise<{
+export async function renderSignalCardBlob(
+  signal: ActiveSignal,
+  options: ShareCardOptions = {}
+): Promise<{
   blob: Blob;
   filename: string;
 }> {
+  const mode: ShareCardMode = options.mode === 'card' ? 'card' : 'full';
+  const rank = options.rank;
+  const targetWidth = mode === 'card' ? COMPACT_CARD_WIDTH : FULL_WIDTH;
   const theme = getActiveTheme();
   const palette = theme === 'light' ? LIGHT_PALETTE : DARK_PALETTE;
 
-  // Wait briefly for web fonts so typography matches the live UI
+  // Explicitly trigger and await webfont weights used inside Canvas so Barlow Condensed renders reliably
   if (typeof document !== 'undefined' && 'fonts' in document) {
-    await Promise.race([
+    const fontLoads = Promise.allSettled([
+      document.fonts.load('800 36px "Barlow Condensed"'),
+      document.fonts.load('700 24px "Barlow Condensed"'),
+      document.fonts.load('600 18px "Barlow Condensed"'),
+      document.fonts.load('700 16px "Space Grotesk"'),
+      document.fonts.load('700 14px "JetBrains Mono"'),
       document.fonts.ready,
-      new Promise<void>((resolve) => window.setTimeout(resolve, 450)),
+    ]);
+    await Promise.race([
+      fontLoads,
+      new Promise<void>((resolve) => window.setTimeout(resolve, 1200)),
     ]);
   }
 
   // Fetch team logos + cached best-line history in parallel (bounded timeout so sharing stays snappy)
-  const isSpreadMkt = signal.market === 'spreads' || signal.market === 'spreads_1h';
+  const isSpreadOrMl =
+    signal.market === 'spreads' || signal.market === 'spreads_1h' || signal.market === 'moneyline';
   const teamNames = Array.from(
     new Set([
       signal.away_team,
       signal.home_team,
-      ...(isSpreadMkt ? [signal.recommended_team] : []),
+      ...(isSpreadOrMl ? [signal.recommended_team] : []),
     ])
   );
 
@@ -1371,26 +1874,32 @@ export async function renderSignalCardBlob(signal: ActiveSignal): Promise<{
 
   // Measure pass to compute exact card height
   const measureCanvas = document.createElement('canvas');
-  measureCanvas.width = CARD_WIDTH;
+  measureCanvas.width = targetWidth;
   measureCanvas.height = 100;
   const measureCtx = measureCanvas.getContext('2d');
   if (!measureCtx) {
     throw new Error('No se pudo inicializar el lienzo 2D');
   }
   const exactHeight = Math.ceil(
-    drawSignalCardLayout(measureCtx, signal, logos, bestBook, palette, true)
+    mode === 'card'
+      ? drawTopFiveCardLayout(measureCtx, signal, logos, bestBook, palette, true, rank)
+      : drawFullSignalCardLayout(measureCtx, signal, logos, bestBook, palette, true)
   );
 
   // Retina 2x render pass
   const canvas = document.createElement('canvas');
-  canvas.width = CARD_WIDTH * SCALE;
+  canvas.width = targetWidth * SCALE;
   canvas.height = exactHeight * SCALE;
   const ctx = canvas.getContext('2d');
   if (!ctx) {
     throw new Error('No se pudo inicializar el lienzo 2D');
   }
   ctx.scale(SCALE, SCALE);
-  drawSignalCardLayout(ctx, signal, logos, bestBook, palette, false, exactHeight);
+  if (mode === 'card') {
+    drawTopFiveCardLayout(ctx, signal, logos, bestBook, palette, false, rank, exactHeight);
+  } else {
+    drawFullSignalCardLayout(ctx, signal, logos, bestBook, palette, false, exactHeight);
+  }
 
   const blob = await new Promise<Blob>((resolve, reject) => {
     canvas.toBlob(
@@ -1406,14 +1915,17 @@ export async function renderSignalCardBlob(signal: ActiveSignal): Promise<{
   const awaySlug = slugify(signal.away_team.split(' ').slice(-1)[0]);
   const homeSlug = slugify(signal.home_team.split(' ').slice(-1)[0]);
   const marketSlug =
-    signal.market === 'totals_1h'
-      ? 'ou-1h'
-      : signal.market === 'spreads_1h'
-        ? 'spread-1h'
-        : signal.market === 'totals'
-          ? 'ou'
-          : 'spread';
-  const filename = `oddslock-${signal.sport.toLowerCase()}-${awaySlug}-vs-${homeSlug}-${marketSlug}.png`;
+    signal.market === 'moneyline'
+      ? 'ml'
+      : signal.market === 'totals_1h'
+        ? 'ou-1h'
+        : signal.market === 'spreads_1h'
+          ? 'spread-1h'
+          : signal.market === 'totals'
+            ? 'ou'
+            : 'spread';
+  const modeSuffix = mode === 'card' ? '-card' : '';
+  const filename = `oddslock-${signal.sport.toLowerCase()}-${awaySlug}-vs-${homeSlug}-${marketSlug}${modeSuffix}.png`;
 
   return { blob, filename };
 }
@@ -1468,10 +1980,11 @@ function downloadPngBlob(blob: Blob, filename: string): void {
 }
 
 export async function shareOrDownloadSignalCard(
-  signal: ActiveSignal
+  signal: ActiveSignal,
+  options: ShareCardOptions = {}
 ): Promise<ShareCardOutcome> {
   // Kick off rendering immediately so desktop clipboard write can attach the Promise synchronously
-  const renderPromise = renderSignalCardBlob(signal);
+  const renderPromise = renderSignalCardBlob(signal, options);
   const useNativeMobileShare = isMobileShareTarget();
 
   // Desktop (macOS/Windows/Linux): copy actual PNG pixels directly to clipboard (1-click Cmd+V).

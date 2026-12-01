@@ -599,7 +599,7 @@ export function TopFiveCarousel({
                           aria-hidden="true"
                         />
                       </button>
-                      <ShareSignalButton signal={signal} compact />
+                      <ShareSignalButton signal={signal} compact rank={idx + 1} />
                     </div>
                   </div>
                 </>
