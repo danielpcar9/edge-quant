@@ -1710,6 +1710,9 @@ th[aria-sort="descending"] .sort-indicator {
   .text-amber-200 {
     color: #92400E;
   }
+  .text-amber-300 {
+    color: #B45309;
+  }
   .bg-amber-300 {
     background-color: #D97706;
   }

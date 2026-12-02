@@ -4,7 +4,6 @@ import { ArrowRight, BarChart3, Bookmark, HelpCircle, Pause, Play, RefreshCw, Tr
 import { AmbientGrid } from './components/AmbientGrid';
 import { BrandLockup } from './components/BrandMark';
 import { ClvAuditSection } from './components/ClvAuditSection';
-import { DashedTeaserCard } from './components/DashedTeaserCard';
 import { DayFilterDropdown } from './components/DayFilterDropdown';
 import { HeroMetrics } from './components/HeroMetrics';
 import { HowItWorksPage } from './components/HowItWorksPage';
@@ -12,7 +11,6 @@ import { InstallAppButton } from './components/InstallAppButton';
 import { MyPicksSection } from './components/MyPicksSection';
 import { ProjectionsTable } from './components/ProjectionsTable';
 import { QuinielaSection } from './components/QuinielaSection';
-import { SignalsList } from './components/SignalsList';
 import { ThemeToggle } from './components/ThemeToggle';
 import type {
   ActiveSignal,
@@ -94,7 +92,6 @@ function viewToHash(view: AppView): string {
 
 export default function App() {
   const [activeView, setActiveView] = useState<AppView>(() => parseHashView());
-  const [boardMode, setBoardMode] = useState<'senales' | 'proyecciones'>('proyecciones');
   const [sportFilter, setSportFilter] = useState<SportFilter>('ALL');
   const [baseMarket, setBaseMarket] = useState<BaseMarketFilter>('spreads');
   const [periodFilter, setPeriodFilter] = useState<PeriodFilter>('full');
@@ -747,7 +744,7 @@ export default function App() {
       observer.disconnect();
       scroller.classList.remove('more-start', 'more-end');
     };
-  }, [activeView, boardMode, canUseFirstHalf, dayOptions.length]);
+  }, [activeView, canUseFirstHalf, dayOptions.length]);
 
   const dayFilteredSignals = useMemo(() => {
     const allSignals = activeData?.signals ?? [];
@@ -1157,48 +1154,12 @@ export default function App() {
                 onResetFilters={handleResetFilters}
               />
 
-              {/* Board sub-tabs: Modelo vs Mercado vs Tarjetas */}
-              <section aria-label="Tablero Modelo vs Mercado y Tarjetas" className="mt-4 space-y-3 sm:mt-6">
+              {/* Unified Modelo vs Mercado board */}
+              <section aria-label="Tablero Modelo vs Mercado" className="mt-4 space-y-3 sm:mt-6">
                 <div className="flex flex-wrap items-center justify-between gap-2.5">
                   <h2 className="font-display-condensed text-2xl font-extrabold text-[#F8FAFC] sm:text-3xl">
-                    {boardMode === 'proyecciones' ? 'MODELO VS MERCADO' : 'TARJETAS DE SEÑALES'}
+                    MODELO VS MERCADO
                   </h2>
-
-                  <div
-                    role="tablist"
-                    aria-label="Modo del tablero"
-                    className="seg-tray relative inline-flex rounded-full p-1"
-                  >
-                    {(
-                      [
-                        { id: 'proyecciones', label: 'Modelo vs Mercado' },
-                        { id: 'senales', label: 'Tarjetas' },
-                      ] as const
-                    ).map((tab) => {
-                      const isActive = boardMode === tab.id;
-                      return (
-                        <button
-                          key={tab.id}
-                          type="button"
-                          role="tab"
-                          aria-selected={isActive}
-                          onClick={() => setBoardMode(tab.id)}
-                          className={`relative z-10 inline-flex min-h-[38px] items-center rounded-full px-3 text-xs font-bold transition-colors sm:px-3.5 ${
-                            isActive ? 'seg-btn-active' : 'text-[#CBD5E1] hover:text-[#F8FAFC]'
-                          }`}
-                        >
-                          {isActive && (
-                            <motion.span
-                              layoutId="boardModePill"
-                              transition={prefersReducedMotion ? { duration: 0 } : SPRING}
-                              className="seg-pill-active absolute inset-0 -z-10 rounded-full"
-                            />
-                          )}
-                          <span>{tab.label}</span>
-                        </button>
-                      );
-                    })}
-                  </div>
                 </div>
 
                 {loading && !activeData ? (
@@ -1210,7 +1171,7 @@ export default function App() {
                       />
                     ))}
                   </div>
-                ) : boardMode === 'proyecciones' ? (
+                ) : (
                   <ProjectionsTable
                     signals={dayFilteredSignals}
                     marketFilter={marketFilter}
@@ -1219,37 +1180,10 @@ export default function App() {
                     apiBaseUrl={API_BASE}
                     staticMode={staticMode}
                     trackedIds={trackedIds}
+                    newlySyncedPickIds={newlySyncedPickIds}
                     onToggleTrack={handleToggleTrack}
                     hasActiveFilters={anyNonDefaultFilter}
                     onResetFilters={handleResetFilters}
-                  />
-                ) : activeData && dayFilteredSignals.length > 0 ? (
-                  <SignalsList
-                    signals={dayFilteredSignals}
-                    excludeId={null}
-                    newlySyncedPickIds={newlySyncedPickIds}
-                    apiBaseUrl={API_BASE}
-                    staticMode={staticMode}
-                    nowMs={nowMs}
-                    lastUpdatedAt={lastUpdatedAt}
-                    trackedIds={trackedIds}
-                    onToggleTrack={handleToggleTrack}
-                  />
-                ) : (
-                  <DashedTeaserCard
-                    previewVariant="signals"
-                    eyebrow="Tablero de señales"
-                    title="Sin tarjetas activas para el filtro seleccionado."
-                    description="Cambia de día, periodo o liga para revisar todas las jugadas proyectadas y sus pilares de confluencia."
-                    primaryAction={
-                      anyNonDefaultFilter
-                        ? {
-                            label: 'Mostrar todas las ligas y días',
-                            onClick: handleResetFilters,
-                            variant: 'primary',
-                          }
-                        : undefined
-                    }
                   />
                 )}
               </section>

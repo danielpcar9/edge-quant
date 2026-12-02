@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
-import { ArrowDownUp, Bookmark, BookmarkCheck, ChevronDown } from 'lucide-react';
+import { ArrowDownUp, Bookmark, BookmarkCheck, ChevronDown, Clock } from 'lucide-react';
 import type { ActiveSignal, MarketFilter } from '../types';
 import {
   formatCompactEdgeValue,
@@ -17,6 +17,8 @@ import { getTeamBranding } from '../utils/teamLogos';
 import { formatGameSchedule } from '../utils/timeFormat';
 import { pickStorageId } from '../utils/trackedPicks';
 import { DashedTeaserCard } from './DashedTeaserCard';
+import { PillarDots } from './PillarDots';
+import { ShareSignalButton } from './ShareSignalButton';
 import { SignalDetailsPanel } from './SignalDetailsPanel';
 import { MatchupLogos } from './TeamLogo';
 
@@ -28,14 +30,35 @@ interface ProjectionsTableProps {
   apiBaseUrl: string;
   staticMode?: boolean;
   trackedIds: Set<string>;
+  newlySyncedPickIds?: Set<string>;
   onToggleTrack: (signal: ActiveSignal) => void;
   hasActiveFilters?: boolean;
   onResetFilters?: () => void;
 }
 
-type SortKey = 'edge' | 'matchup' | 'model' | 'market' | 'ev';
+type SortKey = 'edge' | 'matchup' | 'model' | 'market' | 'ev' | 'time';
 type SortDir = 'asc' | 'desc';
 type EdgeHeatTier = 'strong' | 'mid' | 'low' | 'none' | 'neg';
+
+function formatStakeUnits(units: number): string {
+  return units % 1 === 0 ? `${units.toFixed(1)}u` : `${units}u`;
+}
+
+function getSkipReason(signal: ActiveSignal): string {
+  if (signal.injury_shock) return 'Injury shock';
+  const rlmOpposes =
+    signal.rlm_detected && signal.rlm_side !== null && signal.rlm_side !== signal.side_key;
+  const sharpOpposes =
+    signal.sharp_money_detected &&
+    signal.sharp_side !== null &&
+    signal.sharp_side !== signal.side_key;
+  if (sharpOpposes && rlmOpposes) return 'Sharp + RLM en contra';
+  if (sharpOpposes) return 'Sharp en contra';
+  if (rlmOpposes) return 'Línea en contra (RLM)';
+  if (signal.confluence_score === 1) return '1/3 señales';
+  if (signal.stat_edge <= 0) return 'Sin ventaja';
+  return '0/3 señales';
+}
 
 function getEdgeHeatTier(signal: ActiveSignal): EdgeHeatTier {
   const unit = getEdgeUnit(signal);
@@ -126,6 +149,7 @@ export function ProjectionsTable({
   apiBaseUrl,
   staticMode = false,
   trackedIds,
+  newlySyncedPickIds,
   onToggleTrack,
   hasActiveFilters = false,
   onResetFilters,
@@ -134,6 +158,7 @@ export function ProjectionsTable({
   const prefersReducedMotion = useReducedMotion();
   const [sortKey, setSortKey] = useState<SortKey>('edge');
   const [sortDir, setSortDir] = useState<SortDir>('desc');
+  const [valueOnly, setValueOnly] = useState(false);
   const [sortAnnouncement, setSortAnnouncement] = useState('');
   const [expandedGameId, setExpandedGameId] = useState<string | null>(null);
   const [poppingFollowId, setPoppingFollowId] = useState<string | null>(null);
@@ -152,15 +177,27 @@ export function ProjectionsTable({
     []
   );
 
+  const actionableCount = useMemo(
+    () => signals.filter((s) => s.verdict !== 'SKIP').length,
+    [signals]
+  );
+
+  const visibleSignals = useMemo(
+    () => (valueOnly ? signals.filter((s) => s.verdict !== 'SKIP') : signals),
+    [signals, valueOnly]
+  );
+
   const sortedSignals = useMemo(() => {
     const dir = sortDir === 'asc' ? 1 : -1;
-    return [...signals].sort((a, b) => {
+    return [...visibleSignals].sort((a, b) => {
       let cmp = 0;
       if (sortKey === 'matchup') {
         cmp = collator.compare(
           `${a.away_team} @ ${a.home_team}`,
           `${b.away_team} @ ${b.home_team}`
         );
+      } else if (sortKey === 'time') {
+        cmp = new Date(a.commence_time).getTime() - new Date(b.commence_time).getTime();
       } else if (sortKey === 'model') {
         cmp = getSignalAxisValues(a).modelVal - getSignalAxisValues(b).modelVal;
       } else if (sortKey === 'market') {
@@ -175,7 +212,7 @@ export function ProjectionsTable({
       if (Math.abs(b.ev_pct - a.ev_pct) > 1e-6) return b.ev_pct - a.ev_pct;
       return new Date(a.commence_time).getTime() - new Date(b.commence_time).getTime();
     });
-  }, [signals, sortKey, sortDir, collator]);
+  }, [visibleSignals, sortKey, sortDir, collator]);
 
   const handleSort = (key: SortKey, label: string) => {
     const nextDir: SortDir =
@@ -183,13 +220,13 @@ export function ProjectionsTable({
         ? sortDir === 'desc'
           ? 'asc'
           : 'desc'
-        : key === 'matchup'
+        : key === 'matchup' || key === 'time'
           ? 'asc'
           : 'desc';
     setSortKey(key);
     setSortDir(nextDir);
     setSortAnnouncement(
-      `Ordenado por ${label}, ${nextDir === 'desc' ? 'descendente' : 'ascendente'}, ${signals.length} filas`
+      `Ordenado por ${label}, ${nextDir === 'desc' ? 'descendente' : 'ascendente'}, ${visibleSignals.length} filas`
     );
   };
 
@@ -212,18 +249,77 @@ export function ProjectionsTable({
     ? { duration: 0 }
     : { duration: 0.22, ease: [0.22, 1, 0.36, 1] as const };
 
-  const marketSubtitle =
+  const marketBaseLabel =
     marketFilter === 'moneyline'
-      ? 'Moneyline · ordenado de mayor a menor ventaja (Edge).'
+      ? 'Moneyline'
       : marketFilter === 'totals'
-        ? 'Over / Under · ordenado de mayor a menor ventaja (Edge).'
+        ? 'Over / Under'
         : marketFilter === 'totals_1h'
-          ? 'Over / Under 1H · ordenado de mayor a menor ventaja (Edge).'
+          ? 'Over / Under 1H'
           : marketFilter === 'spreads_1h'
-            ? 'Spread 1H · ordenado de mayor a menor ventaja (Edge).'
-            : 'Spreads y Puck Line · ordenado de mayor a menor ventaja (Edge).';
+            ? 'Spread 1H'
+            : 'Spreads y Puck Line';
 
-  if (sortedSignals.length === 0) {
+  const marketSortSummary =
+    sortKey === 'time'
+      ? `ordenado por hora de inicio (${sortDir === 'asc' ? 'más cercanos' : 'más lejanos'}).`
+      : 'ordenado de mayor a menor ventaja (Edge).';
+
+  const marketSubtitle = `${marketBaseLabel} · ${marketSortSummary}`;
+
+  const controlsBar = signals.length > 0 && (
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <div
+        role="group"
+        aria-label="Filtrar filas por valor"
+        className="seg-tray inline-flex rounded-full p-0.5"
+      >
+        <button
+          type="button"
+          onClick={() => setValueOnly(false)}
+          aria-pressed={!valueOnly}
+          className={`inline-flex min-h-[36px] items-center rounded-full px-3 text-xs font-bold transition-colors ${
+            !valueOnly
+              ? 'seg-pill-active seg-btn-active'
+              : 'text-[#CBD5E1] hover:text-[#F8FAFC]'
+          }`}
+        >
+          Todos ({signals.length})
+        </button>
+        <button
+          type="button"
+          onClick={() => setValueOnly(true)}
+          aria-pressed={valueOnly}
+          className={`inline-flex min-h-[36px] items-center rounded-full px-3 text-xs font-bold transition-colors ${
+            valueOnly
+              ? 'seg-pill-active seg-btn-active'
+              : 'text-[#CBD5E1] hover:text-[#F8FAFC]'
+          }`}
+        >
+          Con valor ({actionableCount})
+        </button>
+      </div>
+
+      <button
+        type="button"
+        onClick={() => handleSort('time', 'Hora de inicio')}
+        aria-pressed={sortKey === 'time'}
+        className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-full px-3 text-xs font-bold transition-colors ${
+          sortKey === 'time' ? 'filter-chip-active' : 'filter-chip-secondary'
+        }`}
+      >
+        <Clock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+        <span>Hora</span>
+        {sortKey === 'time' && (
+          <span className="mono-nums text-[11px]" aria-hidden="true">
+            {sortDir === 'asc' ? '↑' : '↓'}
+          </span>
+        )}
+      </button>
+    </div>
+  );
+
+  if (signals.length === 0) {
     return (
       <DashedTeaserCard
         previewVariant="table"
@@ -243,16 +339,36 @@ export function ProjectionsTable({
     );
   }
 
+  if (sortedSignals.length === 0) {
+    return (
+      <div className="space-y-2.5">
+        {controlsBar}
+        <DashedTeaserCard
+          previewVariant="table"
+          eyebrow="Tabla Modelo vs Mercado"
+          title="Sin Picks ni jugadas de Valor para este filtro."
+          description="Puedes ver todos los partidos proyectados del mercado para comparar modelo vs mercado, revisar señales o compartir cualquier encuentro."
+          primaryAction={{
+            label: `Ver los ${signals.length} partidos`,
+            onClick: () => setValueOnly(false),
+            variant: 'primary',
+          }}
+        />
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-2.5">
-      <div>
+      <div className="space-y-2">
         <h3 id={headingId} className="visually-hidden">
           Comparativa Modelo vs Mercado ordenada por Edge
         </h3>
+        {controlsBar}
         <p className="text-xs text-[#8B9BB8]">
           {marketSubtitle}{' '}
           <span className="hidden sm:inline">
-            Solo la celda del Edge usa color de calor; toca cualquier fila para ver detalles y Calc. MX.
+            Solo la celda del Edge usa color de calor; toca cualquier fila para ver stake, señales, compartir y Calc. MX.
           </span>
         </p>
       </div>
@@ -283,7 +399,7 @@ export function ProjectionsTable({
                       : 'descending'
                     : undefined
                 }
-                className="w-[46%] sm:w-auto sm:min-w-[220px]"
+                className="w-[42%] sm:w-auto sm:min-w-[220px]"
               >
                 <button
                   type="button"
@@ -309,7 +425,7 @@ export function ProjectionsTable({
                       : 'descending'
                     : undefined
                 }
-                className="w-[15%] text-right sm:w-auto"
+                className="w-[17%] text-right sm:w-auto"
               >
                 <button
                   type="button"
@@ -332,7 +448,7 @@ export function ProjectionsTable({
                       : 'descending'
                     : undefined
                 }
-                className="w-[15%] text-right sm:w-auto"
+                className="w-[17%] text-right sm:w-auto"
               >
                 <button
                   type="button"
@@ -416,6 +532,15 @@ export function ProjectionsTable({
                 getShortTeamMascot(signal.home_team).slice(0, 3);
               const id = pickStorageId(signal);
               const isTracked = trackedIds.has(id);
+              const isSkip = signal.verdict === 'SKIP';
+              const isPick = signal.verdict === 'PICK';
+              const isFirstHalf =
+                signal.market === 'spreads_1h' || signal.market === 'totals_1h';
+              const stakeStr =
+                !isSkip && signal.stake_units > 0
+                  ? formatStakeUnits(signal.stake_units)
+                  : null;
+              const isNewlySynced = newlySyncedPickIds?.has(id) ?? false;
 
               return (
                 <Fragment key={rowKey}>
@@ -425,7 +550,7 @@ export function ProjectionsTable({
                     }
                     className={`proj-data-row cursor-pointer transition-colors ${
                       isExpanded ? 'bg-white/[0.04]' : ''
-                    }`}
+                    } ${isNewlySynced ? 'pick-row-pop-in' : ''}`}
                   >
                     <th scope="row" className="px-2.5 py-2.5 sm:px-4">
                       <button
@@ -454,20 +579,27 @@ export function ProjectionsTable({
                               <span className="hidden truncate sm:inline">
                                 {signal.away_team} @ {signal.home_team}
                               </span>
-                              {signal.verdict !== 'SKIP' && (
+                              {!isSkip && (
                                 <span className="mono-nums shrink-0 rounded border border-white/[0.14] px-1 py-0.5 text-[8.5px] font-bold text-[#CBD5E1] sm:text-[9px]">
-                                  {signal.verdict === 'PICK' ? 'PICK' : 'VALOR'}
+                                  {isPick ? 'PICK' : 'VALOR'}
                                 </span>
                               )}
                             </p>
                             <p className="mono-nums truncate text-[10px] font-medium text-[#CBD5E1] sm:hidden">
                               {formattedCompact.sideCompact}
                             </p>
-                            <p className="mono-nums truncate text-[10px] font-normal text-[#8B9BB8]">
-                              {signal.sport} ·{' '}
-                              {sched.relativeDay === 'today'
-                                ? sched.timeLabel
-                                : `${sched.dayTag} ${sched.timeLabel}`}
+                            <p
+                              className={`mono-nums truncate text-[10px] font-normal ${
+                                sched.isLive ? 'text-amber-300' : 'text-[#8B9BB8]'
+                              }`}
+                            >
+                              {signal.sport}
+                              {isFirstHalf ? ' · 1H' : ''} ·{' '}
+                              {sched.isLive
+                                ? `${sched.dayTag} · en curso`
+                                : sched.relativeDay === 'today'
+                                  ? sched.timeLabel
+                                  : `${sched.dayTag} ${sched.timeLabel}`}
                             </p>
                           </div>
                         </div>
@@ -548,33 +680,101 @@ export function ProjectionsTable({
                             transition={detailsTransition}
                             className="overflow-hidden"
                           >
-                            <div className="space-y-3 border-b border-white/[0.08] px-3 py-3.5 sm:px-5 sm:py-4">
-                              <div className="flex flex-wrap items-center justify-between gap-2">
-                                <span className="mono-nums text-xs font-semibold text-[#F8FAFC]">
-                                  {signal.recommended_side} · {signal.bookmaker} ({formatOdds(signal.side_odds)})
-                                </span>
+                            <div className="max-w-[calc(100vw-26px)] space-y-3 border-b border-white/[0.08] px-2.5 py-3 sm:max-w-none sm:px-5 sm:py-4">
+                              <div className="rounded-xl border border-white/[0.08] bg-white/[0.04] p-2.5 sm:p-3.5">
+                                <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                                  <div className="min-w-0 flex-1 space-y-2">
+                                    <div className="flex flex-wrap items-center gap-1.5">
+                                      <span
+                                        className={`inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-bold tracking-wide uppercase ${
+                                          isPick
+                                            ? 'bg-[#C8F135] text-[#080C18]'
+                                            : isSkip
+                                              ? 'border border-white/[0.14] bg-white/[0.05] text-[#8B9BB8]'
+                                              : 'border border-teal-400/40 bg-teal-500/15 text-teal-300'
+                                        }`}
+                                      >
+                                        {isPick ? 'Pick' : isSkip ? 'Sin valor' : 'Valor'}
+                                      </span>
+                                      {isFirstHalf && (
+                                        <span className="inline-flex items-center rounded-full border border-sky-400/45 bg-sky-500/14 px-1.5 py-0.5 text-[10px] font-bold text-sky-300">
+                                          1H
+                                        </span>
+                                      )}
+                                      <span className="mono-nums min-w-0 break-words text-xs font-semibold text-[#F8FAFC] sm:text-sm">
+                                        {signal.recommended_side}
+                                      </span>
+                                      <span className="mono-nums text-xs text-[#8B9BB8]">
+                                        · {signal.bookmaker} ({formatOdds(signal.side_odds)})
+                                      </span>
+                                    </div>
 
-                                {signal.verdict !== 'SKIP' && (
-                                  <button
-                                    type="button"
-                                    onClick={() => handleFollowClick(signal)}
-                                    aria-pressed={isTracked}
-                                    className={`btn-overshoot inline-flex min-h-[38px] items-center gap-1.5 rounded-full px-3.5 text-xs font-bold transition-colors ${
-                                      poppingFollowId === id ? 'btn-overshoot-pop' : ''
-                                    } ${
-                                      isTracked
-                                        ? 'border border-[#C8F135]/60 bg-[#C8F135]/15 text-[#C8F135]'
-                                        : 'bg-[#C8F135] text-[#080C18] hover:opacity-90'
-                                    }`}
-                                  >
-                                    {isTracked ? (
-                                      <BookmarkCheck className="h-3.5 w-3.5" aria-hidden="true" />
-                                    ) : (
-                                      <Bookmark className="h-3.5 w-3.5" aria-hidden="true" />
+                                    <div className="flex flex-wrap items-center gap-2 text-xs">
+                                      {stakeStr ? (
+                                        <span className="mono-nums inline-flex items-center rounded-full border border-[#C8F135]/40 bg-[#C8F135]/12 px-2.5 py-0.5 text-xs font-bold text-[#C8F135]">
+                                          Stake {stakeStr}
+                                        </span>
+                                      ) : isSkip ? (
+                                        <span className="inline-flex items-center rounded-full border border-white/[0.12] bg-white/[0.04] px-2.5 py-0.5 text-xs font-medium text-[#CBD5E1]">
+                                          {getSkipReason(signal)}
+                                        </span>
+                                      ) : null}
+
+                                      <PillarDots
+                                        pillars={signal.confluence_pillars}
+                                        score={signal.confluence_score}
+                                        compact
+                                      />
+
+                                      <span
+                                        className={`mono-nums inline-flex items-center gap-1 text-xs ${
+                                          sched.isLive
+                                            ? 'font-semibold text-amber-300'
+                                            : 'text-[#CBD5E1]'
+                                        }`}
+                                      >
+                                        <Clock
+                                          className="h-3.5 w-3.5 shrink-0 opacity-80"
+                                          aria-hidden="true"
+                                        />
+                                        <time dateTime={signal.commence_time}>
+                                          {sched.fullLabel}
+                                        </time>
+                                      </span>
+                                    </div>
+                                  </div>
+
+                                  <div className="flex shrink-0 flex-wrap items-center gap-2">
+                                    {!isSkip && (
+                                      <button
+                                        type="button"
+                                        onClick={() => handleFollowClick(signal)}
+                                        aria-pressed={isTracked}
+                                        className={`btn-overshoot inline-flex min-h-[44px] items-center gap-1.5 rounded-full px-3.5 text-xs font-bold transition-colors ${
+                                          poppingFollowId === id ? 'btn-overshoot-pop' : ''
+                                        } ${
+                                          isTracked
+                                            ? 'border border-[#C8F135]/60 bg-[#C8F135]/15 text-[#C8F135]'
+                                            : 'bg-[#C8F135] text-[#080C18] hover:opacity-90'
+                                        }`}
+                                      >
+                                        {isTracked ? (
+                                          <BookmarkCheck
+                                            className="h-3.5 w-3.5"
+                                            aria-hidden="true"
+                                          />
+                                        ) : (
+                                          <Bookmark
+                                            className="h-3.5 w-3.5"
+                                            aria-hidden="true"
+                                          />
+                                        )}
+                                        <span>{isTracked ? 'Siguiendo' : 'Seguir'}</span>
+                                      </button>
                                     )}
-                                    <span>{isTracked ? 'Siguiendo' : 'Seguir'}</span>
-                                  </button>
-                                )}
+                                    <ShareSignalButton signal={signal} compact />
+                                  </div>
+                                </div>
                               </div>
 
                               <SignalDetailsPanel
@@ -598,7 +798,7 @@ export function ProjectionsTable({
       </div>
 
       <p className="mono-nums text-[11px] text-[#8B9BB8]">
-        Toca cualquier partido para desplegar el Puente de Probabilidad, bajas y Calc. MX.
+        Toca cualquier partido para ver stake, señales, compartir, Puente de Probabilidad y Calc. MX.
       </p>
     </div>
   );
