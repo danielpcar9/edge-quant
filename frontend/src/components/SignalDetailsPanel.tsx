@@ -16,6 +16,7 @@ import {
   formatEdgeValue,
   formatOdds,
   formatSpread,
+  getConsensusNoVigProbPct,
   normalizeAmericanOdds,
 } from '../utils/signalSummary';
 import { fetchStaticGameHistory } from '../utils/staticFallback';
@@ -23,6 +24,7 @@ import { formatVerifiedAgo } from '../utils/timeFormat';
 import { AnimatedNumber } from './AnimatedNumber';
 import { LineAxis } from './LineAxis';
 import { MoneySplitBar } from './MoneySplitBar';
+import { ProbabilityBridge } from './ProbabilityBridge';
 import { TeamLogo } from './TeamLogo';
 
 interface SignalDetailsPanelProps {
@@ -699,6 +701,16 @@ export function SignalDetailsPanel({
                   </span>
                 </p>
               </div>
+              <ProbabilityBridge
+                modelProbPct={signal.cover_prob_pct}
+                impliedProbPct={signal.implied_prob_pct}
+                pushProbPct={signal.push_prob_pct}
+                sideOdds={signal.side_odds}
+                sideLabel={signal.recommended_side}
+                bookLabel={signal.bookmaker}
+                consensusNoVigProbPct={getConsensusNoVigProbPct(signal)}
+                isSkip={isSkip}
+              />
               <p className="text-xs text-[#9CA3AF]">
                 {cleanedVerdictReason}
               </p>
@@ -1372,6 +1384,42 @@ export function SignalDetailsPanel({
           const parsedLine = isMoneyline ? 0 : parseFloat(myLineInput);
           const oddsInfo = parseOddsToProfitMultiplier(myOddsInput);
           const parsedOddsNum = Number(myOddsInput.trim());
+          const hasValidCalcInput = !Number.isNaN(parsedLine) && oddsInfo !== null;
+          const activeCalcEval = hasValidCalcInput
+            ? evaluateLineOdds({
+                line: parsedLine,
+                oddsMultiplier: oddsInfo,
+                calcKey,
+                calcFair,
+                openingLine: calcOpeningLine,
+                sport: signal.sport,
+                isTotals,
+                isFirstHalf,
+                isMoneyline,
+                mlWinProbPct: calcCoverProb,
+                nhlLambdaHome: nhlLamH,
+                nhlLambdaAway: nhlLamA,
+              })
+            : currentEval;
+          const activeCalcImplied = hasValidCalcInput
+            ? oddsInfo.impliedPct
+            : stdOdds.impliedPct;
+          const activeCalcOdds = hasValidCalcInput
+            ? Number.isFinite(parsedOddsNum) && Math.abs(parsedOddsNum) >= 100
+              ? parsedOddsNum
+              : oddsInfo.b < 1
+                ? -Math.round(100 / oddsInfo.b)
+                : Math.round(oddsInfo.b * 100)
+            : useDynamicOddsPresets
+              ? calcSideOdds
+              : -110;
+          const activeCalcPushPct = Math.max(
+            0,
+            (1 - activeCalcEval.pWin - activeCalcEval.pLoss) * 100
+          );
+          const activeCalcLabel = `${calcTeamShort} ${
+            isMoneyline ? 'ML' : formatLine(hasValidCalcInput ? parsedLine : calcMarketLine)
+          }`;
 
           return (
             <div
@@ -1464,6 +1512,19 @@ export function SignalDetailsPanel({
                     </span>
                   )}
                 </div>
+              </div>
+
+              {/* Probability Bridge for active Calc. MX line & book odds */}
+              <div className="rounded-xl border border-white/[0.08] bg-[#090A0D]/55 px-3 py-2.5">
+                <ProbabilityBridge
+                  title={`Puente de probabilidad · ${myBook}`}
+                  modelProbPct={activeCalcEval.pWin * 100}
+                  impliedProbPct={activeCalcImplied}
+                  pushProbPct={activeCalcPushPct}
+                  sideOdds={activeCalcOdds}
+                  sideLabel={activeCalcLabel}
+                  bookLabel={myBook}
+                />
               </div>
 
               {/* 5x4 Precomputed EV+ Matrix (zero typing; 1 tap selects into custom summary) */}

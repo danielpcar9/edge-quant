@@ -1,10 +1,12 @@
 import type { ActiveSignal, Sport } from '../types';
 import {
   buildSignalSummaryContext,
+  computeProbabilityBridgeMetrics,
   extractBookQuotes,
   formatAxisMarker,
   formatCondensedPickHeadline,
   formatEdgeValue,
+  formatGapPp,
   formatMarketLine,
   formatOdds,
   type BookQuote,
@@ -1087,32 +1089,40 @@ function drawTopFiveCardLayout(
     ctx.stroke();
 
     const rowCenterY = footerLineY + 15;
+    const bridge = computeProbabilityBridgeMetrics({
+      modelProbPct: signal.cover_prob_pct,
+      impliedProbPct: signal.implied_prob_pct,
+      pushProbPct: signal.push_prob_pct,
+      sideOdds: signal.side_odds,
+    });
+    const gapText =
+      Math.abs(bridge.gapPp) < 0.05
+        ? '0.0 pp vs eq.'
+        : `${formatGapPp(bridge.gapPp)} vs equilibrio`;
+
     ctx.textBaseline = 'middle';
     ctx.textAlign = 'left';
-    ctx.font = `500 10.5px ${MONO_FONT}`;
-    ctx.fillStyle = pal.textMuted;
-    const modLbl = 'Prob. modelo ';
-    ctx.fillText(modLbl, axX, rowCenterY);
-    const modLblW = ctx.measureText(modLbl).width;
     ctx.font = `700 10.5px ${MONO_FONT}`;
     ctx.fillStyle = pal.textPrimary;
-    ctx.fillText(`${signal.cover_prob_pct.toFixed(1)}%`, axX + modLblW, rowCenterY);
+    const modVal = `${signal.cover_prob_pct.toFixed(1)}%`;
+    ctx.fillText(modVal, axX, rowCenterY);
+    const modValW = ctx.measureText(modVal).width;
 
-    const oddsPart = ` (${formatOdds(signal.side_odds)})`;
-    const impVal = `${signal.implied_prob_pct.toFixed(1)}%`;
-    const impLbl = 'Implícita ';
-    ctx.textAlign = 'right';
     ctx.font = `500 10.5px ${MONO_FONT}`;
     ctx.fillStyle = pal.textMuted;
-    ctx.fillText(oddsPart, axX + axW, rowCenterY);
-    const oddsW = ctx.measureText(oddsPart).width;
-    ctx.font = `700 10.5px ${MONO_FONT}`;
-    ctx.fillStyle = pal.textSecondary;
-    ctx.fillText(impVal, axX + axW - oddsW, rowCenterY);
-    const impValW = ctx.measureText(impVal).width;
-    ctx.font = `500 10.5px ${MONO_FONT}`;
-    ctx.fillStyle = pal.textMuted;
-    ctx.fillText(impLbl, axX + axW - oddsW - impValW, rowCenterY);
+    ctx.fillText(` vs ${bridge.equilibriumProbPct.toFixed(1)}%`, axX + modValW, rowCenterY);
+
+    ctx.font = `700 10px ${MONO_FONT}`;
+    const pillPadX = 8;
+    const pillW = ctx.measureText(gapText).width + pillPadX * 2;
+    const pillH = 18;
+    const pillX = axX + axW - pillW;
+    const pillY = rowCenterY - pillH / 2;
+    const pillTone = bridge.isNoValue ? pal.rose : pal.limeTint;
+    fillStrokeRounded(ctx, pillX, pillY, pillW, pillH, 9, pillTone.bg, pillTone.border, 1);
+    ctx.textAlign = 'center';
+    ctx.fillStyle = pillTone.text;
+    ctx.fillText(gapText, pillX + pillW / 2, rowCenterY + 0.5);
   }
   y += axisBoxH + 12;
 

@@ -662,8 +662,115 @@ export function buildSignalSummaryContext(signal: ActiveSignal): SignalSummaryCo
     goalieLabel,
     sideOpeningLine,
     marketRead,
-    reason1Text,
+  reason1Text,
     reason3Text: `${contextParts.join(' · ')}.`,
     cleanedVerdictReason,
+  };
+}
+
+export interface ProbabilityBridgeMetrics {
+  modelProbPct: number;
+  impliedProbPct: number;
+  pushProbPct: number;
+  equilibriumProbPct: number;
+  gapPp: number;
+  noValueLimitProbPct: number;
+  noValueLimitOdds: { american: string; decimal: string } | null;
+  consensusNoVigProbPct: number | null;
+  sideOdds: number;
+  isPositive: boolean;
+  isNoValue: boolean;
+}
+
+export function computeNoVigTwoWayProbPct(
+  sideOdds: number | null | undefined,
+  oppOdds: number | null | undefined
+): number | null {
+  if (
+    sideOdds === null ||
+    sideOdds === undefined ||
+    oppOdds === null ||
+    oppOdds === undefined ||
+    !Number.isFinite(sideOdds) ||
+    !Number.isFinite(oppOdds) ||
+    sideOdds === 0 ||
+    oppOdds === 0
+  ) {
+    return null;
+  }
+  const toImplied = (am: number) => (am < 0 ? Math.abs(am) / (Math.abs(am) + 100) : 100 / (am + 100));
+  const pSide = toImplied(sideOdds);
+  const pOpp = toImplied(oppOdds);
+  const sum = pSide + pOpp;
+  if (!Number.isFinite(sum) || sum <= 0) return null;
+  return Math.round((pSide / sum) * 1000) / 10;
+}
+
+export function getConsensusNoVigProbPct(signal: ActiveSignal): number | null {
+  const sides = signal.sides ?? [];
+  const lead = sides.find((s) => s.key === signal.side_key);
+  const opp = sides.find((s) => s.key !== signal.side_key);
+  if (lead?.market_prob !== undefined && lead.market_prob !== null && Number.isFinite(lead.market_prob)) {
+    return Math.round(lead.market_prob * 10) / 10;
+  }
+  if (lead && opp) {
+    return computeNoVigTwoWayProbPct(lead.odds, opp.odds);
+  }
+  return null;
+}
+
+export function formatGapPp(gapPp: number): string {
+  if (Math.abs(gapPp) < 0.05) return '0.0 pp';
+  return gapPp > 0 ? `+${gapPp.toFixed(1)} pp` : `−${Math.abs(gapPp).toFixed(1)} pp`;
+}
+
+export function computeProbabilityBridgeMetrics(params: {
+  modelProbPct: number;
+  impliedProbPct: number;
+  pushProbPct?: number;
+  sideOdds: number;
+  consensusNoVigProbPct?: number | null;
+}): ProbabilityBridgeMetrics {
+  const {
+    modelProbPct,
+    impliedProbPct,
+    pushProbPct = 0,
+    sideOdds,
+    consensusNoVigProbPct = null,
+  } = params;
+
+  const pWin = Math.min(0.995, Math.max(0.005, modelProbPct / 100));
+  const pPush = Math.min(0.5, Math.max(0, (pushProbPct ?? 0) / 100));
+  const pLoss = Math.max(0.005, 1 - pWin - pPush);
+
+  const equilibriumProbPct = Math.round(impliedProbPct * (1 - pPush) * 10) / 10;
+  const gapPp = Math.round((modelProbPct - equilibriumProbPct) * 10) / 10;
+  const noValueLimitProbPct = Math.round((pWin / (pWin + pLoss)) * 100 * 10) / 10;
+
+  let noValueLimitOdds: { american: string; decimal: string } | null = null;
+  if (pWin > 0.02 && pLoss > 0.02) {
+    const bMin = pLoss / pWin;
+    const dec = 1 + bMin;
+    if (Number.isFinite(dec) && dec >= 1.02 && dec <= 50) {
+      const amRaw = bMin < 1 ? -Math.round(100 / bMin) : Math.round(bMin * 100);
+      noValueLimitOdds = {
+        american: formatOdds(amRaw),
+        decimal: dec.toFixed(2),
+      };
+    }
+  }
+
+  return {
+    modelProbPct,
+    impliedProbPct,
+    pushProbPct,
+    equilibriumProbPct,
+    gapPp,
+    noValueLimitProbPct,
+    noValueLimitOdds,
+    consensusNoVigProbPct,
+    sideOdds,
+    isPositive: gapPp > 0.05,
+    isNoValue: gapPp <= 0,
   };
 }

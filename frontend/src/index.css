@@ -1248,6 +1248,44 @@ th[aria-sort="descending"] .sort-indicator {
   white-space: nowrap !important;
 }
 
+/* Probability Bridge tokens (Dark mode default; Light & Forced Colors overrides below) */
+.prob-bridge-eq-dot {
+  background-color: #F8FAFC;
+  border: 2px solid #080C18;
+}
+
+.prob-bridge-model-dot-pos {
+  background-color: #C8F135;
+  border: 2px solid #080C18;
+  box-shadow: 0 0 0 2px rgba(200, 241, 53, 0.36);
+}
+
+.prob-bridge-model-dot-neg {
+  background-color: #FB7185;
+  border: 2px solid #080C18;
+  box-shadow: 0 0 0 2px rgba(251, 113, 133, 0.36);
+}
+
+.prob-bridge-limit-line {
+  width: 0;
+  border-left: 2px dashed #FB7185;
+}
+
+.prob-bridge-limit-swatch {
+  width: 0;
+  border-left: 2px dashed #FB7185;
+}
+
+.prob-bridge-danger-zone {
+  background-color: rgba(251, 113, 133, 0.16);
+}
+
+.prob-bridge-cons-tick {
+  width: 2px;
+  border-radius: 9999px;
+  background-color: rgba(148, 163, 184, 0.65);
+}
+
 /* ==========================================================================
    NAVY DARK SURFACE REMAP (unlayered so legacy #090A0D / #12141A utilities
    adopt the deep navy palette consistently across every view in Dark Mode)
@@ -1684,6 +1722,37 @@ th[aria-sort="descending"] .sort-indicator {
   .hover\:border-rose-400\/45:hover {
     border-color: rgba(225, 29, 72, 0.55);
   }
+
+  /* Probability Bridge Light Theme (WCAG >= 3:1 non-text contrast on #FFFFFF / #F8FAFC) */
+  .prob-bridge-eq-dot {
+    background-color: #FFFFFF;
+    border: 2px solid #0F172A;
+  }
+
+  .prob-bridge-model-dot-pos {
+    background-color: #65A30D;
+    border: 2px solid #FFFFFF;
+    box-shadow: 0 0 0 2px rgba(63, 98, 18, 0.36);
+  }
+
+  .prob-bridge-model-dot-neg {
+    background-color: #E11D48;
+    border: 2px solid #FFFFFF;
+    box-shadow: 0 0 0 2px rgba(225, 29, 72, 0.34);
+  }
+
+  .prob-bridge-limit-line,
+  .prob-bridge-limit-swatch {
+    border-left-color: #E11D48;
+  }
+
+  .prob-bridge-danger-zone {
+    background-color: rgba(225, 29, 72, 0.14);
+  }
+
+  .prob-bridge-cons-tick {
+    background-color: rgba(71, 85, 105, 0.65);
+  }
 }
 
 /* High contrast / prefers-contrast reinforcement */
@@ -1719,5 +1788,19 @@ th[aria-sort="descending"] .sort-indicator {
   :where(a:any-link, button, [tabindex="0"]):focus-visible {
     outline: 3px solid Highlight;
     outline-offset: 2px;
+  }
+  .prob-bridge-eq-dot {
+    background-color: Canvas;
+    border: 2px solid CanvasText;
+  }
+  .prob-bridge-model-dot-pos,
+  .prob-bridge-model-dot-neg {
+    background-color: Highlight;
+    border: 2px solid Canvas;
+    box-shadow: none;
+  }
+  .prob-bridge-limit-line,
+  .prob-bridge-limit-swatch {
+    border-left-color: CanvasText;
   }
 }

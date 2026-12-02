@@ -11,9 +11,10 @@ import {
 import type { ActiveSignal } from '../types';
 import {
   buildSignalSummaryContext,
+  computeProbabilityBridgeMetrics,
   formatCondensedPickHeadline,
   formatEdgeValue,
-  formatOdds,
+  formatGapPp,
   getEdgeUnit,
   getSignalAxisValues,
 } from '../utils/signalSummary';
@@ -350,6 +351,16 @@ export function TopFiveCarousel({
               const edgeUnit = getEdgeUnit(signal);
               const axis = getSignalAxisValues(signal);
               const summaryCtx = buildSignalSummaryContext(signal);
+              const probBridge = computeProbabilityBridgeMetrics({
+                modelProbPct: signal.cover_prob_pct,
+                impliedProbPct: signal.implied_prob_pct,
+                pushProbPct: signal.push_prob_pct,
+                sideOdds: signal.side_odds,
+              });
+              const gapBadgeText =
+                Math.abs(probBridge.gapPp) < 0.05
+                  ? '0.0 pp vs eq.'
+                  : `${formatGapPp(probBridge.gapPp)} vs equilibrio`;
               const awayColor =
                 getTeamBranding(signal.sport, signal.away_team)?.color ?? '#38BDF8';
               const homeColor =
@@ -468,19 +479,21 @@ export function TopFiveCarousel({
                       openingOdds={signal.side_opening_odds ?? null}
                       currentOdds={signal.side_odds}
                     />
-                    <div className="mono-nums mt-2 flex flex-wrap items-center justify-between gap-1.5 border-t border-white/[0.08] pt-2 text-[11px] text-[#8B9BB8]">
-                      <span>
-                        Prob. modelo{' '}
+                    <div className="mono-nums mt-2 flex items-center justify-between gap-1 border-t border-white/[0.08] pt-2 text-[10px] tracking-tight sm:text-[11px] sm:tracking-normal">
+                      <span className="shrink-0 whitespace-nowrap text-[#8B9BB8]">
                         <strong className="text-[#F8FAFC]">
                           {signal.cover_prob_pct.toFixed(1)}%
-                        </strong>
-                      </span>
-                      <span>
-                        Implícita{' '}
-                        <strong className="text-[#CBD5E1]">
-                          {signal.implied_prob_pct.toFixed(1)}%
                         </strong>{' '}
-                        ({formatOdds(signal.side_odds)})
+                        <span>vs {probBridge.equilibriumProbPct.toFixed(1)}%</span>
+                      </span>
+                      <span
+                        className={`shrink-0 whitespace-nowrap rounded-full border px-1.5 py-0.5 text-[9.5px] font-bold leading-none sm:px-2 sm:text-[10.5px] ${
+                          probBridge.isNoValue
+                            ? 'border-rose-400/45 bg-rose-500/15 text-rose-200'
+                            : 'border-[#C8F135]/45 bg-[#C8F135]/14 text-[#C8F135]'
+                        }`}
+                      >
+                        {gapBadgeText}
                       </span>
                     </div>
                   </div>
