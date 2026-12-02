@@ -74,6 +74,7 @@ export interface BankrollSummary {
 export interface KellySuggestion {
   fullKellyPct: number;
   appliedPct: number;
+  capPct: number;
   suggestedMxn: number;
   suggestedUnits: number;
   potentialProfitMxn: number;
@@ -104,8 +105,13 @@ export interface TrackedPicksBackupPayload {
 }
 
 export const QUARTER_KELLY_FACTOR = 0.25;
-export const MAX_KELLY_BANKROLL_CAP = 0.05; // 5% safety cap per bet
+export const MAX_KELLY_BANKROLL_CAP = 0.025; // 2.5% safety cap per PICK bet
+export const MAX_KELLY_MAYBE_CAP = 0.01; // 1.0% safety cap per MAYBE (Valor) bet
 export const REFERENCE_AMERICAN_ODDS = [-200, -150, -120, -110, 100, 150, 200, 300] as const;
+
+export function getKellyBankrollCap(verdict?: 'PICK' | 'MAYBE' | 'SKIP'): number {
+  return verdict === 'MAYBE' ? MAX_KELLY_MAYBE_CAP : MAX_KELLY_BANKROLL_CAP;
+}
 
 const PICKS_KEY = 'edge_quant_tracked_picks_v2';
 const BANKROLL_KEY = 'edge_quant_bankroll_v2';
@@ -294,14 +300,15 @@ export function computeBankrollSummary(
 }
 
 /**
- * Quarter-Kelly optimal bet sizing (push-adjusted, capped at 5% of current bankroll).
+ * Quarter-Kelly optimal bet sizing (push-adjusted, capped at 2.5% PICK / 1.0% MAYBE of current bankroll).
  */
 export function calculateQuarterKellySuggestion(
   bankrollMxn: number,
   americanOdds: number,
   winProbPct: number,
   pushProbPct = 0,
-  oneUnitMxn = 0
+  oneUnitMxn = 0,
+  maxCapFraction = MAX_KELLY_BANKROLL_CAP
 ): KellySuggestion {
   const safeBank = Math.max(0, Number.isFinite(bankrollMxn) ? bankrollMxn : 0);
   const b = americanToDecimalNet(americanOdds);
@@ -315,8 +322,12 @@ export function calculateQuarterKellySuggestion(
   const evPct = Math.round(ev * 1000) / 10;
   const fullKelly = ev > 0 && b > 0 ? ev / b : 0;
   const quarterKelly = fullKelly * QUARTER_KELLY_FACTOR;
-  const isCapped = quarterKelly > MAX_KELLY_BANKROLL_CAP;
-  const appliedFrac = Math.min(MAX_KELLY_BANKROLL_CAP, Math.max(0, quarterKelly));
+  const effectiveCap =
+    Number.isFinite(maxCapFraction) && maxCapFraction > 0
+      ? maxCapFraction
+      : MAX_KELLY_BANKROLL_CAP;
+  const isCapped = quarterKelly > effectiveCap;
+  const appliedFrac = Math.min(effectiveCap, Math.max(0, quarterKelly));
 
   const suggestedMxn = roundMoney(safeBank * appliedFrac);
   const potentialProfitMxn = roundMoney(suggestedMxn * b);
@@ -326,6 +337,7 @@ export function calculateQuarterKellySuggestion(
   return {
     fullKellyPct: Math.round(fullKelly * 10000) / 100,
     appliedPct: Math.round(appliedFrac * 10000) / 100,
+    capPct: Math.round(effectiveCap * 1000) / 10,
     suggestedMxn,
     suggestedUnits,
     potentialProfitMxn,

@@ -19,6 +19,8 @@ import {
   type LadderState,
 } from '../utils/ladderChallenge';
 import {
+  MAX_KELLY_BANKROLL_CAP,
+  MAX_KELLY_MAYBE_CAP,
   buildBackupPayload,
   buildOddsReferenceTable,
   calculatePickMxn,
@@ -28,6 +30,7 @@ import {
   formatMxn,
   formatSignedMxn,
   formatUnitsValue,
+  getKellyBankrollCap,
   parseBackupPayload,
   roundMoney,
   roundUnits,
@@ -189,16 +192,24 @@ export function MyPicksSection({
   const probCandidates = useMemo(() => {
     const map = new Map<
       string,
-      { key: string; label: string; probPct: number; pushPct: number; odds: number }
+      {
+        key: string;
+        label: string;
+        probPct: number;
+        pushPct: number;
+        odds: number;
+        verdict: 'PICK' | 'MAYBE' | 'SKIP';
+      }
     >();
     for (const p of picks) {
       if (typeof p.cover_prob_pct === 'number' && p.cover_prob_pct > 0) {
         map.set(`pick:${p.id}`, {
           key: `pick:${p.id}`,
-          label: `${p.recommended_side} (${p.cover_prob_pct.toFixed(1)}% · Mis picks)`,
+          label: `${p.recommended_side} (${p.cover_prob_pct.toFixed(1)}% · ${p.verdict === 'MAYBE' ? 'Valor' : 'Pick'} · Mis picks)`,
           probPct: p.cover_prob_pct,
           pushPct: p.push_prob_pct ?? 0,
           odds: p.side_odds,
+          verdict: p.verdict,
         });
       }
     }
@@ -208,10 +219,11 @@ export function MyPicksSection({
       if (!map.has(`pick:${s.market}:${s.game_id}`)) {
         map.set(k, {
           key: k,
-          label: `${s.recommended_side} (${s.cover_prob_pct.toFixed(1)}% · ${s.sport})`,
+          label: `${s.recommended_side} (${s.cover_prob_pct.toFixed(1)}% · ${s.verdict === 'MAYBE' ? 'Valor' : 'Pick'} · ${s.sport})`,
           probPct: s.cover_prob_pct,
           pushPct: s.push_prob_pct ?? 0,
           odds: s.side_odds || -110,
+          verdict: s.verdict,
         });
       }
     }
@@ -225,6 +237,8 @@ export function MyPicksSection({
     () => probCandidates.find((c) => c.key === simSource) ?? null,
     [probCandidates, simSource]
   );
+
+  const simCapFraction = getKellyBankrollCap(selectedCandidate?.verdict);
 
   const simTargetEvPct = useMemo(() => {
     if (simSource === 'ev:3') return 3;
@@ -252,9 +266,10 @@ export function MyPicksSection({
         simOdds,
         simEffectiveProb.probPct,
         simEffectiveProb.pushPct,
-        summary.oneUnitMxn
+        summary.oneUnitMxn,
+        simCapFraction
       ),
-    [simBankrollMxn, simOdds, simEffectiveProb, summary.oneUnitMxn]
+    [simBankrollMxn, simOdds, simEffectiveProb, summary.oneUnitMxn, simCapFraction]
   );
 
   const referenceRows = useMemo(() => {
@@ -268,7 +283,8 @@ export function MyPicksSection({
         odds,
         simEffectiveProb.probPct,
         simEffectiveProb.pushPct,
-        summary.oneUnitMxn
+        summary.oneUnitMxn,
+        simCapFraction
       );
       return {
         odds,
@@ -281,7 +297,7 @@ export function MyPicksSection({
         isCapped: k.isCapped,
       };
     });
-  }, [simBankrollMxn, simTargetEvPct, simEffectiveProb, summary.oneUnitMxn]);
+  }, [simBankrollMxn, simTargetEvPct, simEffectiveProb, summary.oneUnitMxn, simCapFraction]);
 
   const filteredPicks = useMemo(() => {
     if (filter === 'pending') {
@@ -723,9 +739,13 @@ export function MyPicksSection({
         <div className="mono-nums mt-3 flex flex-wrap items-center justify-between gap-2 text-xs text-[#9CA3AF]">
           <p>
             1u actual = <strong className="text-[#F3F4F6]">{formatMxn(summary.oneUnitMxn)}</strong> (
-            {summary.effectiveUnitPct.toFixed(2)}% del bank) · Tope ¼ Kelly (5%):{' '}
+            {summary.effectiveUnitPct.toFixed(2)}% del bank) · Tope ¼ Kelly:{' '}
             <strong className="text-[#C8F135]">
-              {formatMxn(roundMoney(summary.currentBankrollMxn * 0.05))}
+              2.5% ({formatMxn(roundMoney(summary.currentBankrollMxn * MAX_KELLY_BANKROLL_CAP))})
+            </strong>{' '}
+            · Valor:{' '}
+            <strong className="text-amber-200">
+              1% ({formatMxn(roundMoney(summary.currentBankrollMxn * MAX_KELLY_MAYBE_CAP))})
             </strong>
           </p>
           {summary.pendingCount > 0 && (
@@ -800,7 +820,8 @@ export function MyPicksSection({
                       pick.side_odds,
                       pick.cover_prob_pct,
                       pick.push_prob_pct ?? 0,
-                      summary.oneUnitMxn
+                      summary.oneUnitMxn,
+                      getKellyBankrollCap(pick.verdict)
                     )
                   : null;
 
@@ -924,7 +945,10 @@ export function MyPicksSection({
                             <strong className="text-[#F3F4F6]">{formatMxn(kelly.suggestedMxn)}</strong>
                             <span className="text-[#9CA3AF]">
                               ({kelly.appliedPct.toFixed(2)}% bank
-                              {kelly.isCapped ? ' · tope 5%' : ''} · EV +{kelly.evPct.toFixed(1)}%)
+                              {kelly.isCapped
+                                ? ` · tope ${kelly.capPct}%${pick.verdict === 'MAYBE' ? ' Valor' : ''}`
+                                : ''}{' '}
+                              · EV +{kelly.evPct.toFixed(1)}%)
                             </span>
                           </>
                         ) : (
@@ -1130,7 +1154,7 @@ export function MyPicksSection({
         <div className="flex flex-wrap items-start justify-between gap-3 border-b border-white/[0.08] pb-3.5">
           <div>
             <p className="mono-nums text-xs font-semibold tracking-[0.14em] text-[#9CA3AF] uppercase">
-              Optimizador ¼ Kelly · Tope 5%
+              Optimizador ¼ Kelly · Tope 2.5% Pick · 1% Valor
             </p>
             <h3 className="font-display-condensed mt-1 flex items-center gap-2 text-2xl font-extrabold text-[#F8FAFC] sm:text-3xl">
               <Calculator className="h-5 w-5 text-[#C8F135]" aria-hidden="true" />
@@ -1283,7 +1307,10 @@ export function MyPicksSection({
                 </p>
                 <p className="mono-nums mt-1 text-[11px] text-[#D1D5DB]">
                   {simSuggestion.appliedPct.toFixed(2)}% del bank
-                  {simSuggestion.isCapped ? ' (tope 5%)' : ''} · Ganas{' '}
+                  {simSuggestion.isCapped
+                    ? ` (tope ${simSuggestion.capPct}%${selectedCandidate?.verdict === 'MAYBE' ? ' Valor' : ''})`
+                    : ''}{' '}
+                  · Ganas{' '}
                   <strong className="text-teal-300">+{formatMxn(simSuggestion.potentialProfitMxn)}</strong>
                 </p>
                 <p className="mono-nums text-[11px] text-[#9CA3AF]">
@@ -1373,7 +1400,7 @@ export function MyPicksSection({
         </div>
         <p className="mt-2 text-[11px] text-[#9CA3AF]">
           Con la misma ventaja esperada, cuotas más altas (+200, +300) tienen mayor varianza y ¼ Kelly reduce el
-          monto para proteger tu bankroll. Toca cualquier fila para cargarla en el simulador.
+          monto para proteger tu bankroll (* = tope de seguridad: 2.5% Pick / 1% Valor). Toca cualquier fila para cargarla en el simulador.
         </p>
       </div>
             </motion.div>
