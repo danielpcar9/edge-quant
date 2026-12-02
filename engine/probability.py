@@ -47,12 +47,12 @@ DEFAULT_SIMULATIONS = 10_000
 QUARTER_KELLY_MULTIPLIER = 0.25
 MAX_KELLY_UNITS = 1.5
 # Bayesian prior anchored to the live consensus line (never stale opening lines after injuries/steam)
-# for probability smoothing. NBA uses 0.65; NFL and NHL currently remain at 0.15 pending Entrega B.
+# for probability smoothing. Walk-forward OOS calibrated priors (Entrega B): NFL=0.65, NBA=0.65, NHL=0.60.
 OPENING_PRIOR_WEIGHT = 0.15
 OPENING_PRIOR_WEIGHT_BY_SPORT: dict[str, float] = {
-    "NFL": 0.15,
+    "NFL": 0.65,
     "NBA": 0.65,
-    "NHL": 0.15,
+    "NHL": 0.60,
 }
 _NHL_LOG_FACT: tuple[float, ...] = tuple(math.lgamma(k + 1) for k in range(NHL_MAX_REG_GOALS + 1))
 

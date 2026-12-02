@@ -4496,16 +4496,18 @@ def test_model_predictions_log_all_verdicts_and_grading(tmp_path: Path) -> None:
 
 def test_entrega_a_cdf_monotonicity_nhl_pmf_plumbing_and_raw_inputs(tmp_path: Path, monkeypatch) -> None:
     """
-    Entrega A invariants (while keeping NFL=0.15 and NHL=0.15):
-      1. Production OPENING_PRIOR_WEIGHT remains 0.15 for NFL/NHL and 0.65 for NBA.
+    Entrega A + B invariants (with NFL=0.65, NBA=0.65, NHL=0.60 active across backend & Calc. MX):
+      1. Active OPENING_PRIOR_WEIGHT_BY_SPORT == {'NFL': 0.65, 'NBA': 0.65, 'NHL': 0.60} synced 1:1 with SignalDetailsPanel.tsx.
       2. 3/3 confluence with ev_pct <= 0 degrades to MAYBE (conf=62 > 58), never SKIP.
-      3. Exact Student-t CDF is monotonic in edge, matches 2.06 pt NFL breakeven at w=0.65, and handles integer pushes.
-      4. _nhl_lambdas_from_spread_total reads OPENING_PRIOR_WEIGHT_BY_SPORT['NHL'] and Option A PMF inversion.
+      3. Exact Student-t CDF is monotonic in edge, matches 2.06 pt NFL breakeven at active default w=0.65, and handles integer pushes.
+      4. _nhl_lambdas_from_spread_total reads OPENING_PRIOR_WEIGHT_BY_SPORT['NHL'] (0.60) and Option A PMF inversion.
       5. NHL Puck Line parity between /api/signals/active and evaluator uses LIVE ML (not opening) + cross-tab ML consistency.
       6. model_predictions_log persists raw_inputs_json, and fine_ece_pp / compute_block_bootstrap_delta behave accurately.
     """
     import json
-    from engine.evaluator import evaluate_matchup, evaluate_total_matchup
+    import re
+    from pathlib import Path as _Path
+    from engine.evaluator import evaluate_matchup
     from engine.fair_line import calculate_nhl_fair_line
     from engine.market_signals import evaluate_market_signals
     from engine.probability import (
@@ -4525,9 +4527,17 @@ def test_entrega_a_cdf_monotonicity_nhl_pmf_plumbing_and_raw_inputs(tmp_path: Pa
         log_active_model_predictions,
     )
 
-    # 1. Production weights remain unactivated in Entrega A
+    # 1. Production weights active (Entrega B) and synced 1:1 with frontend Calc. MX
     assert OPENING_PRIOR_WEIGHT == 0.15
-    assert OPENING_PRIOR_WEIGHT_BY_SPORT == {"NFL": 0.15, "NBA": 0.65, "NHL": 0.15}
+    assert OPENING_PRIOR_WEIGHT_BY_SPORT == {"NFL": 0.65, "NBA": 0.65, "NHL": 0.60}
+    panel_src = (_Path(__file__).resolve().parents[1] / "frontend" / "src" / "components" / "SignalDetailsPanel.tsx").read_text(encoding="utf-8")
+    m_fe = re.search(
+        r"OPENING_PRIOR_WEIGHT_BY_SPORT:\s*Record<Sport,\s*number>\s*=\s*\{([^}]+)\}",
+        panel_src,
+    )
+    assert m_fe is not None
+    fe_priors = {k: float(v) for k, v in re.findall(r"(NFL|NBA|NHL)\s*:\s*([0-9.]+)", m_fe.group(1))}
+    assert fe_priors == OPENING_PRIOR_WEIGHT_BY_SPORT
 
     # 2. Monotonicity 3/3 -> MAYBE (never SKIP) when ev_pct <= 0.0
     v_3_neg = compute_signal_verdict(
@@ -4542,7 +4552,6 @@ def test_entrega_a_cdf_monotonicity_nhl_pmf_plumbing_and_raw_inputs(tmp_path: Pa
         rlm_detected=True,
         sharp_money_detected=True,
         opening_side_line=-3.5,
-        prior_weight=0.65,
     )
     v_2_neg = compute_signal_verdict(
         "NFL",
@@ -4556,7 +4565,6 @@ def test_entrega_a_cdf_monotonicity_nhl_pmf_plumbing_and_raw_inputs(tmp_path: Pa
         rlm_detected=False,
         sharp_money_detected=True,
         opening_side_line=-3.5,
-        prior_weight=0.65,
     )
     assert v_3_neg.ev_pct <= 0.0
     assert v_3_neg.verdict == "MAYBE"
@@ -4564,9 +4572,9 @@ def test_entrega_a_cdf_monotonicity_nhl_pmf_plumbing_and_raw_inputs(tmp_path: Pa
     assert v_3_neg.confidence_score == 62 > v_2_neg.confidence_score == 58
     assert v_3_neg.kelly_units == 0.0
 
-    # 3. Exact Student-t CDF: monotonic in edge, exact 2.06 pt NFL breakeven at w=0.65 @ -110, integer pushes
+    # 3. Exact Student-t CDF: monotonic in edge, exact 2.06 pt NFL breakeven using active default w=0.65 @ -110, integer pushes
     evs = [
-        simulate_spread_probability("NFL", -3.5 - d, -3.5, -110.0, opening_side_line=-3.5, prior_weight=0.65)[3]
+        simulate_spread_probability("NFL", -3.5 - d, -3.5, -110.0, opening_side_line=-3.5)[3]
         for d in (1.5, 1.6, 1.7, 1.8, 1.9, 2.0, 2.05, 2.06, 2.07, 2.1, 2.2)
     ]
     assert all(evs[i] < evs[i + 1] for i in range(len(evs) - 1))
@@ -4578,17 +4586,17 @@ def test_entrega_a_cdf_monotonicity_nhl_pmf_plumbing_and_raw_inputs(tmp_path: Pa
     assert 2.5 <= sp_push <= 5.0 and 0.0 < sp_cov < 90.0 and sp_ev_pos > 0.0
     assert 1.5 <= tot_push <= 4.0 and tot_ev2 > tot_ev1
 
-    # 4. _nhl_lambdas_from_spread_total reads OPENING_PRIOR_WEIGHT_BY_SPORT['NHL'] + Option A PMF inversion
+    # 4. _nhl_lambdas_from_spread_total reads OPENING_PRIOR_WEIGHT_BY_SPORT['NHL'] (0.60) + Option A PMF inversion
     rs_55_50 = invert_nhl_reg_sum_for_total(5.5, 50.0, share_h=0.5)
     rs_55_53 = invert_nhl_reg_sum_for_total(5.5, 53.3, share_h=0.5)
     assert abs(rs_55_50 - 5.467) < 0.02
     assert rs_55_53 > rs_55_50
     assert abs(nhl_total_over_prob_exact(rs_55_53, 0.5, 5.5) * 100.0 - 53.3) < 0.05
 
-    lh_15, la_15 = _nhl_lambdas_from_spread_total(0.0, 6.4, opening_total=5.5, lambda_home=3.2, lambda_away=2.85, opening_total_over_prob=50.0)
+    lh_60, la_60 = _nhl_lambdas_from_spread_total(0.0, 6.4, opening_total=5.5, lambda_home=3.2, lambda_away=2.85, opening_total_over_prob=50.0)
     with monkeypatch.context() as mp:
-        mp.setitem(OPENING_PRIOR_WEIGHT_BY_SPORT, "NHL", 0.60)
-        lh_60, la_60 = _nhl_lambdas_from_spread_total(0.0, 6.4, opening_total=5.5, lambda_home=3.2, lambda_away=2.85, opening_total_over_prob=50.0)
+        mp.setitem(OPENING_PRIOR_WEIGHT_BY_SPORT, "NHL", 0.15)
+        lh_15, la_15 = _nhl_lambdas_from_spread_total(0.0, 6.4, opening_total=5.5, lambda_home=3.2, lambda_away=2.85, opening_total_over_prob=50.0)
     assert (lh_60 + la_60) < (lh_15 + la_15) - 0.15
 
     # 5. Live ML anchoring parity for NHL Puck Line & evaluator + cross-tab ML consistency + raw_inputs_json
@@ -4686,7 +4694,7 @@ def test_entrega_a_cdf_monotonicity_nhl_pmf_plumbing_and_raw_inputs(tmp_path: Pa
         pl_pred = dict(conn.execute("SELECT * FROM model_predictions_log WHERE game_id='nhl_ent_a' AND market='spreads'").fetchone())
     assert pl_pred["raw_inputs_json"] is not None
     raw_in = json.loads(pl_pred["raw_inputs_json"])
-    assert raw_in["prior_weight_used"] == 0.15
+    assert raw_in["prior_weight_used"] == 0.60
     assert raw_in["raw_lambda_home"] is not None and raw_in["raw_lambda_away"] is not None
     assert abs(raw_in["market_home_ml_prob"] - no_vig_implied_probs(-200, 170)[0]) < 0.05
     assert abs(raw_in["no_vig_over_prob"] - no_vig_implied_probs(-115, -105)[0]) < 0.05

@@ -95,9 +95,9 @@ const MX_ODDS_PRESETS: { am: number; dec: string }[] = [
 ];
 
 const OPENING_PRIOR_WEIGHT_BY_SPORT: Record<Sport, number> = {
-  NFL: 0.15,
+  NFL: 0.65,
   NBA: 0.65,
-  NHL: 0.15,
+  NHL: 0.60,
 };
 const STUDENT_T_DF_BY_SPORT: Record<'NFL' | 'NBA', number> = {
   NFL: 8,

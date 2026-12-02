@@ -119,8 +119,8 @@ def evaluate_nfl_walkforward(seasons: tuple[int, ...] = (2021, 2022, 2023, 2024,
 
     nfl_modes: tuple[tuple[str, float | None], ...] = (
         ("pure_model", 0.0),
-        ("prod_current_015", None),
-        ("counterfactual_065", 0.65),
+        ("prior_015", 0.15),
+        ("prod_prior_065", None),
     )
     records_by_mode: dict[str, dict[str, list[dict[str, Any]]]] = {
         m_name: defaultdict(list) for m_name, _ in nfl_modes
@@ -329,8 +329,8 @@ def evaluate_nfl_walkforward(seasons: tuple[int, ...] = (2021, 2022, 2023, 2024,
     by_season: dict[str, dict[str, Any]] = {}
     seasons_improved: dict[str, dict[str, int]] = {}
     for mkt_k in ("spreads", "spreads_value", "totals", "totals_value", "moneyline_value"):
-        b_rows = records_by_mode["prod_current_015"][mkt_k]
-        c_rows = records_by_mode["counterfactual_065"][mkt_k]
+        b_rows = records_by_mode["prior_015"][mkt_k]
+        c_rows = records_by_mode["prod_prior_065"][mkt_k]
         by_season[mkt_k] = {}
         imp = {"brier": 0, "log_loss": 0, "ece": 0, "total_seasons": 0}
         for s in sorted({r["season"] for r in b_rows}):
@@ -349,15 +349,15 @@ def evaluate_nfl_walkforward(seasons: tuple[int, ...] = (2021, 2022, 2023, 2024,
     bootstrap_015_to_065 = {
         "full_2021_2026": {
             mkt_k: compute_block_bootstrap_delta(
-                records_by_mode["prod_current_015"][mkt_k],
-                records_by_mode["counterfactual_065"][mkt_k],
+                records_by_mode["prior_015"][mkt_k],
+                records_by_mode["prod_prior_065"][mkt_k],
             )
             for mkt_k in ("spreads", "spreads_value", "totals", "totals_value", "moneyline_value")
         },
         "oos_2023_2026": {
             mkt_k: compute_block_bootstrap_delta(
-                [r for r in records_by_mode["prod_current_015"][mkt_k] if r["season"] >= 2023],
-                [r for r in records_by_mode["counterfactual_065"][mkt_k] if r["season"] >= 2023],
+                [r for r in records_by_mode["prior_015"][mkt_k] if r["season"] >= 2023],
+                [r for r in records_by_mode["prod_prior_065"][mkt_k] if r["season"] >= 2023],
             )
             for mkt_k in ("spreads", "spreads_value", "totals", "totals_value", "moneyline_value")
         },
@@ -1064,8 +1064,8 @@ def evaluate_nhl_walkforward() -> dict[str, Any]:
 
     nhl_modes: tuple[tuple[str, float | None], ...] = (
         ("pure_model", 0.0),
-        ("prod_current_015", None),
-        ("counterfactual_060", 0.60),
+        ("prior_015", 0.15),
+        ("prod_prior_060", None),
     )
     an_records_by_anchor: dict[str, dict[str, dict[str, list[dict[str, Any]]]]] = {
         anchor: {m_name: defaultdict(list) for m_name, _ in nhl_modes}
@@ -1409,8 +1409,8 @@ def evaluate_nhl_walkforward() -> dict[str, Any]:
     for anchor in ("an_open", "an_close"):
         seasons_improved[anchor] = {}
         for mkt_k in ("moneyline_value", "puckline_value", "totals"):
-            b_rows = an_records_by_anchor[anchor]["prod_current_015"][mkt_k]
-            c_rows = an_records_by_anchor[anchor]["counterfactual_060"][mkt_k]
+            b_rows = an_records_by_anchor[anchor]["prior_015"][mkt_k]
+            c_rows = an_records_by_anchor[anchor]["prod_prior_060"][mkt_k]
             imp = {"brier": 0, "log_loss": 0, "ece": 0, "total_seasons": 0}
             for s in sorted({r["season"] for r in b_rows}):
                 bm = compute_calibration_metrics([r for r in b_rows if r["season"] == s])
@@ -1428,15 +1428,15 @@ def evaluate_nhl_walkforward() -> dict[str, Any]:
         anchor: {
             "full_2024_2026": {
                 mkt_k: compute_block_bootstrap_delta(
-                    an_records_by_anchor[anchor]["prod_current_015"][mkt_k],
-                    an_records_by_anchor[anchor]["counterfactual_060"][mkt_k],
+                    an_records_by_anchor[anchor]["prior_015"][mkt_k],
+                    an_records_by_anchor[anchor]["prod_prior_060"][mkt_k],
                 )
                 for mkt_k in ("moneyline_value", "puckline_value", "totals")
             },
             "oos_2025_2026": {
                 mkt_k: compute_block_bootstrap_delta(
-                    [r for r in an_records_by_anchor[anchor]["prod_current_015"][mkt_k] if r["season"] >= 2025],
-                    [r for r in an_records_by_anchor[anchor]["counterfactual_060"][mkt_k] if r["season"] >= 2025],
+                    [r for r in an_records_by_anchor[anchor]["prior_015"][mkt_k] if r["season"] >= 2025],
+                    [r for r in an_records_by_anchor[anchor]["prod_prior_060"][mkt_k] if r["season"] >= 2025],
                 )
                 for mkt_k in ("moneyline_value", "puckline_value", "totals")
             },
