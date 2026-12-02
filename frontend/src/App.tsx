@@ -4,6 +4,7 @@ import { BarChart3, Bookmark, Pause, Play, RefreshCw, Trophy, Zap } from 'lucide
 import { AmbientGrid } from './components/AmbientGrid';
 import { BrandLockup } from './components/BrandMark';
 import { ClvAuditSection } from './components/ClvAuditSection';
+import { DayFilterDropdown } from './components/DayFilterDropdown';
 import { HeroMetrics, HowItWorksSection } from './components/HeroMetrics';
 import { InstallAppButton } from './components/InstallAppButton';
 import { MyPicksSection } from './components/MyPicksSection';
@@ -71,11 +72,6 @@ const BASE_MARKET_TABS: { id: BaseMarketFilter; label: string; shortLabel: strin
   { id: 'totals', label: 'Over / Under', shortLabel: 'O/U' },
 ];
 
-const PERIOD_TABS: { id: PeriodFilter; label: string; shortLabel: string }[] = [
-  { id: 'full', label: 'Completo', shortLabel: 'Completo' },
-  { id: '1h', label: '1H', shortLabel: '1H' },
-];
-
 function parseHashView(): AppView {
   if (typeof window === 'undefined') return 'senales';
   const hash = window.location.hash.toLowerCase();
@@ -141,6 +137,7 @@ export default function App() {
   const trackToastTimerRef = useRef<number | null>(null);
   const seenPicksByMarketRef = useRef<Map<MarketFilter, Set<string>>>(new Map());
   const newlySyncedTimerRef = useRef<number | null>(null);
+  const filterScrollerRef = useRef<HTMLDivElement | null>(null);
 
   const prefersReducedMotion = useReducedMotion();
   const nowMs = useMinuteClock();
@@ -713,6 +710,41 @@ export default function App() {
             ? todayKey
             : null;
 
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof IntersectionObserver === 'undefined') return;
+    if (typeof CSS !== 'undefined' && CSS.supports('animation-timeline', 'scroll()')) return;
+    const scroller = filterScrollerRef.current;
+    if (!scroller || activeView !== 'senales') return;
+
+    const first = scroller.firstElementChild;
+    const last = scroller.lastElementChild;
+    if (!first || !last) {
+      scroller.classList.remove('more-start', 'more-end');
+      return;
+    }
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          if (entry.target === first) {
+            scroller.classList.toggle('more-start', entry.intersectionRatio < 1);
+          }
+          if (entry.target === last) {
+            scroller.classList.toggle('more-end', entry.intersectionRatio < 1);
+          }
+        }
+      },
+      { root: scroller, threshold: 1, rootMargin: '1px' }
+    );
+
+    observer.observe(first);
+    observer.observe(last);
+    return () => {
+      observer.disconnect();
+      scroller.classList.remove('more-start', 'more-end');
+    };
+  }, [activeView, boardMode, canUseFirstHalf, dayOptions.length]);
+
   const dayFilteredSignals = useMemo(() => {
     const allSignals = activeData?.signals ?? [];
     if (!activeDayKey) return allSignals;
@@ -827,12 +859,12 @@ export default function App() {
 
         <AmbientGrid paused={bgPaused} />
 
-        {/* Slim Non-Sticky Top Bar with Primary 4-View Navigation on Desktop */}
-        <header className="border-b border-white/[0.08] bg-[#080C18]/92 pt-[env(safe-area-inset-top,0px)]">
-          <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 sm:px-8 sm:py-3">
+        {/* Compact Sticky Top Header (single row at 360px + minimalist desktop nav) */}
+        <header className="sticky top-0 z-40 border-b border-white/[0.08] bg-[#080C18]/92 pt-[env(safe-area-inset-top,0px)] backdrop-blur-md">
+          <div className="mx-auto flex h-14 max-w-7xl flex-nowrap items-center justify-between gap-2 px-3.5 sm:px-8">
             {/* Brand + Desktop Freshness */}
-            <div className="flex items-center gap-2 sm:gap-2.5">
-              <h1 className="m-0 text-[15px] font-bold tracking-tight text-[#F8FAFC] sm:text-lg">
+            <div className="flex min-w-0 shrink-0 items-center gap-2.5">
+              <h1 className="m-0 shrink-0 text-[15px] font-bold tracking-tight text-[#F8FAFC] sm:text-lg">
                 <button
                   type="button"
                   onClick={() => handleSelectView('senales')}
@@ -847,17 +879,17 @@ export default function App() {
                 role="status"
                 aria-live="polite"
                 title={freshness.label}
-                className={`mono-nums hidden min-h-[32px] items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium lg:inline-flex ${freshnessChipClass}`}
+                className={`mono-nums hidden min-h-[30px] items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-medium lg:inline-flex ${freshnessChipClass}`}
               >
                 <span className={`h-2 w-2 shrink-0 rounded-full ${freshnessDotClass}`} aria-hidden="true" />
                 <span>{syncing ? (syncStatusText ?? 'Actualizando...') : freshness.shortLabel}</span>
               </span>
             </div>
 
-            {/* Desktop Primary View Navigation (Clean white/navy active pill) */}
+            {/* Level 1: Minimalist Desktop Primary Nav (underline accent, zero capsule clutter) */}
             <nav
               aria-label="Vistas principales"
-              className="seg-tray hidden items-center rounded-full p-1 md:inline-flex"
+              className="hidden h-full shrink-0 items-center gap-1 md:flex lg:gap-2"
             >
               {navItems.map((item) => {
                 const isCurrent = activeView === item.id;
@@ -867,17 +899,12 @@ export default function App() {
                     type="button"
                     aria-current={isCurrent ? 'page' : undefined}
                     onClick={() => handleSelectView(item.id)}
-                    className={`mono-nums relative z-10 inline-flex min-h-[44px] items-center gap-1.5 rounded-full px-3.5 text-xs font-semibold transition-colors lg:px-4 ${
-                      isCurrent ? 'seg-btn-active' : 'text-[#CBD5E1] hover:text-[#F8FAFC]'
+                    className={`mono-nums relative inline-flex h-full min-h-[44px] items-center gap-1.5 px-3 text-xs transition-colors lg:px-3.5 ${
+                      isCurrent
+                        ? 'font-bold text-[#F8FAFC]'
+                        : 'font-medium text-[#8B9BB8] hover:text-[#F8FAFC]'
                     }`}
                   >
-                    {isCurrent && (
-                      <motion.span
-                        layoutId="mainViewPill"
-                        transition={prefersReducedMotion ? { duration: 0 } : SPRING}
-                        className="seg-pill-active absolute inset-0 -z-10 rounded-full"
-                      />
-                    )}
                     {item.id === 'mispicks' && item.badge !== undefined ? (
                       <span>
                         Mis picks (
@@ -903,24 +930,23 @@ export default function App() {
                     ) : (
                       <span>{item.desktopLabel}</span>
                     )}
+                    {isCurrent && (
+                      <motion.span
+                        layoutId="mainViewUnderline"
+                        transition={prefersReducedMotion ? { duration: 0 } : SPRING}
+                        className="absolute right-2.5 bottom-0 left-2.5 h-[2.5px] rounded-t-full bg-[#C8F135]"
+                      />
+                    )}
                   </button>
                 );
               })}
             </nav>
 
-            {/* Right Actions: Mobile/Tablet Freshness + Install + Theme Toggle + Refresh */}
-            <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
-              <span
-                role="status"
-                aria-live="polite"
-                title={freshness.label}
-                className={`mono-nums inline-flex min-h-[34px] items-center gap-1.5 rounded-full border px-2 py-1 text-[11px] font-medium sm:min-h-[36px] sm:px-2.5 sm:text-xs lg:hidden ${freshnessChipClass}`}
-              >
-                <span className={`h-2 w-2 shrink-0 rounded-full ${freshnessDotClass}`} aria-hidden="true" />
-                <span>{syncing ? (syncStatusText ?? 'Actualizando...') : freshness.shortLabel}</span>
-              </span>
-
-              <InstallAppButton />
+            {/* Right Actions: ThemeToggle + Compact Actualizar (with lg+ InstallAppButton) */}
+            <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+              <div className="hidden lg:inline-flex">
+                <InstallAppButton />
+              </div>
 
               <ThemeToggle />
 
@@ -929,185 +955,143 @@ export default function App() {
                 onClick={handleLiveSync}
                 disabled={syncing}
                 aria-label={refreshButtonLabel}
-                title={refreshButtonLabel}
-                className="inline-flex h-[44px] min-w-[44px] items-center justify-center gap-1.5 rounded-full border border-white/[0.14] bg-[#12141A] px-2.5 text-xs font-medium text-[#F3F4F6] transition-colors hover:border-[#C8F135]/50 hover:text-[#C8F135] disabled:cursor-wait disabled:opacity-70 sm:px-3.5 xl:px-4"
+                title={`${refreshButtonLabel} · ${freshness.label}`}
+                className="relative inline-flex h-[44px] min-w-[44px] items-center justify-center gap-1.5 rounded-full border border-white/[0.14] bg-[#12141A] px-2.5 text-xs font-medium text-[#F3F4F6] transition-colors hover:border-[#C8F135]/50 hover:text-[#C8F135] disabled:cursor-wait disabled:opacity-70 sm:px-3.5"
               >
+                <span
+                  aria-hidden="true"
+                  className={`absolute -top-0.5 -right-0.5 h-2.5 w-2.5 rounded-full ring-2 ring-[#080C18] lg:hidden ${freshnessDotClass}`}
+                />
+                <span role="status" aria-live="polite" className="visually-hidden lg:hidden">
+                  {syncing ? (syncStatusText ?? 'Actualizando...') : freshness.label}
+                </span>
                 <RefreshCw
                   className={`h-4 w-4 shrink-0 sm:h-3.5 sm:w-3.5 ${syncing || loading ? 'animate-spin text-[#C8F135]' : ''}`}
                   aria-hidden="true"
                 />
-                <span className="hidden sm:inline xl:hidden">{refreshButtonShortLabel}</span>
-                <span className="hidden xl:inline">{refreshButtonLabel}</span>
+                <span className="hidden sm:inline">{refreshButtonShortLabel}</span>
               </button>
             </div>
           </div>
         </header>
 
-        {/* Single Unified Sticky Filter Bar (ONLY in Partidos view; < 12% viewport height) */}
+        {/* Single Horizontal Scrollable Filter Bar (scrollable on mobile, sticky beneath header on md+) */}
         {activeView === 'senales' && (
-          <div className="sticky top-0 z-30 border-b border-white/[0.08] bg-[#080C18]/92 backdrop-blur-md">
-            <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2 px-3.5 py-2 sm:px-8">
-              <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
-                {boardMode === 'senales' && (
-                  <div
-                    role="group"
-                    aria-label="Seleccionar mercado"
-                    className="seg-tray relative inline-flex rounded-full p-0.5"
-                  >
-                    {BASE_MARKET_TABS.map((tab) => {
-                      const isActive = baseMarket === tab.id;
-                      return (
-                        <button
-                          key={tab.id}
-                          type="button"
-                          aria-pressed={isActive}
-                          onClick={() => setBaseMarket(tab.id)}
-                          className={`relative z-10 inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full px-2.5 text-xs font-semibold transition-colors sm:px-3.5 ${
-                            isActive ? 'seg-btn-active' : 'text-[#CBD5E1] hover:text-[#F8FAFC]'
-                          }`}
-                        >
-                          {isActive && (
-                            <motion.span
-                              layoutId="marketFilterPill"
-                              transition={prefersReducedMotion ? { duration: 0 } : SPRING}
-                              className="seg-pill-active absolute inset-0 -z-10 rounded-full"
-                            />
-                          )}
-                          <span className="lg:hidden">{tab.shortLabel}</span>
-                          <span className="hidden lg:inline">{tab.label}</span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
-
-                {canUseFirstHalf && (
-                  <div
-                    role="group"
-                    aria-label="Seleccionar periodo"
-                    className="seg-tray relative inline-flex rounded-full p-0.5"
-                  >
-                    {PERIOD_TABS.map((tab) => {
-                      const isActive = effectivePeriod === tab.id;
-                      return (
-                        <button
-                          key={tab.id}
-                          type="button"
-                          aria-pressed={isActive}
-                          onClick={() => setPeriodFilter(tab.id)}
-                          className={`mono-nums relative z-10 inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full px-2.5 text-xs font-semibold transition-colors sm:px-3.5 ${
-                            isActive ? 'seg-btn-active' : 'text-[#CBD5E1] hover:text-[#F8FAFC]'
-                          }`}
-                        >
-                          {isActive && (
-                            <motion.span
-                              layoutId="periodFilterPill"
-                              transition={prefersReducedMotion ? { duration: 0 } : SPRING}
-                              className="seg-pill-active absolute inset-0 -z-10 rounded-full"
-                            />
-                          )}
-                          <span>{tab.label}</span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
-
+          <div className="border-b border-white/[0.08] bg-[#080C18]/92 backdrop-blur-md md:sticky md:top-14 md:z-30">
+            <div
+              ref={filterScrollerRef}
+              className="filter-bar-scroller mx-auto flex max-w-7xl flex-nowrap items-center gap-2 px-3.5 py-2 sm:px-8"
+            >
+              {/* Level 2a: Primary Market Group */}
+              {boardMode === 'senales' && (
                 <div
                   role="group"
-                  aria-label="Seleccionar liga"
-                  className="seg-tray relative inline-flex rounded-full p-0.5"
+                  aria-label="Seleccionar mercado"
+                  className="filter-group-primary relative inline-flex shrink-0 items-center rounded-full p-0.5"
                 >
-                  {SPORT_TABS.map((tab) => {
-                    const isActive = sportFilter === tab.id;
+                  {BASE_MARKET_TABS.map((tab) => {
+                    const isActive = baseMarket === tab.id;
                     return (
                       <button
                         key={tab.id}
                         type="button"
                         aria-pressed={isActive}
-                        onClick={() => setSportFilter(tab.id)}
-                        className={`relative z-10 inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full px-2.5 text-xs font-semibold transition-colors sm:px-3.5 ${
-                          isActive ? 'seg-btn-active' : 'text-[#CBD5E1] hover:text-[#F8FAFC]'
+                        onClick={() => setBaseMarket(tab.id)}
+                        className={`relative z-10 inline-flex min-h-[40px] min-w-[40px] items-center justify-center rounded-full px-2.5 text-xs whitespace-nowrap transition-colors sm:px-3 ${
+                          isActive
+                            ? 'filter-btn-lime-active font-bold'
+                            : 'font-semibold text-[#CBD5E1] hover:text-[#F8FAFC]'
                         }`}
                       >
                         {isActive && (
                           <motion.span
-                            layoutId="sportFilterPill"
+                            layoutId="marketFilterPill"
                             transition={prefersReducedMotion ? { duration: 0 } : SPRING}
-                            className="seg-pill-active absolute inset-0 -z-10 rounded-full"
+                            className="filter-pill-lime absolute inset-0 -z-10 rounded-full"
                           />
                         )}
-                        <span className="sm:hidden">{tab.shortLabel}</span>
-                        <span className="hidden sm:inline">{tab.label}</span>
+                        <span className="xl:hidden">{tab.shortLabel}</span>
+                        <span className="hidden xl:inline">{tab.label}</span>
                       </button>
                     );
                   })}
                 </div>
+              )}
+
+              {/* Level 3a: Compact 1H Modifier Toggle */}
+              {canUseFirstHalf && (
+                <button
+                  type="button"
+                  aria-pressed={effectivePeriod === '1h'}
+                  aria-label="Filtrar primera mitad (1H)"
+                  onClick={() =>
+                    setPeriodFilter((prev) => (prev === '1h' ? 'full' : '1h'))
+                  }
+                  className={`mono-nums inline-flex min-h-[40px] min-w-[44px] shrink-0 items-center justify-center rounded-full px-3 text-xs whitespace-nowrap transition-colors ${
+                    effectivePeriod === '1h'
+                      ? 'filter-chip-active font-bold'
+                      : 'filter-chip-secondary font-semibold'
+                  }`}
+                >
+                  1H
+                </button>
+              )}
+
+              {(boardMode === 'senales' || canUseFirstHalf) && (
+                <span aria-hidden="true" className="filter-divider h-5 w-px shrink-0" />
+              )}
+
+              {/* Level 2b: Primary League Group */}
+              <div
+                role="group"
+                aria-label="Seleccionar liga"
+                className="filter-group-primary relative inline-flex shrink-0 items-center rounded-full p-0.5"
+              >
+                {SPORT_TABS.map((tab) => {
+                  const isActive = sportFilter === tab.id;
+                  return (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      aria-pressed={isActive}
+                      onClick={() => setSportFilter(tab.id)}
+                      className={`relative z-10 inline-flex min-h-[40px] min-w-[40px] items-center justify-center rounded-full px-2.5 text-xs whitespace-nowrap transition-colors sm:px-3 ${
+                        isActive
+                          ? 'filter-btn-lime-active font-bold'
+                          : 'font-semibold text-[#CBD5E1] hover:text-[#F8FAFC]'
+                      }`}
+                    >
+                      {isActive && (
+                        <motion.span
+                          layoutId="sportFilterPill"
+                          transition={prefersReducedMotion ? { duration: 0 } : SPRING}
+                          className="filter-pill-lime absolute inset-0 -z-10 rounded-full"
+                        />
+                      )}
+                      <span className="lg:hidden">{tab.shortLabel}</span>
+                      <span className="hidden lg:inline">{tab.label}</span>
+                    </button>
+                  );
+                })}
               </div>
 
-              {/* Desktop inline Day Filter pills (same single row) */}
-              {dayOptions.length > 1 ? (
-                <div
-                  role="group"
-                  aria-label="Filtrar partidos por día"
-                  className="hidden items-center gap-1 md:inline-flex"
-                >
-                  <button
-                    type="button"
-                    aria-pressed={activeDayKey === null}
-                    onClick={() => setDaySelection('all')}
-                    className={`mono-nums inline-flex min-h-[44px] items-center rounded-xl border px-3 text-xs font-semibold transition-colors ${
-                      activeDayKey === null
-                        ? 'seg-pill-active seg-btn-active border-transparent'
-                        : 'border-white/[0.10] bg-[#10192E] text-[#CBD5E1] hover:border-white/25 hover:text-[#F8FAFC]'
-                    }`}
-                  >
-                    Todos
-                  </button>
-                  {dayOptions.map((day) => {
-                    const isDayActive = activeDayKey === day.key;
-                    return (
-                      <button
-                        key={day.key}
-                        type="button"
-                        aria-pressed={isDayActive}
-                        title={`${day.fullLabel} (${day.count})`}
-                        onClick={() => setDaySelection(isDayActive ? 'all' : day.key)}
-                        className={`mono-nums inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border px-3 text-xs font-semibold transition-colors ${
-                          isDayActive
-                            ? 'seg-pill-active seg-btn-active border-transparent'
-                            : 'border-white/[0.10] bg-[#10192E] text-[#CBD5E1] hover:border-white/25 hover:text-[#F8FAFC]'
-                        }`}
-                      >
-                        {day.hasPick && (
-                          <span
-                            className={`h-1.5 w-1.5 shrink-0 rounded-full ${
-                              isDayActive ? 'bg-[#65A30D]' : 'bg-[#C8F135]'
-                            }`}
-                            aria-hidden="true"
-                          />
-                        )}
-                        <span>{day.compactLabel}</span>
-                        <span className={isDayActive ? 'opacity-75' : 'text-[#8B9BB8]'}>
-                          ({day.count})
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-              ) : activeData ? (
-                <div className="mono-nums hidden items-center gap-2 text-xs text-[#9CA3AF] md:inline-flex">
-                  <span className="font-bold text-teal-300">
-                    Pick {activeData.summary.pick_count}
-                  </span>
-                  <span aria-hidden="true">·</span>
-                  <span className="font-semibold text-amber-200">
-                    Valor {activeData.summary.maybe_count}
-                  </span>
-                  <span aria-hidden="true">·</span>
-                  <span>Skip {activeData.summary.skip_count}</span>
-                </div>
-              ) : null}
+              {dayOptions.length > 0 && (
+                <>
+                  <span
+                    aria-hidden="true"
+                    className="filter-divider h-5 w-px shrink-0 md:hidden"
+                  />
+                  {/* Level 3b: Date Popover Dropdown (aligned right on md+) */}
+                  <div className="shrink-0 md:ml-auto">
+                    <DayFilterDropdown
+                      dayOptions={dayOptions}
+                      activeDayKey={activeDayKey}
+                      totalCount={activeData?.signals.length ?? 0}
+                      onSelectDay={setDaySelection}
+                    />
+                  </div>
+                </>
+              )}
             </div>
           </div>
         )}
@@ -1130,62 +1114,6 @@ export default function App() {
           {/* VIEW 1: SEÑALES */}
           {activeView === 'senales' && (
             <>
-              {/* Mobile-only swipeable Day filter strip (non-sticky so sticky chrome stays compact) */}
-              {dayOptions.length > 1 && (
-                <div className="mt-3 md:hidden">
-                  <div
-                    role="group"
-                    aria-label="Filtrar partidos por día"
-                    className="game-chips-scroller -mx-1 px-1 py-0.5"
-                  >
-                    <button
-                      type="button"
-                      aria-pressed={activeDayKey === null}
-                      onClick={() => setDaySelection('all')}
-                      className={`mono-nums inline-flex min-h-[44px] items-center rounded-xl border px-3.5 text-xs font-semibold transition-colors ${
-                        activeDayKey === null
-                          ? 'seg-pill-active seg-btn-active border-transparent'
-                          : 'border-white/[0.10] bg-[#10192E] text-[#CBD5E1]'
-                      }`}
-                    >
-                      Todos ({activeData?.signals.length ?? 0})
-                    </button>
-                    {dayOptions.map((day) => {
-                      const isDayActive = activeDayKey === day.key;
-                      return (
-                        <button
-                          key={day.key}
-                          type="button"
-                          aria-pressed={isDayActive}
-                          onClick={(e) => {
-                            setDaySelection(isDayActive ? 'all' : day.key);
-                            e.currentTarget.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-                          }}
-                          className={`mono-nums inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border px-3.5 text-xs font-semibold transition-colors ${
-                            isDayActive
-                              ? 'seg-pill-active seg-btn-active border-transparent'
-                              : 'border-white/[0.10] bg-[#10192E] text-[#CBD5E1]'
-                          }`}
-                        >
-                          {day.hasPick && (
-                            <span
-                              className={`h-1.5 w-1.5 shrink-0 rounded-full ${
-                                isDayActive ? 'bg-[#65A30D]' : 'bg-[#C8F135]'
-                              }`}
-                              aria-hidden="true"
-                            />
-                          )}
-                          <span>{day.fullLabel}</span>
-                          <span className={isDayActive ? 'opacity-75' : 'text-[#8B9BB8]'}>
-                            ({day.count})
-                          </span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              )}
-
               {/* Slim KPI bar + Top 5 Horizontal Carousel */}
               <HeroMetrics
                 clv={clvData}
