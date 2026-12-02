@@ -262,6 +262,7 @@ def _fetch_nhl_recent_games_and_rest(days_back: int = 30) -> tuple[list[dict[str
             wt = 1.5 if offset <= 12 else 1.0
             matchups.append(
                 {
+                    "game_date": d_str,
                     "home_team": ht,
                     "away_team": at,
                     "home_goals": float(hs),
@@ -275,6 +276,55 @@ def _fetch_nhl_recent_games_and_rest(days_back: int = 30) -> tuple[list[dict[str
         rest_map[team] = max(0, min((et_today - played_d).days - 1, 7))
 
     return matchups, rest_map
+
+
+def extract_nhl_recent_games(
+    matchups: list[dict[str, Any]],
+    limit: int = 10,
+) -> list[dict[str, Any]]:
+    """Extract the most recent `limit` completed NHL games per team from api-web.nhle.com matchups."""
+    if not matchups or limit <= 0:
+        return []
+    now_iso = datetime.now(timezone.utc).isoformat()
+    by_team: dict[str, dict[tuple[str, str], dict[str, Any]]] = {}
+
+    for m in matchups:
+        gd = str(m.get("game_date") or "").strip()
+        ht = str(m.get("home_team") or "").strip()
+        at = str(m.get("away_team") or "").strip()
+        if not gd or not ht or not at:
+            continue
+        try:
+            hs = int(round(float(m["home_goals"])))
+            as_ = int(round(float(m["away_goals"])))
+        except (KeyError, TypeError, ValueError):
+            continue
+        by_team.setdefault(ht, {})[(gd, at)] = {
+            "sport": "NHL",
+            "team": ht,
+            "game_date": gd,
+            "opponent": at,
+            "is_home": 1,
+            "team_score": hs,
+            "opp_score": as_,
+            "updated_at": now_iso,
+        }
+        by_team.setdefault(at, {})[(gd, ht)] = {
+            "sport": "NHL",
+            "team": at,
+            "game_date": gd,
+            "opponent": ht,
+            "is_home": 0,
+            "team_score": as_,
+            "opp_score": hs,
+            "updated_at": now_iso,
+        }
+
+    records: list[dict[str, Any]] = []
+    for entries in by_team.values():
+        ordered = sorted(entries.values(), key=lambda r: (r["game_date"], r["opponent"]), reverse=True)[:limit]
+        records.extend(ordered)
+    return records
 
 
 def fetch_nhl_confirmed_goalies(db_path: Path | None = None) -> int:
@@ -470,7 +520,8 @@ def ingest_nhl_stats(season_year: int | None = None, db_path: Path | None = None
     mp_teams = _fetch_moneypuck_teams(target_yr)
     mp_goalies = _fetch_moneypuck_goalies(target_yr)
     nhl_summary = _fetch_nhl_api_team_summary(season_id)
-    recent_matchups, rest_map = _fetch_nhl_recent_games_and_rest(days_back=28)
+    recent_matchups, rest_map = _fetch_nhl_recent_games_and_rest(days_back=32)
+    recent_games = extract_nhl_recent_games(recent_matchups, limit=10)
     sos_map = solve_nhl_bayesian_goal_ratings(recent_matchups, alpha=8.0) if recent_matchups else {}
 
     # Compute weighted team goalie GSAx/60 (used for baseline team defense quality)
@@ -594,11 +645,25 @@ def ingest_nhl_stats(season_year: int | None = None, db_path: Path | None = None
                 mp_goalies,
             )
 
+        if recent_games:
+            conn.execute("DELETE FROM team_recent_games WHERE sport = 'NHL'")
+            conn.executemany(
+                """
+                INSERT INTO team_recent_games (
+                    sport, team, game_date, opponent, is_home, team_score, opp_score, updated_at
+                ) VALUES (
+                    :sport, :team, :game_date, :opponent, :is_home, :team_score, :opp_score, :updated_at
+                )
+                """,
+                recent_games,
+            )
+
     logger.info(
-        "Ingested %d NHL team_stats rows (%d SOS Ridge, %d goalies).",
+        "Ingested %d NHL team_stats rows (%d SOS Ridge, %d goalies, %d recent games).",
         len(records),
         len(sos_map),
         len(mp_goalies),
+        len(recent_games),
     )
     return len(records)
 

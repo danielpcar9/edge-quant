@@ -185,6 +185,30 @@ _NBA_LOOKUP = _build_lookup(NBA_ABBR_TO_FULL, _NBA_ALIASES)
 _NHL_LOOKUP = _build_lookup(NHL_ABBR_TO_FULL, _NHL_ALIASES)
 
 
+def _build_reverse_abbr(abbr_map: dict[str, str]) -> dict[str, str]:
+    rev: dict[str, str] = {}
+    for abbr, full in abbr_map.items():
+        rev.setdefault(full, abbr)
+    return rev
+
+
+_REVERSE_ABBR_BY_SPORT: dict[str, dict[str, str]] = {
+    "NFL": _build_reverse_abbr(NFL_ABBR_TO_FULL),
+    "NBA": _build_reverse_abbr(NBA_ABBR_TO_FULL),
+    "NHL": _build_reverse_abbr(NHL_ABBR_TO_FULL),
+}
+
+
+def get_team_abbr(sport: str, team_name: str) -> str:
+    """Return compact canonical team abbreviation (e.g., 'LAL', 'KC', 'TOR') for compact API payloads."""
+    canonical = normalize_team_name(sport, team_name)
+    abbr = _REVERSE_ABBR_BY_SPORT.get(sport.upper(), {}).get(canonical)
+    if abbr:
+        return abbr
+    tokens = [t for t in canonical.split() if t]
+    return (tokens[-1][:3] if tokens else team_name[:3]).upper()
+
+
 def normalize_team_name(sport: str, raw_name: str) -> str:
     """Normalize any abbreviation, nickname, or full team name to canonical full name."""
     if not raw_name:

@@ -88,13 +88,24 @@ def run_cloud_sync(db_path: Path | None = None) -> dict[str, Any]:
         except Exception:
             return True
 
-    if _is_stale("team_stats", "NBA"):
+    def _recent_games_missing(sport: str) -> bool:
+        try:
+            with db_session(db_path=target_db, read_only=True) as conn:
+                cnt = conn.execute(
+                    "SELECT COUNT(*) FROM team_recent_games WHERE sport = ?",
+                    (sport.upper(),),
+                ).fetchone()[0]
+            return int(cnt or 0) == 0
+        except Exception:
+            return True
+
+    if _is_stale("team_stats", "NBA") or _recent_games_missing("NBA"):
         try:
             summary["stats_nba"] = ingest_nba_stats(db_path=target_db)
         except Exception as exc:
             logger.warning("NBA stats refresh failed (keeping existing team_stats): %s", exc)
 
-    if _is_stale("team_stats", "NHL"):
+    if _is_stale("team_stats", "NHL") or _recent_games_missing("NHL"):
         try:
             summary["stats_nhl"] = ingest_nhl_stats(db_path=target_db)
         except Exception as exc:
@@ -116,6 +127,7 @@ def run_cloud_sync(db_path: Path | None = None) -> dict[str, Any]:
         _is_stale("team_stats", "NFL", max_hours=24.0)
         or _is_stale("team_half_profiles", "NFL", max_hours=24.0)
         or _nfl_v2_profiles_missing()
+        or _recent_games_missing("NFL")
     ):
         try:
             summary["stats_nfl"] = ingest_nfl_stats(db_path=target_db)

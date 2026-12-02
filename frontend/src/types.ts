@@ -24,6 +24,14 @@ export interface DefensiveContextItem {
   label_es: string;
 }
 
+export interface RecentGameItem {
+  d: string;
+  opp: string;
+  h: number;
+  pf: number;
+  pa: number;
+}
+
 export interface SideComparison {
   key: 'home' | 'away' | 'over' | 'under';
   team: string;
@@ -156,6 +164,8 @@ export interface ActiveSignal {
   away_injuries: InjuryItem[];
   home_defensive_context?: DefensiveContextItem[];
   away_defensive_context?: DefensiveContextItem[];
+  home_recent_games?: RecentGameItem[];
+  away_recent_games?: RecentGameItem[];
   notes: string;
   sparkline: SparklinePoint[];
 }

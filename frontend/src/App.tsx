@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, MotionConfig, motion, useReducedMotion } from 'framer-motion';
-import { BarChart3, Bookmark, Pause, Play, RefreshCw, Trophy, Zap } from 'lucide-react';
+import { ArrowRight, BarChart3, Bookmark, HelpCircle, Pause, Play, RefreshCw, Trophy, Zap } from 'lucide-react';
 import { AmbientGrid } from './components/AmbientGrid';
 import { BrandLockup } from './components/BrandMark';
 import { ClvAuditSection } from './components/ClvAuditSection';
+import { DashedTeaserCard } from './components/DashedTeaserCard';
 import { DayFilterDropdown } from './components/DayFilterDropdown';
-import { HeroMetrics, HowItWorksSection } from './components/HeroMetrics';
+import { HeroMetrics } from './components/HeroMetrics';
+import { HowItWorksPage } from './components/HowItWorksPage';
 import { InstallAppButton } from './components/InstallAppButton';
 import { MyPicksSection } from './components/MyPicksSection';
 import { ProjectionsTable } from './components/ProjectionsTable';
@@ -53,7 +55,7 @@ import {
   type TrackedPick,
 } from './utils/trackedPicks';
 
-type AppView = 'senales' | 'mispicks' | 'quiniela' | 'auditoria';
+type AppView = 'senales' | 'mispicks' | 'quiniela' | 'auditoria' | 'como-funciona';
 
 const API_BASE = import.meta.env.VITE_API_URL ?? '';
 const FORCE_STATIC = import.meta.env.VITE_STATIC_MODE === 'true';
@@ -78,6 +80,7 @@ function parseHashView(): AppView {
   if (hash === '#mis-picks' || hash === '#mis-picks-section') return 'mispicks';
   if (hash === '#quiniela' || hash === '#noviquiniela') return 'quiniela';
   if (hash === '#auditoria' || hash === '#clv-audit-heading') return 'auditoria';
+  if (hash === '#como-funciona' || hash === '#how-it-works') return 'como-funciona';
   return 'senales';
 }
 
@@ -85,12 +88,13 @@ function viewToHash(view: AppView): string {
   if (view === 'mispicks') return '#mis-picks';
   if (view === 'quiniela') return '#quiniela';
   if (view === 'auditoria') return '#auditoria';
+  if (view === 'como-funciona') return '#como-funciona';
   return '#senales';
 }
 
 export default function App() {
   const [activeView, setActiveView] = useState<AppView>(() => parseHashView());
-  const [boardMode, setBoardMode] = useState<'senales' | 'proyecciones'>('senales');
+  const [boardMode, setBoardMode] = useState<'senales' | 'proyecciones'>('proyecciones');
   const [sportFilter, setSportFilter] = useState<SportFilter>('ALL');
   const [baseMarket, setBaseMarket] = useState<BaseMarketFilter>('spreads');
   const [periodFilter, setPeriodFilter] = useState<PeriodFilter>('full');
@@ -801,15 +805,13 @@ export default function App() {
     [sportDayFilteredPool]
   );
 
-  const projectionSpreadSignals = useMemo(() => {
-    const targetMarket = effectivePeriod === '1h' ? 'spreads_1h' : 'spreads';
-    return sportDayFilteredPool.filter((s) => s.market === targetMarket);
-  }, [sportDayFilteredPool, effectivePeriod]);
-
-  const projectionTotalSignals = useMemo(() => {
-    const targetMarket = effectivePeriod === '1h' ? 'totals_1h' : 'totals';
-    return sportDayFilteredPool.filter((s) => s.market === targetMarket);
-  }, [sportDayFilteredPool, effectivePeriod]);
+  const anyNonDefaultFilter =
+    sportFilter !== 'ALL' || effectivePeriod !== 'full' || (activeDayKey !== null && dayOptions.length > 1);
+  const handleResetFilters = useCallback(() => {
+    setSportFilter('ALL');
+    setPeriodFilter('full');
+    setDaySelection('all');
+  }, []);
 
   const refreshButtonLabel = syncing ? 'Actualizando...' : 'Actualizar datos';
   const refreshButtonShortLabel = syncing ? 'Cargando...' : 'Actualizar';
@@ -827,7 +829,7 @@ export default function App() {
         ? 'bg-amber-300'
         : 'bg-rose-400';
 
-  const navItems: { id: AppView; label: string; desktopLabel: string; badge?: number }[] = [
+  const navItems: { id: AppView; label: string; desktopLabel: string; badge?: number; desktopOnly?: boolean }[] = [
     { id: 'senales', label: 'Partidos', desktopLabel: 'Partidos' },
     {
       id: 'mispicks',
@@ -845,7 +847,14 @@ export default function App() {
       label: 'Auditoría',
       desktopLabel: 'Auditoría',
     },
+    {
+      id: 'como-funciona',
+      label: 'Cómo funciona',
+      desktopLabel: 'Cómo funciona',
+      desktopOnly: true,
+    },
   ];
+  const mobileNavItems = navItems.filter((item) => !item.desktopOnly);
 
   return (
     <MotionConfig reducedMotion="user">
@@ -942,11 +951,26 @@ export default function App() {
               })}
             </nav>
 
-            {/* Right Actions: ThemeToggle + Compact Actualizar (with lg+ InstallAppButton) */}
+            {/* Right Actions: Mobile ?, ThemeToggle + Compact Actualizar (with lg+ InstallAppButton) */}
             <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
               <div className="hidden lg:inline-flex">
                 <InstallAppButton />
               </div>
+
+              <button
+                type="button"
+                onClick={() => handleSelectView('como-funciona')}
+                aria-label="Cómo funciona ODDSLOCK"
+                aria-current={activeView === 'como-funciona' ? 'page' : undefined}
+                title="Cómo funciona ODDSLOCK"
+                className={`inline-flex h-[44px] w-[44px] items-center justify-center rounded-full border transition-colors md:hidden ${
+                  activeView === 'como-funciona'
+                    ? 'border-[#C8F135]/60 bg-[#C8F135]/15 text-[#C8F135]'
+                    : 'border-white/[0.14] bg-[#12141A] text-[#CBD5E1] hover:border-[#C8F135]/50 hover:text-[#C8F135]'
+                }`}
+              >
+                <HelpCircle className="h-4 w-4" aria-hidden="true" />
+              </button>
 
               <ThemeToggle />
 
@@ -982,41 +1006,39 @@ export default function App() {
               ref={filterScrollerRef}
               className="filter-bar-scroller mx-auto flex max-w-7xl flex-nowrap items-center gap-2 px-3.5 py-2 sm:px-8"
             >
-              {/* Level 2a: Primary Market Group */}
-              {boardMode === 'senales' && (
-                <div
-                  role="group"
-                  aria-label="Seleccionar mercado"
-                  className="filter-group-primary relative inline-flex shrink-0 items-center rounded-full p-0.5"
-                >
-                  {BASE_MARKET_TABS.map((tab) => {
-                    const isActive = baseMarket === tab.id;
-                    return (
-                      <button
-                        key={tab.id}
-                        type="button"
-                        aria-pressed={isActive}
-                        onClick={() => setBaseMarket(tab.id)}
-                        className={`relative z-10 inline-flex min-h-[40px] min-w-[40px] items-center justify-center rounded-full px-2.5 text-xs whitespace-nowrap transition-colors sm:px-3 ${
-                          isActive
-                            ? 'filter-btn-lime-active font-bold'
-                            : 'font-semibold text-[#CBD5E1] hover:text-[#F8FAFC]'
-                        }`}
-                      >
-                        {isActive && (
-                          <motion.span
-                            layoutId="marketFilterPill"
-                            transition={prefersReducedMotion ? { duration: 0 } : SPRING}
-                            className="filter-pill-lime absolute inset-0 -z-10 rounded-full"
-                          />
-                        )}
-                        <span className="xl:hidden">{tab.shortLabel}</span>
-                        <span className="hidden xl:inline">{tab.label}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
+              {/* Level 2a: Primary Market Group (active across both Modelo vs Mercado & Tarjetas) */}
+              <div
+                role="group"
+                aria-label="Seleccionar mercado"
+                className="filter-group-primary relative inline-flex shrink-0 items-center rounded-full p-0.5"
+              >
+                {BASE_MARKET_TABS.map((tab) => {
+                  const isActive = baseMarket === tab.id;
+                  return (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      aria-pressed={isActive}
+                      onClick={() => setBaseMarket(tab.id)}
+                      className={`relative z-10 inline-flex min-h-[40px] min-w-[40px] items-center justify-center rounded-full px-2.5 text-xs whitespace-nowrap transition-colors sm:px-3 ${
+                        isActive
+                          ? 'filter-btn-lime-active font-bold'
+                          : 'font-semibold text-[#CBD5E1] hover:text-[#F8FAFC]'
+                      }`}
+                    >
+                      {isActive && (
+                        <motion.span
+                          layoutId="marketFilterPill"
+                          transition={prefersReducedMotion ? { duration: 0 } : SPRING}
+                          className="filter-pill-lime absolute inset-0 -z-10 rounded-full"
+                        />
+                      )}
+                      <span className="xl:hidden">{tab.shortLabel}</span>
+                      <span className="hidden xl:inline">{tab.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
 
               {/* Level 3a: Compact 1H Modifier Toggle */}
               {canUseFirstHalf && (
@@ -1037,9 +1059,7 @@ export default function App() {
                 </button>
               )}
 
-              {(boardMode === 'senales' || canUseFirstHalf) && (
-                <span aria-hidden="true" className="filter-divider h-5 w-px shrink-0" />
-              )}
+              <span aria-hidden="true" className="filter-divider h-5 w-px shrink-0" />
 
               {/* Level 2b: Primary League Group */}
               <div
@@ -1132,13 +1152,16 @@ export default function App() {
                 trackedIds={trackedIds}
                 onToggleTrack={handleToggleTrack}
                 onOpenAudit={() => handleSelectView('auditoria')}
+                onOpenHowItWorks={() => handleSelectView('como-funciona')}
+                hasActiveFilters={anyNonDefaultFilter}
+                onResetFilters={handleResetFilters}
               />
 
-              {/* Board sub-tabs: Señales vs Proyecciones (Our vs Market) */}
-              <section aria-label="Tablero de señales y proyecciones" className="mt-4 space-y-3 sm:mt-6">
+              {/* Board sub-tabs: Modelo vs Mercado vs Tarjetas */}
+              <section aria-label="Tablero Modelo vs Mercado y Tarjetas" className="mt-4 space-y-3 sm:mt-6">
                 <div className="flex flex-wrap items-center justify-between gap-2.5">
                   <h2 className="font-display-condensed text-2xl font-extrabold text-[#F8FAFC] sm:text-3xl">
-                    {boardMode === 'proyecciones' ? 'PROYECCIONES' : 'TABLERO DE SEÑALES'}
+                    {boardMode === 'proyecciones' ? 'MODELO VS MERCADO' : 'TARJETAS DE SEÑALES'}
                   </h2>
 
                   <div
@@ -1148,8 +1171,8 @@ export default function App() {
                   >
                     {(
                       [
-                        { id: 'senales', label: 'Señales' },
-                        { id: 'proyecciones', label: 'Proyecciones' },
+                        { id: 'proyecciones', label: 'Modelo vs Mercado' },
+                        { id: 'senales', label: 'Tarjetas' },
                       ] as const
                     ).map((tab) => {
                       const isActive = boardMode === tab.id;
@@ -1160,7 +1183,7 @@ export default function App() {
                           role="tab"
                           aria-selected={isActive}
                           onClick={() => setBoardMode(tab.id)}
-                          className={`relative z-10 inline-flex min-h-[38px] items-center rounded-full px-3.5 text-xs font-bold transition-colors ${
+                          className={`relative z-10 inline-flex min-h-[38px] items-center rounded-full px-3 text-xs font-bold transition-colors sm:px-3.5 ${
                             isActive ? 'seg-btn-active' : 'text-[#CBD5E1] hover:text-[#F8FAFC]'
                           }`}
                         >
@@ -1189,15 +1212,16 @@ export default function App() {
                   </div>
                 ) : boardMode === 'proyecciones' ? (
                   <ProjectionsTable
-                    spreadSignals={projectionSpreadSignals}
-                    totalSignals={projectionTotalSignals}
-                    periodFilter={effectivePeriod}
+                    signals={dayFilteredSignals}
+                    marketFilter={marketFilter}
                     nowMs={nowMs}
                     lastUpdatedAt={lastUpdatedAt}
                     apiBaseUrl={API_BASE}
                     staticMode={staticMode}
                     trackedIds={trackedIds}
                     onToggleTrack={handleToggleTrack}
+                    hasActiveFilters={anyNonDefaultFilter}
+                    onResetFilters={handleResetFilters}
                   />
                 ) : activeData && dayFilteredSignals.length > 0 ? (
                   <SignalsList
@@ -1212,9 +1236,21 @@ export default function App() {
                     onToggleTrack={handleToggleTrack}
                   />
                 ) : (
-                  <div className="elevated-card rounded-2xl p-8 text-center text-sm text-[#CBD5E1]">
-                    No hay partidos programados con datos activos para el filtro seleccionado.
-                  </div>
+                  <DashedTeaserCard
+                    previewVariant="signals"
+                    eyebrow="Tablero de señales"
+                    title="Sin tarjetas activas para el filtro seleccionado."
+                    description="Cambia de día, periodo o liga para revisar todas las jugadas proyectadas y sus pilares de confluencia."
+                    primaryAction={
+                      anyNonDefaultFilter
+                        ? {
+                            label: 'Mostrar todas las ligas y días',
+                            onClick: handleResetFilters,
+                            variant: 'primary',
+                          }
+                        : undefined
+                    }
+                  />
                 )}
               </section>
             </>
@@ -1250,10 +1286,11 @@ export default function App() {
               data={quinielaData}
               nowMs={nowMs}
               loading={loading}
+              onOpenHowItWorks={() => handleSelectView('como-funciona')}
             />
           )}
 
-          {/* VIEW 4: AUDITORÍA + ¿CÓMO FUNCIONA? */}
+          {/* VIEW 4: AUDITORÍA */}
           {activeView === 'auditoria' && (
             <>
               <ClvAuditSection
@@ -1262,17 +1299,53 @@ export default function App() {
                 sportFilter={sportFilter}
                 initialMarket={baseMarket}
                 initialPeriod={effectivePeriod}
+                onOpenHowItWorks={() => handleSelectView('como-funciona')}
               />
-              <HowItWorksSection clv={clvData} sportFilter={sportFilter} />
+              <div className="elevated-card mt-6 flex flex-wrap items-center justify-between gap-3 rounded-2xl p-4 sm:p-5">
+                <div>
+                  <h3 className="text-sm font-bold text-[#F8FAFC]">
+                    ¿Quieres ver un ejemplo numérico paso a paso?
+                  </h3>
+                  <p className="mt-0.5 text-xs text-[#CBD5E1]">
+                    Consulta el cálculo exacto de prior bayesiano, Student-t, ¼ Kelly y descargo completo.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => handleSelectView('como-funciona')}
+                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-white/[0.16] bg-white/[0.04] px-4 py-2 text-xs font-semibold text-[#C8F135] transition-colors hover:border-[#C8F135]/50"
+                >
+                  <span>Cómo funciona ODDSLOCK</span>
+                  <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                </button>
+              </div>
             </>
+          )}
+
+          {/* VIEW 5: CÓMO FUNCIONA */}
+          {activeView === 'como-funciona' && (
+            <HowItWorksPage
+              clv={clvData}
+              onOpenAudit={() => handleSelectView('auditoria')}
+              onOpenSignals={() => handleSelectView('senales')}
+            />
           )}
         </main>
 
         <footer className="border-t border-white/[0.08] pt-6 pb-[calc(5.25rem+env(safe-area-inset-bottom,0px))] text-center text-xs text-[#9CA3AF] md:pb-8">
           <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-center gap-4 px-3.5 sm:justify-between sm:px-8">
-            <p className="mono-nums">
-              ODDSLOCK 利確 · Señales NFL, NBA y NHL con auditoría CLV
-            </p>
+            <div className="flex flex-wrap items-center justify-center gap-3">
+              <p className="mono-nums">
+                ODDSLOCK 利確 · Señales NFL, NBA y NHL con auditoría CLV
+              </p>
+              <button
+                type="button"
+                onClick={() => handleSelectView('como-funciona')}
+                className="font-semibold text-[#C8F135] underline-offset-4 hover:underline"
+              >
+                Cómo funciona y descargo
+              </button>
+            </div>
             {!prefersReducedMotion && (
               <button
                 type="button"
@@ -1343,7 +1416,7 @@ export default function App() {
           className="fixed inset-x-0 bottom-0 z-40 border-t border-white/[0.10] bg-[#080C18]/96 pr-[env(safe-area-inset-right,0px)] pb-[env(safe-area-inset-bottom,0px)] pl-[env(safe-area-inset-left,0px)] backdrop-blur-md md:hidden"
         >
           <div className="mx-auto grid max-w-md grid-cols-4">
-            {navItems.map((item) => {
+            {mobileNavItems.map((item) => {
               const isCurrent = activeView === item.id;
               const Icon =
                 item.id === 'senales'

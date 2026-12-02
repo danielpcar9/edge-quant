@@ -1,6 +1,8 @@
 import type { ActiveSignal, Sport } from '../types';
 import {
+  buildL10Series,
   buildSignalSummaryContext,
+  buildTopFiveProofLines,
   computeProbabilityBridgeMetrics,
   extractBookQuotes,
   formatAxisMarker,
@@ -1126,18 +1128,105 @@ function drawTopFiveCardLayout(
   }
   y += axisBoxH + 12;
 
-  // --- 5. 1-Sentence Reason ---
-  ctx.font = `500 12px ${DISPLAY_FONT}`;
-  const reasonLines = wrapLines(ctx, summary.cleanedVerdictReason, contentW, 2);
-  if (!dryRun) {
-    ctx.textAlign = 'left';
-    ctx.textBaseline = 'top';
-    ctx.fillStyle = pal.textSecondary;
-    reasonLines.forEach((line, idx) => {
-      ctx.fillText(line, contentX, y + idx * 17);
-    });
+  // --- 5. Two Proof Lines + Compact L10 Bars (synced with Top 5 card) ---
+  const proofLines = buildTopFiveProofLines(signal);
+  ctx.font = `500 11.5px ${DISPLAY_FONT}`;
+  for (const proof of proofLines) {
+    const pLines = wrapLines(ctx, proof.text, contentW - 14, 2);
+    if (!dryRun) {
+      const dotCol =
+        proof.kind === 'model'
+          ? isPick
+            ? pal.limeSolid
+            : pal.tealSolid
+          : proof.kind === 'market'
+            ? pal.purpleSolid
+            : pal.tealSolid;
+      ctx.beginPath();
+      ctx.arc(contentX + 4, y + 7, 2.8, 0, Math.PI * 2);
+      ctx.fillStyle = dotCol;
+      ctx.fill();
+
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'top';
+      ctx.fillStyle = pal.textSecondary;
+      pLines.forEach((line, lIdx) => {
+        ctx.fillText(line, contentX + 14, y + lIdx * 15);
+      });
+    }
+    y += pLines.length * 15 + 5;
   }
-  y += reasonLines.length * 17 + 12;
+
+  const l10 = buildL10Series(signal);
+  if (l10 && l10.bars.length >= 3) {
+    const l10BoxH = 62;
+    if (!dryRun) {
+      fillStrokeRounded(ctx, contentX, y, contentW, l10BoxH, 12, pal.subSurface, pal.subSurfaceBorder, 1);
+      const padL10X = contentX + 12;
+      const padL10W = contentW - 24;
+
+      ctx.font = `600 10px ${DISPLAY_FONT}`;
+      ctx.fillStyle = pal.textMuted;
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'top';
+      ctx.fillText(truncateText(ctx, l10.title, padL10W - 48), padL10X, y + 7);
+
+      ctx.font = `700 10px ${MONO_FONT}`;
+      ctx.fillStyle = l10.hits / Math.max(1, l10.total) >= 0.6 ? pal.limeText : pal.textSecondary;
+      ctx.textAlign = 'right';
+      ctx.fillText(l10.summaryText, padL10X + padL10W, y + 7);
+
+      const vals = l10.bars.map((b) => b.value);
+      if (l10.threshold !== null) vals.push(l10.threshold);
+      const rMin = Math.min(...vals);
+      const rMax = Math.max(...vals);
+      const rSpan = Math.max(4, rMax - rMin);
+      const minV = rMin - rSpan * 0.14;
+      const maxV = rMax + rSpan * 0.14;
+      const span = Math.max(1, maxV - minV);
+
+      const chartTop = y + 23;
+      const chartH = 30;
+      const toY = (v: number) => chartTop + (1 - (v - minV) / span) * chartH;
+      const baseY = l10.threshold !== null ? toY(l10.threshold) : chartTop + chartH;
+      const nBars = l10.bars.length;
+      const slotW = padL10W / nBars;
+      const barW = Math.max(10, Math.min(24, slotW - 6));
+
+      l10.bars.forEach((b, bIdx) => {
+        const bx = padL10X + bIdx * slotW + (slotW - barW) / 2;
+        const vy = toY(b.value);
+        let topY = Math.min(baseY, vy);
+        let bh = Math.abs(baseY - vy);
+        if (bh < 3) {
+          bh = 3;
+          topY = b.value >= (l10.threshold ?? minV) ? baseY - bh : baseY;
+        }
+        const barCol =
+          b.outcome === 'hit'
+            ? pal.limeGapBar
+            : b.outcome === 'miss'
+              ? pal.roseGapBar
+              : pal.pillarOffDot;
+        fillStrokeRounded(ctx, bx, topY, barW, bh, 2, barCol);
+      });
+
+      if (l10.threshold !== null) {
+        ctx.save();
+        ctx.strokeStyle = pal.textMuted;
+        ctx.lineWidth = 1;
+        ctx.setLineDash([4, 3]);
+        ctx.beginPath();
+        ctx.moveTo(padL10X, baseY);
+        ctx.lineTo(padL10X + padL10W, baseY);
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+    y += l10BoxH + 10;
+  } else {
+    y += 5;
+  }
 
   // --- 6. 3 Compact Stat Tiles (EV est. | Ventaja | Señales) ---
   const tilesH = 52;

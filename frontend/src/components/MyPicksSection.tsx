@@ -1,7 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion, type Variants } from 'framer-motion';
 import {
-  ArrowRight,
   Bookmark,
   Calculator,
   Check,
@@ -40,6 +39,7 @@ import {
 } from '../utils/trackedPicks';
 import { formatGameSchedule } from '../utils/timeFormat';
 import { AnimatedNumber } from './AnimatedNumber';
+import { DashedTeaserCard } from './DashedTeaserCard';
 import { LadderChallengeSection } from './LadderChallengeSection';
 import { MatchupLogos, TeamLogo } from './TeamLogo';
 
@@ -1125,27 +1125,37 @@ export function MyPicksSection({
             </AnimatePresence>
           </ul>
         ) : picks.length > 0 ? (
-          <p className="mt-4 text-sm text-[#9CA3AF]">
-            No hay picks en esta vista ({filter === 'pending' ? 'Pendientes' : 'Cerrados'}).
-          </p>
+          <DashedTeaserCard
+            className="mt-4"
+            compact
+            previewVariant="picks"
+            eyebrow={`Filtro · ${filter === 'pending' ? 'Pendientes' : 'Cerrados'}`}
+            title={`No hay picks en ${filter === 'pending' ? 'Pendientes' : 'Cerrados'}.`}
+            description="Cambia el filtro a Todos para revisar el historial completo de jugadas seguidas."
+            primaryAction={{
+              label: 'Mostrar todos',
+              onClick: () => setFilter('all'),
+              variant: 'secondary',
+            }}
+          />
         ) : (
-          <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
-            <p className="text-sm text-[#9CA3AF]">
-              Aún no sigues ningún pick. Toca <strong className="text-[#F3F4F6]">Seguir</strong> en cualquier
-              señal para guardarlo con sus unidades del modelo (ej. 0.75u), calcular tu monto en MXN y llevar tu
-              ROI automático.
-            </p>
-            {onGoToSignals && (
-              <button
-                type="button"
-                onClick={onGoToSignals}
-                className="inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-full bg-[#C8F135] px-4 py-2 text-xs font-bold text-[#090A0D] transition-opacity hover:opacity-90"
-              >
-                <span>Ver partidos</span>
-                <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
-              </button>
-            )}
-          </div>
+          <DashedTeaserCard
+            className="mt-4"
+            compact
+            previewVariant="picks"
+            eyebrow="Registro de banca ¼ Kelly"
+            title="Tu bitácora de picks y ROI aparecerá aquí."
+            description="Toca Seguir en cualquier señal para calcular tu monto óptimo en MXN (tope 2.5% Pick / 1.0% Valor) y auditar tu resultado al cierre."
+            primaryAction={
+              onGoToSignals
+                ? {
+                    label: 'Ver partidos',
+                    onClick: onGoToSignals,
+                    variant: 'primary',
+                  }
+                : undefined
+            }
+          />
         )}
       </div>
 

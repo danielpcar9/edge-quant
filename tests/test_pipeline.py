@@ -50,6 +50,7 @@ def test_step1_sqlite_wal_schema(tmp_path: Path) -> None:
         "team_defensive_context",
         "team_half_profiles",
         "team_injuries",
+        "team_recent_games",
         "team_stats",
     }
     assert len(info["indexes"]) >= 8
@@ -4741,6 +4742,113 @@ def test_entrega_a_cdf_monotonicity_nhl_pmf_plumbing_and_raw_inputs(tmp_path: Pa
     assert cm["fine_bins"][0]["label"] == "0-35%" and cm["fine_bins"][0]["n"] == 40
     boot = compute_block_bootstrap_delta(base_recs, cand_recs, n_boot=500, seed=7)
     assert boot["n_blocks"] == 40 and boot["delta_log_loss"] < 0 and boot["p_log_loss_worse"] == 0.0
+
+
+def test_extract_recent_games_nfl_nba_nhl() -> None:
+    """Verify L10 extractors for NFL, NBA, and NHL enforce limit, dedup, and home/away scores."""
+    from ingestors.stats_nba import extract_nba_recent_games_from_gamelog
+    from ingestors.stats_nfl import extract_nfl_recent_games
+    from ingestors.stats_nhl import extract_nhl_recent_games
+
+    # 1. NFL (12 games -> capped to 10 most recent per team)
+    nfl_rows = [
+        {
+            "game_id": f"2026_{i:02d}_KC_BUF",
+            "week": i,
+            "gameday": f"2026-10-{i:02d}",
+            "home_team": "KC" if i % 2 == 0 else "BUF",
+            "away_team": "BUF" if i % 2 == 0 else "KC",
+            "home_score": 24 + (i % 5),
+            "away_score": 20,
+        }
+        for i in range(1, 13)
+    ]
+    nfl_recs = extract_nfl_recent_games(pd.DataFrame(nfl_rows), limit=10)
+    kc_recs = [r for r in nfl_recs if r["team"] == "Kansas City Chiefs"]
+    assert len(kc_recs) == 10
+    assert kc_recs[0]["game_date"] == "2026-10-12"
+    assert kc_recs[-1]["game_date"] == "2026-10-03"
+    assert kc_recs[0]["is_home"] == 1 and kc_recs[0]["team_score"] == 26 and kc_recs[0]["opp_score"] == 20
+
+    # 2. NBA gamelog (11 rows + duplicate date -> 10 unique most recent)
+    nba_rows = [
+        {
+            "TEAM_NAME": "Los Angeles Lakers",
+            "GAME_DATE": f"2026-11-{i:02d}",
+            "MATCHUP": "LAL vs. BOS" if i % 2 == 1 else "LAL @ DEN",
+            "PTS": 110 + i,
+            "PLUS_MINUS": 5 if i % 2 == 1 else -4,
+        }
+        for i in range(1, 12)
+    ]
+    nba_rows.append(dict(nba_rows[-1]))
+    nba_recs = extract_nba_recent_games_from_gamelog(pd.DataFrame(nba_rows), limit=10)
+    assert len(nba_recs) == 10
+    assert nba_recs[0]["game_date"] == "2026-11-11"
+    assert nba_recs[0]["opponent"] == "Boston Celtics"
+    assert nba_recs[0]["team_score"] == 121 and nba_recs[0]["opp_score"] == 116 and nba_recs[0]["is_home"] == 1
+
+    # 3. NHL matchups (12 games -> 10 per team)
+    nhl_matchups = [
+        {
+            "game_date": f"2026-11-{i:02d}",
+            "home_team": "Toronto Maple Leafs",
+            "away_team": "Montreal Canadiens",
+            "home_goals": 4,
+            "away_goals": 2,
+            "weight": 1.0,
+        }
+        for i in range(1, 13)
+    ]
+    nhl_recs = extract_nhl_recent_games(nhl_matchups, limit=10)
+    tor_recs = [r for r in nhl_recs if r["team"] == "Toronto Maple Leafs"]
+    mtl_recs = [r for r in nhl_recs if r["team"] == "Montreal Canadiens"]
+    assert len(tor_recs) == 10 and len(mtl_recs) == 10
+    assert mtl_recs[0]["is_home"] == 0 and mtl_recs[0]["team_score"] == 2 and mtl_recs[0]["opp_score"] == 4
+
+
+def test_active_signals_includes_recent_games_l10(tmp_path: Path) -> None:
+    """Verify /api/signals/active returns chronological L10 recent games with compact abbrs."""
+    db_file = tmp_path / "l10_api.db"
+    seed_demo_data(db_path=db_file)
+    now_iso = datetime.now(timezone.utc).isoformat()
+    with db_session(db_path=db_file) as conn:
+        future_game = conn.execute(
+            "SELECT sport, home_team, away_team FROM games WHERE status = 'scheduled' AND sport = 'NBA' LIMIT 1"
+        ).fetchone()
+        assert future_game is not None
+        h_team = str(future_game["home_team"])
+        a_team = str(future_game["away_team"])
+        conn.execute("DELETE FROM team_recent_games WHERE sport = 'NBA'")
+        rows = []
+        for day_idx in range(1, 13):
+            gd = f"2026-11-{day_idx:02d}"
+            rows.append(("NBA", h_team, gd, "Boston Celtics", day_idx % 2, 112 + day_idx, 105, now_iso))
+            rows.append(("NBA", a_team, gd, "Denver Nuggets", 1 - (day_idx % 2), 108, 110 + (day_idx % 3), now_iso))
+        conn.executemany(
+            """
+            INSERT INTO team_recent_games (
+                sport, team, game_date, opponent, is_home, team_score, opp_score, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            rows,
+        )
+
+    client = TestClient(create_app(db_path=db_file))
+    resp = client.get("/api/signals/active?sport=NBA&market=spreads")
+    assert resp.status_code == 200
+    sigs = resp.json().get("signals") or []
+    assert len(sigs) >= 1
+    first = next((s for s in sigs if s["home_team"] == h_team and s["away_team"] == a_team), None)
+    assert first is not None
+    assert len(first["home_recent_games"]) == 10
+    assert len(first["away_recent_games"]) == 10
+    # Oldest -> newest chronological order for charts (11-03 .. 11-12)
+    assert first["home_recent_games"][0]["d"] == "11-03"
+    assert first["home_recent_games"][-1]["d"] == "11-12"
+    assert first["home_recent_games"][0]["opp"] == "BOS"
+    assert first["away_recent_games"][0]["opp"] == "DEN"
+
 
 
 

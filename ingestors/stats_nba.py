@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import logging
 import time
-from datetime import date, datetime, timezone
+from concurrent.futures import ThreadPoolExecutor
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -22,6 +23,9 @@ logger = logging.getLogger(__name__)
 ESPN_NBA_TEAM_STATS_URL = (
     "https://site.web.api.espn.com/apis/common/v3/sports/basketball/nba/statistics/byteam"
     "?region=us&lang=en&contentorigin=espn&limit=50"
+)
+ESPN_NBA_SCOREBOARD_URL = (
+    "https://site.api.espn.com/apis/site/v2/sports/basketball/nba/scoreboard?dates={date_str}"
 )
 
 
@@ -184,6 +188,164 @@ def compute_rest_days_from_gamelog(
     return rest_map
 
 
+def extract_nba_recent_games_from_gamelog(
+    gamelog_df: pd.DataFrame | None,
+    limit: int = 10,
+) -> list[dict[str, Any]]:
+    """Extract the most recent `limit` NBA games per team from LeagueGameFinder dataframe."""
+    if gamelog_df is None or gamelog_df.empty or limit <= 0:
+        return []
+    team_col = "TEAM_NAME" if "TEAM_NAME" in gamelog_df.columns else (
+        "TEAM_ABBREVIATION" if "TEAM_ABBREVIATION" in gamelog_df.columns else None
+    )
+    if not team_col or not {"GAME_DATE", "MATCHUP", "PTS", "PLUS_MINUS"}.issubset(gamelog_df.columns):
+        return []
+
+    df = gamelog_df.copy()
+    df["_gd"] = pd.to_datetime(df["GAME_DATE"], errors="coerce").dt.strftime("%Y-%m-%d")
+    df = df[df["_gd"].notna() & df["PTS"].notna() & df["PLUS_MINUS"].notna()]
+    if df.empty:
+        return []
+    df = df.sort_values("_gd", ascending=True)
+
+    now_iso = datetime.now(timezone.utc).isoformat()
+    by_team: dict[str, dict[tuple[str, str], dict[str, Any]]] = {}
+
+    for _, row in df.iterrows():
+        team = normalize_team_name("NBA", str(row[team_col]))
+        matchup = str(row.get("MATCHUP") or "").strip()
+        if not team or not matchup:
+            continue
+        is_home = 1 if "vs." in matchup else 0
+        sep = "vs." if "vs." in matchup else "@"
+        if sep not in matchup:
+            continue
+        opp_raw = matchup.split(sep, 1)[1].strip().split()[0]
+        opp_team = normalize_team_name("NBA", opp_raw)
+        if not opp_team:
+            continue
+        try:
+            pts = int(round(float(row["PTS"])))
+            pm = float(row["PLUS_MINUS"])
+            opp_pts = int(round(pts - pm))
+        except (TypeError, ValueError):
+            continue
+        gd = str(row["_gd"])
+        by_team.setdefault(team, {})[(gd, opp_team)] = {
+            "sport": "NBA",
+            "team": team,
+            "game_date": gd,
+            "opponent": opp_team,
+            "is_home": is_home,
+            "team_score": pts,
+            "opp_score": opp_pts,
+            "updated_at": now_iso,
+        }
+
+    records: list[dict[str, Any]] = []
+    for team, entries in by_team.items():
+        ordered = sorted(entries.values(), key=lambda r: (r["game_date"], r["opponent"]), reverse=True)[:limit]
+        records.extend(ordered)
+    return records
+
+
+def _fetch_espn_nba_recent_games(
+    days_back: int = 26,
+    target_games: int = 10,
+) -> tuple[list[dict[str, Any]], dict[str, int]]:
+    """
+    Cloud-safe ESPN scoreboard backfill returning:
+      1. Last `target_games` completed NBA games per team for team_recent_games.
+      2. Exact rest_days per team (0 = B2B) relative to ET today.
+    """
+    et_today = datetime.now(ZoneInfo("America/New_York")).date()
+    dates = [et_today - timedelta(days=offset) for offset in range(1, days_back + 1)]
+    now_iso = datetime.now(timezone.utc).isoformat()
+    by_team: dict[str, dict[tuple[str, str], dict[str, Any]]] = {}
+    last_played: dict[str, date] = {}
+
+    def _fetch_day(d: date) -> tuple[date, list[dict[str, Any]]]:
+        try:
+            resp = cffi_requests.get(
+                ESPN_NBA_SCOREBOARD_URL.format(date_str=d.strftime("%Y%m%d")),
+                impersonate="chrome",
+                timeout=10,
+            )
+            if resp.status_code != 200:
+                return d, []
+            return d, (resp.json().get("events") or [])
+        except Exception:
+            return d, []
+
+    batch_size = 6
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        for i in range(0, len(dates), batch_size):
+            batch = dates[i : i + batch_size]
+            for d, events in pool.map(_fetch_day, batch):
+                gd = d.strftime("%Y-%m-%d")
+                for ev in events:
+                    comp = (ev.get("competitions") or [{}])[0]
+                    if not (comp.get("status") or {}).get("type", {}).get("completed"):
+                        continue
+                    comps = comp.get("competitors") or []
+                    if len(comps) != 2:
+                        continue
+                    home_c = next((c for c in comps if c.get("homeAway") == "home"), None)
+                    away_c = next((c for c in comps if c.get("homeAway") == "away"), None)
+                    if not home_c or not away_c:
+                        continue
+                    ht = normalize_team_name("NBA", str((home_c.get("team") or {}).get("displayName") or ""))
+                    at = normalize_team_name("NBA", str((away_c.get("team") or {}).get("displayName") or ""))
+                    if not ht or not at:
+                        continue
+                    try:
+                        hs = int(round(float(home_c.get("score"))))
+                        as_ = int(round(float(away_c.get("score"))))
+                    except (TypeError, ValueError):
+                        continue
+
+                    if ht not in last_played or d > last_played[ht]:
+                        last_played[ht] = d
+                    if at not in last_played or d > last_played[at]:
+                        last_played[at] = d
+
+                    by_team.setdefault(ht, {})[(gd, at)] = {
+                        "sport": "NBA",
+                        "team": ht,
+                        "game_date": gd,
+                        "opponent": at,
+                        "is_home": 1,
+                        "team_score": hs,
+                        "opp_score": as_,
+                        "updated_at": now_iso,
+                    }
+                    by_team.setdefault(at, {})[(gd, ht)] = {
+                        "sport": "NBA",
+                        "team": at,
+                        "game_date": gd,
+                        "opponent": ht,
+                        "is_home": 0,
+                        "team_score": as_,
+                        "opp_score": hs,
+                        "updated_at": now_iso,
+                    }
+            ready_teams = sum(1 for entries in by_team.values() if len(entries) >= target_games)
+            if ready_teams >= 28:
+                break
+
+    records: list[dict[str, Any]] = []
+    for entries in by_team.values():
+        ordered = sorted(entries.values(), key=lambda r: (r["game_date"], r["opponent"]), reverse=True)[:target_games]
+        records.extend(ordered)
+
+    rest_map = {
+        team: max(0, min((et_today - played_d).days - 1, 7))
+        for team, played_d in last_played.items()
+    }
+    logger.info("Loaded ESPN cloud-safe NBA L10 history (%d rows across %d teams).", len(records), len(by_team))
+    return records, rest_map
+
+
 def blend_nba_stats(
     season_df: pd.DataFrame,
     recent_df: pd.DataFrame | None = None,
@@ -274,6 +436,7 @@ def ingest_nba_stats(season: str | None = None, db_path: Path | None = None) -> 
     rest_map: dict[str, int] = {}
     sos_net_map: dict[str, float] = {}
     sos_odp_map: dict[str, tuple[float, float, float]] = {}
+    recent_games: list[dict[str, Any]] = []
 
     try:
         logger.info("Fetching NBA full-season Advanced stats for %s...", target_season)
@@ -317,11 +480,19 @@ def ingest_nba_stats(season: str | None = None, db_path: Path | None = None) -> 
         )
         gamelog_df = finder.get_data_frames()[0]
         rest_map = compute_rest_days_from_gamelog(gamelog_df)
+        recent_games = extract_nba_recent_games_from_gamelog(gamelog_df, limit=10)
         sos_net_map = solve_nba_bayesian_net_rating(gamelog_df, alpha=1.5)
         sos_odp_map = solve_nba_bayesian_off_def_pace(gamelog_df, alpha=10.0)
         logger.info("Computed opponent-adjusted Bayesian Ridge Net/Off/Def/Pace for %d NBA teams.", len(sos_net_map))
     except Exception as exc:
         logger.warning("nba_api team stats error for %s (falling back to ESPN cloud-safe feed): %s", target_season, exc)
+
+    if not recent_games:
+        espn_recent_games, espn_rest_map = _fetch_espn_nba_recent_games()
+        if espn_recent_games:
+            recent_games = espn_recent_games
+        for team_k, days_v in espn_rest_map.items():
+            rest_map.setdefault(team_k, days_v)
 
     if season_df is not None and not season_df.empty:
         records = blend_nba_stats(
@@ -404,7 +575,20 @@ def ingest_nba_stats(season: str | None = None, db_path: Path | None = None) -> 
                     fh_records,
                 )
 
-    logger.info("Inserted %d NBA team_stats rows.", len(records))
+        if recent_games:
+            conn.execute("DELETE FROM team_recent_games WHERE sport = 'NBA'")
+            conn.executemany(
+                """
+                INSERT INTO team_recent_games (
+                    sport, team, game_date, opponent, is_home, team_score, opp_score, updated_at
+                ) VALUES (
+                    :sport, :team, :game_date, :opponent, :is_home, :team_score, :opp_score, :updated_at
+                )
+                """,
+                recent_games,
+            )
+
+    logger.info("Inserted %d NBA team_stats + %d recent games rows.", len(records), len(recent_games))
     return len(records)
 
 

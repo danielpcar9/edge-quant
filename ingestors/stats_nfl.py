@@ -437,17 +437,91 @@ def _fetch_nflverse_pbp_parquet(season: int) -> pl.DataFrame | None:
         return None
 
 
-def _fetch_nflverse_schedules(season: int) -> pd.DataFrame | None:
+def _fetch_nflverse_schedules(season: int, include_prior: bool = False) -> pd.DataFrame | None:
     try:
         resp = cffi_requests.get(NFLVERSE_GAMES_URL, impersonate="chrome", timeout=20)
         if resp.status_code == 200:
             df = pd.read_csv(io.BytesIO(resp.content))
             if "season" in df.columns:
+                if include_prior:
+                    return df[df["season"].isin([season - 1, season])]
                 return df[df["season"] == season]
             return df
     except Exception as exc:
         logger.warning("Could not load nflverse schedules CSV: %s", exc)
     return None
+
+
+def extract_nfl_recent_games(
+    schedules_df: pd.DataFrame | None,
+    limit: int = 10,
+) -> list[dict[str, Any]]:
+    """Extract the most recent `limit` completed NFL games per team from nflverse schedules."""
+    if schedules_df is None or schedules_df.empty or limit <= 0:
+        return []
+    required = {"home_team", "away_team", "home_score", "away_score"}
+    if not required.issubset(schedules_df.columns):
+        return []
+
+    done = schedules_df[schedules_df["home_score"].notna() & schedules_df["away_score"].notna()].copy()
+    if done.empty:
+        return []
+
+    date_col = "gameday" if "gameday" in done.columns else ("game_date" if "game_date" in done.columns else None)
+    if not date_col:
+        return []
+    done["_gd"] = pd.to_datetime(done[date_col], errors="coerce").dt.strftime("%Y-%m-%d")
+    done = done[done["_gd"].notna()]
+    if done.empty:
+        return []
+
+    sort_cols = ["_gd"]
+    if "week" in done.columns:
+        sort_cols.append("week")
+    if "game_id" in done.columns:
+        sort_cols.append("game_id")
+    done = done.sort_values(sort_cols, ascending=True)
+
+    now_iso = datetime.now(timezone.utc).isoformat()
+    by_team: dict[str, dict[tuple[str, str], dict[str, Any]]] = {}
+
+    for _, row in done.iterrows():
+        home_team = normalize_team_name("NFL", str(row["home_team"]))
+        away_team = normalize_team_name("NFL", str(row["away_team"]))
+        if not home_team or not away_team:
+            continue
+        try:
+            hs = int(round(float(row["home_score"])))
+            as_ = int(round(float(row["away_score"])))
+        except (TypeError, ValueError):
+            continue
+        gd = str(row["_gd"])
+        by_team.setdefault(home_team, {})[(gd, away_team)] = {
+            "sport": "NFL",
+            "team": home_team,
+            "game_date": gd,
+            "opponent": away_team,
+            "is_home": 1,
+            "team_score": hs,
+            "opp_score": as_,
+            "updated_at": now_iso,
+        }
+        by_team.setdefault(away_team, {})[(gd, home_team)] = {
+            "sport": "NFL",
+            "team": away_team,
+            "game_date": gd,
+            "opponent": home_team,
+            "is_home": 0,
+            "team_score": as_,
+            "opp_score": hs,
+            "updated_at": now_iso,
+        }
+
+    records: list[dict[str, Any]] = []
+    for team, entries in by_team.items():
+        ordered = sorted(entries.values(), key=lambda r: (r["game_date"], r["opponent"]), reverse=True)[:limit]
+        records.extend(ordered)
+    return records
 
 
 def ingest_nfl_stats(season: int | None = None, db_path: Path | None = None) -> int:
@@ -459,7 +533,7 @@ def ingest_nfl_stats(season: int | None = None, db_path: Path | None = None) -> 
     for candidate in (target_season, target_season - 1):
         pbp_data = _fetch_nflverse_pbp_parquet(candidate)
         if pbp_data is not None and not pbp_data.is_empty():
-            schedules_df = _fetch_nflverse_schedules(candidate)
+            schedules_df = _fetch_nflverse_schedules(candidate, include_prior=True)
             break
 
         try:
@@ -470,7 +544,7 @@ def ingest_nfl_stats(season: int | None = None, db_path: Path | None = None) -> 
             if pbp_df is not None and not pbp_df.empty:
                 pbp_data = pbp_df
                 try:
-                    schedules_df = nfl.import_schedules([candidate])
+                    schedules_df = nfl.import_schedules([candidate - 1, candidate])
                 except Exception:
                     pass
                 break
@@ -485,6 +559,7 @@ def ingest_nfl_stats(season: int | None = None, db_path: Path | None = None) -> 
     if not records:
         return 0
     half_profiles = compute_nfl_half_profiles(pbp_data)
+    recent_games = extract_nfl_recent_games(schedules_df, limit=10)
 
     with db_session(db_path=db_path) as conn:
         conn.executemany(
@@ -517,11 +592,24 @@ def ingest_nfl_stats(season: int | None = None, db_path: Path | None = None) -> 
                 """,
                 half_profiles,
             )
+        if recent_games:
+            conn.execute("DELETE FROM team_recent_games WHERE sport = 'NFL'")
+            conn.executemany(
+                """
+                INSERT INTO team_recent_games (
+                    sport, team, game_date, opponent, is_home, team_score, opp_score, updated_at
+                ) VALUES (
+                    :sport, :team, :game_date, :opponent, :is_home, :team_score, :opp_score, :updated_at
+                )
+                """,
+                recent_games,
+            )
 
     logger.info(
-        "Inserted %d live NFL team_stats + %d team_half_profiles rows (season %s).",
+        "Inserted %d live NFL team_stats + %d team_half_profiles + %d recent games rows (season %s).",
         len(records),
         len(half_profiles),
+        len(recent_games),
         target_season,
     )
     return len(records)

@@ -178,11 +178,11 @@ export function ProbabilityBridge({
       </div>
 
       {/* 3-column non-overlapping legend (360px safe) */}
-      <dl className="mono-nums grid grid-cols-3 gap-1.5 text-[11px] sm:text-xs">
+      <dl className="mono-nums grid grid-cols-3 gap-1 text-[10.5px] sm:gap-1.5 sm:text-xs">
         <div className="min-w-0">
-          <dt className="flex items-center gap-1.5 text-[#9CA3AF]">
+          <dt className="flex items-center gap-1 text-[#9CA3AF]">
             <span className="prob-bridge-eq-dot inline-block h-2 w-2 shrink-0 rounded-full" aria-hidden="true" />
-            <span className="truncate">Equilibrio</span>
+            <span className="whitespace-nowrap">Equilibrio</span>
           </dt>
           <dd className="mt-0.5 font-semibold text-[#F3F4F6]">
             <span className="block">{equilibriumProbPct.toFixed(1)}%</span>

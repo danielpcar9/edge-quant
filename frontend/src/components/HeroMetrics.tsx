@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ArrowRight, CheckCircle2, X } from 'lucide-react';
+import { ArrowRight, X } from 'lucide-react';
 import type {
   ActiveSignal,
   ClvValidationResponse,
@@ -27,6 +27,9 @@ interface HeroMetricsProps {
   trackedIds: Set<string>;
   onToggleTrack: (signal: ActiveSignal) => void;
   onOpenAudit: () => void;
+  onOpenHowItWorks?: () => void;
+  hasActiveFilters?: boolean;
+  onResetFilters?: () => void;
 }
 
 const WELCOME_STORAGE_KEY = 'edge_quant_welcome_dismissed_v2';
@@ -48,6 +51,9 @@ export function HeroMetrics({
   trackedIds,
   onToggleTrack,
   onOpenAudit,
+  onOpenHowItWorks,
+  hasActiveFilters = false,
+  onResetFilters,
 }: HeroMetricsProps) {
   const [welcomeDismissed, setWelcomeDismissed] = useState<boolean>(() => {
     if (typeof window === 'undefined') return false;
@@ -115,7 +121,16 @@ export function HeroMetrics({
         >
           <p className="leading-snug">
             <strong className="text-[#F8FAFC]">ODDSLOCK</strong> compara el nivel real de cada equipo,
-            bajas confirmadas y dinero profesional para detectar líneas mal ajustadas antes del cierre.
+            bajas confirmadas y dinero profesional para detectar líneas mal ajustadas antes del cierre.{' '}
+            {onOpenHowItWorks && (
+              <button
+                type="button"
+                onClick={onOpenHowItWorks}
+                className="font-semibold text-[#C8F135] underline-offset-2 hover:underline"
+              >
+                Cómo funciona →
+              </button>
+            )}
           </p>
           <button
             type="button"
@@ -199,109 +214,9 @@ export function HeroMetrics({
         staticMode={staticMode}
         trackedIds={trackedIds}
         onToggleTrack={onToggleTrack}
+        hasActiveFilters={hasActiveFilters}
+        onResetFilters={onResetFilters}
       />
-    </section>
-  );
-}
-
-interface HowItWorksSectionProps {
-  clv: ClvValidationResponse | null;
-  sportFilter: SportFilter;
-}
-
-/**
- * Collapsed "¿Cómo funciona?" section placed at the bottom of the page after Audit.
- */
-export function HowItWorksSection({ clv, sportFilter }: HowItWorksSectionProps) {
-  const bucket =
-    sportFilter === 'NFL'
-      ? clv?.by_sport.NFL
-      : sportFilter === 'NBA'
-        ? clv?.by_sport.NBA
-        : clv?.overall;
-  const statsOnly = clv?.breakdown.stats_only;
-  const statsMarket = clv?.breakdown.stats_plus_market;
-
-  return (
-    <section aria-label="Cómo funciona" className="mt-6 sm:mt-8">
-      <details className="clv-guide-details elevated-card rounded-2xl px-4 py-2 sm:px-5 sm:py-3">
-        <summary className="min-h-[44px] text-sm font-semibold text-[#F8FAFC] select-none hover:text-[#C8F135]">
-          ¿Cómo funciona ODDSLOCK?
-        </summary>
-        <div className="mt-3 space-y-4 border-t border-white/[0.08] pt-4 text-xs leading-relaxed text-[#CBD5E1]">
-          <ul className="grid grid-cols-1 gap-3 md:grid-cols-3">
-            <li className="flex items-start gap-2">
-              <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-teal-400" aria-hidden="true" />
-              <span>
-                <strong className="text-[#F8FAFC]">1. Modelo y edge (pts):</strong> estima el spread y total justos con métricas ajustadas por rival, descanso y bajas, y mide la ventaja en puntos frente al momio actual.
-              </span>
-            </li>
-            <li className="flex items-start gap-2">
-              <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[#A78BFA]" aria-hidden="true" />
-              <span>
-                <strong className="text-[#F8FAFC]">2. Dinero profesional:</strong> cruza discrepancias sharp (≥55% dinero con ≤50% tickets) y movimiento inverso de línea (RLM).
-              </span>
-            </li>
-            <li className="flex items-start gap-2">
-              <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-teal-400" aria-hidden="true" />
-              <span>
-                <strong className="text-[#F8FAFC]">3. Selección disciplinada:</strong> clasifica en Pick (2–3 señales), Valor (1 señal estadística) o Skip cuando no hay ventaja clara.
-              </span>
-            </li>
-          </ul>
-
-          <div className="grid grid-cols-1 gap-3 border-t border-white/[0.08] pt-3 sm:grid-cols-2">
-            <div>
-              <div className="flex items-center justify-between">
-                <span className="text-[#8B9BB8]">
-                  Stats + RLM / Sharp (n={statsMarket?.count ?? 0})
-                </span>
-                <span className="mono-nums font-semibold text-teal-300">
-                  {statsMarket
-                    ? `${statsMarket.avg_clv_points >= 0 ? '+' : ''}${statsMarket.avg_clv_points.toFixed(2)} pts · ${statsMarket.positive_clv_pct.toFixed(0)}% CLV+`
-                    : '—'}
-                </span>
-              </div>
-              <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-white/[0.08]">
-                <div
-                  className="h-full rounded-full bg-teal-400"
-                  style={{
-                    width: `${Math.min(100, Math.max(8, statsMarket?.positive_clv_pct ?? 0))}%`,
-                  }}
-                />
-              </div>
-            </div>
-
-            <div>
-              <div className="flex items-center justify-between">
-                <span className="text-[#8B9BB8]">
-                  Solo estadísticas (n={statsOnly?.count ?? 0})
-                </span>
-                <span className="mono-nums font-medium text-[#F8FAFC]">
-                  {statsOnly
-                    ? `${statsOnly.avg_clv_points >= 0 ? '+' : ''}${statsOnly.avg_clv_points.toFixed(2)} pts · ${statsOnly.positive_clv_pct.toFixed(0)}% CLV+`
-                    : '—'}
-                </span>
-              </div>
-              <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-white/[0.08]">
-                <div
-                  className="h-full rounded-full bg-[#9CA3AF]"
-                  style={{
-                    width: `${Math.min(100, Math.max(8, statsOnly?.positive_clv_pct ?? 0))}%`,
-                  }}
-                />
-              </div>
-            </div>
-          </div>
-
-          {bucket && bucket.count > 0 && bucket.mae_vs_closing !== undefined && (
-            <p className="mono-nums border-t border-white/[0.08] pt-2.5 text-xs text-[#8B9BB8]">
-              Error medio (MAE, n={bucket.count}): apertura {bucket.mae_vs_opening?.toFixed(2)} → cierre{' '}
-              <strong className="text-[#F8FAFC]">{bucket.mae_vs_closing.toFixed(2)} pts</strong>
-            </p>
-          )}
-        </div>
-      </details>
     </section>
   );
 }

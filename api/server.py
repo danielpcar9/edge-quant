@@ -55,6 +55,7 @@ from ingestors.odds_api import fetch_action_network_live_schedule_and_odds, fetc
 from ingestors.splits_scraper import scrape_public_splits
 from ingestors.stats_nba import ingest_nba_stats
 from ingestors.stats_nhl import fetch_nhl_confirmed_goalies, ingest_nhl_stats
+from ingestors.team_names import get_team_abbr
 from validation.clv_tracker import update_clv_records
 
 
@@ -121,6 +122,34 @@ def _get_team_defensive_context_ro(conn: Any, sport: str, team: str) -> list[dic
             (sport.upper(), team),
         ).fetchall()
         return [dict(r) for r in rows]
+    except Exception:
+        return []
+
+
+def _get_team_recent_games_ro(conn: Any, sport: str, team: str, limit: int = 10) -> list[dict[str, Any]]:
+    try:
+        sp_u = sport.upper()
+        rows = conn.execute(
+            """
+            SELECT game_date, opponent, is_home, team_score, opp_score
+            FROM team_recent_games
+            WHERE sport = ? AND team = ?
+            ORDER BY game_date DESC, id DESC
+            LIMIT ?
+            """,
+            (sp_u, team, int(limit)),
+        ).fetchall()
+        out = [
+            {
+                "d": str(r["game_date"])[5:],
+                "opp": get_team_abbr(sp_u, str(r["opponent"])),
+                "h": int(r["is_home"]),
+                "pf": int(r["team_score"]),
+                "pa": int(r["opp_score"]),
+            }
+            for r in reversed(rows)
+        ]
+        return out
     except Exception:
         return []
 
@@ -1160,6 +1189,8 @@ def compute_active_signals_for_market(
                 "away_injuries": away_injuries,
                 "home_defensive_context": _get_team_defensive_context_ro(conn, sp, game["home_team"]),
                 "away_defensive_context": _get_team_defensive_context_ro(conn, sp, game["away_team"]),
+                "home_recent_games": _get_team_recent_games_ro(conn, sp, game["home_team"]),
+                "away_recent_games": _get_team_recent_games_ro(conn, sp, game["away_team"]),
                 "notes": notes_str,
                 "sparkline": sparkline_rows,
             }

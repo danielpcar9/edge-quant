@@ -26,12 +26,14 @@ import {
   type QuinielaQuestionType,
 } from '../utils/quinielaSolver';
 import { formatGameSchedule } from '../utils/timeFormat';
+import { DashedTeaserCard } from './DashedTeaserCard';
 import { MatchupLogos } from './TeamLogo';
 
 interface QuinielaSectionProps {
   data: QuinielaResponse | null;
   nowMs: number;
   loading?: boolean;
+  onOpenHowItWorks?: () => void;
 }
 
 const BALLOT_STORAGE_KEY = 'edge_quant_quiniela_ballot_v1';
@@ -638,7 +640,7 @@ const FEATURE_SET_LABELS: Record<string, string> = {
   empirical_prior_only: 'Mercado sin vig (Total + |Spread|)',
 };
 
-export function QuinielaSection({ data, nowMs, loading = false }: QuinielaSectionProps) {
+export function QuinielaSection({ data, nowMs, loading = false, onOpenHowItWorks }: QuinielaSectionProps) {
   const games = useMemo(() => data?.games ?? [], [data]);
   const modelMeta = data?.model_meta;
   const validationRows = useMemo(
@@ -881,10 +883,21 @@ export function QuinielaSection({ data, nowMs, loading = false }: QuinielaSectio
           ))}
         </div>
       ) : games.length === 0 ? (
-        <div className="elevated-card rounded-2xl p-8 text-center text-sm text-[#D1D5DB]">
-          No hay partidos NFL programados en este momento. Pulsa{' '}
-          <strong className="text-[#F3F4F6]">Actualizar datos</strong> en la barra superior para cargar la jornada NFL.
-        </div>
+        <DashedTeaserCard
+          previewVariant="quiniela"
+          eyebrow="Noviquiniela NFL"
+          title="Esperando próxima jornada NFL publicada."
+          description="Aquí generamos las probabilidades exactas para ganador, margen, HT/FT, totales, touchdowns y goles de campo en cuanto abra la semana NFL. Puedes pulsar Actualizar datos en la barra superior."
+          primaryAction={
+            onOpenHowItWorks
+              ? {
+                  label: 'Ver cómo funciona el modelo',
+                  onClick: onOpenHowItWorks,
+                  variant: 'secondary',
+                }
+              : undefined
+          }
+        />
       ) : (
         <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
           {resolvedRows.map((row, idx) => (

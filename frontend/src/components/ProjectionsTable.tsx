@@ -1,62 +1,141 @@
 import { Fragment, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
-import { Bookmark, BookmarkCheck, ChevronDown } from 'lucide-react';
-import type { ActiveSignal, PeriodFilter, Sport } from '../types';
-import { formatSpread, getShortTeamMascot } from '../utils/signalSummary';
+import { ArrowDownUp, Bookmark, BookmarkCheck, ChevronDown } from 'lucide-react';
+import type { ActiveSignal, MarketFilter } from '../types';
+import {
+  formatCompactEdgeValue,
+  formatEdgeValue,
+  formatGapPp,
+  formatMarketLine,
+  formatOdds,
+  getEdgeUnit,
+  getShortTeamMascot,
+  getSignalAxisValues,
+  computeProbabilityBridgeMetrics,
+} from '../utils/signalSummary';
+import { getTeamBranding } from '../utils/teamLogos';
 import { formatGameSchedule } from '../utils/timeFormat';
 import { pickStorageId } from '../utils/trackedPicks';
+import { DashedTeaserCard } from './DashedTeaserCard';
 import { SignalDetailsPanel } from './SignalDetailsPanel';
 import { MatchupLogos } from './TeamLogo';
 
 interface ProjectionsTableProps {
-  spreadSignals: ActiveSignal[];
-  totalSignals: ActiveSignal[];
-  periodFilter: PeriodFilter;
+  signals: ActiveSignal[];
+  marketFilter: MarketFilter;
   nowMs: number;
   lastUpdatedAt?: string | null;
   apiBaseUrl: string;
   staticMode?: boolean;
   trackedIds: Set<string>;
   onToggleTrack: (signal: ActiveSignal) => void;
+  hasActiveFilters?: boolean;
+  onResetFilters?: () => void;
 }
 
-interface ProjectionRow {
-  gameId: string;
-  sport: Sport;
-  awayTeam: string;
-  homeTeam: string;
-  commenceTime: string;
-  spreadSignal: ActiveSignal | null;
-  totalSignal: ActiveSignal | null;
-  ourSpread: number | null;
-  marketSpread: number | null;
-  ourTotal: number | null;
-  marketTotal: number | null;
-  hasPick: boolean;
-  hasValue: boolean;
+type SortKey = 'edge' | 'matchup' | 'model' | 'market' | 'ev';
+type SortDir = 'asc' | 'desc';
+type EdgeHeatTier = 'strong' | 'mid' | 'low' | 'none' | 'neg';
+
+function getEdgeHeatTier(signal: ActiveSignal): EdgeHeatTier {
+  const unit = getEdgeUnit(signal);
+  const edge = signal.stat_edge;
+  if (edge < -0.05) return 'neg';
+  if (edge <= 0.05) return 'none';
+
+  const isTotals = signal.market === 'totals' || signal.market === 'totals_1h';
+  const is1H = signal.market === 'spreads_1h' || signal.market === 'totals_1h';
+  const strongThreshold =
+    unit === 'prob_pct'
+      ? 5.0
+      : unit === 'goals'
+        ? 0.35
+        : isTotals
+          ? is1H
+            ? 2.0
+            : 3.5
+          : is1H
+            ? 1.5
+            : 2.5;
+
+  if (edge >= strongThreshold) return 'strong';
+  if (signal.confluence_pillars.fair_line) return 'mid';
+  return 'low';
 }
 
-function formatTotalNum(val: number, sport: Sport): string {
-  return sport === 'NHL' ? val.toFixed(2).replace(/0$/, '') : val.toFixed(1);
+function getEdgeHeatClass(tier: EdgeHeatTier): string {
+  if (tier === 'strong') return 'edge-heat-cell edge-heat-strong';
+  if (tier === 'mid') return 'edge-heat-cell edge-heat-mid';
+  if (tier === 'low') return 'edge-heat-cell edge-heat-low';
+  if (tier === 'neg') return 'edge-heat-cell edge-heat-neg';
+  return 'edge-heat-cell edge-heat-none';
+}
+
+function formatModelAndMarketCell(signal: ActiveSignal, compact = false): {
+  modelText: string;
+  marketText: string;
+  marketSub?: string;
+  sideCompact: string;
+  sideFull: string;
+} {
+  const unit = getEdgeUnit(signal);
+  const isMoneyline = signal.market === 'moneyline';
+  const isTotals = signal.market === 'totals' || signal.market === 'totals_1h';
+  const axis = getSignalAxisValues(signal);
+
+  const sideCompact = isTotals
+    ? `${signal.side_key === 'over' ? 'Over' : 'Under'} ${signal.side_market_line.toFixed(1)}`
+    : isMoneyline
+      ? `${getShortTeamMascot(signal.recommended_team)} ML`
+      : `${getShortTeamMascot(signal.recommended_team)} ${formatMarketLine(signal.side_market_line, false, false)}`;
+
+  const sideFull = signal.recommended_side;
+
+  if (unit === 'prob_pct') {
+    const modelText = `${axis.modelVal.toFixed(1)}%`;
+    const marketText = `${axis.currentVal.toFixed(1)}%`;
+    const oddsStr = formatOdds(signal.side_odds);
+    return {
+      modelText,
+      marketText: compact ? marketText : oddsStr,
+      marketSub: compact ? oddsStr : marketText,
+      sideCompact,
+      sideFull,
+    };
+  }
+
+  const fmtVal = (val: number) =>
+    signal.sport === 'NHL' && isTotals
+      ? val.toFixed(2).replace(/0$/, '')
+      : formatMarketLine(val, isTotals, false);
+
+  return {
+    modelText: fmtVal(signal.side_fair_line),
+    marketText: fmtVal(signal.side_market_line),
+    marketSub: formatOdds(signal.side_odds),
+    sideCompact,
+    sideFull,
+  };
 }
 
 export function ProjectionsTable({
-  spreadSignals,
-  totalSignals,
-  periodFilter,
+  signals,
+  marketFilter,
   nowMs,
   lastUpdatedAt = null,
   apiBaseUrl,
   staticMode = false,
   trackedIds,
   onToggleTrack,
+  hasActiveFilters = false,
+  onResetFilters,
 }: ProjectionsTableProps) {
   const headingId = useId();
   const prefersReducedMotion = useReducedMotion();
+  const [sortKey, setSortKey] = useState<SortKey>('edge');
+  const [sortDir, setSortDir] = useState<SortDir>('desc');
+  const [sortAnnouncement, setSortAnnouncement] = useState('');
   const [expandedGameId, setExpandedGameId] = useState<string | null>(null);
-  const [activeMarketByGame, setActiveMarketByGame] = useState<
-    Record<string, 'spread' | 'total'>
-  >({});
   const [poppingFollowId, setPoppingFollowId] = useState<string | null>(null);
   const followPopTimerRef = useRef<number | null>(null);
 
@@ -68,64 +147,51 @@ export function ProjectionsTable({
     };
   }, []);
 
-  const rows = useMemo<ProjectionRow[]>(() => {
-    const map = new Map<
-      string,
-      { spread: ActiveSignal | null; total: ActiveSignal | null }
-    >();
+  const collator = useMemo(
+    () => new Intl.Collator('es', { numeric: true, sensitivity: 'base' }),
+    []
+  );
 
-    for (const s of spreadSignals) {
-      const existing = map.get(s.game_id);
-      if (existing) existing.spread = s;
-      else map.set(s.game_id, { spread: s, total: null });
-    }
-    for (const t of totalSignals) {
-      const existing = map.get(t.game_id);
-      if (existing) existing.total = t;
-      else map.set(t.game_id, { spread: null, total: t });
-    }
+  const sortedSignals = useMemo(() => {
+    const dir = sortDir === 'asc' ? 1 : -1;
+    return [...signals].sort((a, b) => {
+      let cmp = 0;
+      if (sortKey === 'matchup') {
+        cmp = collator.compare(
+          `${a.away_team} @ ${a.home_team}`,
+          `${b.away_team} @ ${b.home_team}`
+        );
+      } else if (sortKey === 'model') {
+        cmp = getSignalAxisValues(a).modelVal - getSignalAxisValues(b).modelVal;
+      } else if (sortKey === 'market') {
+        cmp = getSignalAxisValues(a).currentVal - getSignalAxisValues(b).currentVal;
+      } else if (sortKey === 'ev') {
+        cmp = a.ev_pct - b.ev_pct;
+      } else {
+        cmp = a.stat_edge - b.stat_edge;
+      }
 
-    const out: ProjectionRow[] = [];
-    for (const [gameId, pair] of map.entries()) {
-      const ref = pair.spread ?? pair.total;
-      if (!ref) continue;
-      const ourSpread = pair.spread ? pair.spread.fair_line : null;
-      const marketSpread = pair.spread ? pair.spread.current_line : null;
-      const ourTotal = pair.total
-        ? pair.total.fair_line
-        : pair.spread?.fair_total ?? null;
-      const marketTotal = pair.total ? pair.total.current_line : null;
-
-      const hasPick =
-        pair.spread?.verdict === 'PICK' || pair.total?.verdict === 'PICK';
-      const hasValue =
-        pair.spread?.verdict === 'MAYBE' || pair.total?.verdict === 'MAYBE';
-
-      out.push({
-        gameId,
-        sport: ref.sport,
-        awayTeam: ref.away_team,
-        homeTeam: ref.home_team,
-        commenceTime: ref.commence_time,
-        spreadSignal: pair.spread,
-        totalSignal: pair.total,
-        ourSpread,
-        marketSpread,
-        ourTotal,
-        marketTotal,
-        hasPick,
-        hasValue,
-      });
-    }
-
-    return out.sort((a, b) => {
-      if (a.hasPick !== b.hasPick) return a.hasPick ? -1 : 1;
-      if (a.hasValue !== b.hasValue) return a.hasValue ? -1 : 1;
-      return (
-        new Date(a.commenceTime).getTime() - new Date(b.commenceTime).getTime()
-      );
+      if (Math.abs(cmp) > 1e-6) return cmp * dir;
+      if (Math.abs(b.ev_pct - a.ev_pct) > 1e-6) return b.ev_pct - a.ev_pct;
+      return new Date(a.commence_time).getTime() - new Date(b.commence_time).getTime();
     });
-  }, [spreadSignals, totalSignals]);
+  }, [signals, sortKey, sortDir, collator]);
+
+  const handleSort = (key: SortKey, label: string) => {
+    const nextDir: SortDir =
+      sortKey === key
+        ? sortDir === 'desc'
+          ? 'asc'
+          : 'desc'
+        : key === 'matchup'
+          ? 'asc'
+          : 'desc';
+    setSortKey(key);
+    setSortDir(nextDir);
+    setSortAnnouncement(
+      `Ordenado por ${label}, ${nextDir === 'desc' ? 'descendente' : 'ascendente'}, ${signals.length} filas`
+    );
+  };
 
   const handleFollowClick = (signal: ActiveSignal) => {
     const id = pickStorageId(signal);
@@ -146,27 +212,55 @@ export function ProjectionsTable({
     ? { duration: 0 }
     : { duration: 0.22, ease: [0.22, 1, 0.36, 1] as const };
 
-  if (rows.length === 0) {
+  const marketSubtitle =
+    marketFilter === 'moneyline'
+      ? 'Moneyline · ordenado de mayor a menor ventaja (Edge).'
+      : marketFilter === 'totals'
+        ? 'Over / Under · ordenado de mayor a menor ventaja (Edge).'
+        : marketFilter === 'totals_1h'
+          ? 'Over / Under 1H · ordenado de mayor a menor ventaja (Edge).'
+          : marketFilter === 'spreads_1h'
+            ? 'Spread 1H · ordenado de mayor a menor ventaja (Edge).'
+            : 'Spreads y Puck Line · ordenado de mayor a menor ventaja (Edge).';
+
+  if (sortedSignals.length === 0) {
     return (
-      <div className="elevated-card rounded-2xl p-6 text-center text-sm text-[#CBD5E1]">
-        No hay proyecciones activas de Spread o Totales para este filtro todavía.
-      </div>
+      <DashedTeaserCard
+        previewVariant="table"
+        eyebrow="Tabla Modelo vs Mercado"
+        title="No hay filas activas para esta combinación de filtros."
+        description="Aquí comparamos el número justo del modelo frente al mercado y resaltamos únicamente la celda de Edge para detectar valor al instante."
+        primaryAction={
+          hasActiveFilters && onResetFilters
+            ? {
+                label: 'Mostrar todos los partidos',
+                onClick: onResetFilters,
+                variant: 'primary',
+              }
+            : undefined
+        }
+      />
     );
   }
 
   return (
-    <div className="space-y-3">
+    <div className="space-y-2.5">
       <div>
-        <h3
-          id={headingId}
-          className="font-display-condensed text-2xl font-extrabold text-[#F8FAFC] sm:text-3xl"
-        >
-          MODELO VS MERCADO{periodFilter === '1h' ? ' · 1H' : ''}
+        <h3 id={headingId} className="visually-hidden">
+          Comparativa Modelo vs Mercado ordenada por Edge
         </h3>
-        <p className="mt-0.5 text-xs text-[#8B9BB8]">
-          El número justo de nuestro modelo para cada partido frente a la línea actual del mercado.
+        <p className="text-xs text-[#8B9BB8]">
+          {marketSubtitle}{' '}
+          <span className="hidden sm:inline">
+            Solo la celda del Edge usa color de calor; toca cualquier fila para ver detalles y Calc. MX.
+          </span>
         </p>
       </div>
+
+      {/* Live region for screen readers when sort order changes (never aria-live on <table>) */}
+      <p role="status" className="visually-hidden">
+        {sortAnnouncement}
+      </p>
 
       <div
         tabIndex={0}
@@ -174,158 +268,273 @@ export function ProjectionsTable({
         aria-labelledby={headingId}
         className="projections-table-wrapper rounded-2xl"
       >
-        <table className="projections-table w-full min-w-[440px] border-collapse text-left text-xs">
+        <table className="projections-table w-full table-fixed border-collapse text-left text-xs sm:table-auto">
           <caption className="visually-hidden">
-            Comparativa de proyecciones del modelo frente al mercado para spreads y totales
+            Comparativa de proyecciones del modelo frente al mercado ordenada por Edge
           </caption>
           <thead>
             <tr className="text-[11px] font-semibold text-[#8B9BB8]">
-              <th scope="col" className="min-w-[152px] px-3 py-2.5 sm:min-w-[240px] sm:px-4">
-                Partido
+              <th
+                scope="col"
+                aria-sort={
+                  sortKey === 'matchup'
+                    ? sortDir === 'asc'
+                      ? 'ascending'
+                      : 'descending'
+                    : undefined
+                }
+                className="w-[46%] sm:w-auto sm:min-w-[220px]"
+              >
+                <button
+                  type="button"
+                  aria-description="Ordenable"
+                  onClick={() => handleSort('matchup', 'Partido')}
+                  className="flex min-h-[42px] w-full items-center gap-1 px-2.5 py-2 text-left transition-colors hover:text-[#F8FAFC] sm:px-4"
+                >
+                  <span>Partido</span>
+                  <ArrowDownUp className="sort-indicator h-3 w-3 shrink-0" aria-hidden="true" />
+                </button>
               </th>
-              <th scope="col" className="px-2.5 py-2.5 text-right sm:px-3.5">
-                Nuestro spread
+
+              <th scope="col" className="hidden px-3 py-2.5 sm:table-cell">
+                Lado
               </th>
-              <th scope="col" className="px-2.5 py-2.5 text-right sm:px-3.5">
-                Mercado
+
+              <th
+                scope="col"
+                aria-sort={
+                  sortKey === 'model'
+                    ? sortDir === 'asc'
+                      ? 'ascending'
+                      : 'descending'
+                    : undefined
+                }
+                className="w-[15%] text-right sm:w-auto"
+              >
+                <button
+                  type="button"
+                  aria-description="Ordenable"
+                  onClick={() => handleSort('model', 'Modelo')}
+                  className="flex min-h-[42px] w-full items-center justify-end gap-1 px-1.5 py-2 text-right transition-colors hover:text-[#F8FAFC] sm:px-3.5"
+                >
+                  <span className="sm:hidden">Mod.</span>
+                  <span className="hidden sm:inline">Modelo</span>
+                  <ArrowDownUp className="sort-indicator h-3 w-3 shrink-0" aria-hidden="true" />
+                </button>
               </th>
-              <th scope="col" className="px-2.5 py-2.5 text-right sm:px-3.5">
-                Nuestro total
+
+              <th
+                scope="col"
+                aria-sort={
+                  sortKey === 'market'
+                    ? sortDir === 'asc'
+                      ? 'ascending'
+                      : 'descending'
+                    : undefined
+                }
+                className="w-[15%] text-right sm:w-auto"
+              >
+                <button
+                  type="button"
+                  aria-description="Ordenable"
+                  onClick={() => handleSort('market', 'Mercado')}
+                  className="flex min-h-[42px] w-full items-center justify-end gap-1 px-1.5 py-2 text-right transition-colors hover:text-[#F8FAFC] sm:px-3.5"
+                >
+                  <span className="sm:hidden">Mkt.</span>
+                  <span className="hidden sm:inline">Mercado</span>
+                  <ArrowDownUp className="sort-indicator h-3 w-3 shrink-0" aria-hidden="true" />
+                </button>
               </th>
-              <th scope="col" className="px-3 py-2.5 text-right sm:px-4">
-                Mercado
+
+              <th
+                scope="col"
+                aria-sort={
+                  sortKey === 'edge'
+                    ? sortDir === 'asc'
+                      ? 'ascending'
+                      : 'descending'
+                    : undefined
+                }
+                className="w-[24%] text-right sm:w-auto"
+              >
+                <button
+                  type="button"
+                  aria-description="Ordenable"
+                  onClick={() => handleSort('edge', 'Edge')}
+                  className="flex min-h-[42px] w-full items-center justify-end gap-1 px-2.5 py-2 text-right transition-colors hover:text-[#F8FAFC] sm:px-4"
+                >
+                  <span>Edge</span>
+                  <ArrowDownUp className="sort-indicator h-3 w-3 shrink-0" aria-hidden="true" />
+                </button>
+              </th>
+
+              <th
+                scope="col"
+                aria-sort={
+                  sortKey === 'ev'
+                    ? sortDir === 'asc'
+                      ? 'ascending'
+                      : 'descending'
+                    : undefined
+                }
+                className="hidden text-right md:table-cell"
+              >
+                <button
+                  type="button"
+                  aria-description="Ordenable"
+                  onClick={() => handleSort('ev', 'EV est.')}
+                  className="flex min-h-[42px] w-full items-center justify-end gap-1 px-3.5 py-2 text-right transition-colors hover:text-[#F8FAFC]"
+                >
+                  <span>EV est.</span>
+                  <ArrowDownUp className="sort-indicator h-3 w-3 shrink-0" aria-hidden="true" />
+                </button>
               </th>
             </tr>
           </thead>
 
           <tbody>
-            {rows.map((row) => {
-              const isExpanded = expandedGameId === row.gameId;
-              const sched = formatGameSchedule(row.commenceTime, nowMs);
-              const spreadPick = row.spreadSignal?.verdict === 'PICK';
-              const spreadValue = row.spreadSignal?.verdict === 'MAYBE';
-              const totalPick = row.totalSignal?.verdict === 'PICK';
-              const totalValue = row.totalSignal?.verdict === 'MAYBE';
-
-              const defaultTab: 'spread' | 'total' =
-                row.totalSignal && !row.spreadSignal
-                  ? 'total'
-                  : totalPick && !spreadPick
-                    ? 'total'
-                    : 'spread';
-              const selectedTab = activeMarketByGame[row.gameId] ?? defaultTab;
-              const activeSignal =
-                selectedTab === 'total'
-                  ? row.totalSignal ?? row.spreadSignal
-                  : row.spreadSignal ?? row.totalSignal;
-              const activeId = activeSignal ? pickStorageId(activeSignal) : null;
-              const isTracked = activeId ? trackedIds.has(activeId) : false;
+            {sortedSignals.map((signal) => {
+              const rowKey = `${signal.market}:${signal.game_id}`;
+              const isExpanded = expandedGameId === rowKey;
+              const sched = formatGameSchedule(signal.commence_time, nowMs);
+              const unit = getEdgeUnit(signal);
+              const heatTier = getEdgeHeatTier(signal);
+              const heatClass = getEdgeHeatClass(heatTier);
+              const formatted = formatModelAndMarketCell(signal);
+              const formattedCompact = formatModelAndMarketCell(signal, true);
+              const bridge = computeProbabilityBridgeMetrics({
+                modelProbPct: signal.cover_prob_pct,
+                impliedProbPct: signal.implied_prob_pct,
+                pushProbPct: signal.push_prob_pct,
+                sideOdds: signal.side_odds,
+              });
+              const awayAbbr =
+                getTeamBranding(signal.sport, signal.away_team)?.abbr ??
+                getShortTeamMascot(signal.away_team).slice(0, 3);
+              const homeAbbr =
+                getTeamBranding(signal.sport, signal.home_team)?.abbr ??
+                getShortTeamMascot(signal.home_team).slice(0, 3);
+              const id = pickStorageId(signal);
+              const isTracked = trackedIds.has(id);
 
               return (
-                <Fragment key={row.gameId}>
+                <Fragment key={rowKey}>
                   <tr
                     onClick={() =>
-                      setExpandedGameId((prev) =>
-                        prev === row.gameId ? null : row.gameId
-                      )
+                      setExpandedGameId((prev) => (prev === rowKey ? null : rowKey))
                     }
                     className={`proj-data-row cursor-pointer transition-colors ${
                       isExpanded ? 'bg-white/[0.04]' : ''
                     }`}
                   >
-                    <th
-                      scope="row"
-                      className="min-w-[152px] px-3 py-2.5 sm:min-w-[240px] sm:px-4"
-                    >
+                    <th scope="row" className="px-2.5 py-2.5 sm:px-4">
                       <button
                         type="button"
                         onClick={(e) => {
                           e.stopPropagation();
-                          setExpandedGameId((prev) =>
-                            prev === row.gameId ? null : row.gameId
-                          );
+                          setExpandedGameId((prev) => (prev === rowKey ? null : rowKey));
                         }}
                         aria-expanded={isExpanded}
-                        className="flex min-h-[38px] w-full items-center justify-between gap-2 text-left"
+                        className="flex min-h-[40px] w-full items-center justify-between gap-1.5 text-left"
                       >
                         <div className="flex min-w-0 items-center gap-2">
                           <span className="hidden shrink-0 sm:inline-flex">
                             <MatchupLogos
-                              sport={row.sport}
-                              awayTeam={row.awayTeam}
-                              homeTeam={row.homeTeam}
-                              size={22}
+                              sport={signal.sport}
+                              awayTeam={signal.away_team}
+                              homeTeam={signal.home_team}
+                              size={20}
                             />
                           </span>
                           <div className="min-w-0">
                             <p className="flex items-center gap-1.5 truncate text-xs font-semibold text-[#F8FAFC] sm:text-sm">
-                              {row.hasPick && (
-                                <span
-                                  aria-label="Tiene Pick"
-                                  className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#C8F135]"
-                                />
-                              )}
                               <span className="truncate sm:hidden">
-                                {getShortTeamMascot(row.awayTeam)} @{' '}
-                                {getShortTeamMascot(row.homeTeam)}
+                                {awayAbbr} @ {homeAbbr}
                               </span>
                               <span className="hidden truncate sm:inline">
-                                {row.awayTeam} @ {row.homeTeam}
+                                {signal.away_team} @ {signal.home_team}
                               </span>
+                              {signal.verdict !== 'SKIP' && (
+                                <span className="mono-nums shrink-0 rounded border border-white/[0.14] px-1 py-0.5 text-[8.5px] font-bold text-[#CBD5E1] sm:text-[9px]">
+                                  {signal.verdict === 'PICK' ? 'PICK' : 'VALOR'}
+                                </span>
+                              )}
                             </p>
-                            <p className="mono-nums text-[10px] font-normal text-[#8B9BB8]">
-                              {row.sport} · {sched.fullLabel}
+                            <p className="mono-nums truncate text-[10px] font-medium text-[#CBD5E1] sm:hidden">
+                              {formattedCompact.sideCompact}
+                            </p>
+                            <p className="mono-nums truncate text-[10px] font-normal text-[#8B9BB8]">
+                              {signal.sport} ·{' '}
+                              {sched.relativeDay === 'today'
+                                ? sched.timeLabel
+                                : `${sched.dayTag} ${sched.timeLabel}`}
                             </p>
                           </div>
                         </div>
                         <ChevronDown
                           className={`h-3.5 w-3.5 shrink-0 text-[#8B9BB8] transition-transform ${
-                            isExpanded ? 'rotate-180 text-[#C8F135]' : ''
+                            isExpanded ? 'rotate-180 text-[#F8FAFC]' : ''
                           }`}
                           aria-hidden="true"
                         />
                       </button>
                     </th>
 
+                    {/* Recommended side (neutral text, desktop/tablet) */}
+                    <td className="hidden whitespace-nowrap px-3 py-2.5 text-xs font-semibold text-[#CBD5E1] sm:table-cell">
+                      {formatted.sideFull}
+                    </td>
+
+                    {/* Model column (strictly neutral) */}
+                    <td className="mono-nums whitespace-nowrap px-1.5 py-2.5 text-right text-xs font-bold text-[#F8FAFC] sm:px-3.5 sm:text-sm">
+                      {formatted.modelText}
+                    </td>
+
+                    {/* Market column (strictly neutral) */}
+                    <td className="mono-nums whitespace-nowrap px-1.5 py-2.5 text-right text-xs text-[#CBD5E1] sm:px-3.5 sm:text-sm">
+                      <span className="block sm:hidden">{formattedCompact.marketText}</span>
+                      <span className="hidden sm:block">{formatted.marketText}</span>
+                      {formatted.marketSub && (
+                        <span className="hidden text-[10px] font-normal text-[#8B9BB8] sm:block">
+                          {formatted.marketSub}
+                        </span>
+                      )}
+                    </td>
+
+                    {/* Edge column (ONLY cell with discrete heat tint) */}
                     <td
-                      className={`mono-nums whitespace-nowrap px-2.5 py-2.5 text-right text-sm font-bold sm:px-3.5 ${
-                        spreadPick
-                          ? 'text-[#C8F135]'
-                          : spreadValue
-                            ? 'text-teal-300'
-                            : 'text-[#F8FAFC]'
-                      }`}
+                      className={`mono-nums whitespace-nowrap px-2 py-2.5 text-right text-xs font-bold sm:px-4 sm:text-sm ${heatClass}`}
                     >
-                      {row.ourSpread !== null ? formatSpread(row.ourSpread) : '—'}
+                      <span className="inline-flex items-center justify-end gap-1">
+                        {heatTier === 'strong' && (
+                          <span aria-hidden="true" className="text-[9px] leading-none">
+                            ▲
+                          </span>
+                        )}
+                        <span className="sm:hidden">
+                          {formatCompactEdgeValue(signal.stat_edge, unit)}
+                        </span>
+                        <span className="hidden sm:inline">
+                          {formatEdgeValue(signal.stat_edge, unit)}
+                        </span>
+                      </span>
+                      <span className="hidden text-[10px] font-medium opacity-85 sm:block">
+                        {formatGapPp(bridge.gapPp)} vs eq.
+                      </span>
                     </td>
 
-                    <td className="mono-nums whitespace-nowrap px-2.5 py-2.5 text-right text-sm text-[#8B9BB8] sm:px-3.5">
-                      {row.marketSpread !== null ? formatSpread(row.marketSpread) : '—'}
-                    </td>
-
-                    <td
-                      className={`mono-nums whitespace-nowrap px-2.5 py-2.5 text-right text-sm font-bold sm:px-3.5 ${
-                        totalPick
-                          ? 'text-[#C8F135]'
-                          : totalValue
-                            ? 'text-teal-300'
-                            : 'text-[#F8FAFC]'
-                      }`}
-                    >
-                      {row.ourTotal !== null ? formatTotalNum(row.ourTotal, row.sport) : '—'}
-                    </td>
-
-                    <td className="mono-nums whitespace-nowrap px-3 py-2.5 text-right text-sm text-[#8B9BB8] sm:px-4">
-                      {row.marketTotal !== null
-                        ? formatTotalNum(row.marketTotal, row.sport)
-                        : '—'}
+                    {/* EV est. column (strictly neutral, md+) */}
+                    <td className="mono-nums hidden whitespace-nowrap px-3.5 py-2.5 text-right text-xs font-semibold text-[#CBD5E1] md:table-cell">
+                      {signal.ev_pct >= 0
+                        ? `+${signal.ev_pct.toFixed(1)}%`
+                        : `−${Math.abs(signal.ev_pct).toFixed(1)}%`}
                     </td>
                   </tr>
 
                   <AnimatePresence initial={false}>
-                    {isExpanded && activeSignal && (
+                    {isExpanded && (
                       <tr className="bg-[#0B1224]">
-                        <td colSpan={5} className="p-0">
+                        <td colSpan={6} className="p-0">
                           <motion.div
                             initial={
                               prefersReducedMotion ? false : { opacity: 0, height: 0 }
@@ -341,62 +550,17 @@ export function ProjectionsTable({
                           >
                             <div className="space-y-3 border-b border-white/[0.08] px-3 py-3.5 sm:px-5 sm:py-4">
                               <div className="flex flex-wrap items-center justify-between gap-2">
-                                {row.spreadSignal && row.totalSignal ? (
-                                  <div
-                                    role="group"
-                                    aria-label="Elegir mercado del partido"
-                                    className="seg-tray inline-flex rounded-full p-0.5"
-                                  >
-                                    <button
-                                      type="button"
-                                      aria-pressed={selectedTab === 'spread'}
-                                      onClick={() =>
-                                        setActiveMarketByGame((prev) => ({
-                                          ...prev,
-                                          [row.gameId]: 'spread',
-                                        }))
-                                      }
-                                      className={`min-h-[36px] rounded-full px-3 text-xs font-semibold transition-colors ${
-                                        selectedTab === 'spread'
-                                          ? 'seg-pill-active seg-btn-active'
-                                          : 'text-[#CBD5E1] hover:text-[#F8FAFC]'
-                                      }`}
-                                    >
-                                      {row.sport === 'NHL' ? 'Puck line' : 'Spread'}
-                                    </button>
-                                    <button
-                                      type="button"
-                                      aria-pressed={selectedTab === 'total'}
-                                      onClick={() =>
-                                        setActiveMarketByGame((prev) => ({
-                                          ...prev,
-                                          [row.gameId]: 'total',
-                                        }))
-                                      }
-                                      className={`min-h-[36px] rounded-full px-3 text-xs font-semibold transition-colors ${
-                                        selectedTab === 'total'
-                                          ? 'seg-pill-active seg-btn-active'
-                                          : 'text-[#CBD5E1] hover:text-[#F8FAFC]'
-                                      }`}
-                                    >
-                                      Over / Under
-                                    </button>
-                                  </div>
-                                ) : (
-                                  <span className="mono-nums text-xs font-semibold text-[#F8FAFC]">
-                                    {activeSignal.recommended_side}
-                                  </span>
-                                )}
+                                <span className="mono-nums text-xs font-semibold text-[#F8FAFC]">
+                                  {signal.recommended_side} · {signal.bookmaker} ({formatOdds(signal.side_odds)})
+                                </span>
 
-                                {activeSignal.verdict !== 'SKIP' && activeId && (
+                                {signal.verdict !== 'SKIP' && (
                                   <button
                                     type="button"
-                                    onClick={() => handleFollowClick(activeSignal)}
+                                    onClick={() => handleFollowClick(signal)}
                                     aria-pressed={isTracked}
                                     className={`btn-overshoot inline-flex min-h-[38px] items-center gap-1.5 rounded-full px-3.5 text-xs font-bold transition-colors ${
-                                      poppingFollowId === activeId
-                                        ? 'btn-overshoot-pop'
-                                        : ''
+                                      poppingFollowId === id ? 'btn-overshoot-pop' : ''
                                     } ${
                                       isTracked
                                         ? 'border border-[#C8F135]/60 bg-[#C8F135]/15 text-[#C8F135]'
@@ -414,7 +578,7 @@ export function ProjectionsTable({
                               </div>
 
                               <SignalDetailsPanel
-                                signal={activeSignal}
+                                signal={signal}
                                 apiBaseUrl={apiBaseUrl}
                                 staticMode={staticMode}
                                 nowMs={nowMs}
@@ -434,7 +598,7 @@ export function ProjectionsTable({
       </div>
 
       <p className="mono-nums text-[11px] text-[#8B9BB8]">
-        Spreads referidos al equipo local · Toca cualquier partido para ver detalles, bajas y Calc. MX.
+        Toca cualquier partido para desplegar el Puente de Probabilidad, bajas y Calc. MX.
       </p>
     </div>
   );

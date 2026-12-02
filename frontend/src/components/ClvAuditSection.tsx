@@ -20,6 +20,7 @@ import type {
 } from '../types';
 import { AnimatedNumber } from './AnimatedNumber';
 import { CumulativeClvChart } from './CumulativeClvChart';
+import { DashedTeaserCard } from './DashedTeaserCard';
 import { MatchupLogos, TeamLogo } from './TeamLogo';
 
 interface ClvAuditSectionProps {
@@ -28,6 +29,7 @@ interface ClvAuditSectionProps {
   sportFilter: SportFilter;
   initialMarket?: BaseMarketFilter;
   initialPeriod?: PeriodFilter;
+  onOpenHowItWorks?: () => void;
 }
 
 type RowFilter = 'all' | 'clv_pos' | 'win' | 'loss';
@@ -264,6 +266,7 @@ export function ClvAuditSection({
   sportFilter,
   initialMarket = 'spreads',
   initialPeriod = 'full',
+  onOpenHowItWorks,
 }: ClvAuditSectionProps) {
   const [auditPeriod, setAuditPeriod] = useState<PeriodFilter>(initialPeriod);
   const [auditMarket, setAuditMarket] = useState<BaseMarketFilter>(initialMarket);
@@ -636,13 +639,37 @@ export function ClvAuditSection({
           <CumulativeClvChart rows={confirmRows} unit={clvUnit} />
         </div>
       ) : (
-        <div className="elevated-card mb-5 rounded-2xl p-5 text-sm text-[#D1D5DB]">
-          {isFirstHalf
-            ? `Aún no hay picks de ${marketLabelEs} cerrados en auditoría. En cuanto terminen las primeras mitades de los próximos partidos, el sistema registrará automáticamente su CLV y resultado.`
-            : activeLeague === 'ALL'
-              ? `Sin picks de ${marketLabelEs} auditados todavía. Se registran automáticamente antes del inicio y se califican al cierre de los próximos partidos.`
-              : `Sin picks ${activeLeague} de ${marketLabelEs} auditados todavía.`}
-        </div>
+        <DashedTeaserCard
+          className="mb-5"
+          compact
+          previewVariant="audit"
+          eyebrow={`Auditoría CLV · ${marketLabelEs}`}
+          title={
+            activeLeague === 'ALL'
+              ? `Sin cierres registrados en ${marketLabelEs} todavía.`
+              : `Sin cierres de ${activeLeague} en ${marketLabelEs} todavía.`
+          }
+          description={
+            isFirstHalf
+              ? `En cuanto concluyan las primeras mitades de los próximos partidos, el sistema guardará automáticamente la línea de apertura/toma frente al cierre en ${marketLabelEs}.`
+              : `Las señales de ${marketLabelEs} se congelan antes del inicio y se califican automáticamente contra la línea de cierre.`
+          }
+          primaryAction={
+            activeLeague !== 'ALL'
+              ? {
+                  label: 'Ver todas las ligas',
+                  onClick: () => setLeagueOverride('ALL'),
+                  variant: 'secondary',
+                }
+              : onOpenHowItWorks
+                ? {
+                    label: 'Ver cómo funciona el CLV',
+                    onClick: onOpenHowItWorks,
+                    variant: 'secondary',
+                  }
+                : undefined
+          }
+        />
       )}
 
       {/* Collapsible Plain-Language Guide using native <details> (flat dividers, no nested boxes) */}
@@ -971,13 +998,37 @@ export function ClvAuditSection({
           </table>
         </div>
       ) : (
-        <div className="elevated-card rounded-2xl p-8 text-center text-sm text-[#D1D5DB]">
-          {sportRows.length === 0 && activeLeague !== 'ALL'
-            ? `Sin picks ${activeLeague} de ${marketLabelEs} auditados todavía.`
-            : allRows.length === 0
-              ? `Sin picks de ${marketLabelEs} auditados todavía.`
-              : 'No hay señales auditadas que coincidan con este filtro.'}
-        </div>
+        <DashedTeaserCard
+          previewVariant="audit"
+          eyebrow={`Tabla CLV · ${marketLabelEs}`}
+          title={
+            sportRows.length === 0 && activeLeague !== 'ALL'
+              ? `Sin picks ${activeLeague} de ${marketLabelEs} auditados todavía.`
+              : allRows.length === 0
+                ? `Aún no hay picks de ${marketLabelEs} auditados.`
+                : 'No hay señales auditadas con este filtro.'
+          }
+          description="Cada fila compara el precio tomado frente al cierre del mercado para medir ventaja real a largo plazo."
+          primaryAction={
+            confirmFilter !== 'all' || rowFilter !== 'all' || activeLeague !== 'ALL'
+              ? {
+                  label: 'Restablecer filtros de auditoría',
+                  onClick: () => {
+                    setConfirmFilter('all');
+                    setRowFilter('all');
+                    setLeagueOverride('ALL');
+                  },
+                  variant: 'secondary',
+                }
+              : onOpenHowItWorks
+                ? {
+                    label: 'Cómo auditamos el CLV',
+                    onClick: onOpenHowItWorks,
+                    variant: 'secondary',
+                  }
+                : undefined
+          }
+        />
       )}
 
       {filteredRows.length > 12 && (

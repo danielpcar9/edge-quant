@@ -6,12 +6,16 @@ import {
   ChevronDown,
   ChevronLeft,
   ChevronRight,
+  ShieldCheck,
+  Target,
+  TrendingUp,
   X,
 } from 'lucide-react';
 import type { ActiveSignal } from '../types';
 import {
-  buildSignalSummaryContext,
+  buildTopFiveProofLines,
   computeProbabilityBridgeMetrics,
+  formatCompactEdgeValue,
   formatCondensedPickHeadline,
   formatEdgeValue,
   formatGapPp,
@@ -22,7 +26,9 @@ import { getTeamBranding } from '../utils/teamLogos';
 import { formatGameSchedule } from '../utils/timeFormat';
 import { pickStorageId } from '../utils/trackedPicks';
 import { AnimatedNumber } from './AnimatedNumber';
+import { DashedTeaserCard } from './DashedTeaserCard';
 import { LineAxis } from './LineAxis';
+import { MiniL10Bars } from './MiniL10Bars';
 import { PillarDots } from './PillarDots';
 import { ShareSignalButton } from './ShareSignalButton';
 import { SignalDetailsPanel } from './SignalDetailsPanel';
@@ -39,6 +45,8 @@ interface TopFiveCarouselProps {
   staticMode?: boolean;
   trackedIds: Set<string>;
   onToggleTrack: (signal: ActiveSignal) => void;
+  hasActiveFilters?: boolean;
+  onResetFilters?: () => void;
 }
 
 function formatStakeUnits(units: number): string {
@@ -56,6 +64,8 @@ export function TopFiveCarousel({
   staticMode = false,
   trackedIds,
   onToggleTrack,
+  hasActiveFilters = false,
+  onResetFilters,
 }: TopFiveCarouselProps) {
   const prefersReducedMotion = useReducedMotion();
   const trackRef = useRef<HTMLDivElement>(null);
@@ -317,14 +327,22 @@ export function TopFiveCarousel({
       </div>
 
       {signals.length === 0 ? (
-        <article className="elevated-card rounded-2xl px-4 py-4 sm:px-5">
-          <p className="text-sm font-bold text-[#F8FAFC] sm:text-base">
-            Hoy no hay pick en este filtro. No apostar también es resultado.
-          </p>
-          <p className="mt-1 text-xs text-[#8B9BB8]">
-            No hay jugadas PICK ni VALOR activas en esta combinación de liga, periodo y día.
-          </p>
-        </article>
+        <DashedTeaserCard
+          previewVariant="top5"
+          eyebrow="Top 5 · Filtro actual"
+          title="Hoy no hay pick en este filtro. No apostar también es resultado."
+          description="No hay jugadas PICK ni VALOR activas en esta combinación de liga, periodo y día."
+          compact
+          primaryAction={
+            hasActiveFilters && onResetFilters
+              ? {
+                  label: 'Ver todas las ligas y días',
+                  onClick: onResetFilters,
+                  variant: 'primary',
+                }
+              : undefined
+          }
+        />
       ) : (
         <>
           <div
@@ -350,7 +368,7 @@ export function TopFiveCarousel({
               const headline = formatCondensedPickHeadline(signal);
               const edgeUnit = getEdgeUnit(signal);
               const axis = getSignalAxisValues(signal);
-              const summaryCtx = buildSignalSummaryContext(signal);
+              const proofLines = buildTopFiveProofLines(signal);
               const probBridge = computeProbabilityBridgeMetrics({
                 modelProbPct: signal.cover_prob_pct,
                 impliedProbPct: signal.implied_prob_pct,
@@ -498,17 +516,48 @@ export function TopFiveCarousel({
                     </div>
                   </div>
 
-                  {/* 1-sentence reason */}
-                  <p className="mt-2.5 line-clamp-2 text-xs leading-relaxed text-[#CBD5E1]">
-                    {summaryCtx.cleanedVerdictReason}
-                  </p>
+                  {/* 2 concrete proof bullets + compact L10 real game bars */}
+                  <ul
+                    aria-label="Pruebas de la jugada"
+                    className="mt-2.5 space-y-1.5 text-[11.5px] leading-snug text-[#CBD5E1]"
+                  >
+                    {proofLines.map((proof, pIdx) => {
+                      const Icon =
+                        proof.kind === 'model'
+                          ? Target
+                          : proof.kind === 'market'
+                            ? TrendingUp
+                            : ShieldCheck;
+                      return (
+                        <li key={`${pIdx}-${proof.kind}`} className="flex items-start gap-1.5">
+                          <Icon
+                            className={`mt-0.5 h-3.5 w-3.5 shrink-0 ${
+                              proof.kind === 'model'
+                                ? isPick
+                                  ? 'text-[#C8F135]'
+                                  : 'text-teal-300'
+                                : proof.kind === 'market'
+                                  ? 'text-[#A78BFA]'
+                                  : 'text-teal-300'
+                            }`}
+                            aria-hidden="true"
+                          />
+                          <span className="min-w-0 line-clamp-2">{proof.text}</span>
+                        </li>
+                      );
+                    })}
+                  </ul>
+
+                  <div className="navy-inset mt-2 rounded-xl px-2.5 py-2">
+                    <MiniL10Bars signal={signal} compact />
+                  </div>
 
                   {/* 3 compact stat tiles: EV · Ventaja · Señales */}
-                  <div className="mt-2.5 grid grid-cols-3 gap-2">
-                    <div className="navy-inset rounded-xl px-2.5 py-2">
+                  <div className="mt-2.5 grid grid-cols-3 gap-1.5 sm:gap-2">
+                    <div className="navy-inset min-w-0 rounded-xl px-2 py-1.5 sm:px-2.5 sm:py-2">
                       <p className="text-[10px] font-medium text-[#8B9BB8]">EV est.</p>
                       <p
-                        className={`mono-nums mt-0.5 text-sm font-bold ${
+                        className={`mono-nums mt-0.5 truncate text-[13px] font-bold sm:text-sm ${
                           signal.ev_pct > 0
                             ? 'text-[#C8F135]'
                             : signal.ev_pct < 0
@@ -532,18 +581,23 @@ export function TopFiveCarousel({
                       </p>
                     </div>
 
-                    <div className="navy-inset rounded-xl px-2.5 py-2">
+                    <div className="navy-inset min-w-0 rounded-xl px-2 py-1.5 sm:px-2.5 sm:py-2">
                       <p className="text-[10px] font-medium text-[#8B9BB8]">Ventaja</p>
                       <p
-                        className={`mono-nums mt-0.5 truncate text-sm font-bold ${
+                        className={`mono-nums mt-0.5 truncate text-[13px] font-bold sm:text-sm ${
                           isPick ? 'text-[#C8F135]' : 'text-teal-300'
                         }`}
                       >
-                        {formatEdgeValue(signal.stat_edge, edgeUnit)}
+                        <span className="sm:hidden">
+                          {formatCompactEdgeValue(signal.stat_edge, edgeUnit)}
+                        </span>
+                        <span className="hidden sm:inline">
+                          {formatEdgeValue(signal.stat_edge, edgeUnit)}
+                        </span>
                       </p>
                     </div>
 
-                    <div className="navy-inset flex flex-col justify-between rounded-xl px-2.5 py-2">
+                    <div className="navy-inset flex min-w-0 flex-col justify-between rounded-xl px-2 py-1.5 sm:px-2.5 sm:py-2">
                       <p className="text-[10px] font-medium text-[#8B9BB8]">Señales</p>
                       <div className="mt-0.5 flex items-center justify-between gap-1">
                         <PillarDots

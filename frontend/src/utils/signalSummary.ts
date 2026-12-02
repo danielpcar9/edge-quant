@@ -67,6 +67,14 @@ export function formatEdgeValue(val: number, unit: EdgeUnit): string {
   return `${sign}${abs.toFixed(1)} pts`;
 }
 
+export function formatCompactEdgeValue(val: number, unit: EdgeUnit): string {
+  const sign = val >= 0 ? '+' : '−';
+  const abs = Math.abs(val);
+  if (unit === 'prob_pct') return `${sign}${abs.toFixed(1)}%`;
+  if (unit === 'goals') return `${sign}${abs.toFixed(2).replace(/0$/, '')}g`;
+  return `${sign}${abs.toFixed(1)} pts`;
+}
+
 export function formatEdgeShortUnit(unit: EdgeUnit): string {
   if (unit === 'prob_pct') return '% prob';
   if (unit === 'goals') return 'g';
@@ -772,5 +780,302 @@ export function computeProbabilityBridgeMetrics(params: {
     sideOdds,
     isPositive: gapPp > 0.05,
     isNoValue: gapPp <= 0,
+  };
+}
+
+export interface ProofLine {
+  kind: 'model' | 'market' | 'matchup' | 'context';
+  text: string;
+}
+
+function getPreferredContextBullet(signal: ActiveSignal, summary: SignalSummaryContext): string | null {
+  const homeCtx = signal.home_defensive_context ?? [];
+  const awayCtx = signal.away_defensive_context ?? [];
+  const homeShort = getTeamBranding(signal.sport, signal.home_team)?.abbr ?? summary.homeAbbr;
+  const awayShort = getTeamBranding(signal.sport, signal.away_team)?.abbr ?? summary.awayAbbr;
+
+  if (summary.isTotals) {
+    const isOver = signal.side_key === 'over';
+    const preferredCat = isOver ? 'vulnerability' : 'strength';
+    const combined = [
+      ...awayCtx.map((c) => ({ team: awayShort, item: c })),
+      ...homeCtx.map((c) => ({ team: homeShort, item: c })),
+    ];
+    const match =
+      combined.find((x) => x.item.category === preferredCat) ?? combined[0];
+    if (!match) return null;
+    return `Matchup: ${match.team} #${match.item.rank} (${match.item.label_es}).`;
+  }
+
+  const isHomeRec = signal.side_key === 'home';
+  const oppCtx = isHomeRec ? awayCtx : homeCtx;
+  const oppShort = isHomeRec ? awayShort : homeShort;
+  const recCtx = isHomeRec ? homeCtx : awayCtx;
+  const recShort = isHomeRec ? homeShort : awayShort;
+
+  const oppVuln = oppCtx.find((c) => c.category === 'vulnerability');
+  if (oppVuln) {
+    return `Matchup: rival ${oppShort} #${oppVuln.rank} (${oppVuln.label_es}).`;
+  }
+  const recStr = recCtx.find((c) => c.category === 'strength');
+  if (recStr) {
+    return `Matchup: ${recShort} #${recStr.rank} (${recStr.label_es}).`;
+  }
+  const anyItem = oppCtx[0] ?? recCtx[0];
+  if (!anyItem) return null;
+  const teamTag = oppCtx[0] ? oppShort : recShort;
+  return `Matchup: ${teamTag} #${anyItem.rank} (${anyItem.label_es}).`;
+}
+
+export function buildTopFiveProofLines(signal: ActiveSignal): [ProofLine, ProofLine] {
+  const summary = buildSignalSummaryContext(signal);
+  const {
+    isMoneyline,
+    isTotals,
+    edgeUnit,
+    axisValues,
+    awayAbbr,
+    homeAbbr,
+    sideBets,
+    sideMoney,
+    rlmConfirms,
+    sharpConfirms,
+    totalInjuries,
+    venueLabel,
+    restLabel,
+    goalieLabel,
+    marketRead,
+  } = summary;
+
+  const bridge = computeProbabilityBridgeMetrics({
+    modelProbPct: signal.cover_prob_pct,
+    impliedProbPct: signal.implied_prob_pct,
+    pushProbPct: signal.push_prob_pct,
+    sideOdds: signal.side_odds,
+  });
+  const gapStr = formatGapPp(bridge.gapPp);
+  const fmtLine = (v: number) => formatMarketLine(v, isTotals, isMoneyline);
+
+  // Proof 1: Concrete model vs market number + probability gap
+  const line1Text =
+    edgeUnit === 'prob_pct'
+      ? `Modelo ${axisValues.modelVal.toFixed(1)}% vs ${axisValues.currentVal.toFixed(1)}% sin vig (${formatCompactEdgeValue(signal.stat_edge, edgeUnit)} · ${gapStr} vs eq.).`
+      : `Modelo proyecta ${fmtLine(signal.side_fair_line)} vs ${fmtLine(signal.side_market_line)} (${formatEdgeValue(signal.stat_edge, edgeUnit)} · ${gapStr} vs eq.).`;
+
+  // Proof 2: Strongest independent corroboration (Sharp/RLM -> Matchup -> Context)
+  let line2: ProofLine;
+  if (sharpConfirms && rlmConfirms) {
+    line2 = {
+      kind: 'market',
+      text: `Sharp + RLM: ${sideMoney?.toFixed(0) ?? '—'}% dinero con ${sideBets?.toFixed(0) ?? '—'}% tickets y línea a favor.`,
+    };
+  } else if (sharpConfirms && sideMoney !== null && sideBets !== null) {
+    const gap = Math.round(sideMoney - sideBets);
+    line2 = {
+      kind: 'market',
+      text: `Dinero sharp: ${sideMoney.toFixed(0)}% del dinero con ${sideBets.toFixed(0)}% de tickets (+${gap}% brecha).`,
+    };
+  } else if (rlmConfirms) {
+    line2 = {
+      kind: 'market',
+      text: `RLM a favor pese a solo ${sideBets?.toFixed(0) ?? '—'}% de tickets públicos.`,
+    };
+  } else {
+    const matchupLine = getPreferredContextBullet(signal, summary);
+    if (matchupLine) {
+      line2 = { kind: 'matchup', text: matchupLine };
+    } else if (goalieLabel) {
+      line2 = {
+        kind: 'context',
+        text: `${goalieLabel}${restLabel ? ` · ${restLabel}` : ''}.`,
+      };
+    } else if (restLabel && restLabel !== 'Descanso parejo') {
+      line2 = {
+        kind: 'context',
+        text: `Contexto: ${restLabel}${totalInjuries > 0 ? ` · ${totalInjuries} bajas` : ` · ${venueLabel}`}.`,
+      };
+    } else if (totalInjuries > 0) {
+      const decimals = signal.sport === 'NHL' ? 2 : 1;
+      const injUnit = signal.sport === 'NHL' ? 'g' : 'pts';
+      const adjStr =
+        signal.injury_adjustment >= 0
+          ? `+${signal.injury_adjustment.toFixed(decimals)}`
+          : `−${Math.abs(signal.injury_adjustment).toFixed(decimals)}`;
+      line2 = {
+        kind: 'context',
+        text: `Bajas: ${awayAbbr} −${signal.away_injury_impact.toFixed(decimals)} · ${homeAbbr} −${signal.home_injury_impact.toFixed(decimals)} (neto ${adjStr} ${injUnit}).`,
+      };
+    } else {
+      line2 = {
+        kind: 'context',
+        text: `${marketRead.badge} · ${venueLabel}.`,
+      };
+    }
+  }
+
+  return [{ kind: 'model', text: line1Text }, line2];
+}
+
+export interface L10BarPoint {
+  label: string;
+  value: number;
+  outcome: 'hit' | 'miss' | 'push';
+  tooltip: string;
+  group?: 'away' | 'home';
+}
+
+export interface L10Series {
+  title: string;
+  summaryText: string;
+  hits: number;
+  losses: number;
+  pushes: number;
+  total: number;
+  threshold: number | null;
+  higherIsHit: boolean;
+  splitIndex?: number;
+  leftLabel?: string;
+  rightLabel?: string;
+  bars: L10BarPoint[];
+}
+
+export function buildL10Series(signal: ActiveSignal): L10Series | null {
+  const homeGames = signal.home_recent_games ?? [];
+  const awayGames = signal.away_recent_games ?? [];
+  const awayAbbr =
+    getTeamBranding(signal.sport, signal.away_team)?.abbr ?? signal.away_team.slice(0, 3).toUpperCase();
+  const homeAbbr =
+    getTeamBranding(signal.sport, signal.home_team)?.abbr ?? signal.home_team.slice(0, 3).toUpperCase();
+  const isFirstHalf = signal.market === 'spreads_1h' || signal.market === 'totals_1h';
+  const isTotals = signal.market === 'totals' || signal.market === 'totals_1h';
+
+  if (isTotals) {
+    const awaySlice = awayGames.slice(-5);
+    const homeSlice = homeGames.slice(-5);
+    const combined = [
+      ...awaySlice.map((g) => ({ ...g, teamAbbr: awayAbbr, group: 'away' as const })),
+      ...homeSlice.map((g) => ({ ...g, teamAbbr: homeAbbr, group: 'home' as const })),
+    ];
+    if (combined.length === 0) return null;
+
+    if (isFirstHalf) {
+      // Never compare full-game totals against a 1H line: display team W/L form cleanly without 1H threshold.
+      let hits = 0;
+      let losses = 0;
+      let pushes = 0;
+      const bars: L10BarPoint[] = combined.map((g) => {
+        const margin = g.pf - g.pa;
+        const outcome: 'hit' | 'miss' | 'push' = margin > 0 ? 'hit' : margin < 0 ? 'miss' : 'push';
+        if (outcome === 'hit') hits += 1;
+        else if (outcome === 'miss') losses += 1;
+        else pushes += 1;
+        return {
+          label: g.opp,
+          value: margin,
+          outcome,
+          group: g.group,
+          tooltip: `${g.teamAbbr} ${g.h ? 'vs' : '@'} ${g.opp} (${g.d}): ${g.pf}–${g.pa}`,
+        };
+      });
+      return {
+        title: `Forma L${bars.length} (${awaySlice.length}+${homeSlice.length} completo)`,
+        summaryText: pushes > 0 ? `${hits}-${losses}-${pushes}` : `${hits}/${bars.length}`,
+        hits,
+        losses,
+        pushes,
+        total: bars.length,
+        threshold: 0,
+        higherIsHit: true,
+        splitIndex: awaySlice.length > 0 && homeSlice.length > 0 ? awaySlice.length : undefined,
+        leftLabel: awayAbbr,
+        rightLabel: homeAbbr,
+        bars,
+      };
+    }
+
+    const threshold = signal.side_market_line;
+    const isOver = signal.side_key === 'over';
+    let hits = 0;
+    let losses = 0;
+    let pushes = 0;
+    const bars: L10BarPoint[] = combined.map((g) => {
+      const tot = g.pf + g.pa;
+      const diff = isOver ? tot - threshold : threshold - tot;
+      const outcome: 'hit' | 'miss' | 'push' =
+        Math.abs(diff) < 1e-6 ? 'push' : diff > 0 ? 'hit' : 'miss';
+      if (outcome === 'hit') hits += 1;
+      else if (outcome === 'miss') losses += 1;
+      else pushes += 1;
+      return {
+        label: g.opp,
+        value: tot,
+        outcome,
+        group: g.group,
+        tooltip: `${g.teamAbbr} ${g.h ? 'vs' : '@'} ${g.opp} (${g.d}): ${g.pf}–${g.pa} (Total ${tot})`,
+      };
+    });
+    return {
+      title: `L${bars.length} totales (${awaySlice.length}+${homeSlice.length}) vs ${threshold.toFixed(1)}`,
+      summaryText: pushes > 0 ? `${hits}-${losses}-${pushes}` : `${hits}/${bars.length}`,
+      hits,
+      losses,
+      pushes,
+      total: bars.length,
+      threshold,
+      higherIsHit: isOver,
+      splitIndex: awaySlice.length > 0 && homeSlice.length > 0 ? awaySlice.length : undefined,
+      leftLabel: awayAbbr,
+      rightLabel: homeAbbr,
+      bars,
+    };
+  }
+
+  // Spread / Puck Line / Moneyline / Spreads 1H
+  const isHomeSide = signal.side_key === 'home';
+  const recGames = (isHomeSide ? homeGames : awayGames).slice(-10);
+  if (recGames.length === 0) return null;
+  const recAbbr = isHomeSide ? homeAbbr : awayAbbr;
+
+  const isMlOr1H = signal.market === 'moneyline' || isFirstHalf;
+  // Margin needed to clear current spread: margin + side_market_line > 0  <=>  margin > -side_market_line
+  const threshold = isMlOr1H ? 0 : -signal.side_market_line;
+  let hits = 0;
+  let losses = 0;
+  let pushes = 0;
+
+  const bars: L10BarPoint[] = recGames.map((g) => {
+    const margin = g.pf - g.pa;
+    const diff = margin - threshold;
+    const outcome: 'hit' | 'miss' | 'push' =
+      Math.abs(diff) < 1e-6 ? 'push' : diff > 0 ? 'hit' : 'miss';
+    if (outcome === 'hit') hits += 1;
+    else if (outcome === 'miss') losses += 1;
+    else pushes += 1;
+    const signM = margin > 0 ? `+${margin}` : `${margin}`;
+    return {
+      label: g.opp,
+      value: margin,
+      outcome,
+      tooltip: `${recAbbr} ${g.h ? 'vs' : '@'} ${g.opp} (${g.d}): ${g.pf}–${g.pa} (${signM})`,
+    };
+  });
+
+  const title =
+    signal.market === 'moneyline'
+      ? `L${bars.length} ganados · ${recAbbr}`
+      : isFirstHalf
+        ? `Forma L${bars.length} ${recAbbr} (completo)`
+        : `L${bars.length} ${recAbbr} vs ${formatSpread(signal.side_market_line)}`;
+
+  return {
+    title,
+    summaryText: pushes > 0 ? `${hits}-${losses}-${pushes}` : `${hits}/${bars.length}`,
+    hits,
+    losses,
+    pushes,
+    total: bars.length,
+    threshold,
+    higherIsHit: true,
+    bars,
   };
 }

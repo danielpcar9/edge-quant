@@ -121,6 +121,31 @@
     rgba(255, 255, 255, 0.03) 66%,
     transparent 100%
   );
+
+  /* Mini L10 real game bar chart */
+  --l10-hit: rgba(200, 241, 53, 0.78);
+  --l10-hit-cap: #C8F135;
+  --l10-miss: rgba(251, 113, 133, 0.48);
+  --l10-push: rgba(148, 163, 184, 0.55);
+  --l10-ref-line: rgba(248, 250, 252, 0.55);
+  --l10-split-line: rgba(148, 163, 184, 0.30);
+
+  /* Edge-only heat cell tokens */
+  --edge-heat-strong-bg: rgba(200, 241, 53, 0.22);
+  --edge-heat-strong-text: #D9F99D;
+  --edge-heat-strong-border: #C8F135;
+  --edge-heat-mid-bg: rgba(45, 212, 191, 0.15);
+  --edge-heat-mid-text: #5EEAD4;
+  --edge-heat-low-bg: rgba(148, 163, 184, 0.08);
+  --edge-heat-low-text: #CBD5E1;
+  --edge-heat-neg-bg: rgba(244, 63, 94, 0.08);
+  --edge-heat-neg-text: #FDA4AF;
+
+  /* Dashed teaser surfaces */
+  --teaser-bg: rgba(11, 18, 36, 0.52);
+  --teaser-border: rgba(148, 163, 184, 0.34);
+  --teaser-ghost-bg: rgba(16, 25, 46, 0.60);
+  --teaser-ghost-text: #8B9BB8;
 }
 
 :root[data-theme="dark"],
@@ -199,6 +224,28 @@
     rgba(132, 204, 22, 0.04) 68%,
     transparent 100%
   );
+
+  --l10-hit: rgba(101, 163, 13, 0.78);
+  --l10-hit-cap: #3F6212;
+  --l10-miss: rgba(225, 29, 72, 0.36);
+  --l10-push: rgba(100, 116, 139, 0.55);
+  --l10-ref-line: rgba(15, 23, 42, 0.52);
+  --l10-split-line: rgba(15, 23, 42, 0.22);
+
+  --edge-heat-strong-bg: rgba(132, 204, 22, 0.28);
+  --edge-heat-strong-text: #2F4B0C;
+  --edge-heat-strong-border: #4D7C0F;
+  --edge-heat-mid-bg: rgba(13, 148, 136, 0.14);
+  --edge-heat-mid-text: #0F766E;
+  --edge-heat-low-bg: rgba(15, 23, 42, 0.045);
+  --edge-heat-low-text: #334155;
+  --edge-heat-neg-bg: rgba(225, 29, 72, 0.09);
+  --edge-heat-neg-text: #BE123C;
+
+  --teaser-bg: rgba(248, 250, 252, 0.85);
+  --teaser-border: rgba(15, 23, 42, 0.24);
+  --teaser-ghost-bg: rgba(255, 255, 255, 0.78);
+  --teaser-ghost-text: #475569;
 }
 
 /* Progressive enhancement with CSS light-dark() driven automatically by color-scheme */
@@ -842,8 +889,44 @@
   }
 
   .projections-table tbody tr.proj-data-row:hover th,
-  .projections-table tbody tr.proj-data-row:hover td {
+  .projections-table tbody tr.proj-data-row:hover td:not(.edge-heat-cell) {
     background-color: var(--table-row-hover);
+  }
+
+  .edge-heat-strong {
+    background-color: var(--edge-heat-strong-bg);
+    color: var(--edge-heat-strong-text);
+    box-shadow: inset 3px 0 0 var(--edge-heat-strong-border);
+  }
+
+  .edge-heat-mid {
+    background-color: var(--edge-heat-mid-bg);
+    color: var(--edge-heat-mid-text);
+  }
+
+  .edge-heat-low {
+    background-color: var(--edge-heat-low-bg);
+    color: var(--edge-heat-low-text);
+  }
+
+  .edge-heat-none {
+    color: var(--text-muted);
+  }
+
+  .edge-heat-neg {
+    background-color: var(--edge-heat-neg-bg);
+    color: var(--edge-heat-neg-text);
+  }
+
+  .dashed-teaser {
+    border: 1.5px dashed var(--teaser-border);
+    background-color: var(--teaser-bg);
+  }
+
+  .dashed-teaser-ghost {
+    border: 1px dashed var(--surface-border);
+    background-color: var(--teaser-ghost-bg);
+    color: var(--teaser-ghost-text);
   }
 }
 
@@ -1802,5 +1885,14 @@ th[aria-sort="descending"] .sort-indicator {
   .prob-bridge-limit-line,
   .prob-bridge-limit-swatch {
     border-left-color: CanvasText;
+  }
+  .dashed-teaser {
+    border: 2px dashed CanvasText;
+    background-color: Canvas;
+  }
+  .edge-heat-strong,
+  .edge-heat-mid {
+    outline: 1px solid Highlight;
+    outline-offset: -1px;
   }
 }
