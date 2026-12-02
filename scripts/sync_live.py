@@ -84,8 +84,12 @@ def run_live_sync(db_path: Path | None = None, reset: bool = True) -> None:
     scrape_public_splits("NHL", db_path=target)
 
     logger.info("5/5 Evaluating live signals & auditing recent real completed games for CLV...")
+    from validation.calibration import log_active_model_predictions
+
     active_sigs = run_signal_evaluation(send_alerts=False, db_path=target)
     logger.info("    -> %d active live signals logged.", len(active_sigs))
+    preds_logged = log_active_model_predictions(db_path=target)
+    logger.info("    -> %d total pre-game predictions (PICK/MAYBE/SKIP) logged.", preds_logged)
 
     hist_sigs = _backfill_recent_completed_games(db_path=target, nba_days_back=3)
     logger.info("    -> %d real recent completed games added to CLV audit.", hist_sigs)

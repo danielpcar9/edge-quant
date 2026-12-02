@@ -145,8 +145,11 @@ def run_cloud_sync(db_path: Path | None = None) -> dict[str, Any]:
             gc.collect()
 
     try:
+        from validation.calibration import log_active_model_predictions
+
         new_sigs = run_signal_evaluation(send_alerts=False, db_path=target_db)
         summary["new_signals"] = len(new_sigs)
+        summary["predictions_logged"] = log_active_model_predictions(db_path=target_db)
     except Exception as exc:
         logger.warning("Signal evaluation failed: %s", exc)
 

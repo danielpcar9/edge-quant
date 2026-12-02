@@ -26,6 +26,7 @@ from engine.market_signals import (
 from engine.probability import (
     compute_moneyline_ev,
     compute_moneyline_verdict,
+    compute_signal_verdict,
     compute_total_verdict,
     no_vig_implied_probs,
     simulate_joint_scores,
@@ -65,6 +66,7 @@ def evaluate_matchup(
     fair: FairLineResult,
     market: MarketSignalResult,
     market_type: str = "spreads",
+    current_home_ml_prob: float | None = None,
 ) -> EvaluatedSignal | None:
     """
     Apply Decision Matrix:
@@ -77,6 +79,13 @@ def evaluate_matchup(
     """
     sport = str(game["sport"]).upper()
     is_1h = market_type == "spreads_1h"
+    lam_h = fair.components.get("lambda_home") if sport == "NHL" else None
+    lam_a = fair.components.get("lambda_away") if sport == "NHL" else None
+    lam_side: float | None = None
+    lam_opp: float | None = None
+    open_side_ml_p: float | None = None
+    side_odds: float | None = None
+    fair_edge_ok = False
 
     if sport == "NHL":
         # NHL Puck Line (±1.5): evaluate edge in no-vig probability % (model cover prob - no-vig market prob)
@@ -91,15 +100,17 @@ def evaluate_matchup(
         if mkt_hp is None or mkt_ap is None:
             mkt_hp, mkt_ap = 50.0, 50.0
 
-        lam_h = fair.components.get("lambda_home")
-        lam_a = fair.components.get("lambda_away")
-        h_cov, _, _, _, _ = simulate_spread_probability(
+        open_h_ml_p = current_home_ml_prob
+        open_a_ml_p = (100.0 - current_home_ml_prob) if current_home_ml_prob is not None else None
+        h_cov, _, _, h_ev, _ = simulate_spread_probability(
             "NHL", fair.fair_home_spread, home_m_line, h_odds,
             fair_total=fair.fair_total, lambda_side=lam_h, lambda_opp=lam_a,
+            opening_side_ml_prob=open_h_ml_p,
         )
-        a_cov, _, _, _, _ = simulate_spread_probability(
+        a_cov, _, _, a_ev, _ = simulate_spread_probability(
             "NHL", round(-fair.fair_home_spread, 2), away_m_line, a_odds,
             fair_total=fair.fair_total, lambda_side=lam_a, lambda_opp=lam_h,
+            opening_side_ml_prob=open_a_ml_p,
         )
         h_edge = round(h_cov - mkt_hp, 2)
         a_edge = round(a_cov - mkt_ap, 2)
@@ -110,6 +121,10 @@ def evaluate_matchup(
             side_market_line = home_m_line
             side_fair_line = fair.fair_home_spread
             stat_edge = h_edge
+            side_odds = h_odds
+            lam_side, lam_opp = lam_h, lam_a
+            open_side_ml_p = open_h_ml_p
+            fair_edge_ok = (stat_edge >= threshold) and (h_ev > 0.0)
             market_moving_against = market.prob_move_pct is not None and market.prob_move_pct <= -settings.rlm_nhl_prob_min_move
         else:
             side_key = "away"
@@ -117,9 +132,13 @@ def evaluate_matchup(
             side_market_line = away_m_line
             side_fair_line = round(-fair.fair_home_spread, 2)
             stat_edge = a_edge
+            side_odds = a_odds
+            lam_side, lam_opp = lam_a, lam_h
+            open_side_ml_p = open_a_ml_p
+            fair_edge_ok = (stat_edge >= threshold) and (a_ev > 0.0)
             market_moving_against = market.prob_move_pct is not None and market.prob_move_pct >= settings.rlm_nhl_prob_min_move
 
-        if stat_edge < threshold:
+        if not fair_edge_ok:
             return None
     else:
         if is_1h:
@@ -134,17 +153,20 @@ def evaluate_matchup(
         if stat_edge < threshold:
             return None
 
+        fair_edge_ok = True
         if diff > 0:
             side_key = "home"
             side_team = str(game["home_team"])
             side_market_line = market.current_home_line
             side_fair_line = fair.fair_home_spread
+            side_odds = market.current_home_odds
             market_moving_against = market.line_move >= adverse_move_limit  # Moving away from home
         else:
             side_key = "away"
             side_team = str(game["away_team"])
             side_market_line = round(-market.current_home_line, 2)
             side_fair_line = round(-fair.fair_home_spread, 2)
+            side_odds = market.current_away_odds
             market_moving_against = market.line_move <= -adverse_move_limit  # Moving toward home (against away)
 
     rlm_confirms = market.rlm_detected and market.rlm_side == side_key
@@ -207,6 +229,30 @@ def evaluate_matchup(
         stake = settings.tier2_stake_units
         notes_parts.append("Pure Statistical Edge (no adverse market move)")
     else:
+        return None
+
+    rec_side_injured = (side_key == "home" and bool(fair.home_injury_flag)) or (
+        side_key == "away" and bool(fair.away_injury_flag)
+    )
+    prob = compute_signal_verdict(
+        sport=sport,
+        side_fair_line=side_fair_line,
+        side_market_line=side_market_line,
+        side_odds=side_odds,
+        tier=tier,
+        injury_shock=False,
+        recommended_side_injured=rec_side_injured,
+        rlm_detected=rlm_confirms,
+        sharp_money_detected=sharp_confirms,
+        fair_edge_ok=fair_edge_ok,
+        opening_side_line=side_market_line if sport != "NHL" else None,
+        period="1h" if is_1h else "full",
+        fair_total=fair.fair_total if sport == "NHL" else None,
+        lambda_side=lam_side if sport == "NHL" else None,
+        lambda_opp=lam_opp if sport == "NHL" else None,
+        opening_side_ml_prob=open_side_ml_p if sport == "NHL" else None,
+    )
+    if prob.verdict == "SKIP":
         return None
 
     if fair.home_injury_flag or fair.away_injury_flag:
@@ -311,6 +357,11 @@ def evaluate_total_matchup(
     else:
         return None
 
+    tot_over_novig = (
+        no_vig_implied_probs(market.current_home_odds, market.current_away_odds)[0]
+        if sport == "NHL"
+        else None
+    )
     prob = compute_total_verdict(
         sport=sport,
         fair_total=fair_tot,
@@ -327,6 +378,7 @@ def evaluate_total_matchup(
         period=period,
         lambda_home=lam_h,
         lambda_away=lam_a,
+        opening_total_over_prob=tot_over_novig,
     )
     if prob.verdict == "SKIP":
         return None
@@ -370,6 +422,11 @@ def evaluate_moneyline_matchup(
     lam_h = fair.components.get("lambda_home") if sport == "NHL" else None
     lam_a = fair.components.get("lambda_away") if sport == "NHL" else None
 
+    tot_over_novig = (
+        no_vig_implied_probs(total_market.current_home_odds, total_market.current_away_odds)[0]
+        if (total_market and sport == "NHL")
+        else None
+    )
     _, _, joint_sim = simulate_joint_scores(
         sport=sport,
         fair_home_spread=fair.fair_home_spread,
@@ -380,6 +437,7 @@ def evaluate_moneyline_matchup(
         lambda_home=lam_h,
         lambda_away=lam_a,
         opening_home_ml_prob=ml_market.current_home_prob if sport == "NHL" else None,
+        opening_total_over_prob=tot_over_novig,
     )
 
     curr_hp = ml_market.current_home_prob if ml_market.current_home_prob is not None else 50.0
@@ -647,10 +705,23 @@ def run_signal_evaluation(
         if not fair:
             continue
 
+        ml_res = analyze_moneyline_market(game["game_id"], game["sport"], db_path=db_path)
+        nhl_curr_ml_hp = (
+            ml_res[0].current_home_prob
+            if (ml_res and str(game["sport"]).upper() == "NHL")
+            else None
+        )
+
         # 1. Full-game spreads evaluation
         market = analyze_game_market(game["game_id"], game["sport"], db_path=db_path, market="spreads")
         if market:
-            sig = evaluate_matchup(game, fair, market, market_type="spreads")
+            sig = evaluate_matchup(
+                game,
+                fair,
+                market,
+                market_type="spreads",
+                current_home_ml_prob=nhl_curr_ml_hp,
+            )
             if sig:
                 row_id = persist_signal(sig, db_path=db_path)
                 if row_id is not None:
@@ -668,7 +739,6 @@ def run_signal_evaluation(
                     generated.append(sig_tot)
 
         # 3. Full-game Moneyline evaluation
-        ml_res = analyze_moneyline_market(game["game_id"], game["sport"], db_path=db_path)
         if ml_res:
             ml_mkt, ml_snaps = ml_res
             sig_ml = evaluate_moneyline_matchup(

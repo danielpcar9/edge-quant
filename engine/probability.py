@@ -46,14 +46,110 @@ STUDENT_T_DF_BY_SPORT: dict[str, float] = {
 DEFAULT_SIMULATIONS = 10_000
 QUARTER_KELLY_MULTIPLIER = 0.25
 MAX_KELLY_UNITS = 1.5
-# Bayesian prior anchored strictly to the OPENING line (never current line) for Monte Carlo probability smoothing.
-# NBA uses a stronger market prior (0.65) calibrated to empirical model-vs-market convergence so EV% and Kelly stay honest.
+# Bayesian prior anchored to the live consensus line (never stale opening lines after injuries/steam)
+# for probability smoothing. NBA uses 0.65; NFL and NHL currently remain at 0.15 pending Entrega B.
 OPENING_PRIOR_WEIGHT = 0.15
 OPENING_PRIOR_WEIGHT_BY_SPORT: dict[str, float] = {
     "NFL": 0.15,
     "NBA": 0.65,
     "NHL": 0.15,
 }
+_NHL_LOG_FACT: tuple[float, ...] = tuple(math.lgamma(k + 1) for k in range(NHL_MAX_REG_GOALS + 1))
+
+
+def _student_t_cdf_exact(t: float, df: float) -> float:
+    """Closed-form exact Student-t CDF for integer df (no SciPy dependency)."""
+    if df > 200.0:
+        return max(0.0, min(1.0, 0.5 * (1.0 + math.erf(t / math.sqrt(2.0)))))
+    n = max(1, int(round(df)))
+    if n % 2 == 0:
+        m = n // 2
+        denom = t * t + n
+        x = t / math.sqrt(denom)
+        one_minus_x2 = n / denom
+        term = 1.0
+        acc = 1.0
+        for k in range(1, m):
+            term *= ((2 * k - 1) / (2 * k)) * one_minus_x2
+            acc += term
+        return max(0.0, min(1.0, 0.5 + 0.5 * x * acc))
+
+    theta = math.atan(t / math.sqrt(n))
+    if n == 1:
+        return max(0.0, min(1.0, 0.5 + theta / math.pi))
+    cos_th = math.cos(theta)
+    sin_th = math.sin(theta)
+    cos2 = cos_th * cos_th
+    term = 1.0
+    acc = 1.0
+    for k in range(1, (n - 1) // 2):
+        term *= ((2 * k) / (2 * k + 1)) * cos2
+        acc += term
+    return max(0.0, min(1.0, 0.5 + (theta + sin_th * cos_th * acc) / math.pi))
+
+
+def nhl_total_over_prob_exact(reg_sum: float, share_h: float, total_line: float) -> float:
+    """Return conditional no-push Over probability under the exact NHL Poisson+OT/EN PMF."""
+    safe_sum = max(1.0, float(reg_sum))
+    sh = min(0.75, max(0.25, float(share_h)))
+    lh = max(0.4, safe_sum * sh)
+    la = max(0.4, safe_sum * (1.0 - sh))
+    log_lh = math.log(lh)
+    log_la = math.log(la)
+    pmf_h = [math.exp(k * log_lh - lh - _NHL_LOG_FACT[k]) for k in range(NHL_MAX_REG_GOALS + 1)]
+    pmf_a = [math.exp(k * log_la - la - _NHL_LOG_FACT[k]) for k in range(NHL_MAX_REG_GOALS + 1)]
+
+    line = float(total_line)
+    p_over = 0.0
+    p_under = 0.0
+    tie_mult = 1.0 + NHL_TIE_BOOST
+    for h in range(NHL_MAX_REG_GOALS + 1):
+        ph = pmf_h[h]
+        for a in range(NHL_MAX_REG_GOALS + 1):
+            w = ph * pmf_a[a] * (tie_mult if h == a else 1.0)
+            d = h - a
+            rt = h + a
+            if d == 0:
+                ft = rt + 1
+                if ft > line:
+                    p_over += w
+                elif ft < line:
+                    p_under += w
+            elif d == 1 or d == -1:
+                ft_en = rt + 1
+                if ft_en > line:
+                    p_over += w * NHL_EMPTY_NET_RATE
+                elif ft_en < line:
+                    p_under += w * NHL_EMPTY_NET_RATE
+                if rt > line:
+                    p_over += w * (1.0 - NHL_EMPTY_NET_RATE)
+                elif rt < line:
+                    p_under += w * (1.0 - NHL_EMPTY_NET_RATE)
+            else:
+                if rt > line:
+                    p_over += w
+                elif rt < line:
+                    p_under += w
+
+    denom = p_over + p_under
+    return (p_over / denom) if denom > 0.0 else 0.5
+
+
+def invert_nhl_reg_sum_for_total(
+    total_line: float,
+    over_prob_pct: float | None = None,
+    share_h: float = 0.5,
+) -> float:
+    """Invert (total_line, no_vig_over_prob_pct) to exact regulation Poisson sum via bisection."""
+    target = min(0.92, max(0.08, (float(over_prob_pct) if over_prob_pct is not None else 50.0) / 100.0))
+    lo, hi = 2.4, 11.0
+    for _ in range(26):
+        mid = 0.5 * (lo + hi)
+        if nhl_total_over_prob_exact(mid, share_h, total_line) < target:
+            lo = mid
+        else:
+            hi = mid
+    return 0.5 * (lo + hi)
 
 
 @dataclass(frozen=True)
@@ -140,6 +236,8 @@ def _nhl_lambdas_from_spread_total(
     lambda_home: float | None = None,
     lambda_away: float | None = None,
     opening_home_ml_prob: float | None = None,
+    opening_total_over_prob: float | None = None,
+    prior_weight: float | None = None,
 ) -> tuple[float, float]:
     """Derive coherent regulation (lambda_home, lambda_away) for NHL Poisson+OT/EN simulation."""
     if lambda_home is not None and lambda_away is not None:
@@ -152,21 +250,31 @@ def _nhl_lambdas_from_spread_total(
         lh = (reg_sum + margin) / 2.0
         la = (reg_sum - margin) / 2.0
 
-    # Gentle 15% Bayesian prior anchored strictly to OPENING Moneyline probability (never current line)
-    # Maps opening win prob delta (~17% win prob per goal of lambda margin in NHL)
+    prior_w = (
+        float(prior_weight)
+        if prior_weight is not None
+        else OPENING_PRIOR_WEIGHT_BY_SPORT.get("NHL", OPENING_PRIOR_WEIGHT)
+    )
+
+    # Bayesian prior anchored to live Moneyline probability (~16.5% win prob per goal of lambda margin in NHL)
     if opening_home_ml_prob is not None and 5.0 <= opening_home_ml_prob <= 95.0:
         open_margin_est = ((float(opening_home_ml_prob) - 50.0) / 100.0) / 0.165
         cur_margin = lh - la
         cur_sum = lh + la
-        blended_margin = (1.0 - OPENING_PRIOR_WEIGHT) * cur_margin + OPENING_PRIOR_WEIGHT * open_margin_est
+        blended_margin = (1.0 - prior_w) * cur_margin + prior_w * open_margin_est
         lh = (cur_sum + blended_margin) / 2.0
         la = (cur_sum - blended_margin) / 2.0
 
-    # Gentle 15% Bayesian prior on opening total if provided (strictly opening line, never current)
+    # Option A: Exact Poisson+OT/EN PMF inversion of (total_line, no_vig_over_prob_pct)
     if opening_total is not None and opening_total > 2.5:
-        open_reg_sum = max(3.6, float(opening_total) - 0.36)
         cur_sum = max(2.0, lh + la)
-        blended_sum = (1.0 - OPENING_PRIOR_WEIGHT) * cur_sum + OPENING_PRIOR_WEIGHT * open_reg_sum
+        share_h = min(0.75, max(0.25, lh / cur_sum))
+        open_reg_sum = invert_nhl_reg_sum_for_total(
+            float(opening_total),
+            over_prob_pct=opening_total_over_prob,
+            share_h=share_h,
+        )
+        blended_sum = (1.0 - prior_w) * cur_sum + prior_w * open_reg_sum
         scale = blended_sum / cur_sum
         lh *= scale
         la *= scale
@@ -180,6 +288,8 @@ def simulate_nhl_joint_goals(
     opening_total: float | None = None,
     opening_home_ml_prob: float | None = None,
     n_sims: int = DEFAULT_SIMULATIONS,
+    opening_total_over_prob: float | None = None,
+    prior_weight: float | None = None,
 ) -> tuple[np.ndarray, np.ndarray, JointSimulationResult]:
     """
     10,000-trial discrete NHL Monte Carlo using calibrated Dixon-Coles tie-boosted Poisson
@@ -193,6 +303,8 @@ def simulate_nhl_joint_goals(
         lambda_home=lambda_home,
         lambda_away=lambda_away,
         opening_home_ml_prob=opening_home_ml_prob,
+        opening_total_over_prob=opening_total_over_prob,
+        prior_weight=prior_weight,
     )
 
     k_max = NHL_MAX_REG_GOALS
@@ -282,11 +394,13 @@ def simulate_joint_scores(
     lambda_home: float | None = None,
     lambda_away: float | None = None,
     opening_home_ml_prob: float | None = None,
+    opening_total_over_prob: float | None = None,
+    prior_weight: float | None = None,
 ) -> tuple[np.ndarray, np.ndarray, JointSimulationResult]:
     """
-    Jointly simulate 10,000 coherent (home_pts, away_pts) score pairs via Student-t (NFL/NBA)
-    or calibrated Poisson+OT/Empty-Net (NHL). Derives Moneyline win probabilities, fair ML odds,
-    and projected scores from one unified simulation.
+    Jointly evaluate coherent (home_pts, away_pts) score pairs via Student-t (NFL/NBA)
+    or calibrated Poisson+OT/Empty-Net (NHL). Derives Moneyline win probabilities (exact
+    Student-t CDF with 50/50 tie split for NFL/NBA), fair ML odds, and projected scores.
     """
     sport_upper = sport.upper()
     if sport_upper == "NHL":
@@ -298,6 +412,8 @@ def simulate_joint_scores(
             lambda_home=lambda_home,
             lambda_away=lambda_away,
             opening_home_ml_prob=opening_home_ml_prob,
+            opening_total_over_prob=opening_total_over_prob,
+            prior_weight=prior_weight,
         )
         return simulate_nhl_joint_goals(lh, la, opening_total=None, n_sims=n_sims)
     df = STUDENT_T_DF_BY_SPORT.get(sport_upper, 10.0)
@@ -313,7 +429,11 @@ def simulate_joint_scores(
         else TOTAL_STD_BY_SPORT.get(sport_upper, 16.0)
     )
 
-    prior_w = OPENING_PRIOR_WEIGHT_BY_SPORT.get(sport_upper, OPENING_PRIOR_WEIGHT)
+    prior_w = (
+        float(prior_weight)
+        if prior_weight is not None
+        else OPENING_PRIOR_WEIGHT_BY_SPORT.get(sport_upper, OPENING_PRIOR_WEIGHT)
+    )
     eff_spread = (
         (1.0 - prior_w) * float(fair_home_spread) + prior_w * float(opening_home_spread)
         if opening_home_spread is not None
@@ -340,11 +460,13 @@ def simulate_joint_scores(
     home_pts = np.maximum(0.0, np.rint((sim_total + sim_margin) / 2.0))
     away_pts = np.maximum(0.0, np.rint((sim_total - sim_margin) / 2.0))
 
-    # Overtime tie resolution (50/50 split on regulation ties -> exact ML win probabilities)
-    ties = home_pts == away_pts
-    n_ties = int(np.sum(ties))
-    home_wins = float(np.sum(home_pts > away_pts)) + 0.5 * n_ties
-    p_home = min(0.99, max(0.01, home_wins / n_sims))
+    # Exact Student-t CDF Moneyline probability (50/50 split on integer-rounded 0-margin ties)
+    scale_m = sigma_m * math.sqrt((df - 2.0) / df)
+    p_home_exact = 1.0 - 0.5 * (
+        _student_t_cdf_exact((0.5 - expected_home_margin) / scale_m, df)
+        + _student_t_cdf_exact((-0.5 - expected_home_margin) / scale_m, df)
+    )
+    p_home = min(0.99, max(0.01, p_home_exact))
     p_away = 1.0 - p_home
 
     summary = JointSimulationResult(
@@ -371,8 +493,9 @@ def simulate_spread_probability(
     lambda_side: float | None = None,
     lambda_opp: float | None = None,
     opening_side_ml_prob: float | None = None,
+    prior_weight: float | None = None,
 ) -> tuple[float, float, float, float, float]:
-    """Run 10,000 Student-t (NFL/NBA) or Poisson+OT/EN (NHL) Monte Carlo trials for Spread/Puck Line coverage."""
+    """Compute Spread (exact Student-t CDF for NFL/NBA) or Puck Line (Poisson+OT/EN MC for NHL) cover probability."""
     sport_upper = sport.upper()
     odds = float(side_odds) if side_odds is not None and side_odds != 0 else -110.0
     if sport_upper == "NHL":
@@ -382,6 +505,7 @@ def simulate_spread_probability(
             lambda_home=lambda_side,
             lambda_away=lambda_opp,
             opening_home_ml_prob=opening_side_ml_prob,
+            prior_weight=prior_weight,
         )
         side_goals, opp_goals, _ = simulate_nhl_joint_goals(lh, la, n_sims=n_sims)
         ats_result = (side_goals - opp_goals) + float(side_market_line)
@@ -399,26 +523,26 @@ def simulate_spread_probability(
     )
     df = STUDENT_T_DF_BY_SPORT.get(sport_upper, 10.0)
 
-    prior_w = OPENING_PRIOR_WEIGHT_BY_SPORT.get(sport_upper, OPENING_PRIOR_WEIGHT)
+    prior_w = (
+        float(prior_weight)
+        if prior_weight is not None
+        else OPENING_PRIOR_WEIGHT_BY_SPORT.get(sport_upper, OPENING_PRIOR_WEIGHT)
+    )
     effective_fair = (
         (1.0 - prior_w) * float(side_fair_line) + prior_w * float(opening_side_line)
         if opening_side_line is not None
         else float(side_fair_line)
     )
     expected_side_margin = -effective_fair
-    seed_prefix = "spread_1h_t" if is_1h else "spread_t"
-    seed_bytes = f"{seed_prefix}:{sport_upper}:{effective_fair:.2f}:{side_market_line:.2f}".encode("utf-8")
-    rng = np.random.default_rng(zlib.crc32(seed_bytes) & 0xFFFFFFFF)
+    scale = sigma * math.sqrt((df - 2.0) / df)
+    neg_line = round(-float(side_market_line), 6)
+    win_cut = math.floor(neg_line) + 0.5
+    loss_cut = math.ceil(neg_line) - 0.5
+    p_win = 1.0 - _student_t_cdf_exact((win_cut - expected_side_margin) / scale, df)
+    p_loss = _student_t_cdf_exact((loss_cut - expected_side_margin) / scale, df)
+    p_push = max(0.0, 1.0 - p_win - p_loss)
 
-    int_margins = np.rint(_student_t_sample(rng, expected_side_margin, sigma, df, n_sims))
-    ats_result = int_margins + float(side_market_line)
-
-    return _ev_and_kelly(
-        float(np.mean(ats_result > 0)),
-        float(np.mean(ats_result == 0)),
-        float(np.mean(ats_result < 0)),
-        odds,
-    )
+    return _ev_and_kelly(p_win, p_push, p_loss, odds)
 
 
 def simulate_total_probability(
@@ -432,8 +556,10 @@ def simulate_total_probability(
     period: str = "full",
     lambda_home: float | None = None,
     lambda_away: float | None = None,
+    opening_total_over_prob: float | None = None,
+    prior_weight: float | None = None,
 ) -> tuple[float, float, float, float, float]:
-    """Run 10,000 Student-t (NFL/NBA) or Poisson+OT/EN (NHL) Monte Carlo trials for Over/Under Total coverage."""
+    """Compute Over/Under Total probability via exact Student-t CDF (NFL/NBA) or Poisson+OT/EN (NHL)."""
     sport_upper = sport.upper()
     odds = float(side_odds) if side_odds is not None and side_odds != 0 else -110.0
     if sport_upper == "NHL":
@@ -443,6 +569,8 @@ def simulate_total_probability(
             opening_total=opening_total,
             lambda_home=lambda_home,
             lambda_away=lambda_away,
+            opening_total_over_prob=opening_total_over_prob,
+            prior_weight=prior_weight,
         )
         home_g, away_g, _ = simulate_nhl_joint_goals(lh, la, n_sims=n_sims)
         tot_g = home_g + away_g
@@ -461,28 +589,29 @@ def simulate_total_probability(
     )
     df = STUDENT_T_DF_BY_SPORT.get(sport_upper, 10.0)
 
-    prior_w = OPENING_PRIOR_WEIGHT_BY_SPORT.get(sport_upper, OPENING_PRIOR_WEIGHT)
+    prior_w = (
+        float(prior_weight)
+        if prior_weight is not None
+        else OPENING_PRIOR_WEIGHT_BY_SPORT.get(sport_upper, OPENING_PRIOR_WEIGHT)
+    )
     effective_fair = (
         (1.0 - prior_w) * float(fair_total) + prior_w * float(opening_total)
         if opening_total is not None
         else float(fair_total)
     )
-    seed_prefix = "total_1h_t" if is_1h else "total_t"
-    seed_bytes = f"{seed_prefix}:{sport_upper}:{side}:{effective_fair:.2f}:{market_total:.2f}".encode("utf-8")
-    rng = np.random.default_rng(zlib.crc32(seed_bytes) & 0xFFFFFFFF)
-
-    int_totals = np.rint(_student_t_sample(rng, effective_fair, sigma, df, n_sims))
+    scale = sigma * math.sqrt((df - 2.0) / df)
+    mkt_tot = round(float(market_total), 6)
+    over_cut = math.floor(mkt_tot) + 0.5
+    under_cut = math.ceil(mkt_tot) - 0.5
     if side.lower() == "over":
-        diff = int_totals - float(market_total)
+        p_win = 1.0 - _student_t_cdf_exact((over_cut - effective_fair) / scale, df)
+        p_loss = _student_t_cdf_exact((under_cut - effective_fair) / scale, df)
     else:
-        diff = float(market_total) - int_totals
+        p_win = _student_t_cdf_exact((under_cut - effective_fair) / scale, df)
+        p_loss = 1.0 - _student_t_cdf_exact((over_cut - effective_fair) / scale, df)
+    p_push = max(0.0, 1.0 - p_win - p_loss)
 
-    return _ev_and_kelly(
-        float(np.mean(diff > 0)),
-        float(np.mean(diff == 0)),
-        float(np.mean(diff < 0)),
-        odds,
-    )
+    return _ev_and_kelly(p_win, p_push, p_loss, odds)
 
 
 def _evaluate_confluence_and_verdict(
@@ -519,16 +648,25 @@ def _evaluate_confluence_and_verdict(
         label = f"{score}/3 · Bloqueada (Injury Shock)"
         reason = "Bloqueada por Injury Shock (movimiento abrupto en <15 min)"
         kelly_u = 0.0
-    elif score == 3 and ev_pct > 0.0 and not opposing_signals_label:
-        verdict = "PICK"
-        confidence_tier = "very_high"
-        confidence_score = int(min(95, round(88.0 + min(7.0, pos_ev * 0.6))))
-        confidence_label = "Confianza Muy Alta · EV+"
-        label = f"3/3 · Confianza Muy Alta · EV+ ({confidence_score}%)"
-        if recommended_side_injured:
-            reason = f"Confluencia completa 3/3 (+{ev_pct:.1f}% EV) — confirmar alineación por lesión antes de entrar (1.0u)"
+    elif score == 3 and not opposing_signals_label:
+        if ev_pct > 0.0:
+            verdict = "PICK"
+            confidence_tier = "very_high"
+            confidence_score = int(min(95, round(88.0 + min(7.0, pos_ev * 0.6))))
+            confidence_label = "Confianza Muy Alta · EV+"
+            label = f"3/3 · Confianza Muy Alta · EV+ ({confidence_score}%)"
+            if recommended_side_injured:
+                reason = f"Confluencia completa 3/3 (+{ev_pct:.1f}% EV) — confirmar alineación por lesión antes de entrar (1.0u)"
+            else:
+                reason = f"Confluencia completa 3/3: Línea Real + Sharp + RLM (+{ev_pct:.1f}% EV) · Apuesta recomendada 1.0u"
         else:
-            reason = f"Confluencia completa 3/3: Línea Real + Sharp + RLM (+{ev_pct:.1f}% EV) · Apuesta recomendada 1.0u"
+            verdict = "MAYBE"
+            confidence_tier = "medium"
+            confidence_score = 62
+            confidence_label = "Hay valor · 0.5u"
+            label = f"3/3 · Hay valor en línea · 0.5u ({confidence_score}%)"
+            reason = "3 de 3 pilares a favor pero el momio actual reduce el EV · Evalúa media unidad (0.5u) o mejor momio"
+            kelly_u = 0.0
     elif score == 2 and not opposing_signals_label:
         if not pillars["fair_line"]:
             verdict = "PICK"
@@ -621,6 +759,7 @@ def compute_signal_verdict(
     lambda_side: float | None = None,
     lambda_opp: float | None = None,
     opening_side_ml_prob: float | None = None,
+    prior_weight: float | None = None,
 ) -> ProbabilityMetrics:
     """Compute spread/puck-line probability, 3-pillar confluence (3/3, 2/3, 1/3), and PICK/MAYBE/SKIP verdict."""
     odds = float(side_odds) if side_odds is not None and side_odds != 0 else -110.0
@@ -636,6 +775,7 @@ def compute_signal_verdict(
         lambda_side=lambda_side,
         lambda_opp=lambda_opp,
         opening_side_ml_prob=opening_side_ml_prob,
+        prior_weight=prior_weight,
     )
     edge_ok = fair_edge_ok if fair_edge_ok is not None else (tier in (1, 2))
     return _evaluate_confluence_and_verdict(
@@ -676,6 +816,8 @@ def compute_total_verdict(
     period: str = "full",
     lambda_home: float | None = None,
     lambda_away: float | None = None,
+    opening_total_over_prob: float | None = None,
+    prior_weight: float | None = None,
 ) -> ProbabilityMetrics:
     """Compute Over/Under probability, 3-pillar confluence (3/3, 2/3, 1/3), and PICK/MAYBE/SKIP verdict."""
     odds = float(side_odds) if side_odds is not None and side_odds != 0 else -110.0
@@ -690,6 +832,8 @@ def compute_total_verdict(
         period=period,
         lambda_home=lambda_home,
         lambda_away=lambda_away,
+        opening_total_over_prob=opening_total_over_prob,
+        prior_weight=prior_weight,
     )
     return _evaluate_confluence_and_verdict(
         cover_pct=cover_pct,

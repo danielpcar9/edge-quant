@@ -40,6 +40,7 @@ def test_step1_sqlite_wal_schema(tmp_path: Path) -> None:
     assert info["journal_mode"].lower() == "wal"
     assert set(info["tables"]) == {
         "games",
+        "model_predictions_log",
         "moneyline_odds",
         "nhl_game_goalies",
         "nhl_team_goalies",
@@ -4286,6 +4287,453 @@ def test_quiniela_recalibration_cmp_1h_zerobias_margin_anchor_and_fallback_hygie
     )
     assert mkt_windy["params"]["anchor_source"] == "market"
     assert mkt_windy["params"]["expected_total_fgs"] < mkt_calm["params"]["expected_total_fgs"]
+
+
+def test_calibration_metrics_brier_logloss_ece_and_push_conditioning() -> None:
+    import math
+    from validation.calibration import compute_calibration_metrics
+
+    # 1. Exact calibration check: 60% bin (5 predictions at 60%, 3 wins = 60%) & 52.5% bin (4 predictions at 52.5%, 2 wins = 50%)
+    rows = (
+        [{"cover_prob_pct": 60.0, "push_prob_pct": 0.0, "outcome": "win"}] * 3
+        + [{"cover_prob_pct": 60.0, "push_prob_pct": 0.0, "outcome": "loss"}] * 2
+        + [{"cover_prob_pct": 52.5, "push_prob_pct": 0.0, "outcome": "win"}] * 2
+        + [{"cover_prob_pct": 52.5, "push_prob_pct": 0.0, "outcome": "loss"}] * 2
+        + [{"cover_prob_pct": 58.0, "push_prob_pct": 0.0, "outcome": "push"}]  # excluded from binary scoring
+    )
+    res = compute_calibration_metrics(rows)
+    assert res["n_decided"] == 9
+    assert res["n_wins"] == 5
+    assert res["n_losses"] == 4
+    assert res["n_pushes"] == 1
+    expected_brier = (3 * (0.4**2) + 2 * (0.6**2) + 2 * (0.475**2) + 2 * (0.525**2)) / 9.0
+    assert abs(res["brier_score"] - round(expected_brier, 5)) < 1e-4
+    expected_ll = -(3 * math.log(0.6) + 2 * math.log(0.4) + 2 * math.log(0.525) + 2 * math.log(0.475)) / 9.0
+    assert abs(res["log_loss"] - round(expected_ll, 5)) < 1e-4
+
+    b_50_55 = next(b for b in res["bins"] if b["label"] == "50-55%")
+    b_60_65 = next(b for b in res["bins"] if b["label"] == "60-65%")
+    assert b_50_55["n"] == 4 and abs(b_50_55["actual_rate_pct"] - 50.0) < 0.01
+    assert b_60_65["n"] == 5 and abs(b_60_65["actual_rate_pct"] - 60.0) < 0.01 and abs(b_60_65["gap_pp"]) < 0.01
+    # Only 50-55% has 2.5pp gap across 4/9 rows -> ECE = (4/9)*2.5% = 1.11 pp
+    assert abs(res["ece_pp"] - round((4.0 / 9.0) * 2.5, 2)) < 0.05
+
+    # 2. Push conditioning: p_cover = 51.0%, p_push = 15.0% -> p_eff = 51 / 85 = 60.0%
+    push_rows = (
+        [{"cover_prob_pct": 51.0, "push_prob_pct": 15.0, "outcome": "win"}] * 3
+        + [{"cover_prob_pct": 51.0, "push_prob_pct": 15.0, "outcome": "loss"}] * 2
+    )
+    push_res = compute_calibration_metrics(push_rows)
+    assert abs(push_res["pred_mean_pct"] - 60.0) < 0.05
+    assert abs(push_res["actual_rate_pct"] - 60.0) < 0.05
+    assert push_res["ece_pp"] == 0.0
+
+
+def test_model_predictions_log_all_verdicts_and_grading(tmp_path: Path) -> None:
+    from engine.evaluator import run_signal_evaluation
+    from validation.calibration import log_active_model_predictions, summarize_live_predictions_calibration
+
+    db_file = tmp_path / "cal_preds.db"
+    init_db(db_path=db_file)
+    t0 = datetime.now(timezone.utc)
+    commence_future = t0 + timedelta(hours=6)
+    commence_past = t0 - timedelta(hours=1)
+    snap_open = (t0 - timedelta(hours=2)).isoformat()
+    snap_curr = t0.isoformat()
+
+    with db_session(db_path=db_file) as conn:
+        # Team stats: KC strong vs NYJ weak (NFL), BOS vs DET (NBA), EDM vs SJS (NHL)
+        for sp, team, off_m, def_m, pace in (
+            ("NFL", "Kansas City Chiefs", 0.18, -0.10, 64.0),
+            ("NFL", "New York Jets", -0.12, 0.08, 60.0),
+            ("NBA", "Boston Celtics", 118.0, 110.0, 99.0),
+            ("NBA", "Detroit Pistons", 112.0, 114.0, 99.0),
+            ("NHL", "Edmonton Oilers", 3.45, 2.75, 62.0),
+            ("NHL", "San Jose Sharks", 2.65, 3.35, 58.0),
+        ):
+            conn.execute(
+                """
+                INSERT INTO team_stats (sport, team, updated_at, off_metric, def_metric, pace_or_tempo, rest_days, injury_flag, net_metric)
+                VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?)
+                """,
+                (sp, team, snap_curr, off_m, def_m, pace, 7 if sp == "NFL" else 2, round(off_m - def_m, 4)),
+            )
+
+        # Games: 1 NFL future (PICK spread, SKIP total, MAYBE/SKIP ML), 1 NBA future (MAYBE/SKIP), 1 NHL future, 1 already started
+        conn.execute(
+            "INSERT INTO games (game_id, sport, home_team, away_team, commence_time, status) VALUES (?, 'NFL', 'Kansas City Chiefs', 'New York Jets', ?, 'scheduled')",
+            ("nfl_g1", commence_future.isoformat()),
+        )
+        conn.execute(
+            "INSERT INTO games (game_id, sport, home_team, away_team, commence_time, status) VALUES (?, 'NBA', 'Boston Celtics', 'Detroit Pistons', ?, 'scheduled')",
+            ("nba_g1", commence_future.isoformat()),
+        )
+        conn.execute(
+            "INSERT INTO games (game_id, sport, home_team, away_team, commence_time, status) VALUES (?, 'NHL', 'Edmonton Oilers', 'San Jose Sharks', ?, 'scheduled')",
+            ("nhl_g1", commence_future.isoformat()),
+        )
+        conn.execute(
+            "INSERT INTO games (game_id, sport, home_team, away_team, commence_time, status) VALUES (?, 'NFL', 'Kansas City Chiefs', 'New York Jets', ?, 'scheduled')",
+            ("nfl_started", commence_past.isoformat()),
+        )
+
+        # NFL spreads (opening -2.5, current -3.5 -> strong edge on KC -3.5 + RLM/Sharp -> PICK)
+        conn.execute(
+            "INSERT INTO odds_snapshots (game_id, timestamp, bookmaker, market, home_line, home_odds, away_line, away_odds, is_opening, is_closing) VALUES (?, ?, 'pinnacle', 'spreads', -4.5, -108, 4.5, -112, 1, 0)",
+            ("nfl_g1", snap_open),
+        )
+        conn.execute(
+            "INSERT INTO odds_snapshots (game_id, timestamp, bookmaker, market, home_line, home_odds, away_line, away_odds, is_opening, is_closing) VALUES (?, ?, 'pinnacle', 'spreads', -3.5, -110, 3.5, -110, 0, 0)",
+            ("nfl_g1", snap_curr),
+        )
+        conn.execute(
+            "INSERT INTO public_splits (game_id, timestamp, source, market, home_bets_pct, away_bets_pct, home_money_pct, away_money_pct) VALUES (?, ?, 'action_network', 'spreads', 32.0, 68.0, 64.0, 36.0)",
+            ("nfl_g1", snap_curr),
+        )
+        # NFL totals close to fair (~45.0) -> SKIP
+        conn.execute(
+            "INSERT INTO odds_snapshots (game_id, timestamp, bookmaker, market, home_line, home_odds, away_line, away_odds, is_opening, is_closing) VALUES (?, ?, 'pinnacle', 'totals', 45.5, -110, 45.5, -110, 1, 0)",
+            ("nfl_g1", snap_curr),
+        )
+        # NBA spreads: BOS fair ~ -9.43, market -5.0 => edge 4.43 >= 4.0 => MAYBE (no sharp/RLM splits)
+        conn.execute(
+            "INSERT INTO odds_snapshots (game_id, timestamp, bookmaker, market, home_line, home_odds, away_line, away_odds, is_opening, is_closing) VALUES (?, ?, 'pinnacle', 'spreads', -5.0, -110, 5.0, -110, 1, 0)",
+            ("nba_g1", snap_curr),
+        )
+        # NBA totals near fair (~223) => SKIP
+        conn.execute(
+            "INSERT INTO odds_snapshots (game_id, timestamp, bookmaker, market, home_line, home_odds, away_line, away_odds, is_opening, is_closing) VALUES (?, ?, 'pinnacle', 'totals', 223.5, -110, 223.5, -110, 1, 0)",
+            ("nba_g1", snap_curr),
+        )
+        # NHL moneyline & puck line
+        conn.execute(
+            "INSERT INTO moneyline_odds (game_id, timestamp, bookmaker, home_odds, away_odds, is_opening, is_closing) VALUES (?, ?, 'pinnacle', -145, 125, 1, 0)",
+            ("nhl_g1", snap_curr),
+        )
+        conn.execute(
+            "INSERT INTO odds_snapshots (game_id, timestamp, bookmaker, market, home_line, home_odds, away_line, away_odds, is_opening, is_closing) VALUES (?, ?, 'pinnacle', 'spreads', -1.5, 165, 1.5, -195, 1, 0)",
+            ("nhl_g1", snap_curr),
+        )
+        # Started game snapshot must NOT be logged pre-game
+        conn.execute(
+            "INSERT INTO odds_snapshots (game_id, timestamp, bookmaker, market, home_line, home_odds, away_line, away_odds, is_opening, is_closing) VALUES (?, ?, 'pinnacle', 'spreads', -3.0, -110, 3.0, -110, 1, 0)",
+            ("nfl_started", snap_open),
+        )
+
+    # Run evaluator + complete predictions logger
+    run_signal_evaluation(send_alerts=False, db_path=db_file)
+    logged_n = log_active_model_predictions(db_path=db_file, now=t0)
+    assert logged_n >= 6
+
+    with db_session(db_path=db_file, read_only=True) as conn:
+        preds = [dict(r) for r in conn.execute("SELECT * FROM model_predictions_log ORDER BY id").fetchall()]
+        sigs = [dict(r) for r in conn.execute("SELECT * FROM signals_log").fetchall()]
+
+    verdicts_seen = {p["verdict"] for p in preds}
+    assert "PICK" in verdicts_seen
+    assert "MAYBE" in verdicts_seen
+    assert "SKIP" in verdicts_seen
+    assert all(p["game_id"] != "nfl_started" for p in preds)
+    assert all(p["cover_prob_pct"] is not None and p["implied_prob_pct"] is not None and p["side_odds"] is not None and p["ev_pct"] is not None for p in preds)
+    assert len(sigs) == 2  # Only Tier 1 PICK (nfl_g1) and Tier 2 MAYBE (nba_g1), NO SKIP pollution in signals_log
+
+    # Re-running pre-game must deduplicate on (game_id, market)
+    log_active_model_predictions(db_path=db_file, now=t0 + timedelta(minutes=15))
+    with db_session(db_path=db_file, read_only=True) as conn:
+        count_after = int(conn.execute("SELECT COUNT(*) FROM model_predictions_log").fetchone()[0])
+    assert count_after == len(preds)
+
+    # Mark games final + closing lines and grade via update_clv_records
+    close_ts = (commence_future - timedelta(minutes=2)).isoformat()
+    with db_session(db_path=db_file) as conn:
+        conn.execute("UPDATE games SET status = 'final', home_score = 28, away_score = 17 WHERE game_id = 'nfl_g1'")
+        conn.execute("UPDATE games SET status = 'final', home_score = 120, away_score = 105 WHERE game_id = 'nba_g1'")
+        conn.execute("UPDATE games SET status = 'final', home_score = 4, away_score = 1 WHERE game_id = 'nhl_g1'")
+        conn.execute(
+            "INSERT INTO odds_snapshots (game_id, timestamp, bookmaker, market, home_line, home_odds, away_line, away_odds, is_opening, is_closing) VALUES ('nfl_g1', ?, 'pinnacle', 'spreads', -4.0, -110, 4.0, -110, 0, 1)",
+            (close_ts,),
+        )
+        conn.execute(
+            "INSERT INTO odds_snapshots (game_id, timestamp, bookmaker, market, home_line, home_odds, away_line, away_odds, is_opening, is_closing) VALUES ('nfl_g1', ?, 'pinnacle', 'totals', 45.0, -110, 45.0, -110, 0, 1)",
+            (close_ts,),
+        )
+        conn.execute(
+            "INSERT INTO odds_snapshots (game_id, timestamp, bookmaker, market, home_line, home_odds, away_line, away_odds, is_opening, is_closing) VALUES ('nba_g1', ?, 'pinnacle', 'spreads', -8.5, -110, 8.5, -110, 0, 1)",
+            (close_ts,),
+        )
+        conn.execute(
+            "INSERT INTO odds_snapshots (game_id, timestamp, bookmaker, market, home_line, home_odds, away_line, away_odds, is_opening, is_closing) VALUES ('nba_g1', ?, 'pinnacle', 'totals', 224.0, -110, 224.0, -110, 0, 1)",
+            (close_ts,),
+        )
+        conn.execute(
+            "INSERT INTO moneyline_odds (game_id, timestamp, bookmaker, home_odds, away_odds, is_opening, is_closing) VALUES ('nhl_g1', ?, 'pinnacle', -160, 140, 0, 1)",
+            (close_ts,),
+        )
+
+    post_dt = commence_future + timedelta(hours=4)
+    update_clv_records(db_path=db_file, now=post_dt)
+
+    summary = summarize_live_predictions_calibration(db_path=db_file)
+    assert summary["total_logged"] == len(preds)
+    assert summary["graded_count"] == len(preds)
+    assert summary["by_verdict"]["PICK"]["n_decided"] >= 1
+    assert summary["by_verdict"]["SKIP"]["n_decided"] >= 1
+
+    with db_session(db_path=db_file, read_only=True) as conn:
+        nfl_sp = dict(conn.execute("SELECT * FROM model_predictions_log WHERE game_id='nfl_g1' AND market='spreads'").fetchone())
+    assert nfl_sp["outcome"] == "win"  # 28 - 17 = 11, 11 + (-3.5) = +7.5 > 0
+    assert nfl_sp["closing_line"] == -4.0
+    assert nfl_sp["clv_points"] == 0.5  # -3.5 - (-4.0)
+
+    # API endpoint check
+    client = TestClient(create_app(db_path=db_file))
+    resp = client.get("/api/validation/calibration")
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["graded_count"] == len(preds)
+    assert "by_verdict" in body and "by_sport" in body and "by_market" in body
+
+
+def test_entrega_a_cdf_monotonicity_nhl_pmf_plumbing_and_raw_inputs(tmp_path: Path, monkeypatch) -> None:
+    """
+    Entrega A invariants (while keeping NFL=0.15 and NHL=0.15):
+      1. Production OPENING_PRIOR_WEIGHT remains 0.15 for NFL/NHL and 0.65 for NBA.
+      2. 3/3 confluence with ev_pct <= 0 degrades to MAYBE (conf=62 > 58), never SKIP.
+      3. Exact Student-t CDF is monotonic in edge, matches 2.06 pt NFL breakeven at w=0.65, and handles integer pushes.
+      4. _nhl_lambdas_from_spread_total reads OPENING_PRIOR_WEIGHT_BY_SPORT['NHL'] and Option A PMF inversion.
+      5. NHL Puck Line parity between /api/signals/active and evaluator uses LIVE ML (not opening) + cross-tab ML consistency.
+      6. model_predictions_log persists raw_inputs_json, and fine_ece_pp / compute_block_bootstrap_delta behave accurately.
+    """
+    import json
+    from engine.evaluator import evaluate_matchup, evaluate_total_matchup
+    from engine.fair_line import calculate_nhl_fair_line
+    from engine.market_signals import evaluate_market_signals
+    from engine.probability import (
+        OPENING_PRIOR_WEIGHT,
+        OPENING_PRIOR_WEIGHT_BY_SPORT,
+        _nhl_lambdas_from_spread_total,
+        compute_signal_verdict,
+        invert_nhl_reg_sum_for_total,
+        nhl_total_over_prob_exact,
+        no_vig_implied_probs,
+        simulate_spread_probability,
+        simulate_total_probability,
+    )
+    from validation.calibration import (
+        compute_block_bootstrap_delta,
+        compute_calibration_metrics,
+        log_active_model_predictions,
+    )
+
+    # 1. Production weights remain unactivated in Entrega A
+    assert OPENING_PRIOR_WEIGHT == 0.15
+    assert OPENING_PRIOR_WEIGHT_BY_SPORT == {"NFL": 0.15, "NBA": 0.65, "NHL": 0.15}
+
+    # 2. Monotonicity 3/3 -> MAYBE (never SKIP) when ev_pct <= 0.0
+    v_3_neg = compute_signal_verdict(
+        "NFL",
+        side_fair_line=-5.0,
+        side_market_line=-3.5,
+        side_odds=-125.0,
+        tier=1,
+        fair_edge_ok=True,
+        injury_shock=False,
+        recommended_side_injured=False,
+        rlm_detected=True,
+        sharp_money_detected=True,
+        opening_side_line=-3.5,
+        prior_weight=0.65,
+    )
+    v_2_neg = compute_signal_verdict(
+        "NFL",
+        side_fair_line=-5.0,
+        side_market_line=-3.5,
+        side_odds=-125.0,
+        tier=1,
+        fair_edge_ok=True,
+        injury_shock=False,
+        recommended_side_injured=False,
+        rlm_detected=False,
+        sharp_money_detected=True,
+        opening_side_line=-3.5,
+        prior_weight=0.65,
+    )
+    assert v_3_neg.ev_pct <= 0.0
+    assert v_3_neg.verdict == "MAYBE"
+    assert v_2_neg.verdict == "MAYBE"
+    assert v_3_neg.confidence_score == 62 > v_2_neg.confidence_score == 58
+    assert v_3_neg.kelly_units == 0.0
+
+    # 3. Exact Student-t CDF: monotonic in edge, exact 2.06 pt NFL breakeven at w=0.65 @ -110, integer pushes
+    evs = [
+        simulate_spread_probability("NFL", -3.5 - d, -3.5, -110.0, opening_side_line=-3.5, prior_weight=0.65)[3]
+        for d in (1.5, 1.6, 1.7, 1.8, 1.9, 2.0, 2.05, 2.06, 2.07, 2.1, 2.2)
+    ]
+    assert all(evs[i] < evs[i + 1] for i in range(len(evs) - 1))
+    assert evs[6] < 0.0 <= evs[7] < evs[8]  # 2.05 (-0.02%) < 0 <= 2.06 (0.00%) < 2.07 (+0.03%)
+
+    sp_cov, sp_push, _, sp_ev_pos, _ = simulate_spread_probability("NFL", -6.0, -3.0, -110.0, opening_side_line=-3.0)
+    _, _, _, tot_ev1, _ = simulate_total_probability("NBA", 224.0, 222.0, "over", -110.0, opening_total=222.0)
+    _, tot_push, _, tot_ev2, _ = simulate_total_probability("NBA", 224.5, 222.0, "over", -110.0, opening_total=222.0)
+    assert 2.5 <= sp_push <= 5.0 and 0.0 < sp_cov < 90.0 and sp_ev_pos > 0.0
+    assert 1.5 <= tot_push <= 4.0 and tot_ev2 > tot_ev1
+
+    # 4. _nhl_lambdas_from_spread_total reads OPENING_PRIOR_WEIGHT_BY_SPORT['NHL'] + Option A PMF inversion
+    rs_55_50 = invert_nhl_reg_sum_for_total(5.5, 50.0, share_h=0.5)
+    rs_55_53 = invert_nhl_reg_sum_for_total(5.5, 53.3, share_h=0.5)
+    assert abs(rs_55_50 - 5.467) < 0.02
+    assert rs_55_53 > rs_55_50
+    assert abs(nhl_total_over_prob_exact(rs_55_53, 0.5, 5.5) * 100.0 - 53.3) < 0.05
+
+    lh_15, la_15 = _nhl_lambdas_from_spread_total(0.0, 6.4, opening_total=5.5, lambda_home=3.2, lambda_away=2.85, opening_total_over_prob=50.0)
+    with monkeypatch.context() as mp:
+        mp.setitem(OPENING_PRIOR_WEIGHT_BY_SPORT, "NHL", 0.60)
+        lh_60, la_60 = _nhl_lambdas_from_spread_total(0.0, 6.4, opening_total=5.5, lambda_home=3.2, lambda_away=2.85, opening_total_over_prob=50.0)
+    assert (lh_60 + la_60) < (lh_15 + la_15) - 0.15
+
+    # 5. Live ML anchoring parity for NHL Puck Line & evaluator + cross-tab ML consistency + raw_inputs_json
+    db_file = tmp_path / "entrega_a_nhl.db"
+    init_db(db_path=db_file)
+    # Seed pre-existing migration check on model_predictions_log without raw_inputs_json
+    t0 = datetime.now(timezone.utc)
+    open_iso = (t0 - timedelta(hours=6)).isoformat()
+    curr_iso = t0.isoformat()
+    future_iso = (t0 + timedelta(hours=5)).isoformat()
+
+    with db_session(db_path=db_file) as conn:
+        conn.execute(
+            "INSERT INTO games (game_id, sport, home_team, away_team, commence_time, status, is_indoor) VALUES ('nhl_ent_a', 'NHL', 'Colorado Avalanche', 'Chicago Blackhawks', ?, 'scheduled', 1)",
+            (future_iso,),
+        )
+        conn.executemany(
+            "INSERT INTO team_stats (sport, team, updated_at, off_metric, def_metric, pace_or_tempo, rest_days, injury_flag, net_metric) VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?)",
+            [
+                ("NHL", "Colorado Avalanche", curr_iso, 3.60, 2.65, 60.0, 2, 0.95),
+                ("NHL", "Chicago Blackhawks", curr_iso, 2.55, 3.45, 58.0, 1, -0.90),
+            ],
+        )
+        # Opening ML was -120/+100, LIVE ML moved heavily to -200/+170
+        conn.executemany(
+            "INSERT INTO moneyline_odds (game_id, timestamp, bookmaker, home_odds, away_odds, is_opening, is_closing) VALUES ('nhl_ent_a', ?, 'pinnacle', ?, ?, ?, 0)",
+            [
+                (open_iso, -120, 100, 1),
+                (curr_iso, -200, 170, 0),
+            ],
+        )
+        conn.executemany(
+            "INSERT INTO odds_snapshots (game_id, timestamp, bookmaker, market, home_line, home_odds, away_line, away_odds, is_opening, is_closing) VALUES ('nhl_ent_a', ?, 'pinnacle', ?, ?, ?, ?, ?, ?, 0)",
+            [
+                (open_iso, "spreads", -1.5, 195, 1.5, -235, 1),
+                (curr_iso, "spreads", -1.5, 125, 1.5, -145, 0),
+                (open_iso, "totals", 6.0, -110, 6.0, -110, 1),
+                (curr_iso, "totals", 6.5, -115, 6.5, -105, 0),
+            ],
+        )
+
+    client = TestClient(create_app(db_path=db_file))
+    sig_ml = client.get("/api/signals/active?sport=NHL&market=moneyline").json()["signals"][0]
+    sig_sp = client.get("/api/signals/active?sport=NHL&market=spreads").json()["signals"][0]
+    sig_tot = client.get("/api/signals/active?sport=NHL&market=totals").json()["signals"][0]
+
+    # Public API schema stays compact (no raw_inputs leaked in /api/signals/active)
+    assert "raw_inputs" not in sig_sp
+    # Informative moneyline block matches 1:1 across ML, Puck Line, and Totals tabs
+    assert sig_sp["moneyline"]["home_win_prob_pct"] == sig_ml["moneyline"]["home_win_prob_pct"]
+    assert sig_tot["moneyline"]["home_win_prob_pct"] == sig_ml["moneyline"]["home_win_prob_pct"]
+    # Puck Line used LIVE ML (-200/+170 -> ~64.3% home prob) instead of opening (-120/+100 -> ~52.3%)
+    with db_session(db_path=db_file, read_only=True) as conn:
+        h_row = dict(conn.execute("SELECT * FROM team_stats WHERE team='Colorado Avalanche'").fetchone())
+        a_row = dict(conn.execute("SELECT * FROM team_stats WHERE team='Chicago Blackhawks'").fetchone())
+        pl_snaps = [dict(r) for r in conn.execute("SELECT * FROM odds_snapshots WHERE game_id='nhl_ent_a' AND market='spreads' ORDER BY timestamp").fetchall()]
+    fair_nhl = calculate_nhl_fair_line(h_row, a_row)
+    mkt_pl = evaluate_market_signals("NHL", pl_snaps, latest_split=None, bookmaker="pinnacle")
+    assert mkt_pl is not None
+    cov_live_only, _, _, _, _ = simulate_spread_probability(
+        "NHL",
+        fair_nhl.fair_home_spread,
+        -1.5,
+        125.0,
+        fair_total=fair_nhl.fair_total,
+        lambda_side=fair_nhl.components["lambda_home"],
+        lambda_opp=fair_nhl.components["lambda_away"],
+        opening_side_ml_prob=no_vig_implied_probs(-200, 170)[0],
+    )
+    home_side_api = next(s for s in sig_sp["sides"] if s["key"] == "home")
+    assert home_side_api["cover_prob_pct"] == cov_live_only
+
+    # Evaluator parity: calling evaluate_matchup with live ML prob matches API side_key & stat_edge when active
+    ev_sig = evaluate_matchup(
+        {
+            "game_id": "nhl_ent_a",
+            "sport": "NHL",
+            "home_team": "Colorado Avalanche",
+            "away_team": "Chicago Blackhawks",
+            "commence_time": future_iso,
+        },
+        fair_nhl,
+        mkt_pl,
+        market_type="spreads",
+        current_home_ml_prob=no_vig_implied_probs(-200, 170)[0],
+    )
+    if ev_sig is not None:
+        assert ev_sig.side_key == sig_sp["side_key"]
+        assert abs(ev_sig.stat_edge - sig_sp["stat_edge"]) <= 0.1
+
+    # Persist model_predictions_log and verify raw_inputs_json schema & fields
+    logged = log_active_model_predictions(db_path=db_file, now=t0)
+    assert logged == 3
+    with db_session(db_path=db_file, read_only=True) as conn:
+        pl_pred = dict(conn.execute("SELECT * FROM model_predictions_log WHERE game_id='nhl_ent_a' AND market='spreads'").fetchone())
+    assert pl_pred["raw_inputs_json"] is not None
+    raw_in = json.loads(pl_pred["raw_inputs_json"])
+    assert raw_in["prior_weight_used"] == 0.15
+    assert raw_in["raw_lambda_home"] is not None and raw_in["raw_lambda_away"] is not None
+    assert abs(raw_in["market_home_ml_prob"] - no_vig_implied_probs(-200, 170)[0]) < 0.05
+    assert abs(raw_in["no_vig_over_prob"] - no_vig_implied_probs(-115, -105)[0]) < 0.05
+
+    # Idempotent init_db migration: adding raw_inputs_json to an older table preserves rows
+    legacy_db = tmp_path / "legacy_preds.db"
+    init_db(db_path=legacy_db)
+    with db_session(db_path=legacy_db) as conn:
+        conn.execute("DROP TABLE model_predictions_log")
+        conn.execute(
+            """
+            CREATE TABLE model_predictions_log (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                game_id TEXT NOT NULL, sport TEXT NOT NULL, market TEXT NOT NULL,
+                timestamp TEXT NOT NULL, verdict TEXT NOT NULL, tier INTEGER NOT NULL DEFAULT 0,
+                confluence_score INTEGER NOT NULL DEFAULT 0, recommended_side TEXT NOT NULL,
+                side_key TEXT NOT NULL, fair_line REAL NOT NULL, market_line REAL NOT NULL,
+                opening_line REAL, stat_edge REAL NOT NULL, cover_prob_pct REAL NOT NULL,
+                push_prob_pct REAL NOT NULL DEFAULT 0.0, implied_prob_pct REAL NOT NULL,
+                no_vig_prob_pct REAL, side_odds REAL NOT NULL, ev_pct REAL NOT NULL,
+                rlm_detected INTEGER NOT NULL DEFAULT 0, sharp_money_detected INTEGER NOT NULL DEFAULT 0,
+                injury_shock INTEGER NOT NULL DEFAULT 0, bookmaker TEXT NOT NULL,
+                closing_line REAL, clv_points REAL, outcome TEXT, graded_at TEXT,
+                UNIQUE(game_id, market)
+            )
+            """
+        )
+    init_db(db_path=legacy_db)
+    with db_session(db_path=legacy_db, read_only=True) as conn:
+        cols_after = {r[1] for r in conn.execute("PRAGMA table_info(model_predictions_log)").fetchall()}
+    assert "raw_inputs_json" in cols_after
+
+    # 6. fine_ece_pp (8 fine_bins 0-35%..65%+) and compute_block_bootstrap_delta
+    base_recs = (
+        [{"cover_prob_pct": 33.0, "push_prob_pct": 0.0, "outcome": "loss", "block_key": f"b{i // 2}"} for i in range(40)]
+        + [{"cover_prob_pct": 65.0, "push_prob_pct": 0.0, "outcome": "win", "block_key": f"b{20 + i // 2}"} for i in range(40)]
+    )
+    cand_recs = (
+        [{"cover_prob_pct": 20.0, "push_prob_pct": 0.0, "outcome": "loss", "block_key": f"b{i // 2}"} for i in range(40)]
+        + [{"cover_prob_pct": 75.0, "push_prob_pct": 0.0, "outcome": "win", "block_key": f"b{20 + i // 2}"} for i in range(40)]
+    )
+    cm = compute_calibration_metrics(base_recs)
+    assert cm["fine_ece_pp"] is not None and len(cm["fine_bins"]) == 8
+    assert cm["fine_bins"][0]["label"] == "0-35%" and cm["fine_bins"][0]["n"] == 40
+    boot = compute_block_bootstrap_delta(base_recs, cand_recs, n_boot=500, seed=7)
+    assert boot["n_blocks"] == 40 and boot["delta_log_loss"] < 0 and boot["p_log_loss_worse"] == 0.0
+
 
 
 

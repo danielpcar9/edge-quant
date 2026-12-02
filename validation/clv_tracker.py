@@ -199,6 +199,9 @@ def update_clv_records(db_path: Path | None = None, now: datetime | None = None)
             updated += 1
 
     logger.info("CLV tracker updated %d post-game signals.", updated)
+    from validation.calibration import grade_model_predictions
+
+    grade_model_predictions(db_path=db_path, now=ref_dt)
     return updated
 
 

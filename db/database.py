@@ -186,7 +186,47 @@ CREATE TABLE IF NOT EXISTS nhl_team_goalies (
     updated_at TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS model_predictions_log (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    game_id TEXT NOT NULL,
+    sport TEXT NOT NULL,
+    market TEXT NOT NULL,
+    timestamp TEXT NOT NULL,
+    verdict TEXT NOT NULL,
+    tier INTEGER NOT NULL DEFAULT 0,
+    confluence_score INTEGER NOT NULL DEFAULT 0,
+    recommended_side TEXT NOT NULL,
+    side_key TEXT NOT NULL,
+    fair_line REAL NOT NULL,
+    market_line REAL NOT NULL,
+    opening_line REAL,
+    stat_edge REAL NOT NULL,
+    cover_prob_pct REAL NOT NULL,
+    push_prob_pct REAL NOT NULL DEFAULT 0.0,
+    implied_prob_pct REAL NOT NULL,
+    no_vig_prob_pct REAL,
+    side_odds REAL NOT NULL,
+    ev_pct REAL NOT NULL,
+    rlm_detected INTEGER NOT NULL DEFAULT 0,
+    sharp_money_detected INTEGER NOT NULL DEFAULT 0,
+    injury_shock INTEGER NOT NULL DEFAULT 0,
+    bookmaker TEXT NOT NULL,
+    raw_inputs_json TEXT,
+    closing_line REAL,
+    clv_points REAL,
+    outcome TEXT,
+    graded_at TEXT,
+    UNIQUE(game_id, market),
+    FOREIGN KEY (game_id) REFERENCES games(game_id) ON DELETE CASCADE
+);
+
 -- Indexes for fast time-series and signal lookups
+CREATE INDEX IF NOT EXISTS idx_model_preds_sport_market
+    ON model_predictions_log (sport, market, verdict);
+CREATE INDEX IF NOT EXISTS idx_model_preds_outcome
+    ON model_predictions_log (outcome, sport, market);
+CREATE INDEX IF NOT EXISTS idx_model_preds_timestamp
+    ON model_predictions_log (timestamp);
 CREATE INDEX IF NOT EXISTS idx_nhl_game_goalies_game
     ON nhl_game_goalies (game_id, team);
 CREATE INDEX IF NOT EXISTS idx_nhl_team_goalies_team
@@ -560,6 +600,9 @@ def init_db(db_path: Path | None = None) -> dict[str, object]:
         for new_col in ("off_sr", "def_sr", "off_explosive", "def_explosive", "rz_td_rate", "def_rz_td_rate"):
             if new_col not in hp_cols:
                 conn.execute(f"ALTER TABLE team_half_profiles ADD COLUMN {new_col} REAL;")
+        pred_cols = {row[1] for row in conn.execute("PRAGMA table_info(model_predictions_log);").fetchall()}
+        if "raw_inputs_json" not in pred_cols:
+            conn.execute("ALTER TABLE model_predictions_log ADD COLUMN raw_inputs_json TEXT;")
         conn.execute(
             "CREATE INDEX IF NOT EXISTS idx_splits_game_market_ts ON public_splits (game_id, market, timestamp DESC);"
         )

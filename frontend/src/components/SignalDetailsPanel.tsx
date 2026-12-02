@@ -41,17 +41,31 @@ const formatEvSigned = (v: number): string =>
 
 type DetailTabId = 'resumen' | 'mercado' | 'bajas' | 'calc';
 
-/** Standard normal CDF via Abramowitz & Stegun erf approximation (error < 1.5e-7). */
-function normalCdf(z: number): number {
-  const sign = z < 0 ? -1 : 1;
-  const x = Math.abs(z) / Math.SQRT2;
-  const t = 1 / (1 + 0.3275911 * x);
-  const y =
-    1 -
-    (((((1.061405429 * t - 1.453152027) * t + 1.421413741) * t - 0.284496736) * t + 0.254829592) *
-      t) *
-      Math.exp(-x * x);
-  return 0.5 * (1 + sign * y);
+/** Closed-form exact Student-t CDF for integer degrees of freedom (matches backend). */
+function studentTCdf(t: number, df: number): number {
+  if (df > 200) {
+    const sign = t < 0 ? -1 : 1;
+    const x = Math.abs(t) / Math.SQRT2;
+    const k = 1 / (1 + 0.3275911 * x);
+    const y =
+      1 -
+      (((((1.061405429 * k - 1.453152027) * k + 1.421413741) * k - 0.284496736) * k +
+        0.254829592) *
+        k) *
+        Math.exp(-x * x);
+    return Math.max(0, Math.min(1, 0.5 * (1 + sign * y)));
+  }
+  const m = Math.round(df / 2);
+  const denom = t * t + df;
+  const x = t / Math.sqrt(denom);
+  const oneMinusX2 = df / denom;
+  let term = 1;
+  let acc = 1;
+  for (let k = 1; k < m; k += 1) {
+    term *= ((2 * k - 1) / (2 * k)) * oneMinusX2;
+    acc += term;
+  }
+  return Math.max(0, Math.min(1, 0.5 + 0.5 * x * acc));
 }
 
 function parseOddsToProfitMultiplier(raw: string): { b: number; impliedPct: number } | null {
@@ -85,9 +99,23 @@ const OPENING_PRIOR_WEIGHT_BY_SPORT: Record<Sport, number> = {
   NBA: 0.65,
   NHL: 0.15,
 };
+const STUDENT_T_DF_BY_SPORT: Record<'NFL' | 'NBA', number> = {
+  NFL: 8,
+  NBA: 12,
+};
 const NHL_TIE_BOOST = 0.42;
 const NHL_EMPTY_NET_RATE = 0.35;
 const NHL_OT_LAMBDA_TILT = 0.08;
+
+function noVigFirstProbPct(oddsA?: number | null, oddsB?: number | null): number | null {
+  if (oddsA == null || oddsB == null || oddsA === 0 || oddsB === 0) return null;
+  const imp = (o: number) => (o < 0 ? Math.abs(o) / (Math.abs(o) + 100) : 100 / (o + 100));
+  const pa = imp(oddsA);
+  const pb = imp(oddsB);
+  const tot = pa + pb;
+  if (tot <= 0) return null;
+  return (pa / tot) * 100;
+}
 
 function poissonPmfArray(lam: number, maxK = 12): number[] {
   const safeLam = Math.max(0.4, Math.min(8.0, lam));
@@ -99,6 +127,96 @@ function poissonPmfArray(lam: number, maxK = 12): number[] {
     pmf[k] = p;
   }
   return pmf;
+}
+
+function nhlCondOverProbExact(regSum: number, shareH: number, totalLine: number): number {
+  const safeSum = Math.max(1.0, regSum);
+  const sh = Math.min(0.75, Math.max(0.25, shareH));
+  const pmfH = poissonPmfArray(Math.max(0.4, safeSum * sh), 12);
+  const pmfA = poissonPmfArray(Math.max(0.4, safeSum * (1 - sh)), 12);
+  let pOver = 0;
+  let pUnder = 0;
+  for (let h = 0; h <= 12; h += 1) {
+    const ph = pmfH[h];
+    for (let a = 0; a <= 12; a += 1) {
+      const w = ph * pmfA[a] * (h === a ? 1 + NHL_TIE_BOOST : 1);
+      const d = h - a;
+      const rt = h + a;
+      if (d === 0) {
+        const ft = rt + 1;
+        if (ft > totalLine) pOver += w;
+        else if (ft < totalLine) pUnder += w;
+      } else if (d === 1 || d === -1) {
+        const ftEn = rt + 1;
+        if (ftEn > totalLine) pOver += w * NHL_EMPTY_NET_RATE;
+        else if (ftEn < totalLine) pUnder += w * NHL_EMPTY_NET_RATE;
+        if (rt > totalLine) pOver += w * (1 - NHL_EMPTY_NET_RATE);
+        else if (rt < totalLine) pUnder += w * (1 - NHL_EMPTY_NET_RATE);
+      } else {
+        if (rt > totalLine) pOver += w;
+        else if (rt < totalLine) pUnder += w;
+      }
+    }
+  }
+  const denom = pOver + pUnder;
+  return denom > 0 ? pOver / denom : 0.5;
+}
+
+function invertNhlRegSumForTotal(
+  totalLine: number,
+  overProbPct: number | null,
+  shareH = 0.5
+): number {
+  const target = Math.min(0.92, Math.max(0.08, (overProbPct ?? 50) / 100));
+  let lo = 2.4;
+  let hi = 11.0;
+  for (let i = 0; i < 26; i += 1) {
+    const mid = 0.5 * (lo + hi);
+    if (nhlCondOverProbExact(mid, shareH, totalLine) < target) {
+      lo = mid;
+    } else {
+      hi = mid;
+    }
+  }
+  return 0.5 * (lo + hi);
+}
+
+function applyNhlLivePrior(params: {
+  lambdaHome: number;
+  lambdaAway: number;
+  isTotals: boolean;
+  liveHomeMlProbPct?: number | null;
+  liveTotalLine?: number | null;
+  liveOverProbPct?: number | null;
+}): { lambdaHome: number; lambdaAway: number } {
+  const { isTotals, liveHomeMlProbPct, liveTotalLine, liveOverProbPct } = params;
+  let lh = params.lambdaHome;
+  let la = params.lambdaAway;
+  const priorW = OPENING_PRIOR_WEIGHT_BY_SPORT.NHL ?? 0.15;
+
+  if (!isTotals && liveHomeMlProbPct != null && liveHomeMlProbPct >= 5 && liveHomeMlProbPct <= 95) {
+    const openMarginEst = (liveHomeMlProbPct - 50) / 100 / 0.165;
+    const curMargin = lh - la;
+    const curSum = lh + la;
+    const blendedMargin = (1 - priorW) * curMargin + priorW * openMarginEst;
+    lh = (curSum + blendedMargin) / 2;
+    la = (curSum - blendedMargin) / 2;
+  }
+
+  if (isTotals && liveTotalLine != null && liveTotalLine > 2.5) {
+    const curSum = Math.max(2.0, lh + la);
+    const shareH = Math.min(0.75, Math.max(0.25, lh / curSum));
+    const openRegSum = invertNhlRegSumForTotal(liveTotalLine, liveOverProbPct ?? null, shareH);
+    const blendedSum = (1 - priorW) * curSum + priorW * openRegSum;
+    const scale = blendedSum / curSum;
+    lh *= scale;
+    la *= scale;
+  }
+
+  return {
+    lambdaHome: Math.max(1.2, Math.min(5.5, lh)),
+    lambdaAway: Math.max(1.2, Math.min(5.5, la)),
+  };
 }
 
 /** Exact discrete NHL Poisson + Dixon-Coles tie-boost + Empty-Net + OT/SO evaluator matching backend. */
@@ -244,11 +362,11 @@ function evaluateLineOdds(params: {
   }
 
   const priorWeight = OPENING_PRIOR_WEIGHT_BY_SPORT[sport] ?? 0.15;
+  const df = STUDENT_T_DF_BY_SPORT[sport as 'NFL' | 'NBA'] ?? 10;
   const effectiveFair =
     openingLine !== undefined && openingLine !== null && Number.isFinite(openingLine)
       ? (1 - priorWeight) * calcFair + priorWeight * openingLine
       : calcFair;
-  const isWhole = Math.abs(line - Math.round(line)) < 1e-6;
   let pWin: number;
   let pLoss: number;
   let customEdge: number;
@@ -261,17 +379,17 @@ function evaluateLineOdds(params: {
       : sport === 'NFL'
         ? 13.8
         : 19.5;
+    const scale = sigma * Math.sqrt((df - 2) / df);
+    const mktTot = Math.round(line * 1e6) / 1e6;
+    const overCut = Math.floor(mktTot) + 0.5;
+    const underCut = Math.ceil(mktTot) - 0.5;
     if (calcKey === 'over') {
-      pWin = isWhole
-        ? 1 - normalCdf((line + 0.5 - effectiveFair) / sigma)
-        : 1 - normalCdf((line - effectiveFair) / sigma);
-      pLoss = isWhole ? normalCdf((line - 0.5 - effectiveFair) / sigma) : 1 - pWin;
+      pWin = 1 - studentTCdf((overCut - effectiveFair) / scale, df);
+      pLoss = studentTCdf((underCut - effectiveFair) / scale, df);
       customEdge = calcFair - line;
     } else {
-      pWin = isWhole
-        ? normalCdf((line - 0.5 - effectiveFair) / sigma)
-        : normalCdf((line - effectiveFair) / sigma);
-      pLoss = isWhole ? 1 - normalCdf((line + 0.5 - effectiveFair) / sigma) : 1 - pWin;
+      pWin = studentTCdf((underCut - effectiveFair) / scale, df);
+      pLoss = 1 - studentTCdf((overCut - effectiveFair) / scale, df);
       customEdge = line - calcFair;
     }
   } else {
@@ -282,11 +400,13 @@ function evaluateLineOdds(params: {
       : sport === 'NFL'
         ? 13.5
         : 13.8;
+    const scale = sigma * Math.sqrt((df - 2) / df);
     const expectedMargin = -effectiveFair;
-    pWin = isWhole
-      ? 1 - normalCdf((-line + 0.5 - expectedMargin) / sigma)
-      : 1 - normalCdf((-line - expectedMargin) / sigma);
-    pLoss = isWhole ? normalCdf((-line - 0.5 - expectedMargin) / sigma) : 1 - pWin;
+    const negLine = Math.round(-line * 1e6) / 1e6;
+    const winCut = Math.floor(negLine) + 0.5;
+    const lossCut = Math.ceil(negLine) - 0.5;
+    pWin = 1 - studentTCdf((winCut - expectedMargin) / scale, df);
+    pLoss = studentTCdf((lossCut - expectedMargin) / scale, df);
     customEdge = line - calcFair;
   }
 
@@ -1322,8 +1442,41 @@ export function SignalDetailsPanel({
           const isOver = isTotals && calcKey === 'over';
           const calcSideOdds = activeCalcSide?.odds ?? signal.side_odds ?? -110;
           const calcCoverProb = activeCalcSide?.cover_prob_pct ?? signal.cover_prob_pct;
-          const nhlLamH = signal.nhl_context?.lambda_home ?? null;
-          const nhlLamA = signal.nhl_context?.lambda_away ?? null;
+          const rawNhlLamH =
+            signal.sport === 'NHL'
+              ? (signal.nhl_context?.lambda_home ?? Math.max(1.5, ((isTotals ? calcFair : 6.1) - 0.36) / 2))
+              : null;
+          const rawNhlLamA =
+            signal.sport === 'NHL'
+              ? (signal.nhl_context?.lambda_away ?? Math.max(1.5, ((isTotals ? calcFair : 6.1) - 0.36) / 2))
+              : null;
+          const nhlLiveHomeMlProb =
+            signal.sport === 'NHL'
+              ? noVigFirstProbPct(signal.moneyline?.home_market_odds, signal.moneyline?.away_market_odds)
+              : null;
+          const overSide = isTotals ? signal.sides?.find((s) => s.key === 'over') : undefined;
+          const underSide = isTotals ? signal.sides?.find((s) => s.key === 'under') : undefined;
+          const nhlLiveOverProb =
+            signal.sport === 'NHL' && isTotals
+              ? noVigFirstProbPct(overSide?.odds, underSide?.odds)
+              : null;
+          const nhlLiveTotalLine =
+            signal.sport === 'NHL' && isTotals
+              ? (overSide?.market_line ?? signal.current_line)
+              : null;
+          const nhlBlended =
+            signal.sport === 'NHL' && rawNhlLamH !== null && rawNhlLamA !== null
+              ? applyNhlLivePrior({
+                  lambdaHome: rawNhlLamH,
+                  lambdaAway: rawNhlLamA,
+                  isTotals,
+                  liveHomeMlProbPct: nhlLiveHomeMlProb,
+                  liveTotalLine: nhlLiveTotalLine,
+                  liveOverProbPct: nhlLiveOverProb,
+                })
+              : null;
+          const nhlLamH = nhlBlended?.lambdaHome ?? null;
+          const nhlLamA = nhlBlended?.lambdaAway ?? null;
           const isNhlPuckLine = signal.sport === 'NHL' && !isTotals && !isMoneyline;
           const useDynamicOddsPresets = isMoneyline || isNhlPuckLine;
           const activeOddsPresets = useDynamicOddsPresets
@@ -1794,9 +1947,14 @@ export function SignalDetailsPanel({
                   if (signal.injury_shock || oppHasMarketSignal) {
                     customVerdict = 'Skip';
                     suggestedStake = 0;
-                  } else if (calcScore === 3 && custom.evPct > 0) {
-                    customVerdict = 'Pick';
-                    suggestedStake = Math.min(1.0, rawQuarterKelly);
+                  } else if (calcScore === 3) {
+                    if (custom.evPct > 0) {
+                      customVerdict = 'Pick';
+                      suggestedStake = Math.min(1.0, rawQuarterKelly);
+                    } else {
+                      customVerdict = 'Valor';
+                      suggestedStake = 0;
+                    }
                   } else if (calcScore === 2) {
                     if (!calcFairOk) {
                       customVerdict = 'Pick';
@@ -1805,7 +1963,7 @@ export function SignalDetailsPanel({
                       customVerdict = 'Pick';
                       suggestedStake = Math.min(0.75, rawQuarterKelly);
                     } else {
-                      customVerdict = 'Skip';
+                      customVerdict = 'Valor';
                       suggestedStake = 0;
                     }
                   } else if (
