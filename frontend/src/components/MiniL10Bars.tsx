@@ -1,3 +1,5 @@
+import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import type { ActiveSignal } from '../types';
 import { buildL10Series } from '../utils/signalSummary';
 
@@ -6,13 +8,55 @@ interface MiniL10BarsProps {
   compact?: boolean;
 }
 
+interface AnchorRect {
+  left: number;
+  top: number;
+  bottom: number;
+  width: number;
+}
+
+interface ActiveBarState {
+  index: number;
+  rect: AnchorRect;
+  pinned: boolean;
+}
+
+function readAnchorRect(el: HTMLElement): AnchorRect {
+  const r = el.getBoundingClientRect();
+  return { left: r.left, top: r.top, bottom: r.bottom, width: r.width };
+}
+
 /**
- * Compact last-10 real game bar strip with a dashed reference threshold.
- * Uses CSS variables (--l10-hit, --l10-miss, --l10-push, --l10-ref-line) plus tip caps
- * on hits so meaning never relies on color alone (WCAG 1.4.1).
+ * Full-width responsive Last-10 real game bar strip with dashed reference line
+ * and a portal-mounted real-score tooltip (zero clipping inside overflow-hidden cards).
  */
 export function MiniL10Bars({ signal, compact = false }: MiniL10BarsProps) {
   const series = buildL10Series(signal);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const [active, setActive] = useState<ActiveBarState | null>(null);
+
+  useEffect(() => {
+    if (active === null) return;
+    const dismiss = () => setActive(null);
+    const onPointerDown = (e: PointerEvent) => {
+      if (rootRef.current && !rootRef.current.contains(e.target as Node)) {
+        dismiss();
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') dismiss();
+    };
+    window.addEventListener('scroll', dismiss, { passive: true, capture: true });
+    window.addEventListener('resize', dismiss, { passive: true });
+    window.addEventListener('pointerdown', onPointerDown);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('scroll', dismiss, { capture: true });
+      window.removeEventListener('resize', dismiss);
+      window.removeEventListener('pointerdown', onPointerDown);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [active]);
 
   if (!series || series.bars.length < 3) {
     const count = series?.bars.length ?? 0;
@@ -26,8 +70,18 @@ export function MiniL10Bars({ signal, compact = false }: MiniL10BarsProps) {
     );
   }
 
-  const { bars, threshold, title, summaryText, hits, total, splitIndex, leftLabel, rightLabel } =
-    series;
+  const {
+    bars,
+    threshold,
+    thresholdLabel,
+    title,
+    summaryText,
+    hits,
+    total,
+    splitIndex,
+    leftLabel,
+    rightLabel,
+  } = series;
   const hitRate = total > 0 ? hits / total : 0;
   const summaryToneClass =
     hitRate >= 0.6
@@ -41,29 +95,30 @@ export function MiniL10Bars({ signal, compact = false }: MiniL10BarsProps) {
   const rawMin = Math.min(...vals);
   const rawMax = Math.max(...vals);
   const rawSpan = Math.max(4, rawMax - rawMin);
-  const minVal = rawMin - rawSpan * 0.14;
-  const maxVal = rawMax + rawSpan * 0.14;
+  const minVal = rawMin - rawSpan * 0.16;
+  const maxVal = rawMax + rawSpan * 0.16;
   const span = Math.max(1, maxVal - minVal);
 
-  const svgW = 220;
-  const svgH = compact ? 34 : 40;
-  const padX = 2;
-  const padY = 3;
-  const plotH = svgH - padY * 2;
-  const n = bars.length;
-  const slotW = (svgW - padX * 2) / n;
-  const barW = Math.max(8, Math.min(16, slotW - 4));
+  const toTopPct = (v: number) =>
+    Math.min(96, Math.max(4, ((maxVal - v) / span) * 100));
+  const refTopPct = threshold !== null ? toTopPct(threshold) : 96;
 
-  const toY = (v: number) => padY + (1 - (v - minVal) / span) * plotH;
-  const refY = threshold !== null ? toY(threshold) : toY(minVal);
-  const baseLineY = threshold !== null ? refY : svgH - padY;
+  const ariaLabel = `${title}: ${summaryText} (${bars.map((b) => b.tooltip).join('; ')})`;
+  const activeBar = active !== null ? bars[active.index] ?? null : null;
 
-  const ariaLabel = `${title}: ${summaryText} (${bars
-    .map((b) => `${b.label} ${b.value > 0 && threshold === 0 ? `+${b.value}` : b.value}`)
-    .join(', ')})`;
+  let tooltipStyle: React.CSSProperties | undefined;
+  if (active && activeBar && typeof window !== 'undefined') {
+    const width = 186;
+    const centerX = active.rect.left + active.rect.width / 2;
+    const left = Math.max(10, Math.min(window.innerWidth - width - 10, centerX - width / 2));
+    const placeBelow = active.rect.top < 94;
+    tooltipStyle = placeBelow
+      ? { left, top: active.rect.bottom + 8, width }
+      : { left, top: active.rect.top - 8, width, transform: 'translateY(-100%)' };
+  }
 
   return (
-    <div className="space-y-1">
+    <div ref={rootRef} className="space-y-1">
       <div className="flex items-center justify-between gap-2 text-[10px]">
         <span className="truncate font-medium text-[#8B9BB8]">{title}</span>
         <span
@@ -73,88 +128,186 @@ export function MiniL10Bars({ signal, compact = false }: MiniL10BarsProps) {
         </span>
       </div>
 
-      <svg
-        viewBox={`0 0 ${svgW} ${svgH}`}
-        role="img"
+      {/* Full-width responsive bar plot */}
+      <div
+        role="group"
         aria-label={ariaLabel}
-        className={`w-full overflow-visible ${compact ? 'h-[34px]' : 'h-[40px]'}`}
+        onMouseLeave={() => setActive((prev) => (prev?.pinned ? prev : null))}
+        className={`relative w-full select-none ${compact ? 'h-[46px]' : 'h-[54px]'}`}
       >
-        {/* Subtle split divider between away L5 and home L5 on Totals */}
-        {splitIndex !== undefined && splitIndex > 0 && splitIndex < n && (
-          <line
-            x1={padX + splitIndex * slotW}
-            x2={padX + splitIndex * slotW}
-            y1={1}
-            y2={svgH - 1}
-            stroke="var(--l10-split-line)"
-            strokeDasharray="2 2"
-            strokeWidth="1"
+        {/* Vertical 5+5 divider for Totals */}
+        {splitIndex !== undefined && splitIndex > 0 && splitIndex < bars.length && (
+          <div
+            aria-hidden="true"
+            className="l10-split-line pointer-events-none absolute inset-y-0 z-10"
+            style={{ left: `${(splitIndex / bars.length) * 100}%` }}
           />
         )}
 
-        {/* Bars anchored around the threshold / baseline */}
-        {bars.map((bar, i) => {
-          const x = padX + i * slotW + (slotW - barW) / 2;
-          const valY = toY(bar.value);
-          let yTop = Math.min(baseLineY, valY);
-          let h = Math.abs(baseLineY - valY);
-          if (h < 3.5) {
-            h = 3.5;
-            yTop = bar.value >= (threshold ?? minVal) ? baseLineY - h : baseLineY;
-          }
-          const fill =
-            bar.outcome === 'hit'
-              ? 'var(--l10-hit)'
-              : bar.outcome === 'miss'
-                ? 'var(--l10-miss)'
-                : 'var(--l10-push)';
-          const capY = bar.value >= (threshold ?? minVal) ? yTop : yTop + h - 1.5;
-
-          return (
-            <g key={`${bar.label}-${i}`}>
-              <title>{bar.tooltip}</title>
-              <rect
-                x={x}
-                y={yTop}
-                width={barW}
-                height={h}
-                rx={2}
-                fill={fill}
-              />
-              {bar.outcome === 'hit' && (
-                <rect
-                  x={x}
-                  y={capY}
-                  width={barW}
-                  height={1.6}
-                  rx={0.8}
-                  fill="var(--l10-hit-cap)"
-                />
-              )}
-            </g>
-          );
-        })}
-
-        {/* Horizontal dashed reference line */}
+        {/* Crisp horizontal dashed reference threshold */}
         {threshold !== null && (
-          <line
-            x1={padX}
-            x2={svgW - padX}
-            y1={refY}
-            y2={refY}
-            stroke="var(--l10-ref-line)"
-            strokeDasharray="3 2"
-            strokeWidth="1.15"
-          />
+          <div
+            aria-hidden="true"
+            className="l10-ref-line pointer-events-none absolute inset-x-0 z-20"
+            style={{ top: `${refTopPct}%` }}
+          >
+            {thresholdLabel && (
+              <span
+                className={`l10-ref-tag mono-nums absolute right-0 px-1 text-[8px] leading-tight font-semibold ${
+                  refTopPct < 24 ? 'top-0.5' : '-top-3.5'
+                }`}
+              >
+                {thresholdLabel}
+              </span>
+            )}
+          </div>
         )}
-      </svg>
+
+        {/* Full-width grid of interactive bar slots */}
+        <div
+          className="relative z-10 grid h-full w-full gap-1"
+          style={{ gridTemplateColumns: `repeat(${bars.length}, minmax(0, 1fr))` }}
+        >
+          {bars.map((bar, i) => {
+            const valTop = toTopPct(bar.value);
+            const isAbove = bar.value >= (threshold ?? minVal);
+            const heightPct = isAbove
+              ? Math.max(0, refTopPct - valTop)
+              : Math.max(0, valTop - refTopPct);
+            const isActive = active?.index === i;
+            const dimmed = active !== null && !isActive;
+
+            const barClass =
+              bar.outcome === 'hit'
+                ? isAbove
+                  ? 'l10-bar-hit l10-bar-hit-up'
+                  : 'l10-bar-hit l10-bar-hit-down'
+                : bar.outcome === 'miss'
+                  ? 'l10-bar-miss'
+                  : 'l10-bar-push';
+
+            const posStyle: React.CSSProperties = isAbove
+              ? {
+                  position: 'absolute',
+                  bottom: `${(100 - refTopPct).toFixed(2)}%`,
+                  height: `max(5px, ${heightPct.toFixed(2)}%)`,
+                }
+              : {
+                  position: 'absolute',
+                  top: `${refTopPct.toFixed(2)}%`,
+                  height: `max(5px, ${heightPct.toFixed(2)}%)`,
+                };
+
+            return (
+              <button
+                key={`${bar.date}-${bar.label}-${i}`}
+                type="button"
+                aria-label={bar.tooltip}
+                aria-pressed={isActive}
+                onPointerEnter={(e) => {
+                  if (e.pointerType !== 'touch') {
+                    setActive({ index: i, rect: readAnchorRect(e.currentTarget), pinned: false });
+                  }
+                }}
+                onFocus={(e) => {
+                  setActive({ index: i, rect: readAnchorRect(e.currentTarget), pinned: false });
+                }}
+                onBlur={() => {
+                  setActive((prev) => (prev?.index === i && !prev.pinned ? null : prev));
+                }}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  const rect = readAnchorRect(e.currentTarget);
+                  setActive((prev) =>
+                    prev?.index === i && prev.pinned
+                      ? null
+                      : { index: i, rect, pinned: true }
+                  );
+                }}
+                className="l10-bar-btn relative flex h-full w-full cursor-pointer items-stretch justify-center p-0"
+              >
+                <span
+                  aria-hidden="true"
+                  className={`l10-bar-fill w-[72%] max-w-[26px] rounded-[3px] transition-opacity duration-150 ${barClass} ${
+                    isActive ? 'l10-bar-active' : dimmed ? 'opacity-55' : ''
+                  }`}
+                  style={posStyle}
+                />
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Opponent abbr row aligned 1:1 with bars */}
+      <div
+        aria-hidden="true"
+        className="grid w-full gap-1"
+        style={{ gridTemplateColumns: `repeat(${bars.length}, minmax(0, 1fr))` }}
+      >
+        {bars.map((bar, i) => (
+          <span
+            key={`lbl-${bar.date}-${i}`}
+            className={`mono-nums truncate text-center text-[8px] leading-none tracking-tight sm:text-[9px] ${
+              active?.index === i ? 'font-bold text-[#F8FAFC]' : 'text-[#8B9BB8]'
+            }`}
+          >
+            {bar.label}
+          </span>
+        ))}
+      </div>
 
       {splitIndex !== undefined && leftLabel && rightLabel && (
-        <div className="mono-nums flex items-center justify-between text-[9px] text-[#8B9BB8]">
+        <div className="mono-nums flex items-center justify-between pt-0.5 text-[9px] text-[#8B9BB8]">
           <span>← {leftLabel}</span>
           <span>{rightLabel} →</span>
         </div>
       )}
+
+      {/* Portal-mounted real-score tooltip (never clipped by overflow-hidden Top 5 cards) */}
+      {active &&
+        activeBar &&
+        tooltipStyle &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            role="tooltip"
+            className="l10-tooltip pointer-events-none fixed z-[70] rounded-xl px-2.5 py-2 text-[11px]"
+            style={tooltipStyle}
+          >
+            <div className="flex items-center justify-between gap-2 text-[10px]">
+              <span className="font-bold text-[#F8FAFC]">
+                {activeBar.teamAbbr} {activeBar.isHome ? 'vs' : '@'} {activeBar.label}
+              </span>
+              <span className="mono-nums text-[#8B9BB8]">{activeBar.date}</span>
+            </div>
+            <div className="mono-nums mt-0.5 flex items-baseline justify-between gap-2">
+              <span className="text-xs font-bold text-[#F8FAFC]">
+                {activeBar.teamScore}–{activeBar.oppScore}
+              </span>
+              <span className="text-[10.5px] font-semibold text-[#CBD5E1]">
+                {activeBar.valueLabel}
+              </span>
+            </div>
+            <p
+              className={`mt-0.5 text-[10px] font-semibold ${
+                activeBar.outcome === 'hit'
+                  ? 'text-[#C8F135]'
+                  : activeBar.outcome === 'miss'
+                    ? 'text-rose-300'
+                    : 'text-[#CBD5E1]'
+              }`}
+            >
+              {activeBar.outcome === 'hit'
+                ? '✓ '
+                : activeBar.outcome === 'miss'
+                  ? '✕ '
+                  : '= '}
+              {activeBar.outcomeLabel}
+            </p>
+          </div>,
+          document.body
+        )}
     </div>
   );
 }

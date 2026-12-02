@@ -918,7 +918,14 @@ export function buildTopFiveProofLines(signal: ActiveSignal): [ProofLine, ProofL
 
 export interface L10BarPoint {
   label: string;
+  date: string;
+  teamAbbr: string;
+  isHome: boolean;
+  teamScore: number;
+  oppScore: number;
   value: number;
+  valueLabel: string;
+  outcomeLabel: string;
   outcome: 'hit' | 'miss' | 'push';
   tooltip: string;
   group?: 'away' | 'home';
@@ -932,6 +939,7 @@ export interface L10Series {
   pushes: number;
   total: number;
   threshold: number | null;
+  thresholdLabel?: string | null;
   higherIsHit: boolean;
   splitIndex?: number;
   leftLabel?: string;
@@ -969,9 +977,17 @@ export function buildL10Series(signal: ActiveSignal): L10Series | null {
         if (outcome === 'hit') hits += 1;
         else if (outcome === 'miss') losses += 1;
         else pushes += 1;
+        const signM = margin > 0 ? `+${margin}` : margin < 0 ? `−${Math.abs(margin)}` : '0';
         return {
           label: g.opp,
+          date: g.d,
+          teamAbbr: g.teamAbbr,
+          isHome: g.h === 1,
+          teamScore: g.pf,
+          oppScore: g.pa,
           value: margin,
+          valueLabel: signM,
+          outcomeLabel: outcome === 'hit' ? 'Ganó' : outcome === 'miss' ? 'Perdió' : 'Empate',
           outcome,
           group: g.group,
           tooltip: `${g.teamAbbr} ${g.h ? 'vs' : '@'} ${g.opp} (${g.d}): ${g.pf}–${g.pa}`,
@@ -985,6 +1001,7 @@ export function buildL10Series(signal: ActiveSignal): L10Series | null {
         pushes,
         total: bars.length,
         threshold: 0,
+        thresholdLabel: '0',
         higherIsHit: true,
         splitIndex: awaySlice.length > 0 && homeSlice.length > 0 ? awaySlice.length : undefined,
         leftLabel: awayAbbr,
@@ -995,6 +1012,7 @@ export function buildL10Series(signal: ActiveSignal): L10Series | null {
 
     const threshold = signal.side_market_line;
     const isOver = signal.side_key === 'over';
+    const totUnit = signal.sport === 'NHL' ? 'g' : 'pts';
     let hits = 0;
     let losses = 0;
     let pushes = 0;
@@ -1006,9 +1024,22 @@ export function buildL10Series(signal: ActiveSignal): L10Series | null {
       if (outcome === 'hit') hits += 1;
       else if (outcome === 'miss') losses += 1;
       else pushes += 1;
+      const outcomeLabel =
+        outcome === 'push'
+          ? 'Empate'
+          : outcome === 'hit'
+            ? `${isOver ? 'Over' : 'Under'} ${threshold.toFixed(1)}`
+            : `${isOver ? 'Bajo' : 'Sobre'} ${threshold.toFixed(1)}`;
       return {
         label: g.opp,
+        date: g.d,
+        teamAbbr: g.teamAbbr,
+        isHome: g.h === 1,
+        teamScore: g.pf,
+        oppScore: g.pa,
         value: tot,
+        valueLabel: `${tot} ${totUnit}`,
+        outcomeLabel,
         outcome,
         group: g.group,
         tooltip: `${g.teamAbbr} ${g.h ? 'vs' : '@'} ${g.opp} (${g.d}): ${g.pf}–${g.pa} (Total ${tot})`,
@@ -1022,6 +1053,7 @@ export function buildL10Series(signal: ActiveSignal): L10Series | null {
       pushes,
       total: bars.length,
       threshold,
+      thresholdLabel: threshold.toFixed(1),
       higherIsHit: isOver,
       splitIndex: awaySlice.length > 0 && homeSlice.length > 0 ? awaySlice.length : undefined,
       leftLabel: awayAbbr,
@@ -1039,6 +1071,7 @@ export function buildL10Series(signal: ActiveSignal): L10Series | null {
   const isMlOr1H = signal.market === 'moneyline' || isFirstHalf;
   // Margin needed to clear current spread: margin + side_market_line > 0  <=>  margin > -side_market_line
   const threshold = isMlOr1H ? 0 : -signal.side_market_line;
+  const lineStr = formatSpread(signal.side_market_line);
   let hits = 0;
   let losses = 0;
   let pushes = 0;
@@ -1051,12 +1084,29 @@ export function buildL10Series(signal: ActiveSignal): L10Series | null {
     if (outcome === 'hit') hits += 1;
     else if (outcome === 'miss') losses += 1;
     else pushes += 1;
-    const signM = margin > 0 ? `+${margin}` : `${margin}`;
+    const signM = margin > 0 ? `+${margin}` : margin < 0 ? `−${Math.abs(margin)}` : '0';
+    const outcomeLabel =
+      outcome === 'push'
+        ? 'Empate'
+        : isMlOr1H
+          ? outcome === 'hit'
+            ? 'Ganó'
+            : 'Perdió'
+          : outcome === 'hit'
+            ? `Cubrió ${lineStr}`
+            : `No cubrió ${lineStr}`;
     return {
       label: g.opp,
+      date: g.d,
+      teamAbbr: recAbbr,
+      isHome: g.h === 1,
+      teamScore: g.pf,
+      oppScore: g.pa,
       value: margin,
+      valueLabel: signM,
+      outcomeLabel,
       outcome,
-      tooltip: `${recAbbr} ${g.h ? 'vs' : '@'} ${g.opp} (${g.d}): ${g.pf}–${g.pa} (${signM})`,
+      tooltip: `${recAbbr} ${g.h ? 'vs' : '@'} ${g.opp} (${g.d}): ${g.pf}–${g.pa} (${margin > 0 ? `+${margin}` : margin})`,
     };
   });
 
@@ -1065,7 +1115,15 @@ export function buildL10Series(signal: ActiveSignal): L10Series | null {
       ? `L${bars.length} ganados · ${recAbbr}`
       : isFirstHalf
         ? `Forma L${bars.length} ${recAbbr} (completo)`
-        : `L${bars.length} ${recAbbr} vs ${formatSpread(signal.side_market_line)}`;
+        : `L${bars.length} ${recAbbr} vs ${lineStr}`;
+
+  const thresholdLabel = isMlOr1H
+    ? '0'
+    : threshold > 0
+      ? `+${threshold.toFixed(1)}`
+      : threshold < 0
+        ? `−${Math.abs(threshold).toFixed(1)}`
+        : '0';
 
   return {
     title,
@@ -1075,6 +1133,7 @@ export function buildL10Series(signal: ActiveSignal): L10Series | null {
     pushes,
     total: bars.length,
     threshold,
+    thresholdLabel,
     higherIsHit: true,
     bars,
   };
