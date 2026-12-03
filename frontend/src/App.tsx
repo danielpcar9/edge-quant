@@ -374,12 +374,14 @@ export default function App() {
             saveLadderState(remoteState.ladderState);
             setCloudSyncStatus('synced');
           },
-          () => {
+          (err) => {
+            console.warn('[ODDSLOCK CloudSync] snapshot error:', err);
             if (!cancelled) setCloudSyncStatus('error');
           }
         );
       })
-      .catch(() => {
+      .catch((err) => {
+        console.warn('[ODDSLOCK CloudSync] bootstrap error:', err);
         if (!cancelled) setCloudSyncStatus('error');
       });
 
@@ -403,7 +405,8 @@ export default function App() {
           lastSyncedDigestRef.current = digest;
           setCloudSyncStatus('synced');
         })
-        .catch(() => {
+        .catch((err) => {
+          console.warn('[ODDSLOCK CloudSync] write error:', err);
           setCloudSyncStatus('error');
         });
     }, 600);

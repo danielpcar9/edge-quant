@@ -37,12 +37,20 @@ export interface RemoteUserDoc extends SyncedAccountPayload {
 
 export type CloudSyncStatus = 'idle' | 'migrating' | 'syncing' | 'synced' | 'error';
 
-/** Recursively strip `undefined` keys because Cloud Firestore rejects undefined values. */
+/**
+ * Recursively strip `undefined` keys from plain objects & arrays because Cloud Firestore
+ * rejects `undefined` values. Preserves non-plain objects such as Firestore `FieldValue`
+ * sentinels (`serverTimestamp()`), `Date`, `Timestamp`, etc. untouched!
+ */
 export function stripUndefinedDeep<T>(value: T): T {
   if (Array.isArray(value)) {
     return value.map((item) => stripUndefinedDeep(item)) as unknown as T;
   }
   if (value !== null && typeof value === 'object') {
+    const proto = Object.getPrototypeOf(value);
+    if (proto !== Object.prototype && proto !== null) {
+      return value;
+    }
     const out: Record<string, unknown> = {};
     for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
       if (v !== undefined) {
@@ -52,6 +60,47 @@ export function stripUndefinedDeep<T>(value: T): T {
     return out as T;
   }
   return value;
+}
+
+function sanitizeLadderChallengeForCloud(
+  challenge: NonNullable<LadderState['active']>
+): NonNullable<LadderState['active']> {
+  const safeMode = challenge.mode === 'vault' ? 'vault' : 'classic';
+  const safeStatus =
+    challenge.status === 'completed' ||
+    challenge.status === 'cashed_out' ||
+    challenge.status === 'busted'
+      ? challenge.status
+      : 'active';
+  const initial =
+    Number.isFinite(challenge.initial_mxn) && challenge.initial_mxn > 0
+      ? Math.min(100_000_000, challenge.initial_mxn)
+      : 100;
+  const target =
+    Number.isFinite(challenge.target_mxn) && challenge.target_mxn > 0
+      ? Math.min(1_000_000_000, challenge.target_mxn)
+      : 1000;
+  const vaultPct =
+    Number.isFinite(challenge.vault_pct) && challenge.vault_pct >= 0
+      ? Math.min(50, challenge.vault_pct)
+      : 0;
+
+  return {
+    id: String(challenge.id || `ladder_${Date.now()}`).slice(0, 128),
+    created_at: String(challenge.created_at || new Date().toISOString()).slice(0, 64),
+    ...(challenge.finished_at !== undefined
+      ? {
+          finished_at:
+            challenge.finished_at === null ? null : String(challenge.finished_at).slice(0, 64),
+        }
+      : {}),
+    initial_mxn: initial,
+    target_mxn: target,
+    mode: safeMode,
+    vault_pct: vaultPct,
+    status: safeStatus,
+    steps: Array.isArray(challenge.steps) ? challenge.steps.slice(0, MAX_SYNCED_LADDER_STEPS) : [],
+  };
 }
 
 function normalizeBankroll(raw: unknown, fallback: BankrollConfig): BankrollConfig {
@@ -212,17 +261,13 @@ export async function writeUserCloudState(
     unitMode: 'pct',
   });
   const safeActive = state.ladderState.active
-    ? {
-        ...state.ladderState.active,
-        steps: state.ladderState.active.steps.slice(0, MAX_SYNCED_LADDER_STEPS),
-      }
+    ? sanitizeLadderChallengeForCloud(state.ladderState.active)
     : null;
-  const safeHistory = state.ladderState.history.slice(0, MAX_SYNCED_LADDER_HISTORY).map((h) => ({
-    ...h,
-    steps: h.steps.slice(0, MAX_SYNCED_LADDER_STEPS),
-  }));
+  const safeHistory = state.ladderState.history
+    .slice(0, MAX_SYNCED_LADDER_HISTORY)
+    .map((h) => sanitizeLadderChallengeForCloud(h));
 
-  const payload = stripUndefinedDeep({
+  const cleanData = stripUndefinedDeep({
     schemaVersion: CLOUD_SCHEMA_VERSION,
     email: user.email ?? null,
     displayName: user.displayName ? user.displayName.slice(0, 120) : null,
@@ -232,12 +277,18 @@ export async function writeUserCloudState(
       active: safeActive,
       history: safeHistory,
     },
-    migratedFromLocalAt,
+    migratedFromLocalAt: migratedFromLocalAt ? migratedFromLocalAt.slice(0, 64) : null,
     updatedAtMs: Date.now(),
-    updatedAt: serverTimestamp(),
   });
 
-  await setDoc(doc(db, 'users', user.uid), payload, { merge: false });
+  await setDoc(
+    doc(db, 'users', user.uid),
+    {
+      ...cleanData,
+      updatedAt: serverTimestamp(),
+    },
+    { merge: false }
+  );
 }
 
 export async function bootstrapUserCloudSync(
