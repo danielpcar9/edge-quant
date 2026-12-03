@@ -1158,7 +1158,7 @@ export default function App() {
               {/* Unified Modelo vs Mercado board */}
               <section
                 aria-label="Tablero Modelo vs Mercado"
-                className="reveal-depth-section mt-4 space-y-3 sm:mt-6"
+                className="mt-4 space-y-3 sm:mt-6"
               >
                 <div className="flex flex-wrap items-center justify-between gap-2.5">
                   <h2 className="font-display-condensed text-2xl font-extrabold text-[#F8FAFC] sm:text-3xl">

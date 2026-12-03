@@ -689,6 +689,17 @@
   }
 }
 
+@keyframes proj-row-unfold {
+  from {
+    opacity: 0.35;
+    transform: translate3d(0, 10px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
 @media (prefers-reduced-motion: no-preference) {
   .hero-stagger-1 {
     animation: hero-rise-in 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
@@ -723,6 +734,12 @@
   @supports ((animation-timeline: view()) and (animation-range: entry)) {
     .reveal-depth-section {
       animation: section-depth-reveal linear both;
+      animation-timeline: view();
+      animation-range: entry 0% entry 24%;
+    }
+
+    .proj-row-reveal:not(.pick-row-pop-in) {
+      animation: proj-row-unfold linear both;
       animation-timeline: view();
       animation-range: entry 0% entry 24%;
     }
@@ -1116,6 +1133,83 @@
   .projections-table tbody tr.proj-data-row:hover th,
   .projections-table tbody tr.proj-data-row:hover td:not(.edge-heat-cell) {
     background-color: var(--table-row-hover);
+  }
+
+  /* Giant condensed Edge readout + desktop hover nudge & Seguir reveal */
+  .edge-giant-num {
+    font-family: var(--font-condensed);
+    font-size: 1.25rem;
+    font-weight: 800;
+    line-height: 0.92;
+    letter-spacing: 0.01em;
+    font-variant-numeric: tabular-nums;
+  }
+
+  @media (min-width: 640px) {
+    .edge-giant-num {
+      font-size: clamp(1.5rem, 1.15rem + 0.75vw, 2.05rem);
+    }
+  }
+
+  .edge-giant-unit {
+    font-family: var(--font-mono);
+    font-size: 0.6rem;
+    font-weight: 700;
+    line-height: 1;
+    opacity: 0.85;
+  }
+
+  @media (min-width: 640px) {
+    .edge-giant-unit {
+      font-size: 0.6875rem;
+    }
+  }
+
+  .proj-row-shift {
+    display: flex;
+    min-width: 0;
+    align-items: center;
+    gap: 0.5rem;
+  }
+
+  @media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+    .proj-row-shift {
+      transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .projections-table tbody tr.proj-data-row:hover .proj-row-shift,
+    .projections-table tbody tr.proj-data-row:focus-within .proj-row-shift {
+      transform: translate3d(4px, 0, 0);
+    }
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    .projections-table tbody tr.proj-data-row:hover th,
+    .projections-table tbody tr.proj-data-row:focus-within th {
+      box-shadow: inset 3px 0 0 var(--accent-ink);
+    }
+  }
+
+  .proj-row-quick-action {
+    opacity: 0;
+    transform: translate3d(6px, 0, 0);
+    pointer-events: none;
+    transition: opacity 160ms ease-out, transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .proj-row-quick-action[data-always-visible="true"],
+  .projections-table tbody tr.proj-data-row:hover .proj-row-quick-action,
+  .projections-table tbody tr.proj-data-row:focus-within .proj-row-quick-action {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+    pointer-events: auto;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .proj-row-quick-action {
+      transform: none;
+      transition: opacity 120ms ease;
+    }
   }
 
   .edge-heat-strong {

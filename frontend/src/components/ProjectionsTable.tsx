@@ -1,10 +1,8 @@
 import { Fragment, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { ArrowDownUp, Bookmark, BookmarkCheck, ChevronDown, Clock } from 'lucide-react';
-import type { ActiveSignal, MarketFilter } from '../types';
+import type { ActiveSignal, EdgeUnit, MarketFilter } from '../types';
 import {
-  formatCompactEdgeValue,
-  formatEdgeValue,
   formatGapPp,
   formatMarketLine,
   formatOdds,
@@ -42,6 +40,33 @@ type EdgeHeatTier = 'strong' | 'mid' | 'low' | 'none' | 'neg';
 
 function formatStakeUnits(units: number): string {
   return units % 1 === 0 ? `${units.toFixed(1)}u` : `${units}u`;
+}
+
+function formatEdgeDisplayParts(
+  val: number,
+  unit: EdgeUnit
+): { number: string; unitCompact: string; unitDesktop: string } {
+  const sign = val >= 0 ? '+' : '−';
+  const abs = Math.abs(val);
+  if (unit === 'prob_pct') {
+    return {
+      number: `${sign}${abs.toFixed(1)}`,
+      unitCompact: '%',
+      unitDesktop: '% prob',
+    };
+  }
+  if (unit === 'goals') {
+    return {
+      number: `${sign}${abs.toFixed(2).replace(/0$/, '')}`,
+      unitCompact: 'g',
+      unitDesktop: 'g',
+    };
+  }
+  return {
+    number: `${sign}${abs.toFixed(1)}`,
+    unitCompact: 'pts',
+    unitDesktop: 'pts',
+  };
 }
 
 function getSkipReason(signal: ActiveSignal): string {
@@ -399,20 +424,20 @@ export function ProjectionsTable({
                       : 'descending'
                     : undefined
                 }
-                className="w-[42%] sm:w-auto sm:min-w-[220px]"
+                className="w-[42%] sm:w-auto sm:min-w-[200px]"
               >
                 <button
                   type="button"
                   aria-description="Ordenable"
                   onClick={() => handleSort('matchup', 'Partido')}
-                  className="flex min-h-[42px] w-full items-center gap-1 px-2.5 py-2 text-left transition-colors hover:text-[#F8FAFC] sm:px-4"
+                  className="flex min-h-[42px] w-full items-center gap-1 px-2.5 py-2 text-left transition-colors hover:text-[#F8FAFC] sm:px-3.5"
                 >
                   <span>Partido</span>
                   <ArrowDownUp className="sort-indicator h-3 w-3 shrink-0" aria-hidden="true" />
                 </button>
               </th>
 
-              <th scope="col" className="hidden px-3 py-2.5 sm:table-cell">
+              <th scope="col" className="hidden px-2.5 py-2.5 sm:table-cell lg:px-3">
                 Lado
               </th>
 
@@ -431,7 +456,7 @@ export function ProjectionsTable({
                   type="button"
                   aria-description="Ordenable"
                   onClick={() => handleSort('model', 'Modelo')}
-                  className="flex min-h-[42px] w-full items-center justify-end gap-1 px-1.5 py-2 text-right transition-colors hover:text-[#F8FAFC] sm:px-3.5"
+                  className="flex min-h-[42px] w-full items-center justify-end gap-1 px-1.5 py-2 text-right transition-colors hover:text-[#F8FAFC] sm:px-2.5 lg:px-3"
                 >
                   <span className="sm:hidden">Mod.</span>
                   <span className="hidden sm:inline">Modelo</span>
@@ -454,7 +479,7 @@ export function ProjectionsTable({
                   type="button"
                   aria-description="Ordenable"
                   onClick={() => handleSort('market', 'Mercado')}
-                  className="flex min-h-[42px] w-full items-center justify-end gap-1 px-1.5 py-2 text-right transition-colors hover:text-[#F8FAFC] sm:px-3.5"
+                  className="flex min-h-[42px] w-full items-center justify-end gap-1 px-1.5 py-2 text-right transition-colors hover:text-[#F8FAFC] sm:px-2.5 lg:px-3"
                 >
                   <span className="sm:hidden">Mkt.</span>
                   <span className="hidden sm:inline">Mercado</span>
@@ -477,7 +502,7 @@ export function ProjectionsTable({
                   type="button"
                   aria-description="Ordenable"
                   onClick={() => handleSort('edge', 'Edge')}
-                  className="flex min-h-[42px] w-full items-center justify-end gap-1 px-2.5 py-2 text-right transition-colors hover:text-[#F8FAFC] sm:px-4"
+                  className="flex min-h-[42px] w-full items-center justify-end gap-1 px-2 py-2 text-right transition-colors hover:text-[#F8FAFC] sm:px-3 lg:px-3.5"
                 >
                   <span>Edge</span>
                   <ArrowDownUp className="sort-indicator h-3 w-3 shrink-0" aria-hidden="true" />
@@ -493,17 +518,21 @@ export function ProjectionsTable({
                       : 'descending'
                     : undefined
                 }
-                className="hidden text-right md:table-cell"
+                className="hidden whitespace-nowrap text-right md:table-cell"
               >
                 <button
                   type="button"
                   aria-description="Ordenable"
                   onClick={() => handleSort('ev', 'EV est.')}
-                  className="flex min-h-[42px] w-full items-center justify-end gap-1 px-3.5 py-2 text-right transition-colors hover:text-[#F8FAFC]"
+                  className="flex min-h-[42px] w-full items-center justify-end gap-1 whitespace-nowrap px-2.5 py-2 text-right transition-colors hover:text-[#F8FAFC] lg:px-3"
                 >
                   <span>EV est.</span>
                   <ArrowDownUp className="sort-indicator h-3 w-3 shrink-0" aria-hidden="true" />
                 </button>
+              </th>
+
+              <th scope="col" className="hidden px-2.5 py-2.5 text-right lg:table-cell lg:px-3">
+                <span className="visually-hidden">Acción rápida</span>
               </th>
             </tr>
           </thead>
@@ -514,6 +543,7 @@ export function ProjectionsTable({
               const isExpanded = expandedGameId === rowKey;
               const sched = formatGameSchedule(signal.commence_time, nowMs);
               const unit = getEdgeUnit(signal);
+              const edgeParts = formatEdgeDisplayParts(signal.stat_edge, unit);
               const heatTier = getEdgeHeatTier(signal);
               const heatClass = getEdgeHeatClass(heatTier);
               const formatted = formatModelAndMarketCell(signal);
@@ -548,11 +578,11 @@ export function ProjectionsTable({
                     onClick={() =>
                       setExpandedGameId((prev) => (prev === rowKey ? null : rowKey))
                     }
-                    className={`proj-data-row cursor-pointer transition-colors ${
+                    className={`proj-data-row proj-row-reveal cursor-pointer transition-colors ${
                       isExpanded ? 'bg-white/[0.04]' : ''
                     } ${isNewlySynced ? 'pick-row-pop-in' : ''}`}
                   >
-                    <th scope="row" className="px-2.5 py-2.5 sm:px-4">
+                    <th scope="row" className="px-2.5 py-2.5 sm:px-3.5">
                       <button
                         type="button"
                         onClick={(e) => {
@@ -562,7 +592,7 @@ export function ProjectionsTable({
                         aria-expanded={isExpanded}
                         className="flex min-h-[40px] w-full items-center justify-between gap-1.5 text-left"
                       >
-                        <div className="flex min-w-0 items-center gap-2">
+                        <div className="proj-row-shift sm:max-w-[265px] lg:max-w-[305px]">
                           <span className="hidden shrink-0 sm:inline-flex">
                             <MatchupLogos
                               sport={signal.sport}
@@ -613,17 +643,17 @@ export function ProjectionsTable({
                     </th>
 
                     {/* Recommended side (neutral text, desktop/tablet) */}
-                    <td className="hidden whitespace-nowrap px-3 py-2.5 text-xs font-semibold text-[#CBD5E1] sm:table-cell">
+                    <td className="hidden whitespace-nowrap px-2.5 py-2.5 text-xs font-semibold text-[#CBD5E1] sm:table-cell lg:px-3">
                       {formatted.sideFull}
                     </td>
 
                     {/* Model column (strictly neutral) */}
-                    <td className="mono-nums whitespace-nowrap px-1.5 py-2.5 text-right text-xs font-bold text-[#F8FAFC] sm:px-3.5 sm:text-sm">
+                    <td className="mono-nums whitespace-nowrap px-1.5 py-2.5 text-right text-xs font-bold text-[#F8FAFC] sm:px-2.5 sm:text-sm lg:px-3">
                       {formatted.modelText}
                     </td>
 
                     {/* Market column (strictly neutral) */}
-                    <td className="mono-nums whitespace-nowrap px-1.5 py-2.5 text-right text-xs text-[#CBD5E1] sm:px-3.5 sm:text-sm">
+                    <td className="mono-nums whitespace-nowrap px-1.5 py-2.5 text-right text-xs text-[#CBD5E1] sm:px-2.5 sm:text-sm lg:px-3">
                       <span className="block sm:hidden">{formattedCompact.marketText}</span>
                       <span className="hidden sm:block">{formatted.marketText}</span>
                       {formatted.marketSub && (
@@ -633,40 +663,80 @@ export function ProjectionsTable({
                       )}
                     </td>
 
-                    {/* Edge column (ONLY cell with discrete heat tint) */}
+                    {/* Edge column (ONLY cell with discrete heat tint + condensed giant readout) */}
                     <td
-                      className={`mono-nums whitespace-nowrap px-2 py-2.5 text-right text-xs font-bold sm:px-4 sm:text-sm ${heatClass}`}
+                      className={`mono-nums whitespace-nowrap px-2 py-2 text-right sm:px-3 sm:py-2.5 lg:px-3.5 ${heatClass}`}
                     >
-                      <span className="inline-flex items-center justify-end gap-1">
+                      <span className="inline-flex items-baseline justify-end gap-0.5 sm:gap-1">
                         {heatTier === 'strong' && (
-                          <span aria-hidden="true" className="text-[9px] leading-none">
+                          <span aria-hidden="true" className="self-center text-[9px] leading-none">
                             ▲
                           </span>
                         )}
-                        <span className="sm:hidden">
-                          {formatCompactEdgeValue(signal.stat_edge, unit)}
-                        </span>
-                        <span className="hidden sm:inline">
-                          {formatEdgeValue(signal.stat_edge, unit)}
+                        <span className="edge-giant-num">{edgeParts.number}</span>
+                        <span className="edge-giant-unit sm:hidden">{edgeParts.unitCompact}</span>
+                        <span className="edge-giant-unit hidden sm:inline">
+                          {edgeParts.unitDesktop}
                         </span>
                       </span>
-                      <span className="hidden text-[10px] font-medium opacity-85 sm:block">
+                      <span className="mt-0.5 hidden text-[10px] font-medium opacity-85 sm:block">
                         {formatGapPp(bridge.gapPp)} vs eq.
                       </span>
                     </td>
 
                     {/* EV est. column (strictly neutral, md+) */}
-                    <td className="mono-nums hidden whitespace-nowrap px-3.5 py-2.5 text-right text-xs font-semibold text-[#CBD5E1] md:table-cell">
+                    <td className="mono-nums hidden whitespace-nowrap px-2.5 py-2.5 text-right text-xs font-semibold text-[#CBD5E1] md:table-cell lg:px-3">
                       {signal.ev_pct >= 0
                         ? `+${signal.ev_pct.toFixed(1)}%`
                         : `−${Math.abs(signal.ev_pct).toFixed(1)}%`}
+                    </td>
+
+                    {/* Quick hover/focus action column (desktop lg+ only; hidden on 360px mobile) */}
+                    <td className="hidden whitespace-nowrap px-2.5 py-2.5 text-right lg:table-cell lg:px-3">
+                      {!isSkip ? (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleFollowClick(signal);
+                          }}
+                          aria-pressed={isTracked}
+                          aria-label={
+                            isTracked
+                              ? `Dejar de seguir ${signal.recommended_side}`
+                              : `Seguir ${signal.recommended_side}`
+                          }
+                          data-always-visible={isTracked ? 'true' : undefined}
+                          className={`proj-row-quick-action btn-overshoot inline-flex min-h-[34px] items-center justify-center gap-1 rounded-full px-2.5 text-[11px] font-bold transition-colors ${
+                            poppingFollowId === id ? 'btn-overshoot-pop' : ''
+                          } ${
+                            isTracked
+                              ? 'border border-[#C8F135]/60 bg-[#C8F135]/15 text-[#C8F135]'
+                              : 'cta-close-shadow bg-[#C8F135] text-[#080C18] hover:opacity-90'
+                          }`}
+                        >
+                          {isTracked ? (
+                            <BookmarkCheck className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                          ) : (
+                            <Bookmark className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                          )}
+                          <span>{isTracked ? 'Siguiendo' : 'Seguir'}</span>
+                        </button>
+                      ) : (
+                        <span
+                          aria-hidden="true"
+                          className="proj-row-quick-action inline-flex items-center gap-1 text-[11px] font-semibold text-[#8B9BB8]"
+                        >
+                          <span>{isExpanded ? 'Ocultar' : 'Detalles →'}</span>
+                        </span>
+                      )}
                     </td>
                   </tr>
 
                   <AnimatePresence initial={false}>
                     {isExpanded && (
                       <tr className="bg-[#0B1224]">
-                        <td colSpan={6} className="p-0">
+                        <td colSpan={7} className="p-0">
                           <motion.div
                             initial={
                               prefersReducedMotion ? false : { opacity: 0, height: 0 }
