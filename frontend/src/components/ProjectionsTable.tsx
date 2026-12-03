@@ -1155,6 +1155,7 @@ export function ProjectionsTable({
                         staticMode={staticMode}
                         nowMs={nowMs}
                         lastUpdatedAt={lastUpdatedAt}
+                        stackedLayout
                         initialTab={inspectorTab}
                         tabRequestNonce={inspectorTabNonce}
                       />

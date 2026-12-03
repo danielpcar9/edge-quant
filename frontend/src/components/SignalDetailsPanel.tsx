@@ -36,6 +36,7 @@ interface SignalDetailsPanelProps {
   nowMs: number;
   lastUpdatedAt?: string | null;
   hideLineAxis?: boolean;
+  stackedLayout?: boolean;
   initialTab?: DetailTabId;
   tabRequestNonce?: number;
 }
@@ -494,6 +495,7 @@ export function SignalDetailsPanel({
   nowMs,
   lastUpdatedAt = null,
   hideLineAxis = false,
+  stackedLayout = false,
   initialTab = 'resumen',
   tabRequestNonce = 0,
 }: SignalDetailsPanelProps) {
@@ -760,7 +762,9 @@ export function SignalDetailsPanel({
             className={
               hideLineAxis
                 ? 'space-y-1.5'
-                : 'grid grid-cols-1 gap-4 lg:grid-cols-2 lg:items-start'
+                : stackedLayout
+                  ? 'grid grid-cols-1 gap-4'
+                  : 'grid grid-cols-1 gap-4 lg:grid-cols-2 lg:items-start'
             }
           >
             {!hideLineAxis && (
@@ -959,7 +963,13 @@ export function SignalDetailsPanel({
               </ul>
             )}
 
-            <div className="grid grid-cols-1 gap-3 divide-y divide-white/[0.08] lg:grid-cols-2 lg:divide-y-0">
+            <div
+              className={
+                stackedLayout
+                  ? 'grid grid-cols-1 gap-3 divide-y divide-white/[0.08]'
+                  : 'grid grid-cols-1 gap-3 divide-y divide-white/[0.08] lg:grid-cols-2 lg:divide-y-0'
+              }
+            >
               {(signal.sides ?? []).map((side, idx) => {
                 const shortName = isTotals ? side.team : side.team.split(' ').slice(-1)[0];
                 const edgeVal = side.edge_pts;
@@ -1119,7 +1129,7 @@ export function SignalDetailsPanel({
             </p>
           </div>
 
-          <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+          <div className={stackedLayout ? 'grid grid-cols-1 gap-4' : 'grid grid-cols-1 gap-4 lg:grid-cols-2'}>
             {/* Public vs Money Splits (both sides head-to-head) */}
             <div>
               <MoneySplitBar
