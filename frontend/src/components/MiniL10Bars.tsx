@@ -200,7 +200,7 @@ export function MiniL10Bars({ signal, compact = false }: MiniL10BarsProps) {
 
             return (
               <button
-                key={`${bar.date}-${bar.label}-${i}`}
+                key={`${signal.game_id}-${signal.market}-${bar.date}-${bar.label}-${i}`}
                 type="button"
                 aria-label={bar.tooltip}
                 aria-pressed={isActive}
@@ -228,10 +228,14 @@ export function MiniL10Bars({ signal, compact = false }: MiniL10BarsProps) {
               >
                 <span
                   aria-hidden="true"
-                  className={`l10-bar-fill w-[72%] max-w-[26px] rounded-[3px] transition-opacity duration-150 ${barClass} ${
+                  className={`l10-bar-fill l10-bar-rise w-[72%] max-w-[26px] rounded-[3px] transition-opacity duration-150 ${barClass} ${
                     isActive ? 'l10-bar-active' : dimmed ? 'opacity-55' : ''
                   }`}
-                  style={posStyle}
+                  style={{
+                    ...posStyle,
+                    transformOrigin: isAbove ? 'bottom' : 'top',
+                    animationDelay: `${i * 18}ms`,
+                  }}
                 />
               </button>
             );

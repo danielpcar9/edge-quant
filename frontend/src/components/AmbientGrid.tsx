@@ -5,9 +5,9 @@ interface AmbientGridProps {
 }
 
 /**
- * React Bits-style subtle elevated dark ambient background (dot grid + restrained aurora glow).
+ * Far-plane atmospheric backdrop: single overhead spotlight cone + masked architectural grid +
+ * lightweight compositor radial glows (zero heavy CSS blur filters for 60fps mobile scrolling).
  * Strictly honors prefers-reduced-motion AND manual pause state (WCAG 2.2.2).
- * Built purely with Framer Motion + CSS (no GSAP, no Vanta).
  */
 export function AmbientGrid({ paused }: AmbientGridProps) {
   const prefersReducedMotion = useReducedMotion();
@@ -19,25 +19,35 @@ export function AmbientGrid({ paused }: AmbientGridProps) {
       className="pointer-events-none fixed inset-0 -z-10 overflow-hidden"
       style={{ backgroundColor: 'var(--bg-canvas)' }}
     >
-      {/* Subtle architectural dot grid */}
+      {/* Single coherent overhead light cone (Trick 5 + 6) */}
       <div
-        className={`absolute -inset-8 ambient-dot-grid opacity-55 ${
-          shouldAnimate ? 'ambient-drift-active' : ''
-        }`}
+        className="absolute inset-0"
+        style={{
+          background: 'var(--ambient-overhead-cone)',
+        }}
       />
 
-      {/* Restrained Electric Lime radial mist (top-left) */}
+      {/* Far-plane architectural dot grid with horizon mask + optional native scroll parallax */}
+      <div className={`absolute -inset-8 ${shouldAnimate ? 'ambient-parallax-far' : ''}`}>
+        <div
+          className={`h-full w-full ambient-dot-grid opacity-60 ${
+            shouldAnimate ? 'ambient-drift-active' : ''
+          }`}
+        />
+      </div>
+
+      {/* Lightweight Electric Lime radial mist (pure gradient, compositor-only) */}
       <motion.div
-        className="absolute -top-48 -left-32 h-[520px] w-[520px] rounded-full blur-[140px]"
+        className="absolute -top-56 -left-36 h-[680px] w-[680px] rounded-full"
         style={{
           background: 'var(--ambient-lime-mist)',
         }}
         animate={
           shouldAnimate
             ? {
-                x: [0, 36, -12, 0],
-                y: [0, 22, -16, 0],
-                opacity: [0.65, 0.9, 0.65],
+                x: [0, 32, -12, 0],
+                y: [0, 20, -14, 0],
+                opacity: [0.65, 0.92, 0.65],
               }
             : { x: 0, y: 0, opacity: 0.55 }
         }
@@ -48,17 +58,17 @@ export function AmbientGrid({ paused }: AmbientGridProps) {
         }
       />
 
-      {/* Restrained Intense Violet radial mist (top-right) */}
+      {/* Lightweight Cool Sky/Blue radial mist (pure gradient, compositor-only) */}
       <motion.div
-        className="absolute top-24 -right-40 h-[480px] w-[480px] rounded-full blur-[150px]"
+        className="absolute top-12 -right-44 h-[640px] w-[640px] rounded-full"
         style={{
           background: 'var(--ambient-violet-mist)',
         }}
         animate={
           shouldAnimate
             ? {
-                x: [0, -28, 16, 0],
-                y: [0, -20, 24, 0],
+                x: [0, -24, 14, 0],
+                y: [0, -16, 20, 0],
                 opacity: [0.6, 0.85, 0.6],
               }
             : { x: 0, y: 0, opacity: 0.5 }
@@ -70,7 +80,7 @@ export function AmbientGrid({ paused }: AmbientGridProps) {
         }
       />
 
-      {/* Edge vignette so cards stay crisp and high-contrast */}
+      {/* Edge vignette so mid/close surfaces stay grounded and high-contrast */}
       <div
         className="absolute inset-0"
         style={{

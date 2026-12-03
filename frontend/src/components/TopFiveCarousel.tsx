@@ -620,7 +620,7 @@ export function TopFiveCarousel({
                       } ${
                         isTracked
                           ? 'border border-[#C8F135]/60 bg-[#C8F135]/15 text-[#C8F135]'
-                          : 'bg-[#C8F135] text-[#080C18] hover:opacity-90'
+                          : 'cta-close-shadow bg-[#C8F135] text-[#080C18] hover:opacity-90'
                       }`}
                     >
                       <motion.span
@@ -695,9 +695,9 @@ export function TopFiveCarousel({
                         ? { duration: 0 }
                         : { duration: 0.22, ease: [0.22, 1, 0.36, 1] }
                     }
-                    className={`top5-slide elevated-card relative flex flex-col justify-between overflow-hidden rounded-2xl p-3.5 sm:p-4 ${
+                    className={`top5-slide elevated-card elevated-card-lift relative flex flex-col justify-between overflow-hidden rounded-2xl p-3.5 sm:p-4 ${
                       isLeadPick
-                        ? 'hero-spotlight-card ring-1 ring-[#C8F135]/35'
+                        ? 'elevated-card-close hero-spotlight-card ring-1 ring-[#C8F135]/35'
                         : isPick
                           ? 'ring-1 ring-[#C8F135]/30'
                           : ''
@@ -717,7 +717,7 @@ export function TopFiveCarousel({
                   role="group"
                   aria-roledescription="slide"
                   aria-label={`${idx + 1} de ${signals.length}: ${signal.recommended_side}`}
-                  className={`top5-slide elevated-card relative flex flex-col justify-between overflow-hidden rounded-2xl p-3.5 sm:p-4 ${
+                  className={`top5-slide elevated-card elevated-card-lift relative flex flex-col justify-between overflow-hidden rounded-2xl p-3.5 sm:p-4 ${
                     isPick ? 'ring-1 ring-[#C8F135]/28' : ''
                   }`}
                 >

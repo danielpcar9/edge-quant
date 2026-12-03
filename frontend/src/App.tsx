@@ -866,11 +866,11 @@ export default function App() {
         <AmbientGrid paused={bgPaused} />
 
         {/* Compact Sticky Top Header (single row at 360px + minimalist desktop nav) */}
-        <header className="sticky top-0 z-40 border-b border-white/[0.08] bg-[#080C18]/92 pt-[env(safe-area-inset-top,0px)] backdrop-blur-md">
+        <header className="header-scroll-depth sticky top-0 z-40 border-b border-white/[0.08] bg-[#080C18]/92 pt-[env(safe-area-inset-top,0px)] backdrop-blur-md">
           <div className="mx-auto flex h-14 max-w-7xl flex-nowrap items-center justify-between gap-2 px-3.5 sm:px-8">
             {/* Brand + Desktop Freshness */}
             <div className="flex min-w-0 shrink-0 items-center gap-2.5">
-              <h1 className="m-0 shrink-0 text-[15px] font-bold tracking-tight text-[#F8FAFC] sm:text-lg">
+              <div className="m-0 shrink-0 text-[15px] font-bold tracking-tight text-[#F8FAFC] sm:text-lg">
                 <button
                   type="button"
                   onClick={() => handleSelectView('senales')}
@@ -879,7 +879,7 @@ export default function App() {
                 >
                   <BrandLockup />
                 </button>
-              </h1>
+              </div>
 
               <span
                 role="status"
@@ -1152,10 +1152,14 @@ export default function App() {
                 onOpenHowItWorks={() => handleSelectView('como-funciona')}
                 hasActiveFilters={anyNonDefaultFilter}
                 onResetFilters={handleResetFilters}
+                motionPaused={bgPaused}
               />
 
               {/* Unified Modelo vs Mercado board */}
-              <section aria-label="Tablero Modelo vs Mercado" className="mt-4 space-y-3 sm:mt-6">
+              <section
+                aria-label="Tablero Modelo vs Mercado"
+                className="reveal-depth-section mt-4 space-y-3 sm:mt-6"
+              >
                 <div className="flex flex-wrap items-center justify-between gap-2.5">
                   <h2 className="font-display-condensed text-2xl font-extrabold text-[#F8FAFC] sm:text-3xl">
                     MODELO VS MERCADO

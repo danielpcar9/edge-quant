@@ -46,13 +46,19 @@
   --target-size: 24px;
 
   /* Dark fallback values for browsers without CSS light-dark() */
-  --bg-canvas: #080C18;
+  --bg-canvas: #060A14;
   --bg-surface: #10192E;
   --bg-surface-hover: #162340;
-  --card-bg: rgba(16, 25, 46, 0.92);
-  --card-bg-hover: rgba(22, 35, 64, 0.95);
+  --card-bg: rgba(16, 25, 46, 0.94);
+  --card-bg-hover: rgba(22, 35, 64, 0.96);
   --card-inset: #0B1224;
-  --card-shadow: none;
+  --depth-mid-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07), 0 12px 28px -14px rgba(2, 6, 23, 0.82), 0 2px 6px rgba(2, 6, 23, 0.45);
+  --depth-close-shadow: inset 0 1px 0 rgba(200, 241, 53, 0.24), 0 22px 46px -18px rgba(2, 6, 23, 0.92), 0 14px 32px -22px rgba(200, 241, 53, 0.24);
+  --depth-inset-shadow: inset 0 1px 2px rgba(2, 6, 23, 0.56), 0 1px 0 rgba(255, 255, 255, 0.04);
+  --depth-cta-shadow: 0 1px 0 rgba(255, 255, 255, 0.35) inset, 0 10px 22px -10px rgba(200, 241, 53, 0.42);
+  --hero-stage-bg: linear-gradient(180deg, rgba(16, 25, 46, 0.66) 0%, rgba(11, 18, 36, 0.28) 100%);
+  --header-scrolled-shadow: 0 12px 28px -12px rgba(2, 6, 23, 0.82);
+  --card-shadow: var(--depth-mid-shadow);
   --text-primary: #F8FAFC;
   --text-secondary: #CBD5E1;
   --text-muted: #8B9BB8;
@@ -70,11 +76,12 @@
   --selection-bg: rgba(200, 241, 53, 0.22);
   --selection-text: #C8F135;
 
-  /* AmbientGrid tokens */
-  --ambient-dot: rgba(148, 163, 184, 0.10);
-  --ambient-lime-mist: radial-gradient(circle, rgba(200, 241, 53, 0.08) 0%, rgba(200, 241, 53, 0.015) 45%, transparent 72%);
-  --ambient-violet-mist: radial-gradient(circle, rgba(59, 130, 246, 0.11) 0%, rgba(59, 130, 246, 0.02) 45%, transparent 72%);
-  --ambient-vignette: radial-gradient(ellipse at 50% 0%, transparent 25%, rgba(8, 12, 24, 0.86) 100%);
+  /* AmbientGrid tokens (overhead light source + far-plane gradients, zero heavy CSS blur filters) */
+  --ambient-dot: rgba(148, 163, 184, 0.11);
+  --ambient-overhead-cone: radial-gradient(ellipse 82% 44% at 50% -10%, rgba(200, 241, 53, 0.11), rgba(56, 189, 248, 0.055) 45%, transparent 74%);
+  --ambient-lime-mist: radial-gradient(circle, rgba(200, 241, 53, 0.11) 0%, rgba(200, 241, 53, 0.03) 38%, transparent 70%);
+  --ambient-violet-mist: radial-gradient(circle, rgba(56, 189, 248, 0.10) 0%, rgba(59, 130, 246, 0.025) 40%, transparent 70%);
+  --ambient-vignette: radial-gradient(ellipse at 50% 0%, transparent 25%, rgba(6, 10, 20, 0.88) 100%);
 
   /* TeamLogo shadows */
   --logo-shadow: drop-shadow(0 2px 5px rgba(0, 0, 0, 0.42));
@@ -161,13 +168,19 @@
 :root[data-theme="light"],
 :root:has(> head > meta[name="color-scheme"][content="light"]) {
   color-scheme: light;
-  --bg-canvas: #F1F5F9;
+  --bg-canvas: #EDF2F8;
   --bg-surface: #FFFFFF;
   --bg-surface-hover: #F8FAFC;
-  --card-bg: rgba(255, 255, 255, 0.96);
+  --card-bg: rgba(255, 255, 255, 0.97);
   --card-bg-hover: #FFFFFF;
   --card-inset: #F8FAFC;
-  --card-shadow: 0 1px 2px rgba(15, 23, 42, 0.05), 0 4px 16px rgba(15, 23, 42, 0.04);
+  --depth-mid-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.92), 0 10px 24px -14px rgba(15, 23, 42, 0.15), 0 1px 3px rgba(15, 23, 42, 0.07);
+  --depth-close-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.98), 0 20px 42px -18px rgba(15, 23, 42, 0.22), 0 8px 22px -14px rgba(77, 124, 15, 0.24);
+  --depth-inset-shadow: inset 0 1px 2px rgba(15, 23, 42, 0.07), 0 1px 0 rgba(255, 255, 255, 0.85);
+  --depth-cta-shadow: inset 0 0 0 1px rgba(63, 98, 18, 0.36), 0 8px 18px -10px rgba(77, 124, 15, 0.34);
+  --hero-stage-bg: linear-gradient(180deg, rgba(255, 255, 255, 0.88) 0%, rgba(241, 245, 249, 0.44) 100%);
+  --header-scrolled-shadow: 0 10px 24px -14px rgba(15, 23, 42, 0.18);
+  --card-shadow: var(--depth-mid-shadow);
   --text-primary: #0B1224;
   --text-secondary: #334155;
   --text-muted: #475569;
@@ -186,8 +199,9 @@
   --selection-text: #0B1224;
 
   --ambient-dot: rgba(15, 23, 42, 0.08);
-  --ambient-lime-mist: radial-gradient(circle, rgba(132, 204, 22, 0.13) 0%, rgba(132, 204, 22, 0.03) 45%, transparent 72%);
-  --ambient-violet-mist: radial-gradient(circle, rgba(37, 99, 235, 0.08) 0%, rgba(37, 99, 235, 0.015) 45%, transparent 72%);
+  --ambient-overhead-cone: radial-gradient(ellipse 82% 42% at 50% -10%, rgba(132, 204, 22, 0.13), rgba(14, 165, 233, 0.06) 46%, transparent 74%);
+  --ambient-lime-mist: radial-gradient(circle, rgba(132, 204, 22, 0.13) 0%, rgba(132, 204, 22, 0.03) 40%, transparent 70%);
+  --ambient-violet-mist: radial-gradient(circle, rgba(14, 165, 233, 0.08) 0%, rgba(37, 99, 235, 0.02) 42%, transparent 70%);
   --ambient-vignette: radial-gradient(ellipse at 50% 0%, transparent 35%, rgba(226, 232, 240, 0.55) 100%);
 
   --logo-shadow: drop-shadow(0 1px 3px rgba(15, 23, 42, 0.16));
@@ -261,7 +275,7 @@
 /* Progressive enhancement with CSS light-dark() driven automatically by color-scheme */
 @supports (color: light-dark(white, black)) {
   :root {
-    --bg-canvas: light-dark(#F1F5F9, #080C18);
+    --bg-canvas: light-dark(#EDF2F8, #060A14);
     --bg-surface: light-dark(#FFFFFF, #10192E);
     --bg-surface-hover: light-dark(#F8FAFC, #162340);
     --text-primary: light-dark(#0B1224, #F8FAFC);
@@ -449,13 +463,84 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* Elevated UI Glass Card (adapts smoothly between Dark and Light modes) */
+/* Elevated UI Glass Card (adapts smoothly between Dark and Light modes; blur only sm+ for 360px 60fps) */
 .elevated-card {
   background-color: var(--card-bg);
   border: 1px solid var(--surface-border);
-  box-shadow: var(--card-shadow);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
+  box-shadow: var(--depth-mid-shadow);
+}
+
+@media (min-width: 640px) {
+  .elevated-card {
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+  }
+}
+
+.elevated-card-close {
+  box-shadow: var(--depth-close-shadow);
+}
+
+.cta-close-shadow {
+  box-shadow: var(--depth-cta-shadow);
+}
+
+.hero-depth-stage {
+  background: var(--hero-stage-bg);
+  border: 1px solid var(--surface-border);
+  box-shadow: var(--depth-mid-shadow);
+}
+
+.hero-kpi-bar {
+  background-color: var(--card-inset);
+  border: 1px solid var(--surface-border);
+  box-shadow: var(--depth-inset-shadow);
+}
+
+.hero-landing-title {
+  font-family: var(--font-condensed);
+  font-size: clamp(2.25rem, 1.45rem + 3.2vw, 4.1rem);
+  font-weight: 800;
+  line-height: 0.94;
+  letter-spacing: 0.012em;
+  text-transform: uppercase;
+  text-wrap: balance;
+}
+
+.live-halo-dot {
+  position: relative;
+  display: inline-block;
+  height: 0.5rem;
+  width: 0.5rem;
+  border-radius: 9999px;
+  background-color: var(--dot-active);
+}
+
+@keyframes live-halo-pulse {
+  0% {
+    opacity: 0.55;
+    transform: scale(1);
+  }
+  70% {
+    opacity: 0;
+    transform: scale(2.3);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(2.3);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .live-halo-dot-active::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: 9999px;
+    background-color: var(--dot-active);
+    animation: live-halo-pulse 3.2s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+    will-change: transform, opacity;
+  }
 }
 
 .elevated-card-interactive {
@@ -465,6 +550,17 @@
 .elevated-card-interactive:hover {
   border-color: var(--surface-border-strong);
   background-color: var(--card-bg-hover);
+}
+
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .elevated-card-lift {
+    transition: transform 240ms cubic-bezier(0.34, 1.56, 0.64, 1), border-color 180ms ease, box-shadow 200ms ease;
+    transition-timing-function: linear(0, 0.48 18%, 1.05 52%, 0.99 78%, 1), ease, ease;
+  }
+
+  .elevated-card-lift:hover {
+    transform: translate3d(0, -2px, 0);
+  }
 }
 
 /* Size-aware card layout via CSS Container Queries (Baseline Widely Available) */
@@ -500,10 +596,12 @@
   }
 }
 
-/* Subtle ambient dot grid (opt-in motion only under prefers-reduced-motion: no-preference) */
+/* Subtle architectural dot grid with soft radial horizon mask (opt-in motion only under prefers-reduced-motion: no-preference) */
 .ambient-dot-grid {
   background-image: radial-gradient(var(--ambient-dot) 1px, transparent 1px);
   background-size: 28px 28px;
+  -webkit-mask-image: radial-gradient(ellipse 88% 68% at 50% 18%, black 15%, transparent 82%);
+  mask-image: radial-gradient(ellipse 88% 68% at 50% 18%, black 15%, transparent 82%);
 }
 
 @keyframes subtle-drift {
@@ -521,6 +619,122 @@
 .ambient-drift-active {
   @media (prefers-reduced-motion: no-preference) {
     animation: subtle-drift 28s ease-in-out infinite;
+  }
+}
+
+@keyframes ambient-far-shift {
+  from {
+    transform: translate3d(0, 0, 0);
+  }
+  to {
+    transform: translate3d(0, -34px, 0);
+  }
+}
+
+@keyframes header-elevate {
+  from {
+    box-shadow: 0 0 0 transparent;
+  }
+  to {
+    box-shadow: var(--header-scrolled-shadow);
+  }
+}
+
+@keyframes section-depth-reveal {
+  from {
+    opacity: 0.78;
+    transform: translate3d(0, 14px, 0) scale(0.992);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes top5-slide-depth {
+  entry 0% {
+    opacity: 0.84;
+    transform: scale(0.965);
+  }
+  entry 100%,
+  exit 0% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  exit 100% {
+    opacity: 0.84;
+    transform: scale(0.965);
+  }
+}
+
+@keyframes hero-rise-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 8px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes l10-bar-rise {
+  from {
+    opacity: 0.5;
+    transform: scaleY(0.22);
+  }
+  to {
+    opacity: 1;
+    transform: scaleY(1);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .hero-stagger-1 {
+    animation: hero-rise-in 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  .hero-stagger-2 {
+    animation: hero-rise-in 260ms cubic-bezier(0.22, 1, 0.36, 1) 45ms both;
+  }
+
+  .hero-stagger-3 {
+    animation: hero-rise-in 260ms cubic-bezier(0.22, 1, 0.36, 1) 95ms both;
+  }
+
+  .l10-bar-rise {
+    animation: l10-bar-rise 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  @supports ((animation-timeline: scroll()) and (animation-range: entry)) {
+    .ambient-parallax-far {
+      animation: ambient-far-shift linear both;
+      animation-timeline: scroll(root block);
+      animation-range: 0px 1600px;
+    }
+
+    .header-scroll-depth {
+      animation: header-elevate linear both;
+      animation-timeline: scroll(root block);
+      animation-range: 0px 48px;
+    }
+  }
+
+  @supports ((animation-timeline: view()) and (animation-range: entry)) {
+    .reveal-depth-section {
+      animation: section-depth-reveal linear both;
+      animation-timeline: view();
+      animation-range: entry 0% entry 24%;
+    }
+  }
+}
+
+@media (max-width: 1023px) and (prefers-reduced-motion: no-preference) {
+  @supports ((animation-timeline: view()) and (animation-range: entry)) {
+    .top5-slide {
+      animation: top5-slide-depth linear both;
+      animation-timeline: view(inline);
+    }
   }
 }
 
@@ -784,6 +998,7 @@
   .navy-inset {
     background-color: var(--card-inset);
     border: 1px solid var(--surface-border);
+    box-shadow: var(--depth-inset-shadow);
   }
 
   /* Horizontal scroll-snap Top 5 Carousel (Modern Web Guidance) */
