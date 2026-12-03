@@ -3,11 +3,11 @@ import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import {
   Bookmark,
   BookmarkCheck,
+  Calculator,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
   ShieldCheck,
-  Target,
   TrendingUp,
   X,
 } from 'lucide-react';
@@ -15,23 +15,21 @@ import type { ActiveSignal } from '../types';
 import {
   buildTopFiveProofLines,
   computeProbabilityBridgeMetrics,
-  formatCompactEdgeValue,
   formatCondensedPickHeadline,
-  formatEdgeValue,
   formatGapPp,
   getEdgeUnit,
   getSignalAxisValues,
 } from '../utils/signalSummary';
 import { getTeamBranding } from '../utils/teamLogos';
 import { formatGameSchedule } from '../utils/timeFormat';
-import { pickStorageId } from '../utils/trackedPicks';
+import { formatMxn, pickStorageId, roundMoney } from '../utils/trackedPicks';
 import { AnimatedNumber } from './AnimatedNumber';
 import { DashedTeaserCard } from './DashedTeaserCard';
 import { LineAxis } from './LineAxis';
 import { MiniL10Bars } from './MiniL10Bars';
 import { PillarDots } from './PillarDots';
 import { ShareSignalButton } from './ShareSignalButton';
-import { SignalDetailsPanel } from './SignalDetailsPanel';
+import { SignalDetailsPanel, type DetailTabId } from './SignalDetailsPanel';
 import { MatchupLogos, TeamLogo } from './TeamLogo';
 
 interface TopFiveCarouselProps {
@@ -44,6 +42,8 @@ interface TopFiveCarouselProps {
   apiBaseUrl: string;
   staticMode?: boolean;
   trackedIds: Set<string>;
+  oneUnitMxn?: number;
+  currentBankrollMxn?: number;
   onToggleTrack: (signal: ActiveSignal) => void;
   hasActiveFilters?: boolean;
   onResetFilters?: () => void;
@@ -63,6 +63,8 @@ export function TopFiveCarousel({
   apiBaseUrl,
   staticMode = false,
   trackedIds,
+  oneUnitMxn = 0,
+  currentBankrollMxn = 0,
   onToggleTrack,
   hasActiveFilters = false,
   onResetFilters,
@@ -82,6 +84,8 @@ export function TopFiveCarousel({
   const [activeIdx, setActiveIdx] = useState(0);
   const [liveStatus, setLiveStatus] = useState('');
   const [expandedSignalId, setExpandedSignalId] = useState<string | null>(null);
+  const [expandedTab, setExpandedTab] = useState<DetailTabId>('resumen');
+  const [expandedTabNonce, setExpandedTabNonce] = useState(0);
   const [hoverSweepCount, setHoverSweepCount] = useState(0);
   const [poppingFollowId, setPoppingFollowId] = useState<string | null>(null);
 
@@ -289,12 +293,25 @@ export function TopFiveCarousel({
       aria-label="Top 5 jugadas de hoy"
       className="space-y-3"
     >
-      {/* Header: Condensed title + honest counts + desktop carousel controls */}
+      {/* Header: Condensed title + honest counts + live bankroll unit chip + desktop carousel controls */}
       <div className="flex flex-wrap items-end justify-between gap-2">
         <div>
-          <h2 className="font-display-condensed text-3xl font-extrabold text-[#F8FAFC] sm:text-4xl">
-            TOP 5 DE HOY
-          </h2>
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className="font-display-condensed text-2xl font-extrabold text-[#F8FAFC] sm:text-4xl">
+              TOP 5 DE HOY
+            </h2>
+            {oneUnitMxn > 0 && (
+              <span className="mono-nums rounded-full border border-[#C8F135]/35 bg-[#C8F135]/10 px-2 py-0.5 text-[10.5px] font-bold text-[#C8F135]">
+                1u = {formatMxn(oneUnitMxn)}
+                {currentBankrollMxn > 0 && (
+                  <span className="hidden font-normal text-[#CBD5E1] sm:inline">
+                    {' '}
+                    · Bank {formatMxn(currentBankrollMxn)}
+                  </span>
+                )}
+              </span>
+            )}
+          </div>
           <p className="mono-nums mt-0.5 text-xs text-[#8B9BB8]">
             {totalGamesCount} {totalGamesCount === 1 ? 'partido' : 'partidos'} ·{' '}
             <strong className={pickCount > 0 ? 'text-[#C8F135]' : 'text-[#CBD5E1]'}>
@@ -363,22 +380,42 @@ export function TopFiveCarousel({
                 signal.market === 'spreads_1h' ||
                 signal.market === 'moneyline';
               const sched = formatGameSchedule(signal.commence_time, nowMs);
-              const stakeStr =
-                signal.stake_units > 0 ? formatStakeUnits(signal.stake_units) : '0.5u';
+              const stakeUnitsVal = signal.stake_units > 0 ? signal.stake_units : 0.5;
+              const stakeStr = formatStakeUnits(stakeUnitsVal);
+              const stakeMxnPreview =
+                oneUnitMxn > 0 ? roundMoney(oneUnitMxn * stakeUnitsVal) : 0;
+              const ctaStakeLabel =
+                stakeMxnPreview > 0
+                  ? `${stakeStr} (${formatMxn(stakeMxnPreview)})`
+                  : stakeStr;
               const headline = formatCondensedPickHeadline(signal);
               const edgeUnit = getEdgeUnit(signal);
               const axis = getSignalAxisValues(signal);
-              const proofLines = buildTopFiveProofLines(signal);
+              // Keep ONLY non-model insight bullets (RLM / Sharp / Injury / Goalie) so we never repeat prob/edge!
+              const contextProof =
+                buildTopFiveProofLines(signal).find((p) => p.kind !== 'model') ?? null;
               const probBridge = computeProbabilityBridgeMetrics({
                 modelProbPct: signal.cover_prob_pct,
                 impliedProbPct: signal.implied_prob_pct,
                 pushProbPct: signal.push_prob_pct,
                 sideOdds: signal.side_odds,
               });
-              const gapBadgeText =
-                Math.abs(probBridge.gapPp) < 0.05
-                  ? '0.0 pp vs eq.'
-                  : `${formatGapPp(probBridge.gapPp)} vs equilibrio`;
+              const rlmConfirms =
+                signal.rlm_detected &&
+                signal.rlm_side !== null &&
+                signal.rlm_side === signal.side_key;
+              const sharpConfirms =
+                signal.sharp_money_detected &&
+                signal.sharp_side !== null &&
+                signal.sharp_side === signal.side_key;
+              const confluenceSubLabel =
+                rlmConfirms && sharpConfirms
+                  ? 'RLM + Sharp'
+                  : rlmConfirms
+                    ? 'RLM a favor'
+                    : sharpConfirms
+                      ? 'Dinero Sharp'
+                      : `${signal.confluence_score}/3 pilares`;
               const awayColor =
                 getTeamBranding(signal.sport, signal.away_team)?.color ?? '#38BDF8';
               const homeColor =
@@ -469,93 +506,28 @@ export function TopFiveCarousel({
                   </div>
 
                   {/* Condensed bi-color sportsbook pick headline */}
-                  <h3 className="font-display-condensed mt-2.5 text-[28px] font-extrabold sm:text-[32px]">
+                  <h3 className="font-display-condensed mt-2 text-[28px] font-extrabold sm:text-[32px]">
                     <span className={isPick ? 'text-[#C8F135]' : 'text-teal-300'}>
                       {headline.accent}
                     </span>{' '}
                     <span className="text-[#F8FAFC]">{headline.suffix}</span>
                   </h3>
 
-                  {/* Inner navy projection box with 3-marker LineAxis */}
-                  <div className="navy-inset mt-2.5 rounded-xl p-2.5 sm:p-3">
-                    <LineAxis
-                      compact
-                      accentTone={isPick ? 'lime' : 'teal'}
-                      openingLine={axis.openingVal}
-                      currentLine={axis.currentVal}
-                      modelLine={axis.modelVal}
-                      edgePts={signal.stat_edge}
-                      edgeUnit={edgeUnit}
-                      bookmaker={signal.bookmaker}
-                      market={signal.market}
-                      sideLabel={signal.recommended_side}
-                      handicapLine={
-                        signal.sport === 'NHL' && signal.market === 'spreads'
-                          ? signal.side_market_line
-                          : null
-                      }
-                      openingOdds={signal.side_opening_odds ?? null}
-                      currentOdds={signal.side_odds}
-                    />
-                    <div className="mono-nums mt-2 flex items-center justify-between gap-1 border-t border-white/[0.08] pt-2 text-[10px] tracking-tight sm:text-[11px] sm:tracking-normal">
-                      <span className="shrink-0 whitespace-nowrap text-[#8B9BB8]">
-                        <strong className="text-[#F8FAFC]">
-                          {signal.cover_prob_pct.toFixed(1)}%
-                        </strong>{' '}
-                        <span>vs {probBridge.equilibriumProbPct.toFixed(1)}%</span>
-                      </span>
-                      <span
-                        className={`shrink-0 whitespace-nowrap rounded-full border px-1.5 py-0.5 text-[9.5px] font-bold leading-none sm:px-2 sm:text-[10.5px] ${
-                          probBridge.isNoValue
-                            ? 'border-rose-400/45 bg-rose-500/15 text-rose-200'
-                            : 'border-[#C8F135]/45 bg-[#C8F135]/14 text-[#C8F135]'
-                        }`}
-                      >
-                        {gapBadgeText}
-                      </span>
-                    </div>
-                  </div>
-
-                  {/* 2 concrete proof bullets + compact L10 real game bars */}
-                  <ul
-                    aria-label="Pruebas de la jugada"
-                    className="mt-2.5 space-y-1.5 text-[11.5px] leading-snug text-[#CBD5E1]"
-                  >
-                    {proofLines.map((proof, pIdx) => {
-                      const Icon =
-                        proof.kind === 'model'
-                          ? Target
-                          : proof.kind === 'market'
-                            ? TrendingUp
-                            : ShieldCheck;
-                      return (
-                        <li key={`${pIdx}-${proof.kind}`} className="flex items-start gap-1.5">
-                          <Icon
-                            className={`mt-0.5 h-3.5 w-3.5 shrink-0 ${
-                              proof.kind === 'model'
-                                ? isPick
-                                  ? 'text-[#C8F135]'
-                                  : 'text-teal-300'
-                                : proof.kind === 'market'
-                                  ? 'text-[#A78BFA]'
-                                  : 'text-teal-300'
-                            }`}
-                            aria-hidden="true"
-                          />
-                          <span className="min-w-0 line-clamp-2">{proof.text}</span>
-                        </li>
-                      );
-                    })}
-                  </ul>
-
-                  <div className="navy-inset mt-2 rounded-xl px-2.5 py-2">
-                    <MiniL10Bars signal={signal} compact />
-                  </div>
-
-                  {/* 3 compact stat tiles: EV · Ventaja · Señales */}
-                  <div className="mt-2.5 grid grid-cols-3 gap-1.5 sm:gap-2">
+                  {/* Single non-redundant 3-cell Decision Strip (Prob. Modelo · EV+ · Señales) */}
+                  <div className="mt-2 grid grid-cols-3 gap-1.5 sm:gap-2">
                     <div className="navy-inset min-w-0 rounded-xl px-2 py-1.5 sm:px-2.5 sm:py-2">
-                      <p className="text-[10px] font-medium text-[#8B9BB8]">EV est.</p>
+                      <p className="text-[10px] font-medium text-[#8B9BB8]">Prob. modelo</p>
+                      <p className="mono-nums mt-0.5 truncate text-[13px] font-bold text-[#F8FAFC] sm:text-sm">
+                        {signal.cover_prob_pct.toFixed(1)}%
+                      </p>
+                      <p className="mono-nums mt-0.5 truncate text-[10px] text-[#8B9BB8]">
+                        {formatGapPp(probBridge.gapPp)}
+                        <span className="hidden sm:inline"> vs imp.</span>
+                      </p>
+                    </div>
+
+                    <div className="navy-inset min-w-0 rounded-xl px-2 py-1.5 sm:px-2.5 sm:py-2">
+                      <p className="text-[10px] font-medium text-[#8B9BB8]">Valor EV+</p>
                       <p
                         className={`mono-nums mt-0.5 truncate text-[13px] font-bold sm:text-sm ${
                           signal.ev_pct > 0
@@ -579,43 +551,78 @@ export function TopFiveCarousel({
                           `−${Math.abs(signal.ev_pct).toFixed(1)}%`
                         )}
                       </p>
-                    </div>
-
-                    <div className="navy-inset min-w-0 rounded-xl px-2 py-1.5 sm:px-2.5 sm:py-2">
-                      <p className="text-[10px] font-medium text-[#8B9BB8]">Ventaja</p>
-                      <p
-                        className={`mono-nums mt-0.5 truncate text-[13px] font-bold sm:text-sm ${
-                          isPick ? 'text-[#C8F135]' : 'text-teal-300'
-                        }`}
-                      >
-                        <span className="sm:hidden">
-                          {formatCompactEdgeValue(signal.stat_edge, edgeUnit)}
-                        </span>
-                        <span className="hidden sm:inline">
-                          {formatEdgeValue(signal.stat_edge, edgeUnit)}
-                        </span>
+                      <p className="mono-nums mt-0.5 truncate text-[10px] text-[#8B9BB8]">
+                        {signal.bookmaker}
                       </p>
                     </div>
 
                     <div className="navy-inset flex min-w-0 flex-col justify-between rounded-xl px-2 py-1.5 sm:px-2.5 sm:py-2">
                       <p className="text-[10px] font-medium text-[#8B9BB8]">Señales</p>
-                      <div className="mt-0.5 flex items-center justify-between gap-1">
+                      <div className="mt-0.5">
                         <PillarDots
                           pillars={signal.confluence_pillars}
                           score={signal.confluence_score}
                           compact
                         />
                       </div>
+                      <p className="mono-nums mt-0.5 truncate text-[10px] text-[#CBD5E1]">
+                        {confluenceSubLabel}
+                      </p>
                     </div>
                   </div>
 
-                  {/* Primary full-width Lime CTA + Secondary Detalles / Compartir */}
-                  <div className="mt-3 space-y-2">
+                  {/* Visual 3-marker LineAxis (hideCallout avoids repeating edge/prob!) + MiniL10 */}
+                  <div className="navy-inset mt-2 space-y-2 rounded-xl p-2.5 sm:p-3">
+                    <LineAxis
+                      compact
+                      hideCallout
+                      accentTone={isPick ? 'lime' : 'teal'}
+                      openingLine={axis.openingVal}
+                      currentLine={axis.currentVal}
+                      modelLine={axis.modelVal}
+                      edgePts={signal.stat_edge}
+                      edgeUnit={edgeUnit}
+                      bookmaker={signal.bookmaker}
+                      market={signal.market}
+                      sideLabel={signal.recommended_side}
+                      handicapLine={
+                        signal.sport === 'NHL' && signal.market === 'spreads'
+                          ? signal.side_market_line
+                          : null
+                      }
+                      openingOdds={signal.side_opening_odds ?? null}
+                      currentOdds={signal.side_odds}
+                    />
+                    <div className="border-t border-white/[0.08] pt-2">
+                      <MiniL10Bars signal={signal} compact />
+                    </div>
+                  </div>
+
+                  {/* Single non-redundant context/market insight (only when RLM/Sharp/Injury exists) */}
+                  {contextProof && (
+                    <p className="mt-2 flex items-start gap-1.5 text-[11px] leading-snug text-[#CBD5E1]">
+                      {contextProof.kind === 'market' ? (
+                        <TrendingUp
+                          className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#A78BFA]"
+                          aria-hidden="true"
+                        />
+                      ) : (
+                        <ShieldCheck
+                          className="mt-0.5 h-3.5 w-3.5 shrink-0 text-teal-300"
+                          aria-hidden="true"
+                        />
+                      )}
+                      <span className="min-w-0 line-clamp-2">{contextProof.text}</span>
+                    </p>
+                  )}
+
+                  {/* Primary CTA with live $MXN stake preview + quick Calc. MX & Detalles */}
+                  <div className="mt-2.5 space-y-2">
                     <button
                       type="button"
                       onClick={() => handleFollowClick(signal)}
                       aria-pressed={isTracked}
-                      className={`btn-overshoot inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold transition-colors ${
+                      className={`btn-overshoot mono-nums inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition-colors ${
                         poppingFollowId === id ? 'btn-overshoot-pop' : ''
                       } ${
                         isTracked
@@ -640,32 +647,61 @@ export function TopFiveCarousel({
                           <Bookmark className="h-4 w-4 shrink-0" aria-hidden="true" />
                         )}
                       </motion.span>
-                      <span>
-                        {isTracked ? `Siguiendo · ${stakeStr}` : `Seguir pick · ${stakeStr}`}
+                      <span className="truncate">
+                        {isTracked ? `Siguiendo · ${ctaStakeLabel}` : `Seguir · ${ctaStakeLabel}`}
                       </span>
                     </button>
 
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-1.5">
                       <button
                         type="button"
-                        onClick={() =>
-                          setExpandedSignalId((prev) => (prev === id ? null : id))
-                        }
-                        aria-expanded={isExpanded}
-                        className={`inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold transition-colors ${
-                          isExpanded
+                        onClick={() => {
+                          if (isExpanded && expandedTab === 'resumen') {
+                            setExpandedSignalId(null);
+                          } else {
+                            setExpandedSignalId(id);
+                            setExpandedTab('resumen');
+                            setExpandedTabNonce((n) => n + 1);
+                          }
+                        }}
+                        aria-expanded={isExpanded && expandedTab === 'resumen'}
+                        className={`inline-flex min-h-[40px] flex-1 items-center justify-center gap-1 rounded-xl border px-2.5 py-1.5 text-xs font-semibold transition-colors ${
+                          isExpanded && expandedTab !== 'calc'
                             ? 'border-[#C8F135]/55 bg-[#C8F135]/12 text-[#C8F135]'
                             : 'border-white/[0.14] bg-white/[0.04] text-[#CBD5E1] hover:border-white/25 hover:text-[#F8FAFC]'
                         }`}
                       >
-                        <span>{isExpanded ? 'Ocultar detalles' : 'Detalles y Calc. MX'}</span>
+                        <span>{isExpanded && expandedTab !== 'calc' ? 'Ocultar' : 'Detalles'}</span>
                         <ChevronDown
                           className={`h-3.5 w-3.5 transition-transform ${
-                            isExpanded ? 'rotate-180' : ''
+                            isExpanded && expandedTab !== 'calc' ? 'rotate-180' : ''
                           }`}
                           aria-hidden="true"
                         />
                       </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (isExpanded && expandedTab === 'calc') {
+                            setExpandedSignalId(null);
+                          } else {
+                            setExpandedSignalId(id);
+                            setExpandedTab('calc');
+                            setExpandedTabNonce((n) => n + 1);
+                          }
+                        }}
+                        aria-expanded={isExpanded && expandedTab === 'calc'}
+                        className={`mono-nums inline-flex min-h-[40px] items-center justify-center gap-1 rounded-xl border px-3 py-1.5 text-xs font-semibold transition-colors ${
+                          isExpanded && expandedTab === 'calc'
+                            ? 'border-[#C8F135]/55 bg-[#C8F135]/12 text-[#C8F135]'
+                            : 'border-white/[0.14] bg-white/[0.04] text-[#CBD5E1] hover:border-[#C8F135]/45 hover:text-[#C8F135]'
+                        }`}
+                      >
+                        <Calculator className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                        <span>Calc. MX</span>
+                      </button>
+
                       <ShareSignalButton signal={signal} compact rank={idx + 1} />
                     </div>
                   </div>
@@ -790,6 +826,8 @@ export function TopFiveCarousel({
                     staticMode={staticMode}
                     nowMs={nowMs}
                     lastUpdatedAt={lastUpdatedAt}
+                    initialTab={expandedTab}
+                    tabRequestNonce={expandedTabNonce}
                   />
                 </div>
               </motion.div>

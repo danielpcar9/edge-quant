@@ -27,6 +27,8 @@ import { MoneySplitBar } from './MoneySplitBar';
 import { ProbabilityBridge } from './ProbabilityBridge';
 import { TeamLogo } from './TeamLogo';
 
+export type DetailTabId = 'resumen' | 'mercado' | 'bajas' | 'calc';
+
 interface SignalDetailsPanelProps {
   signal: ActiveSignal;
   apiBaseUrl: string;
@@ -34,12 +36,12 @@ interface SignalDetailsPanelProps {
   nowMs: number;
   lastUpdatedAt?: string | null;
   hideLineAxis?: boolean;
+  initialTab?: DetailTabId;
+  tabRequestNonce?: number;
 }
 
 const formatEvSigned = (v: number): string =>
   v >= 0 ? `+${v.toFixed(1)}%` : `−${Math.abs(v).toFixed(1)}%`;
-
-type DetailTabId = 'resumen' | 'mercado' | 'bajas' | 'calc';
 
 /** Closed-form exact Student-t CDF for integer degrees of freedom (matches backend). */
 function studentTCdf(t: number, df: number): number {
@@ -492,8 +494,15 @@ export function SignalDetailsPanel({
   nowMs,
   lastUpdatedAt = null,
   hideLineAxis = false,
+  initialTab = 'resumen',
+  tabRequestNonce = 0,
 }: SignalDetailsPanelProps) {
-  const [activeTab, setActiveTab] = useState<DetailTabId>('resumen');
+  const [activeTab, setActiveTab] = useState<DetailTabId>(initialTab);
+  const [lastTabNonce, setLastTabNonce] = useState<number>(tabRequestNonce);
+  if (tabRequestNonce !== lastTabNonce) {
+    setLastTabNonce(tabRequestNonce);
+    setActiveTab(initialTab);
+  }
   const [showPillarInfo, setShowPillarInfo] = useState(false);
   const [historyData, setHistoryData] = useState<OddsHistoryResponse | null>(null);
   const [loadingHistory, setLoadingHistory] = useState(true);

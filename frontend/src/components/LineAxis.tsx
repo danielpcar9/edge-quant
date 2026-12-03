@@ -15,6 +15,7 @@ interface LineAxisProps {
   currentOdds?: number | null;
   isSkip?: boolean;
   compact?: boolean;
+  hideCallout?: boolean;
   accentTone?: 'teal' | 'lime';
 }
 
@@ -37,6 +38,7 @@ export function LineAxis({
   currentOdds = null,
   isSkip = false,
   compact = false,
+  hideCallout = false,
   accentTone = 'teal',
 }: LineAxisProps) {
   const isProbAxis = edgeUnit === 'prob_pct' || market === 'moneyline';
@@ -148,7 +150,16 @@ export function LineAxis({
       <p className="visually-hidden">{srSummary}</p>
 
       {/* Visual horizontal 3-marker axis */}
-      <div aria-hidden="true" className={compact ? 'relative pt-2.5 pb-1' : 'relative pt-3 pb-2'}>
+      <div
+        aria-hidden="true"
+        className={
+          hideCallout
+            ? 'relative py-1.5'
+            : compact
+              ? 'relative pt-2.5 pb-1'
+              : 'relative pt-3 pb-2'
+        }
+      >
         {/* Base track */}
         <div className="relative h-2 w-full rounded-full bg-white/[0.10]">
           {/* Shaded gap between Momio actual and Modelo */}
@@ -177,20 +188,22 @@ export function LineAxis({
         </div>
 
         {/* Floating gap callout centered above the shaded gap */}
-        <span
-          className={`mono-nums pointer-events-none absolute -top-1.5 -translate-x-1/2 text-xs font-semibold ${
-            useLime
-              ? 'text-[#C8F135]'
-              : isPositive
-                ? 'text-teal-300'
-                : isNegative
-                  ? 'text-rose-300'
-                  : 'text-[#D1D5DB]'
-          }`}
-          style={{ left: `${Math.min(82, Math.max(18, gapCenter))}%` }}
-        >
-          {compact ? edgeLabel : compactCallout}
-        </span>
+        {!hideCallout && (
+          <span
+            className={`mono-nums pointer-events-none absolute -top-1.5 -translate-x-1/2 text-xs font-semibold ${
+              useLime
+                ? 'text-[#C8F135]'
+                : isPositive
+                  ? 'text-teal-300'
+                  : isNegative
+                    ? 'text-rose-300'
+                    : 'text-[#D1D5DB]'
+            }`}
+            style={{ left: `${Math.min(82, Math.max(18, gapCenter))}%` }}
+          >
+            {compact ? edgeLabel : compactCallout}
+          </span>
+        )}
       </div>
 
       {/* Clean non-overlapping marker legend underneath (safe at 360px) */}
@@ -211,9 +224,10 @@ export function LineAxis({
         </div>
 
         <div className="min-w-0">
-          <dt className="flex items-center gap-1.5 text-[#9CA3AF]">
+          <dt className="flex items-center gap-1.5 whitespace-nowrap text-[#9CA3AF]">
             <span className="h-2 w-2 shrink-0 rounded-full bg-[#F3F4F6]" aria-hidden="true" />
-            <span>Momio actual</span>
+            <span className={compact ? 'sm:hidden' : 'hidden'}>Actual</span>
+            <span className={compact ? 'hidden sm:inline' : ''}>Momio actual</span>
           </dt>
           <dd className="mt-0.5 font-semibold text-[#F3F4F6]">
             <span className="block">

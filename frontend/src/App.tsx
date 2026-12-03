@@ -40,6 +40,7 @@ import {
   useMinuteClock,
 } from './utils/timeFormat';
 import {
+  computeBankrollSummary,
   formatMxn,
   formatUnitsValue,
   loadBankrollConfig,
@@ -168,6 +169,11 @@ export default function App() {
   const trackedIds = useMemo(
     () => new Set(trackedPicks.map((p) => p.id)),
     [trackedPicks]
+  );
+
+  const liveBankrollSummary = useMemo(
+    () => computeBankrollSummary(trackedPicks, bankroll),
+    [trackedPicks, bankroll]
   );
 
   const showTrackToast = useCallback((msg: string) => {
@@ -996,73 +1002,88 @@ export default function App() {
           </div>
         </header>
 
-        {/* Single Horizontal Scrollable Filter Bar (scrollable on mobile, sticky beneath header on md+) */}
+        {/* Non-clipped 2-row Filter Bar on Mobile (< md) + Single-Row Sticky Command Bar on Desktop (md+) */}
         {activeView === 'senales' && (
           <div className="border-b border-white/[0.08] bg-[#080C18]/92 backdrop-blur-md md:sticky md:top-14 md:z-30">
             <div
               ref={filterScrollerRef}
-              className="filter-bar-scroller mx-auto flex max-w-7xl flex-nowrap items-center gap-2 px-3.5 py-2 sm:px-8"
+              className="mx-auto flex max-w-7xl flex-col gap-1.5 px-3.5 py-2 sm:px-8 md:flex-row md:flex-nowrap md:items-center md:gap-2"
             >
-              {/* Level 2a: Primary Market Group (active across both Modelo vs Mercado & Tarjetas) */}
-              <div
-                role="group"
-                aria-label="Seleccionar mercado"
-                className="filter-group-primary relative inline-flex shrink-0 items-center rounded-full p-0.5"
-              >
-                {BASE_MARKET_TABS.map((tab) => {
-                  const isActive = baseMarket === tab.id;
-                  return (
-                    <button
-                      key={tab.id}
-                      type="button"
-                      aria-pressed={isActive}
-                      onClick={() => setBaseMarket(tab.id)}
-                      className={`relative z-10 inline-flex min-h-[40px] min-w-[40px] items-center justify-center rounded-full px-2.5 text-xs whitespace-nowrap transition-colors sm:px-3 ${
-                        isActive
-                          ? 'filter-btn-lime-active font-bold'
-                          : 'font-semibold text-[#CBD5E1] hover:text-[#F8FAFC]'
-                      }`}
-                    >
-                      {isActive && (
-                        <motion.span
-                          layoutId="marketFilterPill"
-                          transition={prefersReducedMotion ? { duration: 0 } : SPRING}
-                          className="filter-pill-lime absolute inset-0 -z-10 rounded-full"
-                        />
-                      )}
-                      <span className="xl:hidden">{tab.shortLabel}</span>
-                      <span className="hidden xl:inline">{tab.label}</span>
-                    </button>
-                  );
-                })}
+              {/* Mobile Row 1 / Desktop Left: Markets + 1H + Mobile Day dropdown */}
+              <div className="flex w-full items-center gap-1.5 md:w-auto md:gap-2">
+                {/* Level 2a: Primary Market Group */}
+                <div
+                  role="group"
+                  aria-label="Seleccionar mercado"
+                  className="filter-group-primary relative inline-flex shrink-0 items-center rounded-full p-0.5"
+                >
+                  {BASE_MARKET_TABS.map((tab) => {
+                    const isActive = baseMarket === tab.id;
+                    return (
+                      <button
+                        key={tab.id}
+                        type="button"
+                        aria-pressed={isActive}
+                        onClick={() => setBaseMarket(tab.id)}
+                        className={`relative z-10 inline-flex min-h-[38px] min-w-[40px] items-center justify-center rounded-full px-2.5 text-xs whitespace-nowrap transition-colors sm:min-h-[40px] sm:px-3 ${
+                          isActive
+                            ? 'filter-btn-lime-active font-bold'
+                            : 'font-semibold text-[#CBD5E1] hover:text-[#F8FAFC]'
+                        }`}
+                      >
+                        {isActive && (
+                          <motion.span
+                            layoutId="marketFilterPill"
+                            transition={prefersReducedMotion ? { duration: 0 } : SPRING}
+                            className="filter-pill-lime absolute inset-0 -z-10 rounded-full"
+                          />
+                        )}
+                        <span className="xl:hidden">{tab.shortLabel}</span>
+                        <span className="hidden xl:inline">{tab.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* Level 3a: Compact 1H Modifier Toggle */}
+                {canUseFirstHalf && (
+                  <button
+                    type="button"
+                    aria-pressed={effectivePeriod === '1h'}
+                    aria-label="Filtrar primera mitad (1H)"
+                    onClick={() =>
+                      setPeriodFilter((prev) => (prev === '1h' ? 'full' : '1h'))
+                    }
+                    className={`mono-nums inline-flex min-h-[38px] min-w-[40px] shrink-0 items-center justify-center rounded-full px-2.5 text-xs whitespace-nowrap transition-colors sm:min-h-[40px] sm:min-w-[44px] sm:px-3 ${
+                      effectivePeriod === '1h'
+                        ? 'filter-chip-active font-bold'
+                        : 'filter-chip-secondary font-semibold'
+                    }`}
+                  >
+                    1H
+                  </button>
+                )}
+
+                {/* Mobile-only right-aligned Date Popover Dropdown */}
+                {dayOptions.length > 0 && (
+                  <div className="ml-auto shrink-0 md:hidden">
+                    <DayFilterDropdown
+                      dayOptions={dayOptions}
+                      activeDayKey={activeDayKey}
+                      totalCount={activeData?.signals.length ?? 0}
+                      onSelectDay={setDaySelection}
+                    />
+                  </div>
+                )}
               </div>
 
-              {/* Level 3a: Compact 1H Modifier Toggle */}
-              {canUseFirstHalf && (
-                <button
-                  type="button"
-                  aria-pressed={effectivePeriod === '1h'}
-                  aria-label="Filtrar primera mitad (1H)"
-                  onClick={() =>
-                    setPeriodFilter((prev) => (prev === '1h' ? 'full' : '1h'))
-                  }
-                  className={`mono-nums inline-flex min-h-[40px] min-w-[44px] shrink-0 items-center justify-center rounded-full px-3 text-xs whitespace-nowrap transition-colors ${
-                    effectivePeriod === '1h'
-                      ? 'filter-chip-active font-bold'
-                      : 'filter-chip-secondary font-semibold'
-                  }`}
-                >
-                  1H
-                </button>
-              )}
+              <span aria-hidden="true" className="filter-divider hidden h-5 w-px shrink-0 md:block" />
 
-              <span aria-hidden="true" className="filter-divider h-5 w-px shrink-0" />
-
-              {/* Level 2b: Primary League Group */}
+              {/* Mobile Row 2 (full-width non-clipped 4-col pill grid) / Desktop Inline League Group */}
               <div
                 role="group"
                 aria-label="Seleccionar liga"
-                className="filter-group-primary relative inline-flex shrink-0 items-center rounded-full p-0.5"
+                className="filter-group-primary relative grid w-full grid-cols-4 items-center rounded-full p-0.5 md:inline-flex md:w-auto md:shrink-0"
               >
                 {SPORT_TABS.map((tab) => {
                   const isActive = sportFilter === tab.id;
@@ -1072,7 +1093,7 @@ export default function App() {
                       type="button"
                       aria-pressed={isActive}
                       onClick={() => setSportFilter(tab.id)}
-                      className={`relative z-10 inline-flex min-h-[40px] min-w-[40px] items-center justify-center rounded-full px-2.5 text-xs whitespace-nowrap transition-colors sm:px-3 ${
+                      className={`relative z-10 inline-flex min-h-[36px] items-center justify-center rounded-full px-2 text-xs whitespace-nowrap transition-colors md:min-h-[40px] md:min-w-[40px] md:px-3 ${
                         isActive
                           ? 'filter-btn-lime-active font-bold'
                           : 'font-semibold text-[#CBD5E1] hover:text-[#F8FAFC]'
@@ -1092,22 +1113,16 @@ export default function App() {
                 })}
               </div>
 
+              {/* Desktop-only right-aligned Date Popover Dropdown */}
               {dayOptions.length > 0 && (
-                <>
-                  <span
-                    aria-hidden="true"
-                    className="filter-divider h-5 w-px shrink-0 md:hidden"
+                <div className="hidden shrink-0 md:ml-auto md:block">
+                  <DayFilterDropdown
+                    dayOptions={dayOptions}
+                    activeDayKey={activeDayKey}
+                    totalCount={activeData?.signals.length ?? 0}
+                    onSelectDay={setDaySelection}
                   />
-                  {/* Level 3b: Date Popover Dropdown (aligned right on md+) */}
-                  <div className="shrink-0 md:ml-auto">
-                    <DayFilterDropdown
-                      dayOptions={dayOptions}
-                      activeDayKey={activeDayKey}
-                      totalCount={activeData?.signals.length ?? 0}
-                      onSelectDay={setDaySelection}
-                    />
-                  </div>
-                </>
+                </div>
               )}
             </div>
           </div>
@@ -1131,7 +1146,7 @@ export default function App() {
           {/* VIEW 1: SEÑALES */}
           {activeView === 'senales' && (
             <>
-              {/* Slim KPI bar + Top 5 Horizontal Carousel */}
+              {/* Compact Trust Pill + Top 5 Horizontal Carousel */}
               <HeroMetrics
                 clv={clvData}
                 clv1h={clv1hData}
@@ -1147,6 +1162,8 @@ export default function App() {
                 apiBaseUrl={API_BASE}
                 staticMode={staticMode}
                 trackedIds={trackedIds}
+                oneUnitMxn={liveBankrollSummary.oneUnitMxn}
+                currentBankrollMxn={liveBankrollSummary.currentBankrollMxn}
                 onToggleTrack={handleToggleTrack}
                 onOpenAudit={() => handleSelectView('auditoria')}
                 onOpenHowItWorks={() => handleSelectView('como-funciona')}
@@ -1155,7 +1172,7 @@ export default function App() {
                 motionPaused={bgPaused}
               />
 
-              {/* Unified Modelo vs Mercado board */}
+              {/* Unified Modelo vs Mercado Split Workspace */}
               <section
                 aria-label="Tablero Modelo vs Mercado"
                 className="mt-4 space-y-3 sm:mt-6"
@@ -1184,6 +1201,7 @@ export default function App() {
                     apiBaseUrl={API_BASE}
                     staticMode={staticMode}
                     trackedIds={trackedIds}
+                    oneUnitMxn={liveBankrollSummary.oneUnitMxn}
                     newlySyncedPickIds={newlySyncedPickIds}
                     onToggleTrack={handleToggleTrack}
                     hasActiveFilters={anyNonDefaultFilter}

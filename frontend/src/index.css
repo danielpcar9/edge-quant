@@ -2213,6 +2213,12 @@ th[aria-sort="descending"] .sort-indicator {
   .prob-bridge-cons-tick {
     background-color: rgba(71, 85, 105, 0.65);
   }
+
+  /* Compact Trust Pill Light Theme */
+  .trust-pill-shell {
+    background-color: rgba(13, 148, 136, 0.08);
+    border-color: rgba(13, 148, 136, 0.30);
+  }
 }
 
 /* High contrast / prefers-contrast reinforcement */

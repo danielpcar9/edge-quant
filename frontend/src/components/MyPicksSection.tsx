@@ -39,6 +39,7 @@ import {
 } from '../utils/trackedPicks';
 import { formatGameSchedule } from '../utils/timeFormat';
 import { AnimatedNumber } from './AnimatedNumber';
+import { BankrollEquityChart } from './BankrollEquityChart';
 import { DashedTeaserCard } from './DashedTeaserCard';
 import { LadderChallengeSection } from './LadderChallengeSection';
 import { MatchupLogos, TeamLogo } from './TeamLogo';
@@ -597,25 +598,25 @@ export function MyPicksSection({
           </div>
         )}
 
-        {/* Live KPI Strip: Current Bankroll, Net P&L, ROI, Record */}
+        {/* Live KPI Strip: Current Bankroll, Net P&L, ROI, Record (unified midnight-navy tokens) */}
         <div className="mt-4 grid grid-cols-2 gap-2.5 lg:grid-cols-4">
-          <div className="rounded-xl border border-white/[0.08] bg-[#090A0D]/60 p-3">
-            <p className="text-[11px] font-medium text-[#9CA3AF]">Bankroll actual</p>
-            <p className="mono-nums mt-1 text-lg font-bold text-[#F3F4F6] sm:text-xl">
+          <div className="navy-inset rounded-xl p-3">
+            <p className="text-[11px] font-medium text-[#8B9BB8]">Bankroll actual</p>
+            <p className="mono-nums mt-1 text-lg font-bold text-[#F8FAFC] sm:text-xl">
               <AnimatedNumber
                 value={summary.currentBankrollMxn}
                 format={formatMxn}
                 durationMs={260}
               />
             </p>
-            <p className="mono-nums mt-0.5 text-[11px] text-[#9CA3AF]">
+            <p className="mono-nums mt-0.5 text-[11px] text-[#8B9BB8]">
               Inicial {formatMxn(summary.initialBankrollMxn)} · Disp.{' '}
-              <strong className="text-[#D1D5DB]">{formatMxn(summary.availableBankrollMxn)}</strong>
+              <strong className="text-[#CBD5E1]">{formatMxn(summary.availableBankrollMxn)}</strong>
             </p>
           </div>
 
-          <div className="rounded-xl border border-white/[0.08] bg-[#090A0D]/60 p-3">
-            <p className="text-[11px] font-medium text-[#9CA3AF]">P&amp;L neto cerrado</p>
+          <div className="navy-inset rounded-xl p-3">
+            <p className="text-[11px] font-medium text-[#8B9BB8]">P&amp;L neto cerrado</p>
             <p className={`mono-nums mt-1 text-lg font-bold sm:text-xl ${pnlColorClass}`}>
               <AnimatedNumber
                 value={summary.settledProfitMxn}
@@ -623,15 +624,15 @@ export function MyPicksSection({
                 durationMs={260}
               />
             </p>
-            <p className="mono-nums mt-0.5 text-[11px] text-[#9CA3AF]">
+            <p className="mono-nums mt-0.5 text-[11px] text-[#8B9BB8]">
               {summary.settledUnitsNet > 0 ? '+' : ''}
               {summary.settledUnitsNet.toFixed(2)}u · En riesgo{' '}
-              <strong className="text-[#D1D5DB]">{formatMxn(summary.pendingRiskMxn)}</strong>
+              <strong className="text-[#CBD5E1]">{formatMxn(summary.pendingRiskMxn)}</strong>
             </p>
           </div>
 
-          <div className="rounded-xl border border-white/[0.08] bg-[#090A0D]/60 p-3">
-            <p className="text-[11px] font-medium text-[#9CA3AF]">ROI real</p>
+          <div className="navy-inset rounded-xl p-3">
+            <p className="text-[11px] font-medium text-[#8B9BB8]">ROI real</p>
             <p className={`mono-nums mt-1 text-lg font-bold sm:text-xl ${roiColorClass}`}>
               {summary.roiPct == null ? (
                 '—'
@@ -643,25 +644,28 @@ export function MyPicksSection({
                 />
               )}
             </p>
-            <p className="mono-nums mt-0.5 text-[11px] text-[#9CA3AF]">
+            <p className="mono-nums mt-0.5 text-[11px] text-[#8B9BB8]">
               {summary.settledRiskMxn > 0
                 ? `Sobre ${formatMxn(summary.settledRiskMxn)} jugados`
                 : 'Marca resultados para calcular'}
             </p>
           </div>
 
-          <div className="rounded-xl border border-white/[0.08] bg-[#090A0D]/60 p-3">
-            <p className="text-[11px] font-medium text-[#9CA3AF]">Récord (G-P-E)</p>
-            <p className="mono-nums mt-1 text-lg font-bold text-[#F3F4F6] sm:text-xl">
+          <div className="navy-inset rounded-xl p-3">
+            <p className="text-[11px] font-medium text-[#8B9BB8]">Récord (G-P-E)</p>
+            <p className="mono-nums mt-1 text-lg font-bold text-[#F8FAFC] sm:text-xl">
               {summary.wins}-{summary.losses}
               {summary.pushes > 0 ? `-${summary.pushes}` : ''}
             </p>
-            <p className="mono-nums mt-0.5 text-[11px] text-[#9CA3AF]">
+            <p className="mono-nums mt-0.5 text-[11px] text-[#8B9BB8]">
               {summary.winRatePct != null ? `${summary.winRatePct.toFixed(1)}% acierto` : 'Sin cerrados'} ·{' '}
               {summary.pendingCount} pend.
             </p>
           </div>
         </div>
+
+        {/* Interactive SVG Bankroll Equity Curve */}
+        <BankrollEquityChart picks={picks} bankroll={bankroll} summary={summary} />
 
         {/* Editable Initial Bankroll & 1u (% or direct MXN) */}
         <div className="mt-4 grid grid-cols-1 gap-3 border-b border-white/[0.08] pb-4 sm:grid-cols-3">

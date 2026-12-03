@@ -41,6 +41,7 @@ import {
   roundMoney,
 } from '../utils/trackedPicks';
 import { AnimatedNumber } from './AnimatedNumber';
+import { LadderProgressTrack } from './LadderProgressTrack';
 import { MatchupLogos, TeamLogo } from './TeamLogo';
 
 interface LadderChallengeSectionProps {
@@ -517,8 +518,19 @@ export function LadderChallengeSection({
               </div>
             )}
 
+            {/* Visual Step-Ladder Preview Track */}
+            <LadderProgressTrack
+              active={null}
+              metrics={null}
+              projectedSteps={roadmap.steps}
+              mode={roadmapParams.mode}
+              vaultPct={roadmapParams.vaultPct}
+              targetMxn={roadmapParams.target}
+              overallSurvivalPct={roadmap.overallSurvivalPct}
+            />
+
             {/* Quick Pre-start Summary + CTA */}
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-white/[0.08] bg-[#090A0D]/55 px-3.5 py-3">
+            <div className="navy-inset flex flex-wrap items-center justify-between gap-3 rounded-xl px-3.5 py-3">
               <div className="mono-nums space-y-0.5 text-xs text-[#D1D5DB]">
                 <p>
                   Plan estimado: <strong className="text-[#F3F4F6]">{roadmap.stepsRemaining} escalones</strong>{' '}
@@ -623,24 +635,35 @@ export function LadderChallengeSection({
                 </div>
               </div>
 
-              {/* 4 KPI tiles */}
+              {/* Visual Step-Ladder Progress Track */}
+              <LadderProgressTrack
+                active={active}
+                metrics={metrics}
+                projectedSteps={roadmap.steps}
+                mode={active.mode}
+                vaultPct={active.vault_pct}
+                targetMxn={active.target_mxn}
+                overallSurvivalPct={roadmap.overallSurvivalPct}
+              />
+
+              {/* 4 KPI tiles (unified midnight-navy tokens) */}
               <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
-                <div className="rounded-xl border border-white/[0.08] bg-[#090A0D]/60 p-3">
-                  <p className="text-[11px] font-medium text-[#9CA3AF]">En juego (próx. escalón)</p>
-                  <p className="mono-nums mt-1 text-lg font-bold text-[#F3F4F6]">
+                <div className="navy-inset rounded-xl p-3">
+                  <p className="text-[11px] font-medium text-[#8B9BB8]">En juego (próx. escalón)</p>
+                  <p className="mono-nums mt-1 text-lg font-bold text-[#F8FAFC]">
                     <AnimatedNumber
                       value={metrics.activePotMxn}
                       format={formatMxn}
                       durationMs={260}
                     />
                   </p>
-                  <p className="mono-nums mt-0.5 text-[11px] text-[#9CA3AF]">
+                  <p className="mono-nums mt-0.5 text-[11px] text-[#8B9BB8]">
                     Faltan {formatMxn(metrics.remainingToTargetMxn)} a meta
                   </p>
                 </div>
 
-                <div className="rounded-xl border border-white/[0.08] bg-[#090A0D]/60 p-3">
-                  <p className="text-[11px] font-medium text-[#9CA3AF]">Bóveda asegurada</p>
+                <div className="navy-inset rounded-xl p-3">
+                  <p className="text-[11px] font-medium text-[#8B9BB8]">Bóveda asegurada</p>
                   <p className="mono-nums mt-1 text-lg font-bold text-teal-300">
                     <AnimatedNumber
                       value={metrics.vaultMxn}
@@ -648,14 +671,14 @@ export function LadderChallengeSection({
                       durationMs={260}
                     />
                   </p>
-                  <p className="mono-nums mt-0.5 text-[11px] text-[#9CA3AF]">
+                  <p className="mono-nums mt-0.5 text-[11px] text-[#8B9BB8]">
                     {active.mode === 'vault' ? `${active.vault_pct}% de cada ganancia` : 'Modo 100% rollover'}
                   </p>
                 </div>
 
-                <div className="rounded-xl border border-white/[0.08] bg-[#090A0D]/60 p-3">
-                  <p className="text-[11px] font-medium text-[#9CA3AF]">Total acumulado</p>
-                  <p className="mono-nums mt-1 text-lg font-bold text-[#F3F4F6]">
+                <div className="navy-inset rounded-xl p-3">
+                  <p className="text-[11px] font-medium text-[#8B9BB8]">Total acumulado</p>
+                  <p className="mono-nums mt-1 text-lg font-bold text-[#F8FAFC]">
                     <AnimatedNumber
                       value={metrics.totalEquityMxn}
                       format={formatMxn}
@@ -668,7 +691,7 @@ export function LadderChallengeSection({
                         ? 'text-teal-300'
                         : metrics.netPnlMxn < 0
                           ? 'text-rose-300'
-                          : 'text-[#9CA3AF]'
+                          : 'text-[#8B9BB8]'
                     }`}
                   >
                     P&amp;L{' '}
@@ -680,12 +703,12 @@ export function LadderChallengeSection({
                   </p>
                 </div>
 
-                <div className="rounded-xl border border-white/[0.08] bg-[#090A0D]/60 p-3">
-                  <p className="text-[11px] font-medium text-[#9CA3AF]">Escalón actual</p>
+                <div className="navy-inset rounded-xl p-3">
+                  <p className="text-[11px] font-medium text-[#8B9BB8]">Escalón actual</p>
                   <p className="mono-nums mt-1 text-lg font-bold text-[#C8F135]">
                     {metrics.targetReached ? '¡Meta!' : `#${metrics.nextStepNumber}`}
                   </p>
-                  <p className="mono-nums mt-0.5 text-[11px] text-[#9CA3AF]">
+                  <p className="mono-nums mt-0.5 text-[11px] text-[#8B9BB8]">
                     {metrics.wins}G-{metrics.losses}P · ~{roadmap.stepsRemaining} restantes
                   </p>
                 </div>

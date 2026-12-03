@@ -1,0 +1,122 @@
+# ODDSLOCK `利確` — Design System & Figma MCP Rules
+
+> **Living Document:** Fuente de verdad del sistema de diseño de **ODDSLOCK `利確`** (`frontend/`) para diseño UX/UI, Figma MCP (`Figma ↔ Código`) y evolución de componentes. Actualizar este archivo cada vez que cambien tokens, primitivas o patrones visuales.
+
+---
+
+## 1. Definición de Tokens (`Token Definitions`)
+
+Todos los tokens viven en una sola fuente de verdad CSS en `frontend/src/index.css` (**Tailwind CSS v4** CSS-first, sin `tailwind.config.js` ni Style Dictionary).
+
+### 1.1 Bloque `@theme` (`frontend/src/index.css`)
+```css
+@theme {
+  --font-display: "Space Grotesk", system-ui, -apple-system, sans-serif;
+  --font-condensed: "Barlow Condensed", "Space Grotesk", system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+
+  --color-bg-base: #080C18;
+  --color-surface: #10192E;
+  --color-surface-hover: #162340;
+  --color-accent-lime: #C8F135;
+  --color-accent-violet: #8B5CF6;
+  --color-text-primary: #F8FAFC;
+  --color-text-muted: #64748B;
+  --color-text-secondary: #8B9BB8;
+}
+```
+
+### 1.2 Tokens Semánticos Dual-Theme (`Dark` default + `Light`)
+Definidos en `:root`, `:root[data-theme="light"]` y `@supports (color: light-dark(...))` en `frontend/src/index.css`:
+
+| Categoría | Token CSS | Dark Mode (Default) | Light Mode (`[data-theme="light"]`) | Variable Figma |
+| --- | --- | --- | --- | --- |
+| **Canvas / Superficie** | `--bg-canvas` | `#060A14` | `#EDF2F8` | `surface/canvas` |
+| | `--bg-surface` | `#10192E` | `#FFFFFF` | `surface/card` |
+| | `--bg-surface-hover` | `#162340` | `#F8FAFC` | `surface/card-hover` |
+| | `--card-inset` | `#0B1224` | `#F8FAFC` | `surface/inset` |
+| | `--seg-tray-bg` | `#0D1426` | `#E2E8F0` | `control/tray` |
+| **Texto** | `--text-primary` | `#F8FAFC` | `#0B1224` | `text/primary` |
+| | `--text-secondary` | `#CBD5E1` | `#334155` | `text/secondary` |
+| | `--text-muted` | `#8B9BB8` | `#475569` | `text/muted` |
+| **Marca** | `--accent-ink` / `--brand-check` | `#C8F135` | `#3F6212` / `#4D7C0F` | `brand/lime-ink` |
+| | CTA Primary Fill | `#C8F135` (`text-[#090A0D]`) | `#C8F135` + borde oliva | `brand/lime-fill` |
+| **Semánticos** | `--chart-pos` (Teal / Ganancia) | `#2DD4BF` | `#0D9488` | `semantic/positive` |
+| | `--chart-neg` (Rose / Pérdida) | `#FB7185` | `#E11D48` | `semantic/negative` |
+| | Warning (Amber) | `#FDE68A` / `#FCD34D` | `#92400E` / `#D97706` | `semantic/warning` |
+| | Info / 1H (Sky) | `#38BDF8` | `#0369A1` | `semantic/info` |
+| | RLM / Sharp (Violet) | `#8B5CF6` / `#C4B5FD` | `#7C3AED` / `#6D28D9` | `semantic/sharp` |
+| **Bordes** | `--surface-border` | `rgba(148,163,184,0.15)` | `rgba(15,23,42,0.10)` | `border/subtle` |
+| | `--surface-border-strong` | `rgba(148,163,184,0.28)` | `rgba(15,23,42,0.22)` | `border/strong` |
+| **Heat Edge** | `--edge-heat-strong-*` | `rgba(200,241,53,0.22)` / `#D9F99D` | `rgba(132,204,22,0.28)` / `#2F4B0C` | `data/edge-strong` |
+| | `--edge-heat-mid-*` | `rgba(45,212,191,0.15)` / `#5EEAD4` | `rgba(13,148,136,0.14)` / `#0F766E` | `data/edge-mid` |
+| **L10 Bars** | `--l10-hit` / `--l10-miss` | `rgba(200,241,53,0.86)` / `rgba(251,113,133,0.56)` | `rgba(101,163,13,0.84)` / `rgba(225,29,72,0.42)` | `data/l10-*` |
+
+### 1.3 Tipografía (`frontend/index.html`)
+- **UI & Títulos:** `Space Grotesk` (`400–700`).
+- **Titulares Hero / Impacto:** `Barlow Condensed` (`600–800`, `.hero-landing-title` en `uppercase`).
+- **Cifras, Momios, Probabilidades y Tablas:** `JetBrains Mono` (`400–700`) siempre con `.mono-nums` (`tabular-nums`).
+
+### 1.4 Invariantes de Tema y Persistencia
+- Anti-FOUC síncrono en `frontend/index.html` + `frontend/src/utils/theme.ts`.
+- **Nunca renombrar** las llaves `localStorage`: `edge_quant_theme`, `edge_quant_tracked_picks_v2`, `edge_quant_bankroll_v2`, `edge_quant_ladder_v1`, `edge_quant_welcome_dismissed_v2`.
+- Todo componente nuevo debe tener contraste WCAG AA en **Dark** y **Light** mode (usar `var(--*)` o utilidades cubiertas en `:root[data-theme="light"]` de `frontend/src/index.css`).
+
+---
+
+## 2. Biblioteca de Componentes (`frontend/src/components/`)
+
+22 componentes funcionales React 19 + TypeScript (custom ligero, sin UI kits pesados ni Storybook):
+- **Chrome & Marca:** `BrandMark.tsx`, `ThemeToggle.tsx`, `InstallAppButton.tsx`, `AmbientGrid.tsx`, `DayFilterDropdown.tsx`.
+- **Señales & Visualización:** `HeroMetrics.tsx`, `TopFiveCarousel.tsx`, `ProjectionsTable.tsx`, `SignalDetailsPanel.tsx`, `LineAxis.tsx`, `ProbabilityBridge.tsx`, `MiniL10Bars.tsx`, `MoneySplitBar.tsx`, `PillarDots.tsx`, `AnimatedNumber.tsx`, `DashedTeaserCard.tsx`, `TeamLogo.tsx`, `ShareSignalButton.tsx`.
+- **Vistas de Dominio:** `MyPicksSection.tsx`, `LadderChallengeSection.tsx`, `QuinielaSection.tsx`, `ClvAuditSection.tsx`, `CumulativeClvChart.tsx`, `HowItWorksPage.tsx`.
+
+---
+
+## 3. Stack & Build (`frontend/package.json`)
+
+- **UI / Lenguaje:** React `19.3`, TypeScript `~7.0`, Vite `8.3`.
+- **Estilos / Animación / Íconos:** Tailwind CSS `4.3` (`@tailwindcss/vite`), Framer Motion `14.14` (`<MotionConfig reducedMotion="user">`), `lucide-react` `1.77`.
+- **Calidad:** `oxlint` (`npm run lint`), `tsc -b`, `VITE_STATIC_MODE=true npm run build`.
+- **Hosting:** Cloudflare Workers + Assets + KV (`frontend/worker/index.ts`).
+
+---
+
+## 4. Assets, Logos y CDNs
+
+- **PWA & Estáticos:** `frontend/public/` (`favicon.svg`, `manifest.webmanifest`, `sw.js`, `_headers`, `icons/`, `data/*.json`).
+- **Logos deportivos oficiales (`frontend/src/utils/teamLogos.ts` + `TeamLogo.tsx`):**
+  - **NBA:** `cdn.nba.com` SVG → fallback ESPN `500-dark` → ESPN `500` → badge abreviado.
+  - **NFL:** `static.www.nfl.com` SVG → fallback ESPN `500-dark` → ESPN `500` → badge.
+  - **NHL:** `assets.nhle.com` SVG → fallback ESPN `500-dark` → ESPN `500` → badge.
+- **LCP / Imagen:** `width`/`height` explícitos, `decoding="async"`, nunca combinar `fetchPriority="high"` con `loading="lazy"`.
+
+---
+
+## 5. Sistema de Íconos
+
+- **Primario:** `lucide-react` (imports nombrados individuales; siempre `aria-hidden="true"` cuando son decorativos).
+- **Marca:** `BrandMark` (`viewBox="0 0 64 64"`, enlazado a `--brand-ring` / `--brand-check`).
+- **Tamaños estándar:** `h-3.5 w-3.5` (pills/badges), `h-4 w-4` (controles/nav), `h-5 w-5` (títulos). Botones de solo-ícono usan `.icon-button` (hit-area expandida).
+- **Regla Figma → Código:** mapear íconos genéricos a `lucide-react`; reservar SVG custom solo para `BrandMark` y gráficas de datos.
+
+---
+
+## 6. Metodología CSS, Responsividad y Accesibilidad
+
+- **CSS Moderno:** Container Queries (`.signal-card` → grid 3 cols en `720px`), Scroll-Driven Animations (`animation-timeline: scroll()/view()`), `scroll-state` en `.top-bar`, `backdrop-filter` solo `sm:` (`>= 640px`) para mantener 60fps en `360px`.
+- **Mobile-first (`360px`):** `scrollWidth === innerWidth` (`overflowX: false`), touch targets `>= 44px`, inputs `>= 16px` (`text-base sm:text-sm`) para evitar zoom automático en iOS.
+- **Accesibilidad:** `prefers-reduced-motion`, `prefers-contrast: more`, `forced-colors: active`, `:focus-visible` con `2px solid var(--accent-focus)`.
+
+---
+
+## 7. Flujo Operativo Figma MCP
+
+1. **Figma → Código (`figma-design-to-code`):** usar variables de `frontend/src/index.css`, íconos de `lucide-react`, `.mono-nums` en cifras, y validar Dark/Light/`360px`.
+2. **Código → Figma (`figma-generate-library` / `figma-generate-design`):** crear primero variables `Dark` / `Light` espejando la Sección 1.2 y construir componentes con Auto-Layout y variantes (`default / hover / active / disabled`).
+3. **Gate de verificación antes de commit:**
+   ```bash
+   export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
+   cd frontend && npm run lint && npx tsc -b && VITE_STATIC_MODE=true npm run build
+   ```
+   + QA visual en Dark mode, Light mode y móvil `360px`.
