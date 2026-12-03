@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
-import { ArrowDownUp, Bookmark, BookmarkCheck, Calculator, ChevronDown, Clock } from 'lucide-react';
+import { ArrowDownUp, Bookmark, BookmarkCheck, Calculator, ChevronDown, Clock, X } from 'lucide-react';
 import type { ActiveSignal, EdgeUnit, MarketFilter } from '../types';
 import {
   formatCondensedPickHeadline,
@@ -246,15 +247,30 @@ export function ProjectionsTable({
   }, [visibleSignals, sortKey, sortDir, collator]);
 
   const inspectedSignal = useMemo(() => {
-    if (sortedSignals.length === 0) return null;
-    if (selectedDesktopKey) {
-      const match = sortedSignals.find(
-        (s) => `${s.market}:${s.game_id}` === selectedDesktopKey
-      );
-      if (match) return match;
-    }
-    return sortedSignals[0];
+    if (!selectedDesktopKey || sortedSignals.length === 0) return null;
+    return (
+      sortedSignals.find((s) => `${s.market}:${s.game_id}` === selectedDesktopKey) ?? null
+    );
   }, [sortedSignals, selectedDesktopKey]);
+
+  // Close desktop slide-over drawer on Escape and lock background scroll while open
+  useEffect(() => {
+    if (!inspectedSignal || typeof window === 'undefined') return;
+    const isDesktop = window.matchMedia('(min-width: 1024px)').matches;
+    if (!isDesktop) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setSelectedDesktopKey(null);
+      }
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [inspectedSignal]);
 
   const handleSort = (key: SortKey, label: string) => {
     const nextDir: SortDir =
@@ -401,11 +417,16 @@ export function ProjectionsTable({
     : null;
 
   const handleRowSelect = (rowKey: string, openCalc = false) => {
-    setSelectedDesktopKey(rowKey);
     if (openCalc) {
+      setSelectedDesktopKey(rowKey);
       setInspectorTab('calc');
       setInspectorTabNonce((n) => n + 1);
+      setExpandedGameId(rowKey);
+      return;
     }
+    setInspectorTab('resumen');
+    setInspectorTabNonce((n) => n + 1);
+    setSelectedDesktopKey((prev) => (prev === rowKey ? null : rowKey));
     setExpandedGameId((prev) => (prev === rowKey ? null : rowKey));
   };
 
@@ -419,7 +440,7 @@ export function ProjectionsTable({
         <p className="text-xs text-[#8B9BB8]">
           {marketSubtitle}{' '}
           <span className="hidden sm:inline">
-            Solo la celda del Edge usa color de calor; haz clic en cualquier partido para abrirlo en el Inspector lateral y Calc. MX.
+            Solo la celda del Edge usa color de calor; haz clic en cualquier partido para abrir el Detalle de la tabla y Calc. MX.
           </span>
         </p>
       </div>
@@ -429,9 +450,8 @@ export function ProjectionsTable({
         {sortAnnouncement}
       </p>
 
-      {/* Split Workspace on Desktop (lg+): Table Left + Sticky Inspector & Calc. MX Right */}
-      <div className="lg:grid lg:grid-cols-[minmax(0,1fr)_405px] lg:items-start lg:gap-4 xl:grid-cols-[minmax(0,1fr)_435px]">
-        <div className="min-w-0 space-y-2">
+      {/* Full-Width Modelo vs Mercado Table (on-demand slide-over drawer opens on row click in Desktop lg+) */}
+      <div className="min-w-0 space-y-2">
           <div
             tabIndex={0}
             role="region"
@@ -453,20 +473,20 @@ export function ProjectionsTable({
                           : 'descending'
                         : undefined
                     }
-                    className="w-[42%] sm:w-auto sm:min-w-[165px]"
+                    className="w-[42%] sm:w-auto sm:min-w-[200px]"
                   >
                     <button
                       type="button"
                       aria-description="Ordenable"
                       onClick={() => handleSort('matchup', 'Partido')}
-                      className="flex min-h-[42px] w-full items-center gap-1 px-2.5 py-2 text-left transition-colors hover:text-[#F8FAFC] sm:px-3"
+                      className="flex min-h-[42px] w-full items-center gap-1 px-2.5 py-2 text-left transition-colors hover:text-[#F8FAFC] sm:px-3.5"
                     >
                       <span>Partido</span>
                       <ArrowDownUp className="sort-indicator h-3 w-3 shrink-0" aria-hidden="true" />
                     </button>
                   </th>
 
-                  <th scope="col" className="hidden px-2 py-2.5 sm:table-cell lg:px-2.5">
+                  <th scope="col" className="hidden px-2.5 py-2.5 sm:table-cell lg:px-3">
                     Lado
                   </th>
 
@@ -485,7 +505,7 @@ export function ProjectionsTable({
                       type="button"
                       aria-description="Ordenable"
                       onClick={() => handleSort('model', 'Modelo')}
-                      className="flex min-h-[42px] w-full items-center justify-end gap-1 px-1.5 py-2 text-right transition-colors hover:text-[#F8FAFC] sm:px-2 lg:px-2.5"
+                      className="flex min-h-[42px] w-full items-center justify-end gap-1 px-1.5 py-2 text-right transition-colors hover:text-[#F8FAFC] sm:px-2.5 lg:px-3"
                     >
                       <span className="sm:hidden">Mod.</span>
                       <span className="hidden sm:inline">Modelo</span>
@@ -508,7 +528,7 @@ export function ProjectionsTable({
                       type="button"
                       aria-description="Ordenable"
                       onClick={() => handleSort('market', 'Mercado')}
-                      className="flex min-h-[42px] w-full items-center justify-end gap-1 px-1.5 py-2 text-right transition-colors hover:text-[#F8FAFC] sm:px-2 lg:px-2.5"
+                      className="flex min-h-[42px] w-full items-center justify-end gap-1 px-1.5 py-2 text-right transition-colors hover:text-[#F8FAFC] sm:px-2.5 lg:px-3"
                     >
                       <span className="sm:hidden">Mkt.</span>
                       <span className="hidden sm:inline">Mercado</span>
@@ -531,7 +551,7 @@ export function ProjectionsTable({
                       type="button"
                       aria-description="Ordenable"
                       onClick={() => handleSort('edge', 'Edge')}
-                      className="flex min-h-[42px] w-full items-center justify-end gap-1 px-2 py-2 text-right transition-colors hover:text-[#F8FAFC] sm:px-2.5"
+                      className="flex min-h-[42px] w-full items-center justify-end gap-1 px-2 py-2 text-right transition-colors hover:text-[#F8FAFC] sm:px-3"
                     >
                       <span>Edge</span>
                       <ArrowDownUp className="sort-indicator h-3 w-3 shrink-0" aria-hidden="true" />
@@ -547,21 +567,21 @@ export function ProjectionsTable({
                           : 'descending'
                         : undefined
                     }
-                    className="hidden whitespace-nowrap text-right md:table-cell lg:hidden"
+                    className="hidden whitespace-nowrap text-right md:table-cell"
                   >
                     <button
                       type="button"
                       aria-description="Ordenable"
                       onClick={() => handleSort('ev', 'EV est.')}
-                      className="flex min-h-[42px] w-full items-center justify-end gap-1 whitespace-nowrap px-2 py-2 text-right transition-colors hover:text-[#F8FAFC]"
+                      className="flex min-h-[42px] w-full items-center justify-end gap-1 whitespace-nowrap px-2.5 py-2 text-right transition-colors hover:text-[#F8FAFC] lg:px-3"
                     >
                       <span>EV est.</span>
                       <ArrowDownUp className="sort-indicator h-3 w-3 shrink-0" aria-hidden="true" />
                     </button>
                   </th>
 
-                  <th scope="col" className="hidden px-2 py-2.5 text-right 2xl:table-cell">
-                    <span className="visually-hidden">Estado y acción</span>
+                  <th scope="col" className="hidden px-2.5 py-2.5 text-right lg:table-cell lg:px-3.5">
+                    <span className="visually-hidden">Acción</span>
                   </th>
                 </tr>
               </thead>
@@ -632,7 +652,7 @@ export function ProjectionsTable({
                             aria-expanded={isExpanded}
                             className="flex min-h-[40px] w-full items-center justify-between gap-1.5 text-left"
                           >
-                            <div className="proj-row-shift sm:max-w-[215px] lg:max-w-[190px] xl:max-w-[215px]">
+                            <div className="proj-row-shift sm:max-w-[265px] lg:max-w-[315px]">
                               <span className="hidden shrink-0 sm:inline-flex">
                                 <MatchupLogos
                                   sport={signal.sport}
@@ -747,15 +767,15 @@ export function ProjectionsTable({
                           </span>
                         </td>
 
-                        {/* EV est. column (md tablet only; on lg+ full EV & Calc. MX live in sticky Inspector) */}
-                        <td className="mono-nums hidden whitespace-nowrap px-2 py-2.5 text-right text-xs font-semibold text-[#CBD5E1] md:table-cell lg:hidden">
+                        {/* EV est. column (visible on md+ full-width table) */}
+                        <td className="mono-nums hidden whitespace-nowrap px-2.5 py-2.5 text-right text-xs font-semibold text-[#CBD5E1] md:table-cell lg:px-3">
                           {signal.ev_pct >= 0
                             ? `+${signal.ev_pct.toFixed(1)}%`
                             : `−${Math.abs(signal.ev_pct).toFixed(1)}%`}
                         </td>
 
-                        {/* Quick action column (ultra-wide 2xl+ only; lg/xl uses sticky Inspector CTA) */}
-                        <td className="hidden whitespace-nowrap px-2 py-2.5 text-right 2xl:table-cell">
+                        {/* Quick action column (full-width desktop lg+: Seguir for PICK/VALOR, Detalle → for SKIP) */}
+                        <td className="hidden whitespace-nowrap px-2.5 py-2.5 text-right lg:table-cell lg:px-3.5">
                           {!isSkip ? (
                             <button
                               type="button"
@@ -770,7 +790,7 @@ export function ProjectionsTable({
                                   : `Seguir ${signal.recommended_side}`
                               }
                               data-always-visible="true"
-                              className={`btn-overshoot inline-flex min-h-[32px] items-center justify-center gap-1 rounded-full px-2.5 text-[11px] font-bold transition-colors ${
+                              className={`btn-overshoot inline-flex min-h-[34px] items-center justify-center gap-1 rounded-full px-3 text-[11px] font-bold transition-colors ${
                                 poppingFollowId === id ? 'btn-overshoot-pop' : ''
                               } ${
                                 isTracked
@@ -786,11 +806,8 @@ export function ProjectionsTable({
                               <span>{isTracked ? 'Siguiendo' : 'Seguir'}</span>
                             </button>
                           ) : (
-                            <span
-                              title={`SKIP: ${skipReason ?? 'Sin valor'}`}
-                              className="mono-nums inline-flex max-w-[125px] items-center truncate rounded-full border border-white/[0.12] bg-white/[0.04] px-2 py-0.5 text-[10px] font-medium text-[#8B9BB8]"
-                            >
-                              {skipReason}
+                            <span className="mono-nums inline-flex items-center gap-1 text-[11px] font-semibold text-[#8B9BB8]">
+                              Detalle →
                             </span>
                           )}
                         </td>
@@ -948,148 +965,207 @@ export function ProjectionsTable({
               Toca cualquier partido para ver stake, señales, compartir, Puente de Probabilidad y Calc. MX.
             </span>
             <span className="hidden lg:inline">
-              Haz clic en cualquier fila para inspeccionarla a la derecha con Puente de Probabilidad, bajas y Calc. MX.
+              Haz clic en cualquier fila para abrir el Detalle de la tabla con Puente de Probabilidad, bajas y Calc. MX.
             </span>
           </p>
-        </div>
-
-        {/* Sticky Desktop Slide-Over Inspector & Embedded Calc. MX (lg+) */}
-        {inspectedSignal && (() => {
-          const inspId = pickStorageId(inspectedSignal);
-          const inspTracked = trackedIds.has(inspId);
-          const inspSkip = inspectedSignal.verdict === 'SKIP';
-          const inspPick = inspectedSignal.verdict === 'PICK';
-          const inspHeadline = formatCondensedPickHeadline(inspectedSignal);
-          const inspUnits = inspectedSignal.stake_units > 0 ? inspectedSignal.stake_units : 0.5;
-          const inspMxn = oneUnitMxn > 0 ? roundMoney(oneUnitMxn * inspUnits) : 0;
-          const inspStakeTxt =
-            inspMxn > 0
-              ? `${formatStakeUnits(inspUnits)} (${formatMxn(inspMxn)})`
-              : formatStakeUnits(inspUnits);
-          const inspAwayAbbr =
-            getTeamBranding(inspectedSignal.sport, inspectedSignal.away_team)?.abbr ??
-            getShortTeamMascot(inspectedSignal.away_team).slice(0, 3);
-          const inspHomeAbbr =
-            getTeamBranding(inspectedSignal.sport, inspectedSignal.home_team)?.abbr ??
-            getShortTeamMascot(inspectedSignal.home_team).slice(0, 3);
-          const inspSched = formatGameSchedule(inspectedSignal.commence_time, nowMs);
-
-          return (
-            <aside
-              aria-label="Inspector del partido y Calc. MX"
-              className="elevated-card hidden rounded-2xl p-4 ring-1 ring-[#C8F135]/25 lg:sticky lg:top-[7.25rem] lg:block"
-            >
-              {/* Inspector Header */}
-              <div className="space-y-2.5 border-b border-white/[0.08] pb-3">
-                <div className="flex items-start justify-between gap-2">
-                  <div className="min-w-0">
-                    <div className="mono-nums flex flex-wrap items-center gap-1.5 text-[10.5px] font-bold">
-                      <span className="text-[#C8F135]">
-                        INSPECTOR · {inspAwayAbbr} @ {inspHomeAbbr}
-                      </span>
-                      <span className="text-white/25" aria-hidden="true">
-                        ·
-                      </span>
-                      <span className="font-normal text-[#8B9BB8]">
-                        {inspectedSignal.sport} · {inspSched.fullLabel}
-                      </span>
-                    </div>
-                    <h3 className="font-display-condensed mt-1 text-2xl font-extrabold text-[#F8FAFC]">
-                      <span className={inspPick ? 'text-[#C8F135]' : inspSkip ? 'text-[#CBD5E1]' : 'text-teal-300'}>
-                        {inspHeadline.accent}
-                      </span>{' '}
-                      <span>{inspHeadline.suffix}</span>
-                    </h3>
-                  </div>
-
-                  <span
-                    className={`mono-nums shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${
-                      inspPick
-                        ? 'bg-[#C8F135] text-[#080C18]'
-                        : inspSkip
-                          ? 'border border-white/[0.14] bg-white/[0.05] text-[#8B9BB8]'
-                          : 'border border-teal-400/45 bg-teal-500/15 text-teal-300'
-                    }`}
-                  >
-                    {inspPick ? '● PICK' : inspSkip ? 'SKIP' : '◐ VALOR'}
-                  </span>
-                </div>
-
-                {/* Quick Status + Direct Calc. MX + Follow CTA */}
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <PillarDots
-                      pillars={inspectedSignal.confluence_pillars}
-                      score={inspectedSignal.confluence_score}
-                      compact
-                    />
-                    {inspSkip && (
-                      <span className="mono-nums rounded-full border border-white/[0.12] bg-white/[0.04] px-2 py-0.5 text-[10px] font-medium text-[#CBD5E1]">
-                        {getSkipReason(inspectedSignal)}
-                      </span>
-                    )}
-                  </div>
-
-                  <div className="flex items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setInspectorTab('calc');
-                        setInspectorTabNonce((n) => n + 1);
-                      }}
-                      className="mono-nums inline-flex min-h-[34px] items-center gap-1 rounded-full border border-[#C8F135]/40 bg-[#C8F135]/10 px-2.5 text-[11px] font-bold text-[#C8F135] transition-colors hover:bg-[#C8F135]/20"
-                    >
-                      <Calculator className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                      <span>Calc. MX</span>
-                    </button>
-                    <ShareSignalButton signal={inspectedSignal} compact />
-                  </div>
-                </div>
-
-                {!inspSkip && (
-                  <button
-                    type="button"
-                    onClick={() => handleFollowClick(inspectedSignal)}
-                    aria-pressed={inspTracked}
-                    className={`btn-overshoot mono-nums inline-flex min-h-[40px] w-full items-center justify-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition-colors ${
-                      poppingFollowId === inspId ? 'btn-overshoot-pop' : ''
-                    } ${
-                      inspTracked
-                        ? 'border border-[#C8F135]/60 bg-[#C8F135]/15 text-[#C8F135]'
-                        : 'cta-close-shadow bg-[#C8F135] text-[#080C18] hover:opacity-90'
-                    }`}
-                  >
-                    {inspTracked ? (
-                      <BookmarkCheck className="h-4 w-4 shrink-0" aria-hidden="true" />
-                    ) : (
-                      <Bookmark className="h-4 w-4 shrink-0" aria-hidden="true" />
-                    )}
-                    <span>
-                      {inspTracked
-                        ? `Siguiendo · ${inspStakeTxt}`
-                        : `Seguir en Mis picks · ${inspStakeTxt}`}
-                    </span>
-                  </button>
-                )}
-              </div>
-
-              {/* Scrollable Embedded SignalDetailsPanel (Resumen + Mercado + Bajas + Calc. MX) */}
-              <div className="mt-3 max-h-[calc(100dvh-18rem)] overflow-y-auto pr-0.5">
-                <SignalDetailsPanel
-                  key={inspectedKey ?? 'empty'}
-                  signal={inspectedSignal}
-                  apiBaseUrl={apiBaseUrl}
-                  staticMode={staticMode}
-                  nowMs={nowMs}
-                  lastUpdatedAt={lastUpdatedAt}
-                  initialTab={inspectorTab}
-                  tabRequestNonce={inspectorTabNonce}
-                />
-              </div>
-            </aside>
-          );
-        })()}
       </div>
+
+      {/* On-Demand Desktop Slide-Over Drawer ("DETALLE DE LA TABLA", opens ONLY on row click in lg+) */}
+      {typeof document !== 'undefined' &&
+        createPortal(
+          <AnimatePresence>
+            {inspectedSignal && (() => {
+              const inspId = pickStorageId(inspectedSignal);
+              const inspTracked = trackedIds.has(inspId);
+              const inspSkip = inspectedSignal.verdict === 'SKIP';
+              const inspPick = inspectedSignal.verdict === 'PICK';
+              const inspHeadline = formatCondensedPickHeadline(inspectedSignal);
+              const inspUnits = inspectedSignal.stake_units > 0 ? inspectedSignal.stake_units : 0.5;
+              const inspMxn = oneUnitMxn > 0 ? roundMoney(oneUnitMxn * inspUnits) : 0;
+              const inspStakeTxt =
+                inspMxn > 0
+                  ? `${formatStakeUnits(inspUnits)} (${formatMxn(inspMxn)})`
+                  : formatStakeUnits(inspUnits);
+              const inspAwayAbbr =
+                getTeamBranding(inspectedSignal.sport, inspectedSignal.away_team)?.abbr ??
+                getShortTeamMascot(inspectedSignal.away_team).slice(0, 3);
+              const inspHomeAbbr =
+                getTeamBranding(inspectedSignal.sport, inspectedSignal.home_team)?.abbr ??
+                getShortTeamMascot(inspectedSignal.home_team).slice(0, 3);
+              const inspSched = formatGameSchedule(inspectedSignal.commence_time, nowMs);
+
+              return (
+                <div className="fixed inset-0 z-50 hidden lg:block">
+                  {/* Dark Scrim (ui-principles #10: 68% opacity for dark UI, fast-closing) */}
+                  <motion.div
+                    aria-hidden="true"
+                    onClick={() => setSelectedDesktopKey(null)}
+                    initial={prefersReducedMotion ? false : { opacity: 0 }}
+                    animate={{
+                      opacity: 1,
+                      transition: prefersReducedMotion ? { duration: 0 } : { duration: 0.2 },
+                    }}
+                    exit={{
+                      opacity: 0,
+                      transition: prefersReducedMotion ? { duration: 0 } : { duration: 0.11 },
+                    }}
+                    className="fixed inset-0 bg-[#020617]/70 backdrop-blur-[2px]"
+                  />
+
+                  {/* Slide-Over Panel */}
+                  <motion.aside
+                    role="dialog"
+                    aria-modal="true"
+                    aria-label="Detalle de la tabla y Calc. MX"
+                    initial={prefersReducedMotion ? false : { x: '100%' }}
+                    animate={{
+                      x: 0,
+                      transition: prefersReducedMotion
+                        ? { duration: 0 }
+                        : { duration: 0.24, ease: [0.16, 1, 0.3, 1] },
+                    }}
+                    exit={
+                      prefersReducedMotion
+                        ? { opacity: 0, transition: { duration: 0 } }
+                        : {
+                            x: '100%',
+                            transition: { duration: 0.12, ease: [0.7, 0, 0.84, 0] },
+                          }
+                    }
+                    className="elevated-card fixed inset-y-0 right-0 flex w-full max-w-[500px] flex-col border-l border-white/[0.12] p-5 shadow-2xl"
+                  >
+                    {/* Drawer Header */}
+                    <div className="space-y-2.5 border-b border-white/[0.08] pb-3.5">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="mono-nums flex flex-wrap items-center gap-1.5 text-[10.5px] font-bold">
+                            <span className="text-[#C8F135]">
+                              DETALLE DE LA TABLA · {inspAwayAbbr} @ {inspHomeAbbr}
+                            </span>
+                            <span className="text-white/25" aria-hidden="true">
+                              ·
+                            </span>
+                            <span className="font-normal text-[#8B9BB8]">
+                              {inspectedSignal.sport} · {inspSched.fullLabel}
+                            </span>
+                          </div>
+                          <h3 className="font-display-condensed mt-1 text-2xl font-extrabold text-[#F8FAFC]">
+                            <span
+                              className={
+                                inspPick
+                                  ? 'text-[#C8F135]'
+                                  : inspSkip
+                                    ? 'text-[#CBD5E1]'
+                                    : 'text-teal-300'
+                              }
+                            >
+                              {inspHeadline.accent}
+                            </span>{' '}
+                            <span>{inspHeadline.suffix}</span>
+                          </h3>
+                        </div>
+
+                        <div className="flex shrink-0 items-center gap-1.5">
+                          <span
+                            className={`mono-nums rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${
+                              inspPick
+                                ? 'bg-[#C8F135] text-[#080C18]'
+                                : inspSkip
+                                  ? 'border border-white/[0.14] bg-white/[0.05] text-[#8B9BB8]'
+                                  : 'border border-teal-400/45 bg-teal-500/15 text-teal-300'
+                            }`}
+                          >
+                            {inspPick ? '● PICK' : inspSkip ? 'SKIP' : '◐ VALOR'}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => setSelectedDesktopKey(null)}
+                            aria-label="Cerrar detalle de la tabla"
+                            className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-white/[0.14] bg-white/[0.04] text-[#CBD5E1] transition-colors hover:border-white/30 hover:text-[#F8FAFC]"
+                          >
+                            <X className="h-4 w-4" aria-hidden="true" />
+                          </button>
+                        </div>
+                      </div>
+
+                      {/* Quick Status + Direct Calc. MX + Share */}
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <PillarDots
+                            pillars={inspectedSignal.confluence_pillars}
+                            score={inspectedSignal.confluence_score}
+                            compact
+                          />
+                          {inspSkip && (
+                            <span className="mono-nums rounded-full border border-white/[0.12] bg-white/[0.04] px-2 py-0.5 text-[10px] font-medium text-[#CBD5E1]">
+                              {getSkipReason(inspectedSignal)}
+                            </span>
+                          )}
+                        </div>
+
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setInspectorTab('calc');
+                              setInspectorTabNonce((n) => n + 1);
+                            }}
+                            className="mono-nums inline-flex min-h-[34px] items-center gap-1 rounded-full border border-[#C8F135]/40 bg-[#C8F135]/10 px-2.5 text-[11px] font-bold text-[#C8F135] transition-colors hover:bg-[#C8F135]/20"
+                          >
+                            <Calculator className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                            <span>Calc. MX</span>
+                          </button>
+                          <ShareSignalButton signal={inspectedSignal} compact />
+                        </div>
+                      </div>
+
+                      {!inspSkip && (
+                        <button
+                          type="button"
+                          onClick={() => handleFollowClick(inspectedSignal)}
+                          aria-pressed={inspTracked}
+                          className={`btn-overshoot mono-nums inline-flex min-h-[42px] w-full items-center justify-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition-colors ${
+                            poppingFollowId === inspId ? 'btn-overshoot-pop' : ''
+                          } ${
+                            inspTracked
+                              ? 'border border-[#C8F135]/60 bg-[#C8F135]/15 text-[#C8F135]'
+                              : 'cta-close-shadow bg-[#C8F135] text-[#080C18] hover:opacity-90'
+                          }`}
+                        >
+                          {inspTracked ? (
+                            <BookmarkCheck className="h-4 w-4 shrink-0" aria-hidden="true" />
+                          ) : (
+                            <Bookmark className="h-4 w-4 shrink-0" aria-hidden="true" />
+                          )}
+                          <span>
+                            {inspTracked
+                              ? `Siguiendo · ${inspStakeTxt}`
+                              : `Seguir en Mis picks · ${inspStakeTxt}`}
+                          </span>
+                        </button>
+                      )}
+                    </div>
+
+                    {/* Scrollable Embedded SignalDetailsPanel */}
+                    <div className="mt-3 min-h-0 flex-1 overflow-y-auto pr-1">
+                      <SignalDetailsPanel
+                        key={inspectedKey ?? 'empty'}
+                        signal={inspectedSignal}
+                        apiBaseUrl={apiBaseUrl}
+                        staticMode={staticMode}
+                        nowMs={nowMs}
+                        lastUpdatedAt={lastUpdatedAt}
+                        initialTab={inspectorTab}
+                        tabRequestNonce={inspectorTabNonce}
+                      />
+                    </div>
+                  </motion.aside>
+                </div>
+              );
+            })()}
+          </AnimatePresence>,
+          document.body
+        )}
     </div>
   );
 }

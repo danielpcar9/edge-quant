@@ -21,6 +21,7 @@ interface HeroMetricsProps {
   pickCount: number;
   valueCount: number;
   sportFilter: SportFilter;
+  topFiveHeading?: string;
   nowMs: number;
   lastUpdatedAt?: string | null;
   apiBaseUrl: string;
@@ -46,6 +47,7 @@ export function HeroMetrics({
   pickCount,
   valueCount,
   sportFilter,
+  topFiveHeading = 'TOP 5 DE HOY',
   nowMs,
   lastUpdatedAt,
   apiBaseUrl,
@@ -267,6 +269,7 @@ export function HeroMetrics({
       {/* Top 5 Multi-Market Horizontal Scroll-Snap Carousel */}
       <TopFiveCarousel
         signals={topFiveSignals}
+        heading={topFiveHeading}
         totalGamesCount={totalGamesCount}
         pickCount={pickCount}
         valueCount={valueCount}

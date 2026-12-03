@@ -778,6 +778,9 @@ export default function App() {
   }, [activeData, nowMs]);
 
   const todayKey = getLocalDayKey(new Date(nowMs));
+  const tomorrowDate = new Date(nowMs);
+  tomorrowDate.setDate(tomorrowDate.getDate() + 1);
+  const tomorrowKey = getLocalDayKey(tomorrowDate);
   const hasTodayGames = dayOptions.some((d) => d.key === todayKey);
   const activeDayKey: string | null =
     daySelection === 'all'
@@ -791,6 +794,16 @@ export default function App() {
           : hasTodayGames
             ? todayKey
             : null;
+
+  const topFiveHeading = useMemo(() => {
+    if (activeDayKey === todayKey) return 'TOP 5 DE HOY';
+    if (activeDayKey === tomorrowKey) return 'TOP 5 DE MAÑANA';
+    if (activeDayKey) {
+      const match = dayOptions.find((d) => d.key === activeDayKey);
+      if (match) return `TOP 5 · ${match.compactLabel.toUpperCase()}`;
+    }
+    return 'TOP 5 PRÓXIMOS';
+  }, [activeDayKey, todayKey, tomorrowKey, dayOptions]);
 
   useEffect(() => {
     if (typeof window === 'undefined' || typeof IntersectionObserver === 'undefined') return;
@@ -1232,6 +1245,7 @@ export default function App() {
                 pickCount={topPickCount}
                 valueCount={topValueCount}
                 sportFilter={sportFilter}
+                topFiveHeading={topFiveHeading}
                 nowMs={nowMs}
                 lastUpdatedAt={lastUpdatedAt}
                 apiBaseUrl={API_BASE}

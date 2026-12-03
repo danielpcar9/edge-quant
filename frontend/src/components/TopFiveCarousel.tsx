@@ -34,6 +34,7 @@ import { MatchupLogos, TeamLogo } from './TeamLogo';
 
 interface TopFiveCarouselProps {
   signals: ActiveSignal[];
+  heading?: string;
   totalGamesCount: number;
   pickCount: number;
   valueCount: number;
@@ -55,6 +56,7 @@ function formatStakeUnits(units: number): string {
 
 export function TopFiveCarousel({
   signals,
+  heading = 'TOP 5 DE HOY',
   totalGamesCount,
   pickCount,
   valueCount,
@@ -294,7 +296,7 @@ export function TopFiveCarousel({
         <div>
           <div className="flex flex-wrap items-center gap-2">
             <h2 className="font-display-condensed text-2xl font-extrabold text-[#F8FAFC] sm:text-4xl">
-              TOP 5 DE HOY
+              {heading}
             </h2>
             {oneUnitMxn > 0 && (
               <span className="mono-nums rounded-full border border-[#C8F135]/35 bg-[#C8F135]/10 px-2 py-0.5 text-[10.5px] font-bold text-[#C8F135]">
