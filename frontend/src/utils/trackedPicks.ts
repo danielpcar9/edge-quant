@@ -109,6 +109,63 @@ export const MAX_KELLY_BANKROLL_CAP = 0.025; // 2.5% safety cap per PICK bet
 export const MAX_KELLY_MAYBE_CAP = 0.01; // 1.0% safety cap per MAYBE (Valor) bet
 export const REFERENCE_AMERICAN_ODDS = [-200, -150, -120, -110, 100, 150, 200, 300] as const;
 
+export type BettingLevel = 'conservative' | 'normal' | 'aggressive';
+
+export interface BettingLevelMeta {
+  id: BettingLevel;
+  label: string;
+  shortDesc: string;
+  unitPct: number;
+  kellyFactor: number;
+}
+
+export const BETTING_LEVELS: readonly BettingLevelMeta[] = [
+  {
+    id: 'conservative',
+    label: 'Conservador',
+    shortDesc: 'Apuesta poco, protege tu dinero',
+    unitPct: 0.5,
+    kellyFactor: 0.125,
+  },
+  {
+    id: 'normal',
+    label: 'Normal',
+    shortDesc: 'Equilibrio entre ganancia y cuidado',
+    unitPct: 1,
+    kellyFactor: 0.25,
+  },
+  {
+    id: 'aggressive',
+    label: 'Agresiva',
+    shortDesc: 'Apuesta más: más ganancia y más riesgo',
+    unitPct: 1.5,
+    kellyFactor: 0.375,
+  },
+] as const;
+
+export function getBettingLevel(cfg: Pick<BankrollConfig, 'unitPct'>): BettingLevel {
+  const pct = Number.isFinite(cfg.unitPct) ? cfg.unitPct : 1;
+  if (pct <= 0.65) return 'conservative';
+  if (pct >= 1.35) return 'aggressive';
+  return 'normal';
+}
+
+export function getBettingLevelMeta(level: BettingLevel): BettingLevelMeta {
+  return BETTING_LEVELS.find((l) => l.id === level) ?? BETTING_LEVELS[1];
+}
+
+export function applyBettingLevelToConfig(
+  cfg: BankrollConfig,
+  level: BettingLevel
+): BankrollConfig {
+  const meta = getBettingLevelMeta(level);
+  return {
+    bankrollMxn: cfg.bankrollMxn,
+    unitPct: meta.unitPct,
+    unitMode: 'pct',
+  };
+}
+
 export function getKellyBankrollCap(verdict?: 'PICK' | 'MAYBE' | 'SKIP'): number {
   return verdict === 'MAYBE' ? MAX_KELLY_MAYBE_CAP : MAX_KELLY_BANKROLL_CAP;
 }
@@ -300,7 +357,7 @@ export function computeBankrollSummary(
 }
 
 /**
- * Quarter-Kelly optimal bet sizing (push-adjusted, capped at 2.5% PICK / 1.0% MAYBE of current bankroll).
+ * Optimal bet sizing scaled by the user's risk level (push-adjusted, strictly capped at 2.5% PICK / 1.0% MAYBE).
  */
 export function calculateQuarterKellySuggestion(
   bankrollMxn: number,
@@ -308,7 +365,8 @@ export function calculateQuarterKellySuggestion(
   winProbPct: number,
   pushProbPct = 0,
   oneUnitMxn = 0,
-  maxCapFraction = MAX_KELLY_BANKROLL_CAP
+  maxCapFraction = MAX_KELLY_BANKROLL_CAP,
+  kellyFactor = QUARTER_KELLY_FACTOR
 ): KellySuggestion {
   const safeBank = Math.max(0, Number.isFinite(bankrollMxn) ? bankrollMxn : 0);
   const b = americanToDecimalNet(americanOdds);
@@ -321,13 +379,15 @@ export function calculateQuarterKellySuggestion(
   const ev = pWin * b - pLoss;
   const evPct = Math.round(ev * 1000) / 10;
   const fullKelly = ev > 0 && b > 0 ? ev / b : 0;
-  const quarterKelly = fullKelly * QUARTER_KELLY_FACTOR;
+  const safeFactor =
+    Number.isFinite(kellyFactor) && kellyFactor > 0 ? kellyFactor : QUARTER_KELLY_FACTOR;
+  const scaledKelly = fullKelly * safeFactor;
   const effectiveCap =
     Number.isFinite(maxCapFraction) && maxCapFraction > 0
       ? maxCapFraction
       : MAX_KELLY_BANKROLL_CAP;
-  const isCapped = quarterKelly > effectiveCap;
-  const appliedFrac = Math.min(effectiveCap, Math.max(0, quarterKelly));
+  const isCapped = scaledKelly > effectiveCap;
+  const appliedFrac = Math.min(effectiveCap, Math.max(0, scaledKelly));
 
   const suggestedMxn = roundMoney(safeBank * appliedFrac);
   const potentialProfitMxn = roundMoney(suggestedMxn * b);
@@ -350,23 +410,30 @@ export function calculateQuarterKellySuggestion(
 
 /**
  * Reference table across common American odds (-200 to +300) for a given bankroll and target EV%.
- * For a fixed EV edge `e`, exact Kelly fraction is `e / b`, so ¼ Kelly scales naturally with variance!
  */
 export function buildOddsReferenceTable(
   bankrollMxn: number,
-  targetEvPct: number
+  targetEvPct: number,
+  kellyFactor = QUARTER_KELLY_FACTOR,
+  maxCapFraction = MAX_KELLY_BANKROLL_CAP
 ): OddsReferenceRow[] {
   const safeBank = Math.max(0, Number.isFinite(bankrollMxn) ? bankrollMxn : 0);
   const targetEv = Math.max(0, (Number.isFinite(targetEvPct) ? targetEvPct : 5) / 100);
+  const safeFactor =
+    Number.isFinite(kellyFactor) && kellyFactor > 0 ? kellyFactor : QUARTER_KELLY_FACTOR;
+  const effectiveCap =
+    Number.isFinite(maxCapFraction) && maxCapFraction > 0
+      ? maxCapFraction
+      : MAX_KELLY_BANKROLL_CAP;
 
   return REFERENCE_AMERICAN_ODDS.map((odds) => {
     const b = americanToDecimalNet(odds);
     const impliedProbPct = Math.round(americanToImpliedProb(odds) * 1000) / 10;
     const reqProb = Math.min(0.99, (1 + targetEv) / (b + 1));
     const fullKelly = targetEv > 0 && b > 0 ? targetEv / b : 0;
-    const rawQuarter = fullKelly * QUARTER_KELLY_FACTOR;
-    const isCapped = rawQuarter > MAX_KELLY_BANKROLL_CAP;
-    const appliedFrac = Math.min(MAX_KELLY_BANKROLL_CAP, Math.max(0, rawQuarter));
+    const rawScaled = fullKelly * safeFactor;
+    const isCapped = rawScaled > effectiveCap;
+    const appliedFrac = Math.min(effectiveCap, Math.max(0, rawScaled));
     const suggestedMxn = roundMoney(safeBank * appliedFrac);
     const potentialProfitMxn = roundMoney(suggestedMxn * b);
 
@@ -392,7 +459,28 @@ export function signalToTrackedPick(
   let riskMxn: number | undefined;
   if (cfg) {
     const summary = computeBankrollSummary(existingPicks ?? [], cfg);
-    riskMxn = roundMoney(Math.max(0, summary.oneUnitMxn * stakeUnits));
+    const levelMeta = getBettingLevelMeta(getBettingLevel(cfg));
+    if (
+      typeof signal.cover_prob_pct === 'number' &&
+      Number.isFinite(signal.cover_prob_pct) &&
+      signal.cover_prob_pct > 0
+    ) {
+      const suggestion = calculateQuarterKellySuggestion(
+        summary.currentBankrollMxn,
+        signal.side_odds || -110,
+        signal.cover_prob_pct,
+        signal.push_prob_pct ?? 0,
+        summary.oneUnitMxn,
+        getKellyBankrollCap(signal.verdict),
+        levelMeta.kellyFactor
+      );
+      if (suggestion.hasValue && suggestion.suggestedMxn > 0) {
+        riskMxn = suggestion.suggestedMxn;
+      }
+    }
+    if (riskMxn === undefined) {
+      riskMxn = roundMoney(Math.max(0, summary.oneUnitMxn * stakeUnits));
+    }
   }
 
   return {

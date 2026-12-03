@@ -47,7 +47,7 @@ export function BankrollEquityChart({
       {
         idx: 0,
         label: 'Inicio',
-        subLabel: 'Bankroll base',
+        subLabel: 'Dinero inicial',
         equityMxn: roundMoney(startBank),
         deltaMxn: 0,
         result: 'start',
@@ -163,7 +163,7 @@ export function BankrollEquityChart({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <p className="mono-nums text-[10px] font-semibold tracking-[0.14em] text-[#8B9BB8] uppercase">
-            Curva de bankroll · Interés compuesto
+            Cómo crece tu dinero
           </p>
           <div className="mt-0.5 flex flex-wrap items-center gap-2">
             <span className="mono-nums text-sm font-bold text-[#F8FAFC]">
@@ -207,7 +207,7 @@ export function BankrollEquityChart({
                 ·
               </span>
               <span>
-                DD máx{' '}
+                Mayor baja{' '}
                 <strong className={maxDrawdownPct > 15 ? 'text-rose-300' : 'text-[#CBD5E1]'}>
                   −{maxDrawdownPct.toFixed(1)}%
                 </strong>
@@ -400,7 +400,7 @@ export function BankrollEquityChart({
             </span>
             <p className="text-[#CBD5E1]">
               Tu curva de crecimiento se dibujará automáticamente en cuanto cierre tu primer pick{' '}
-              <span className="text-[#8B9BB8]">(auto-graduación activa o marca manual).</span>
+              <span className="text-[#8B9BB8]">(se marca solo o puedes editarlo).</span>
             </p>
           </div>
           {summary.pendingCount > 0 && (

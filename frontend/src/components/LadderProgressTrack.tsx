@@ -81,10 +81,10 @@ export function LadderProgressTrack({
           subLabel: isNextAction
             ? 'Jugar ahora'
             : st.isFinalStepCapped
-              ? 'Tope meta'
+              ? 'Solo lo justo'
               : mode === 'vault' && st.vaultAddMxn > 0
-                ? `+${formatMxn(st.vaultAddMxn)} bóv.`
-                : `${st.cumulativeSurvivalPct.toFixed(0)}% surv.`,
+                ? `+${formatMxn(st.vaultAddMxn)} guardado`
+                : `${st.cumulativeSurvivalPct.toFixed(0)}% prob.`,
           isCapped: st.isFinalStepCapped,
         });
       });
@@ -107,10 +107,10 @@ export function LadderProgressTrack({
         subLabel: isFirst
           ? 'Inicio'
           : st.isFinalStepCapped
-            ? 'Tope exacto'
+            ? 'Solo lo justo'
             : mode === 'vault' && st.vaultAddMxn > 0
-              ? `+${formatMxn(st.vaultAddMxn)} bóv.`
-              : `${st.cumulativeSurvivalPct.toFixed(0)}% surv.`,
+              ? `+${formatMxn(st.vaultAddMxn)} guardado`
+              : `${st.cumulativeSurvivalPct.toFixed(0)}% prob.`,
         isCapped: st.isFinalStepCapped,
       });
     });
@@ -137,14 +137,14 @@ export function LadderProgressTrack({
             <span className="mono-nums inline-flex items-center gap-1 rounded-full border border-teal-400/40 bg-teal-500/14 px-2 py-0.5 text-[10px] font-bold text-teal-300">
               <Lock className="h-3 w-3 shrink-0" aria-hidden="true" />
               <span>
-                Bóveda {vaultPct}%
+                Guardado {vaultPct}%
                 {active && metrics ? ` · ${formatMxn(metrics.vaultMxn)}` : ''}
               </span>
             </span>
           )}
         </div>
         <span className="mono-nums text-[11px] text-[#8B9BB8]">
-          Supervivencia est.{' '}
+          Prob. de llegar{' '}
           <strong className="text-[#C8F135]">{overallSurvivalPct.toFixed(1)}%</strong>
         </span>
       </div>

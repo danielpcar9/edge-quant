@@ -18,8 +18,10 @@ import {
   type LadderState,
 } from '../utils/ladderChallenge';
 import {
+  BETTING_LEVELS,
   MAX_KELLY_BANKROLL_CAP,
   MAX_KELLY_MAYBE_CAP,
+  applyBettingLevelToConfig,
   buildBackupPayload,
   buildOddsReferenceTable,
   calculatePickMxn,
@@ -28,7 +30,8 @@ import {
   formatAmericanOdds,
   formatMxn,
   formatSignedMxn,
-  formatUnitsValue,
+  getBettingLevel,
+  getBettingLevelMeta,
   getKellyBankrollCap,
   parseBackupPayload,
   roundMoney,
@@ -96,10 +99,14 @@ const RESULT_PILLS: {
   },
   {
     value: 'push',
-    label: 'Push',
+    label: 'Empate',
     activeClass: 'border-amber-300/45 bg-amber-400/14 text-amber-200',
   },
 ];
+
+function formatSimpleOdds(odds: number): string {
+  return formatAmericanOdds(odds);
+}
 
 function parseAmericanOddsInput(raw: string): number | null {
   const cleaned = raw.trim().replace(/[^\d+-]/g, '');
@@ -131,12 +138,9 @@ export function MyPicksSection({
   onGoToSignals,
 }: MyPicksSectionProps) {
   const bankrollId = useId();
-  const unitPctId = useId();
-  const unitMxnId = useId();
   const simBankId = useId();
   const simOddsId = useId();
   const simModeId = useId();
-  const simProbId = useId();
   const importInputRef = useRef<HTMLInputElement | null>(null);
 
   const [subTab, setSubTab] = useState<MyPicksSubTab>('bankroll');
@@ -185,11 +189,12 @@ export function MyPicksSection({
   const [simBankOverride, setSimBankOverride] = useState<number | null>(null);
   const [simOddsRaw, setSimOddsRaw] = useState<string>('+100');
   const [simSource, setSimSource] = useState<string>('ev:5');
-  const [simCustomProb, setSimCustomProb] = useState<number>(55);
 
   const summary = useMemo(() => computeBankrollSummary(picks, bankroll), [picks, bankroll]);
+  const activeLevel = getBettingLevel(bankroll);
+  const activeLevelMeta = getBettingLevelMeta(activeLevel);
 
-  // Combine followed picks (with prob) and active signals for quick selection in the Kelly calculator
+  // Combine followed picks and active signals for quick selection in "¿Cuánto apostar?"
   const probCandidates = useMemo(() => {
     const map = new Map<
       string,
@@ -206,7 +211,7 @@ export function MyPicksSection({
       if (typeof p.cover_prob_pct === 'number' && p.cover_prob_pct > 0) {
         map.set(`pick:${p.id}`, {
           key: `pick:${p.id}`,
-          label: `${p.recommended_side} (${p.cover_prob_pct.toFixed(1)}% · ${p.verdict === 'MAYBE' ? 'Valor' : 'Pick'} · Mis picks)`,
+          label: `${p.recommended_side} (${formatSimpleOdds(p.side_odds)} · ${p.verdict === 'MAYBE' ? 'Valor' : 'Pick'} · Mis picks)`,
           probPct: p.cover_prob_pct,
           pushPct: p.push_prob_pct ?? 0,
           odds: p.side_odds,
@@ -220,7 +225,7 @@ export function MyPicksSection({
       if (!map.has(`pick:${s.market}:${s.game_id}`)) {
         map.set(k, {
           key: k,
-          label: `${s.recommended_side} (${s.cover_prob_pct.toFixed(1)}% · ${s.verdict === 'MAYBE' ? 'Valor' : 'Pick'} · ${s.sport})`,
+          label: `${s.recommended_side} (${formatSimpleOdds(s.side_odds || -110)} · ${s.verdict === 'MAYBE' ? 'Valor' : 'Pick'} · ${s.sport})`,
           probPct: s.cover_prob_pct,
           pushPct: s.push_prob_pct ?? 0,
           odds: s.side_odds || -110,
@@ -243,22 +248,20 @@ export function MyPicksSection({
 
   const simTargetEvPct = useMemo(() => {
     if (simSource === 'ev:3') return 3;
-    if (simSource === 'ev:5') return 5;
     if (simSource === 'ev:8') return 8;
+    if (!selectedCandidate) return 5;
     return null;
-  }, [simSource]);
+  }, [simSource, selectedCandidate]);
 
   const simEffectiveProb = useMemo(() => {
     if (selectedCandidate) {
       return { probPct: selectedCandidate.probPct, pushPct: selectedCandidate.pushPct };
     }
-    if (simTargetEvPct !== null) {
-      const b = simOdds > 0 ? simOdds / 100 : 100 / Math.abs(simOdds);
-      const reqProb = Math.min(99, Math.max(1, ((1 + simTargetEvPct / 100) / (b + 1)) * 100));
-      return { probPct: Math.round(reqProb * 10) / 10, pushPct: 0 };
-    }
-    return { probPct: simCustomProb, pushPct: 0 };
-  }, [selectedCandidate, simTargetEvPct, simOdds, simCustomProb]);
+    const evPct = simTargetEvPct ?? 5;
+    const b = simOdds > 0 ? simOdds / 100 : 100 / Math.abs(simOdds);
+    const reqProb = Math.min(99, Math.max(1, ((1 + evPct / 100) / (b + 1)) * 100));
+    return { probPct: Math.round(reqProb * 10) / 10, pushPct: 0 };
+  }, [selectedCandidate, simTargetEvPct, simOdds]);
 
   const simSuggestion = useMemo(
     () =>
@@ -268,16 +271,28 @@ export function MyPicksSection({
         simEffectiveProb.probPct,
         simEffectiveProb.pushPct,
         summary.oneUnitMxn,
-        simCapFraction
+        simCapFraction,
+        activeLevelMeta.kellyFactor
       ),
-    [simBankrollMxn, simOdds, simEffectiveProb, summary.oneUnitMxn, simCapFraction]
+    [
+      simBankrollMxn,
+      simOdds,
+      simEffectiveProb,
+      summary.oneUnitMxn,
+      simCapFraction,
+      activeLevelMeta.kellyFactor,
+    ]
   );
 
   const referenceRows = useMemo(() => {
     if (simTargetEvPct !== null) {
-      return buildOddsReferenceTable(simBankrollMxn, simTargetEvPct);
+      return buildOddsReferenceTable(
+        simBankrollMxn,
+        simTargetEvPct,
+        activeLevelMeta.kellyFactor,
+        simCapFraction
+      );
     }
-    // Fixed probability mode (selected pick or manual %): show how ¼ Kelly reacts across odds!
     return [-200, -150, -120, -110, 100, 150, 200, 300].map((odds) => {
       const k = calculateQuarterKellySuggestion(
         simBankrollMxn,
@@ -285,7 +300,8 @@ export function MyPicksSection({
         simEffectiveProb.probPct,
         simEffectiveProb.pushPct,
         summary.oneUnitMxn,
-        simCapFraction
+        simCapFraction,
+        activeLevelMeta.kellyFactor
       );
       return {
         odds,
@@ -298,7 +314,14 @@ export function MyPicksSection({
         isCapped: k.isCapped,
       };
     });
-  }, [simBankrollMxn, simTargetEvPct, simEffectiveProb, summary.oneUnitMxn, simCapFraction]);
+  }, [
+    simBankrollMxn,
+    simTargetEvPct,
+    simEffectiveProb,
+    summary.oneUnitMxn,
+    simCapFraction,
+    activeLevelMeta.kellyFactor,
+  ]);
 
   const filteredPicks = useMemo(() => {
     if (filter === 'pending') {
@@ -360,31 +383,40 @@ export function MyPicksSection({
     }
   };
 
-  const handleUnitPctChange = (raw: string) => {
-    const parsed = Number(raw);
-    if (!Number.isFinite(parsed) || parsed <= 0 || parsed > 100) return;
-    const syncedMxn = roundMoney(summary.currentBankrollMxn * (parsed / 100));
-    onChangeBankroll({
-      ...bankroll,
-      unitMode: 'pct',
-      unitPct: parsed,
-      fixedUnitMxn: syncedMxn,
-    });
-  };
+  const pendingOutOfSync = useMemo(() => {
+    const out: { pick: TrackedPick; suggestedMxn: number }[] = [];
+    for (const p of picks) {
+      if ((p.result ?? 'pending') !== 'pending') continue;
+      if (typeof p.cover_prob_pct !== 'number' || p.cover_prob_pct <= 0) continue;
+      const k = calculateQuarterKellySuggestion(
+        summary.currentBankrollMxn,
+        p.side_odds,
+        p.cover_prob_pct,
+        p.push_prob_pct ?? 0,
+        summary.oneUnitMxn,
+        getKellyBankrollCap(p.verdict),
+        activeLevelMeta.kellyFactor
+      );
+      if (!k.hasValue || k.suggestedMxn <= 0) continue;
+      const calc = calculatePickMxn(p, bankroll, summary.currentBankrollMxn);
+      if (Math.abs(k.suggestedMxn - calc.riskMxn) >= 1) {
+        out.push({ pick: p, suggestedMxn: k.suggestedMxn });
+      }
+    }
+    return out;
+  }, [picks, bankroll, summary.currentBankrollMxn, summary.oneUnitMxn, activeLevelMeta.kellyFactor]);
 
-  const handleUnitMxnChange = (raw: string) => {
-    const parsed = Number(raw);
-    if (!Number.isFinite(parsed) || parsed < 0) return;
-    const syncedPct =
-      summary.currentBankrollMxn > 0
-        ? Math.max(0.05, Math.min(100, Math.round((parsed / summary.currentBankrollMxn) * 10000) / 100))
-        : bankroll.unitPct;
-    onChangeBankroll({
-      ...bankroll,
-      unitMode: 'mxn',
-      fixedUnitMxn: roundMoney(parsed),
-      unitPct: syncedPct,
-    });
+  const handleApplyLevelToPending = () => {
+    for (const item of pendingOutOfSync) {
+      const nextUnits =
+        summary.oneUnitMxn > 0
+          ? roundUnits(item.suggestedMxn / summary.oneUnitMxn)
+          : item.pick.stake_units;
+      onUpdatePick(item.pick.id, {
+        risk_mxn: item.suggestedMxn,
+        stake_units: nextUnits,
+      });
+    }
   };
 
   const pnlPositive = summary.settledProfitMxn > 0;
@@ -441,7 +473,7 @@ export function MyPicksSection({
               />
             )}
             <Bookmark className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-            <span>Seguimiento y Bankroll</span>
+            <span>Seguimiento y dinero</span>
           </button>
           <button
             id={`${bankrollId}-tab-ladder`}
@@ -534,7 +566,7 @@ export function MyPicksSection({
               className="font-display-condensed mt-1 flex items-center gap-2 text-2xl font-extrabold text-[#F8FAFC] sm:text-3xl"
             >
               <Bookmark className="h-5 w-5 text-[#C8F135]" aria-hidden="true" />
-              <span>Seguimiento y bankroll</span>
+              <span>Seguimiento y tu dinero</span>
             </h2>
           </div>
 
@@ -596,10 +628,10 @@ export function MyPicksSection({
           </div>
         )}
 
-        {/* Live KPI Strip: Current Bankroll, Net P&L, ROI, Record (unified midnight-navy tokens) */}
+        {/* Live KPI Strip in plain Spanish */}
         <div className="mt-4 grid grid-cols-2 gap-2.5 lg:grid-cols-4">
           <div className="navy-inset rounded-xl p-3">
-            <p className="text-[11px] font-medium text-[#8B9BB8]">Bankroll actual</p>
+            <p className="text-[11px] font-medium text-[#8B9BB8]">Tu dinero actual</p>
             <p className="mono-nums mt-1 text-lg font-bold text-[#F8FAFC] sm:text-xl">
               <AnimatedNumber
                 value={summary.currentBankrollMxn}
@@ -608,13 +640,13 @@ export function MyPicksSection({
               />
             </p>
             <p className="mono-nums mt-0.5 text-[11px] text-[#8B9BB8]">
-              Inicial {formatMxn(summary.initialBankrollMxn)} · Disp.{' '}
+              Inicial {formatMxn(summary.initialBankrollMxn)} · Libre{' '}
               <strong className="text-[#CBD5E1]">{formatMxn(summary.availableBankrollMxn)}</strong>
             </p>
           </div>
 
           <div className="navy-inset rounded-xl p-3">
-            <p className="text-[11px] font-medium text-[#8B9BB8]">P&amp;L neto cerrado</p>
+            <p className="text-[11px] font-medium text-[#8B9BB8]">Ganancia neta</p>
             <p className={`mono-nums mt-1 text-lg font-bold sm:text-xl ${pnlColorClass}`}>
               <AnimatedNumber
                 value={summary.settledProfitMxn}
@@ -623,14 +655,13 @@ export function MyPicksSection({
               />
             </p>
             <p className="mono-nums mt-0.5 text-[11px] text-[#8B9BB8]">
-              {summary.settledUnitsNet > 0 ? '+' : ''}
-              {summary.settledUnitsNet.toFixed(2)}u · En riesgo{' '}
+              En juego{' '}
               <strong className="text-[#CBD5E1]">{formatMxn(summary.pendingRiskMxn)}</strong>
             </p>
           </div>
 
           <div className="navy-inset rounded-xl p-3">
-            <p className="text-[11px] font-medium text-[#8B9BB8]">ROI real</p>
+            <p className="text-[11px] font-medium text-[#8B9BB8]">Rendimiento</p>
             <p className={`mono-nums mt-1 text-lg font-bold sm:text-xl ${roiColorClass}`}>
               {summary.roiPct == null ? (
                 '—'
@@ -645,118 +676,128 @@ export function MyPicksSection({
             <p className="mono-nums mt-0.5 text-[11px] text-[#8B9BB8]">
               {summary.settledRiskMxn > 0
                 ? `Sobre ${formatMxn(summary.settledRiskMxn)} jugados`
-                : 'Marca resultados para calcular'}
+                : 'Marca tus resultados'}
             </p>
           </div>
 
           <div className="navy-inset rounded-xl p-3">
-            <p className="text-[11px] font-medium text-[#8B9BB8]">Récord (G-P-E)</p>
+            <p className="text-[11px] font-medium text-[#8B9BB8]">Resultados (G-P-E)</p>
             <p className="mono-nums mt-1 text-lg font-bold text-[#F8FAFC] sm:text-xl">
               {summary.wins}-{summary.losses}
               {summary.pushes > 0 ? `-${summary.pushes}` : ''}
             </p>
             <p className="mono-nums mt-0.5 text-[11px] text-[#8B9BB8]">
-              {summary.winRatePct != null ? `${summary.winRatePct.toFixed(1)}% acierto` : 'Sin cerrados'} ·{' '}
+              {summary.winRatePct != null ? `${summary.winRatePct.toFixed(1)}% de acierto` : 'Sin cerrados'} ·{' '}
               {summary.pendingCount} pend.
             </p>
           </div>
         </div>
 
-        {/* Interactive SVG Bankroll Equity Curve */}
+        {/* Interactive SVG Equity Curve */}
         <BankrollEquityChart picks={picks} bankroll={bankroll} summary={summary} />
 
-        {/* Editable Initial Bankroll & 1u (% or direct MXN) */}
-        <div className="mt-4 grid grid-cols-1 gap-3 border-b border-white/[0.08] pb-4 sm:grid-cols-3">
-          <div>
-            <label htmlFor={bankrollId} className="block text-xs font-medium text-[#D1D5DB]">
-              Bankroll inicial (MXN)
-            </label>
-            <input
-              id={bankrollId}
-              name="bankroll_mxn"
-              type="number"
-              min="0"
-              step="100"
-              inputMode="decimal"
-              value={bankroll.bankrollMxn === 0 ? '' : bankroll.bankrollMxn}
-              onChange={(e) => {
-                const parsed = Number(e.target.value);
-                const nextBank = Number.isFinite(parsed) && parsed >= 0 ? parsed : 0;
-                onChangeBankroll({
-                  ...bankroll,
-                  bankrollMxn: nextBank,
-                });
-              }}
-              className="mono-nums mt-1.5 w-full rounded-xl border border-white/[0.14] bg-[#090A0D]/75 px-3 py-2 text-base text-[#F3F4F6] sm:text-sm"
-            />
+        {/* Simple Initial Money + 3 Risk Level Cards */}
+        <div className="mt-4 space-y-3 border-b border-white/[0.08] pb-4">
+          <div className="grid grid-cols-1 gap-3 lg:grid-cols-12 lg:items-end">
+            <div className="lg:col-span-4">
+              <label htmlFor={bankrollId} className="block text-xs font-medium text-[#CBD5E1]">
+                ¿Con cuánto dinero empiezas? (MXN)
+              </label>
+              <input
+                id={bankrollId}
+                name="bankroll_mxn"
+                type="number"
+                min="0"
+                step="100"
+                inputMode="decimal"
+                value={bankroll.bankrollMxn === 0 ? '' : bankroll.bankrollMxn}
+                onChange={(e) => {
+                  const parsed = Number(e.target.value);
+                  const nextBank = Number.isFinite(parsed) && parsed >= 0 ? parsed : 0;
+                  onChangeBankroll({
+                    ...bankroll,
+                    bankrollMxn: nextBank,
+                  });
+                }}
+                className="mono-nums mt-1.5 w-full rounded-xl border border-white/[0.14] bg-[#090A0D]/75 px-3 py-2 text-base text-[#F3F4F6] sm:text-sm"
+              />
+            </div>
+
+            <div className="lg:col-span-8">
+              <p className="text-xs font-medium text-[#CBD5E1]">
+                ¿Cómo quieres apostar?
+              </p>
+              <div
+                role="group"
+                aria-label="Nivel de apuesta"
+                className="mt-1.5 grid grid-cols-1 gap-2 sm:grid-cols-3"
+              >
+                {BETTING_LEVELS.map((lvl) => {
+                  const isActive = activeLevel === lvl.id;
+                  return (
+                    <button
+                      key={lvl.id}
+                      type="button"
+                      aria-pressed={isActive}
+                      onClick={() =>
+                        onChangeBankroll(applyBettingLevelToConfig(bankroll, lvl.id))
+                      }
+                      className={`flex min-h-[58px] flex-col justify-between rounded-xl border px-3 py-2 text-left transition-colors ${
+                        isActive
+                          ? 'border-[#C8F135]/65 bg-[#C8F135]/14 ring-1 ring-[#C8F135]/30'
+                          : 'border-white/[0.12] bg-white/[0.03] hover:border-white/25'
+                      }`}
+                    >
+                      <span className="flex items-center justify-between gap-1.5">
+                        <span
+                          className={`text-xs font-bold ${
+                            isActive ? 'text-[#C8F135]' : 'text-[#F8FAFC]'
+                          }`}
+                        >
+                          {lvl.label}
+                        </span>
+                        {lvl.id === 'normal' && (
+                          <span className="rounded-full border border-[#C8F135]/40 bg-[#C8F135]/12 px-1.5 py-0.5 text-[9.5px] font-bold text-[#C8F135]">
+                            Recomendado
+                          </span>
+                        )}
+                      </span>
+                      <span className="mt-0.5 text-[11px] leading-snug text-[#8B9BB8]">
+                        {lvl.shortDesc}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
           </div>
 
-          <div>
-            <label htmlFor={unitPctId} className="flex items-center justify-between text-xs font-medium text-[#D1D5DB]">
-              <span>Valor de 1u (% del bank)</span>
-              {bankroll.unitMode !== 'mxn' && (
-                <span className="rounded-full border border-[#C8F135]/40 bg-[#C8F135]/12 px-1.5 py-0.5 text-[10px] font-bold text-[#C8F135]">
-                  Activo
-                </span>
-              )}
-            </label>
-            <input
-              id={unitPctId}
-              name="unit_pct"
-              type="number"
-              min="0.1"
-              max="25"
-              step="0.25"
-              inputMode="decimal"
-              value={bankroll.unitMode === 'mxn' ? summary.effectiveUnitPct : bankroll.unitPct}
-              onChange={(e) => handleUnitPctChange(e.target.value)}
-              className="mono-nums mt-1.5 w-full rounded-xl border border-white/[0.14] bg-[#090A0D]/75 px-3 py-2 text-base text-[#F3F4F6] sm:text-sm"
-            />
-          </div>
-
-          <div>
-            <label htmlFor={unitMxnId} className="flex items-center justify-between text-xs font-medium text-[#D1D5DB]">
-              <span>Valor de 1u (MXN directo)</span>
-              {bankroll.unitMode === 'mxn' && (
-                <span className="rounded-full border border-[#C8F135]/40 bg-[#C8F135]/12 px-1.5 py-0.5 text-[10px] font-bold text-[#C8F135]">
-                  Fijo
-                </span>
-              )}
-            </label>
-            <input
-              id={unitMxnId}
-              name="unit_mxn"
-              type="number"
-              min="0"
-              step="5"
-              inputMode="decimal"
-              value={summary.oneUnitMxn === 0 ? '' : summary.oneUnitMxn}
-              onChange={(e) => handleUnitMxnChange(e.target.value)}
-              className="mono-nums mt-1.5 w-full rounded-xl border border-white/[0.14] bg-[#090A0D]/75 px-3 py-2 text-base text-[#F3F4F6] sm:text-sm"
-            />
-          </div>
-        </div>
-
-        {/* Unit & Risk equivalence strip */}
-        <div className="mono-nums mt-3 flex flex-wrap items-center justify-between gap-2 text-xs text-[#9CA3AF]">
-          <p>
-            1u actual = <strong className="text-[#F3F4F6]">{formatMxn(summary.oneUnitMxn)}</strong> (
-            {summary.effectiveUnitPct.toFixed(2)}% del bank) · Tope ¼ Kelly:{' '}
-            <strong className="text-[#C8F135]">
-              2.5% ({formatMxn(roundMoney(summary.currentBankrollMxn * MAX_KELLY_BANKROLL_CAP))})
-            </strong>{' '}
-            · Valor:{' '}
-            <strong className="text-amber-200">
-              1% ({formatMxn(roundMoney(summary.currentBankrollMxn * MAX_KELLY_MAYBE_CAP))})
-            </strong>
-          </p>
-          {summary.pendingCount > 0 && (
+          {/* Plain-Spanish Protection Cap Strip + Optional Sync Button */}
+          <div className="mono-nums flex flex-wrap items-center justify-between gap-2 text-xs text-[#8B9BB8]">
             <p>
-              Pendientes ({summary.pendingCount}):{' '}
-              <strong className="text-[#F3F4F6]">{formatMxn(summary.pendingRiskMxn)}</strong> · Ganancia
-              pot.: <strong className="text-teal-300">+{formatMxn(summary.pendingPotentialProfitMxn)}</strong>
+              Límite para cuidar tu dinero:{' '}
+              <strong className="text-[#C8F135]">
+                máx. {formatMxn(roundMoney(summary.currentBankrollMxn * MAX_KELLY_BANKROLL_CAP))}
+              </strong>{' '}
+              en Pick (2.5%) y{' '}
+              <strong className="text-amber-200">
+                máx. {formatMxn(roundMoney(summary.currentBankrollMxn * MAX_KELLY_MAYBE_CAP))}
+              </strong>{' '}
+              en Valor (1%).
             </p>
-          )}
+            {pendingOutOfSync.length > 0 && (
+              <button
+                type="button"
+                onClick={handleApplyLevelToPending}
+                className="inline-flex min-h-[36px] items-center gap-1 rounded-full border border-[#C8F135]/45 bg-[#C8F135]/12 px-3 py-1 text-[11px] font-bold text-[#C8F135] transition-colors hover:bg-[#C8F135]/20"
+              >
+                <Check className="h-3 w-3 shrink-0" aria-hidden="true" />
+                <span>
+                  Ajustar {pendingOutOfSync.length} pend. a nivel {activeLevelMeta.label}
+                </span>
+              </button>
+            )}
+          </div>
         </div>
 
         {/* Filter pills (Todos / Pendientes / Cerrados) */}
@@ -806,7 +847,6 @@ export function MyPicksSection({
               const res: PickResult = pick.result ?? 'pending';
               const calc = calculatePickMxn(pick, bankroll, summary.currentBankrollMxn);
               const sched = formatGameSchedule(pick.commence_time, nowMs);
-              const stakeStr = formatUnitsValue(pick.stake_units);
               const oddsStr = formatAmericanOdds(pick.side_odds);
               const isEditing = editingId === pick.id;
               const oddsDraft = oddsDraftById[pick.id] ?? oddsStr;
@@ -815,7 +855,7 @@ export function MyPicksSection({
                 pick.market === 'spreads' || pick.market === 'spreads_1h' || pick.market === 'moneyline';
               const isFirstHalf = pick.market === 'spreads_1h' || pick.market === 'totals_1h';
 
-              const kelly =
+              const suggestion =
                 typeof pick.cover_prob_pct === 'number' && pick.cover_prob_pct > 0
                   ? calculateQuarterKellySuggestion(
                       summary.currentBankrollMxn,
@@ -823,18 +863,19 @@ export function MyPicksSection({
                       pick.cover_prob_pct,
                       pick.push_prob_pct ?? 0,
                       summary.oneUnitMxn,
-                      getKellyBankrollCap(pick.verdict)
+                      getKellyBankrollCap(pick.verdict),
+                      activeLevelMeta.kellyFactor
                     )
                   : null;
 
-              const applyKellyToPick = () => {
-                if (!kelly || !kelly.hasValue) return;
+              const applySuggestionToPick = () => {
+                if (!suggestion || !suggestion.hasValue) return;
                 const nextUnits =
                   summary.oneUnitMxn > 0
-                    ? roundUnits(kelly.suggestedMxn / summary.oneUnitMxn)
+                    ? roundUnits(suggestion.suggestedMxn / summary.oneUnitMxn)
                     : pick.stake_units;
                 onUpdatePick(pick.id, {
-                  risk_mxn: kelly.suggestedMxn,
+                  risk_mxn: suggestion.suggestedMxn,
                   stake_units: nextUnits,
                 });
               };
@@ -861,7 +902,7 @@ export function MyPicksSection({
                     highlightedNewIds.has(pick.id) ? 'pick-pop-in' : ''
                   }`}
                 >
-                  {/* Top row: Matchup + Pick + Stake/P&L */}
+                  {/* Top row: Matchup + Pick + Pesos MXN */}
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div className="flex min-w-0 items-center gap-3">
                       {isSpread ? (
@@ -903,74 +944,75 @@ export function MyPicksSection({
                       </div>
                     </div>
 
-                    {/* Right side: Actual bet money & realized or potential P&L */}
+                    {/* Right side: Actual bet money & realized or potential profit in pesos */}
                     <div className="mono-nums text-left sm:text-right">
                       <p className="text-sm font-bold text-[#F3F4F6]">
-                        {formatMxn(calc.riskMxn)}{' '}
-                        <span className="text-xs font-medium text-[#9CA3AF]">({stakeStr})</span>
+                        Apuesta: {formatMxn(calc.riskMxn)}
                       </p>
                       {res === 'pending' && (
                         <p className="text-xs font-semibold text-teal-300">
-                          Ganancia pot. +{formatMxn(calc.profitMxn)}
+                          Si ganas +{formatMxn(calc.profitMxn)}
                         </p>
                       )}
                       {res === 'win' && (
                         <p className="text-xs font-bold text-teal-300">
-                          Ganado {formatSignedMxn(calc.settledProfitMxn)} (+
-                          {calc.settledUnits.toFixed(2)}u)
+                          Ganado {formatSignedMxn(calc.settledProfitMxn)}
                         </p>
                       )}
                       {res === 'loss' && (
                         <p className="text-xs font-bold text-rose-300">
-                          Perdido {formatSignedMxn(calc.settledProfitMxn)} (
-                          {calc.settledUnits.toFixed(2)}u)
+                          Perdido {formatSignedMxn(calc.settledProfitMxn)}
                         </p>
                       )}
                       {res === 'push' && (
                         <p className="text-xs font-semibold text-amber-200">
-                          Push · $0 (reembolso)
+                          Empate · $0 (se devuelve)
                         </p>
                       )}
                     </div>
                   </div>
 
-                  {/* ¼ Kelly suggestion strip (for pending picks with model probability) */}
-                  {kelly && res === 'pending' && (
+                  {/* Plain-Spanish suggestion strip (according to money, odds & level) */}
+                  {suggestion && res === 'pending' && (
                     <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/[0.08] bg-[#090A0D]/55 px-3 py-2 text-xs">
                       <div className="mono-nums flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[#D1D5DB]">
                         <span className="inline-flex items-center gap-1 font-semibold text-[#C8F135]">
                           <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
-                          <span>Sugerido ¼ Kelly:</span>
+                          <span>Apuesta sugerida:</span>
                         </span>
-                        {kelly.hasValue ? (
+                        {suggestion.hasValue && suggestion.suggestedMxn > 0 ? (
                           <>
-                            <strong className="text-[#F3F4F6]">{formatMxn(kelly.suggestedMxn)}</strong>
+                            <strong className="text-[#F3F4F6]">
+                              {formatMxn(suggestion.suggestedMxn)}
+                            </strong>
                             <span className="text-[#9CA3AF]">
-                              ({kelly.appliedPct.toFixed(2)}% bank
-                              {kelly.isCapped
-                                ? ` · tope ${kelly.capPct}%${pick.verdict === 'MAYBE' ? ' Valor' : ''}`
-                                : ''}{' '}
-                              · EV +{kelly.evPct.toFixed(1)}%)
+                              (Nivel {activeLevelMeta.label} · cuota {oddsStr} · si ganas +
+                              {formatMxn(suggestion.potentialProfitMxn)}
+                              {suggestion.isCapped
+                                ? ` · tope ${suggestion.capPct}%${pick.verdict === 'MAYBE' ? ' Valor' : ''}`
+                                : ''}
+                              )
                             </span>
                           </>
                         ) : (
                           <span className="font-semibold text-rose-300">
-                            $0 MXN — Sin valor a {oddsStr} (prob. modelo {pick.cover_prob_pct?.toFixed(1)}% vs mín.{' '}
-                            {kelly.impliedProbPct.toFixed(1)}%)
+                            Mejor no apostar ($0) — A cuota {oddsStr} paga poco para el riesgo de este partido.
                           </span>
                         )}
                       </div>
 
-                      {kelly.hasValue && Math.abs(kelly.suggestedMxn - calc.riskMxn) >= 0.5 && (
-                        <button
-                          type="button"
-                          onClick={applyKellyToPick}
-                          className="inline-flex min-h-[36px] items-center gap-1 rounded-full border border-[#C8F135]/45 bg-[#C8F135]/12 px-2.5 py-1 text-[11px] font-bold text-[#C8F135] transition-colors hover:bg-[#C8F135]/20"
-                        >
-                          <Check className="h-3 w-3" aria-hidden="true" />
-                          <span>Usar {formatMxn(kelly.suggestedMxn)}</span>
-                        </button>
-                      )}
+                      {suggestion.hasValue &&
+                        suggestion.suggestedMxn > 0 &&
+                        Math.abs(suggestion.suggestedMxn - calc.riskMxn) >= 0.5 && (
+                          <button
+                            type="button"
+                            onClick={applySuggestionToPick}
+                            className="inline-flex min-h-[36px] items-center gap-1 rounded-full border border-[#C8F135]/45 bg-[#C8F135]/12 px-2.5 py-1 text-[11px] font-bold text-[#C8F135] transition-colors hover:bg-[#C8F135]/20"
+                          >
+                            <Check className="h-3 w-3" aria-hidden="true" />
+                            <span>Usar {formatMxn(suggestion.suggestedMxn)}</span>
+                          </button>
+                        )}
                     </div>
                   )}
 
@@ -1053,15 +1095,15 @@ export function MyPicksSection({
                     </div>
                   </div>
 
-                  {/* Inline editor: Real Odds, Units, Real MXN */}
+                  {/* Inline 2-field simple editor: Current Book Odds + Amount in MXN */}
                   {isEditing && (
-                    <div className="grid grid-cols-1 gap-2.5 rounded-xl border border-white/[0.10] bg-[#090A0D]/70 p-3 sm:grid-cols-3">
+                    <div className="grid grid-cols-1 gap-2.5 rounded-xl border border-white/[0.10] bg-[#090A0D]/70 p-3 sm:grid-cols-2">
                       <div>
                         <label
                           htmlFor={`edit-odds-${pick.id}`}
                           className="block text-[11px] font-medium text-[#9CA3AF]"
                         >
-                          Momio real (ej. -110 o +100)
+                          Cuota actual de tu casa (ej. -110 o +100)
                         </label>
                         <input
                           id={`edit-odds-${pick.id}`}
@@ -1082,36 +1124,10 @@ export function MyPicksSection({
 
                       <div>
                         <label
-                          htmlFor={`edit-units-${pick.id}`}
-                          className="block text-[11px] font-medium text-[#9CA3AF]"
-                        >
-                          Unidades (1u = {formatMxn(summary.oneUnitMxn)})
-                        </label>
-                        <input
-                          id={`edit-units-${pick.id}`}
-                          type="number"
-                          min="0"
-                          step="0.25"
-                          inputMode="decimal"
-                          value={pick.stake_units}
-                          onChange={(e) => {
-                            const u = Number(e.target.value);
-                            if (!Number.isFinite(u) || u < 0) return;
-                            onUpdatePick(pick.id, {
-                              stake_units: roundUnits(u),
-                              risk_mxn: roundMoney(summary.oneUnitMxn * u),
-                            });
-                          }}
-                          className="mono-nums mt-1 w-full rounded-lg border border-white/[0.14] bg-[#12141A] px-2.5 py-1.5 text-base text-[#F3F4F6] sm:text-xs"
-                        />
-                      </div>
-
-                      <div>
-                        <label
                           htmlFor={`edit-mxn-${pick.id}`}
                           className="block text-[11px] font-medium text-[#9CA3AF]"
                         >
-                          Monto apostado (MXN)
+                          Cuánto apostaste (MXN)
                         </label>
                         <input
                           id={`edit-mxn-${pick.id}`}
@@ -1159,9 +1175,9 @@ export function MyPicksSection({
             className="mt-4"
             compact
             previewVariant="picks"
-            eyebrow="Registro de banca ¼ Kelly"
-            title="Tu bitácora de picks y ROI aparecerá aquí."
-            description="Toca Seguir en cualquier señal para calcular tu monto óptimo en MXN (tope 2.5% Pick / 1.0% Valor) y auditar tu resultado al cierre."
+            eyebrow="Tu registro en pesos"
+            title="Aquí verás tus picks y cuánto llevas ganado."
+            description="Toca Seguir en cualquier partido para recibir el monto sugerido en pesos (máx. 2.5% Pick / 1.0% Valor) y ver si ganaste al cierre."
             primaryAction={
               onGoToSignals
                 ? {
@@ -1175,20 +1191,20 @@ export function MyPicksSection({
         )}
       </div>
 
-      {/* Quarter-Kelly Optimal Bet Simulator + Quick Odds Reference Table */}
+      {/* Plain-Spanish Bet Size Calculator ("¿Cuánto apostar?") + 3-Col Reference Table */}
       <div className="elevated-card rounded-2xl p-4 sm:rounded-3xl sm:p-6">
         <div className="flex flex-wrap items-start justify-between gap-3 border-b border-white/[0.08] pb-3.5">
           <div>
             <p className="mono-nums text-xs font-semibold tracking-[0.14em] text-[#9CA3AF] uppercase">
-              Optimizador ¼ Kelly · Tope 2.5% Pick · 1% Valor
+              Calculadora en pesos · Máx. 2.5% Pick · 1% Valor
             </p>
             <h3 className="font-display-condensed mt-1 flex items-center gap-2 text-2xl font-extrabold text-[#F8FAFC] sm:text-3xl">
               <Calculator className="h-5 w-5 text-[#C8F135]" aria-hidden="true" />
-              <span>Optimizador ¼ Kelly</span>
+              <span>¿Cuánto apostar?</span>
             </h3>
             <p className="mt-1 text-xs text-[#9CA3AF]">
-              Calcula el monto óptimo para maximizar crecimiento compuesto sin sobreexponer tu bank. Ajusta tu
-              bankroll (ej. $700 MXN) y el momio real (ej. +100).
+              Elige un partido o escribe la cuota de tu casa. Calculamos cuánto meter en pesos según tu dinero y tu nivel{' '}
+              <strong className="text-[#CBD5E1]">{activeLevelMeta.label}</strong> para ganar bien sin arriesgar de más.
             </p>
           </div>
 
@@ -1199,7 +1215,7 @@ export function MyPicksSection({
               className="inline-flex min-h-[40px] items-center gap-1.5 rounded-full border border-white/[0.14] bg-white/[0.04] px-3 py-1.5 text-xs font-medium text-[#D1D5DB] hover:border-white/30 hover:text-[#F3F4F6]"
             >
               <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Usar mi bank ({formatMxn(summary.currentBankrollMxn)})</span>
+              <span>Usar mi dinero ({formatMxn(summary.currentBankrollMxn)})</span>
             </button>
           )}
         </div>
@@ -1208,7 +1224,7 @@ export function MyPicksSection({
         <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <div>
             <label htmlFor={simBankId} className="block text-xs font-medium text-[#D1D5DB]">
-              Tu bankroll (MXN)
+              Tu dinero disponible (MXN)
             </label>
             <input
               id={simBankId}
@@ -1227,7 +1243,7 @@ export function MyPicksSection({
 
           <div>
             <label htmlFor={simOddsId} className="block text-xs font-medium text-[#D1D5DB]">
-              Momio de la cuota
+              Cuota del momento
             </label>
             <input
               id={simOddsId}
@@ -1262,7 +1278,7 @@ export function MyPicksSection({
 
           <div>
             <label htmlFor={simModeId} className="block text-xs font-medium text-[#D1D5DB]">
-              Pick o nivel de ventaja (EV)
+              Partido o claridad de ventaja
             </label>
             <select
               id={simModeId}
@@ -1277,14 +1293,13 @@ export function MyPicksSection({
               }}
               className="mt-1.5 w-full rounded-xl border border-white/[0.14] bg-[#090A0D]/75 px-3 py-2 text-base text-[#F3F4F6] sm:text-sm"
             >
-              <optgroup label="Niveles de ventaja típicos">
-                <option value="ev:3">Conservador (+3% EV)</option>
-                <option value="ev:5">Estándar modelo (+5% EV)</option>
-                <option value="ev:8">Fuerte Tier 1 (+8% EV)</option>
-                <option value="custom">Probabilidad manual (%)</option>
+              <optgroup label="Si no eliges partido">
+                <option value="ev:3">Ventaja ligera</option>
+                <option value="ev:5">Ventaja normal (estándar)</option>
+                <option value="ev:8">Ventaja muy clara</option>
               </optgroup>
               {probCandidates.length > 0 && (
-                <optgroup label="Picks del modelo">
+                <optgroup label="Picks de ODDSLOCK">
                   {probCandidates.map((c) => (
                     <option key={c.key} value={c.key}>
                       {c.label}
@@ -1293,36 +1308,14 @@ export function MyPicksSection({
                 </optgroup>
               )}
             </select>
-
-            {simSource === 'custom' && (
-              <div className="mt-2">
-                <label htmlFor={simProbId} className="block text-[11px] text-[#9CA3AF]">
-                  Probabilidad estimada (%)
-                </label>
-                <input
-                  id={simProbId}
-                  type="number"
-                  min="5"
-                  max="95"
-                  step="0.5"
-                  inputMode="decimal"
-                  value={simCustomProb}
-                  onChange={(e) => {
-                    const p = Number(e.target.value);
-                    if (Number.isFinite(p) && p >= 1 && p <= 99) setSimCustomProb(p);
-                  }}
-                  className="mono-nums mt-1 w-full rounded-lg border border-white/[0.14] bg-[#12141A] px-2.5 py-1.5 text-base text-[#F3F4F6] sm:text-xs"
-                />
-              </div>
-            )}
           </div>
 
-          {/* Highlighted Recommendation Box */}
+          {/* Highlighted Recommendation Box in MXN */}
           <div className="flex flex-col justify-between rounded-xl border border-[#C8F135]/40 bg-[#C8F135]/10 p-3">
             <p className="text-[11px] font-semibold text-[#C8F135]">
-              Monto sugerido ({formatAmericanOdds(simOdds)})
+              Apuesta sugerida ({formatAmericanOdds(simOdds)})
             </p>
-            {simSuggestion.hasValue ? (
+            {simSuggestion.hasValue && simSuggestion.suggestedMxn > 0 ? (
               <>
                 <p className="mono-nums mt-1 text-2xl font-bold text-[#F3F4F6]">
                   <AnimatedNumber
@@ -1332,55 +1325,40 @@ export function MyPicksSection({
                   />
                 </p>
                 <p className="mono-nums mt-1 text-[11px] text-[#D1D5DB]">
-                  {simSuggestion.appliedPct.toFixed(2)}% del bank
-                  {simSuggestion.isCapped
-                    ? ` (tope ${simSuggestion.capPct}%${selectedCandidate?.verdict === 'MAYBE' ? ' Valor' : ''})`
-                    : ''}{' '}
-                  · Ganas{' '}
+                  Si ganas te llevas{' '}
                   <strong className="text-teal-300">+{formatMxn(simSuggestion.potentialProfitMxn)}</strong>
                 </p>
                 <p className="mono-nums text-[11px] text-[#9CA3AF]">
-                  Prob. {simEffectiveProb.probPct.toFixed(1)}% vs mín.{' '}
-                  {simSuggestion.impliedProbPct.toFixed(1)}% (EV{' '}
-                  <AnimatedNumber
-                    value={simSuggestion.evPct}
-                    format={(v) => `+${v.toFixed(1)}%`}
-                    durationMs={220}
-                  />
-                  )
+                  Nivel {activeLevelMeta.label}
+                  {simSuggestion.isCapped
+                    ? ` · Tope ${simSuggestion.capPct}%${selectedCandidate?.verdict === 'MAYBE' ? ' Valor' : ''}`
+                    : ' · dentro del límite'}
                 </p>
               </>
             ) : (
               <>
                 <p className="mono-nums mt-1 text-xl font-bold text-rose-300">$0 MXN</p>
                 <p className="mono-nums mt-1 text-[11px] text-[#D1D5DB]">
-                  Sin valor a {formatAmericanOdds(simOdds)}: necesitas &gt;
-                  {simSuggestion.impliedProbPct.toFixed(1)}% (tienes {simEffectiveProb.probPct.toFixed(1)}%).
+                  Mejor pasar a {formatAmericanOdds(simOdds)}: la cuota paga muy poco para el riesgo de este partido.
                 </p>
               </>
             )}
           </div>
         </div>
 
-        {/* Quick Reference Table by Odds (-200 to +300) */}
-        <div className="mt-4 overflow-x-auto rounded-xl border border-white/[0.08] bg-[#090A0D]/55">
-          <table className="w-full min-w-[460px] border-collapse text-left text-xs">
+        {/* Clean 3-column Quick Reference Table (fits 360px cleanly without horizontal overflow) */}
+        <div className="mt-4 overflow-hidden rounded-xl border border-white/[0.08] bg-[#090A0D]/55">
+          <table className="w-full border-collapse text-left text-xs">
             <thead>
               <tr className="border-b border-white/[0.08] text-[#9CA3AF]">
                 <th scope="col" className="px-3 py-2 font-semibold">
                   Cuota
                 </th>
                 <th scope="col" className="px-2 py-2 text-right font-semibold">
-                  {simTargetEvPct !== null ? 'Prob. necesaria' : 'Prob. mín.'}
-                </th>
-                <th scope="col" className="px-2 py-2 text-right font-semibold">
-                  % Bank (¼ Kelly)
-                </th>
-                <th scope="col" className="px-2 py-2 text-right font-semibold">
-                  Mete ({formatMxn(simBankrollMxn)})
+                  Apuesta sugerida
                 </th>
                 <th scope="col" className="px-3 py-2 text-right font-semibold">
-                  Ganas neto
+                  Si ganas
                 </th>
               </tr>
             </thead>
@@ -1403,17 +1381,13 @@ export function MyPicksSection({
                         <span className="ml-1.5 text-[10px] font-semibold text-[#C8F135]">●</span>
                       )}
                     </td>
-                    <td className="px-2 py-2 text-right text-[#9CA3AF]">
-                      {simTargetEvPct !== null
-                        ? `${row.requiredWinProbPct.toFixed(1)}%`
-                        : `${row.impliedProbPct.toFixed(1)}%`}
-                    </td>
-                    <td className="px-2 py-2 text-right">
-                      {row.appliedPct.toFixed(2)}%
-                      {row.isCapped ? ' *' : ''}
-                    </td>
                     <td className="px-2 py-2 text-right font-bold text-[#F3F4F6]">
                       {row.suggestedMxn > 0 ? formatMxn(row.suggestedMxn) : '$0'}
+                      {row.isCapped && (
+                        <span className="ml-1 rounded border border-[#C8F135]/40 px-1 py-0.5 text-[9px] font-bold text-[#C8F135]">
+                          Máx.
+                        </span>
+                      )}
                     </td>
                     <td className="px-3 py-2 text-right font-semibold text-teal-300">
                       {row.potentialProfitMxn > 0 ? `+${formatMxn(row.potentialProfitMxn)}` : '—'}
@@ -1425,8 +1399,7 @@ export function MyPicksSection({
           </table>
         </div>
         <p className="mt-2 text-[11px] text-[#9CA3AF]">
-          Con la misma ventaja esperada, cuotas más altas (+200, +300) tienen mayor varianza y ¼ Kelly reduce el
-          monto para proteger tu bankroll (* = tope de seguridad: 2.5% Pick / 1% Valor). Toca cualquier fila para cargarla en el simulador.
+          Cuando la cuota es más alta (+200, +300), es más difícil acertar; por eso bajamos el monto para cuidar tu dinero (Máx. = límite de seguridad: 2.5% Pick / 1% Valor). Toca cualquier fila para probar esa cuota.
         </p>
       </div>
             </motion.div>

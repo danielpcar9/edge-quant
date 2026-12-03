@@ -12,8 +12,51 @@ import {
 } from './trackedPicks';
 
 export type LadderMode = 'classic' | 'vault';
+export type LadderLevel = 'conservative' | 'normal' | 'aggressive';
 export type LadderStepResult = 'pending' | 'win' | 'loss' | 'push';
 export type LadderStatus = 'active' | 'completed' | 'cashed_out' | 'busted';
+
+export interface LadderLevelMeta {
+  id: LadderLevel;
+  label: string;
+  shortDesc: string;
+  mode: LadderMode;
+  vaultPct: number;
+}
+
+export const LADDER_LEVELS: readonly LadderLevelMeta[] = [
+  {
+    id: 'conservative',
+    label: 'Conservador',
+    shortDesc: 'Guarda 35% al ganar y apuesta menos en cuotas altas',
+    mode: 'vault',
+    vaultPct: 35,
+  },
+  {
+    id: 'normal',
+    label: 'Normal',
+    shortDesc: 'Guarda 25% al ganar y ajusta el monto a la cuota',
+    mode: 'vault',
+    vaultPct: 25,
+  },
+  {
+    id: 'aggressive',
+    label: 'Agresiva',
+    shortDesc: 'Reinvierte casi todo para llegar en menos pasos',
+    mode: 'classic',
+    vaultPct: 0,
+  },
+] as const;
+
+export function getLadderLevel(mode: LadderMode, vaultPct: number): LadderLevel {
+  if (mode === 'classic' || vaultPct <= 0) return 'aggressive';
+  if (vaultPct >= 30) return 'conservative';
+  return 'normal';
+}
+
+export function getLadderLevelMeta(level: LadderLevel): LadderLevelMeta {
+  return LADDER_LEVELS.find((l) => l.id === level) ?? LADDER_LEVELS[1];
+}
 
 export const LADDER_MIN_EV_PCT = 3.0;
 export const LADDER_MIN_PROB_EDGE_PP = 2.5;
@@ -87,6 +130,8 @@ export interface LadderMetrics {
 
 export interface NextStepPlan {
   stakeMxn: number;
+  reserveKeptMxn: number;
+  riskPctOfPot: number;
   isFinalStepCapped: boolean;
   surplusProtectedMxn: number;
   projectedNetProfitMxn: number;
@@ -98,6 +143,7 @@ export interface NextStepPlan {
 export interface RoadmapStep {
   stepNumber: number;
   stakeMxn: number;
+  reserveKeptMxn: number;
   netProfitMxn: number;
   vaultAddMxn: number;
   totalAfterWinMxn: number;
@@ -157,6 +203,8 @@ export function computeNextStepStake(
   if (safePot <= 0 || remaining <= 0 || b <= 0) {
     return {
       stakeMxn: 0,
+      reserveKeptMxn: safePot,
+      riskPctOfPot: 0,
       isFinalStepCapped: false,
       surplusProtectedMxn: 0,
       projectedNetProfitMxn: 0,
@@ -168,19 +216,40 @@ export function computeNextStepStake(
 
   // Exact minimum stake so total equity (activePot + vault + stake * b) hits targetMxn cleanly
   const neededStake = roundMoney(remaining / b);
-  const isFinalStepCapped = neededStake < safePot - 0.01;
-  const stakeMxn = isFinalStepCapped ? neededStake : safePot;
-  const surplusProtectedMxn = isFinalStepCapped ? roundMoney(safePot - stakeMxn) : 0;
+  const level = getLadderLevel(mode, effectiveVaultPct);
+
+  // Scale risk fraction of active pot by selected level & odds variance:
+  // keeps a safety cushion on higher-variance underdog odds (+150/+200/+300)
+  let riskFrac = 1.0;
+  if (level === 'conservative') {
+    riskFrac = b > 1.0 ? Math.max(0.45, Math.min(0.75, 0.75 / Math.sqrt(b))) : 0.75;
+  } else if (level === 'normal') {
+    riskFrac = b > 1.0 ? Math.max(0.58, Math.min(0.90, 0.90 / Math.sqrt(b))) : 0.90;
+  } else {
+    riskFrac = b > 1.0 ? Math.max(0.78, Math.min(1.0, 1.0 / Math.pow(b, 0.35))) : 1.0;
+  }
+
+  const desiredStake =
+    safePot <= 15 && level !== 'conservative' ? safePot : roundMoney(safePot * riskFrac);
+  const isFinalStepCapped = neededStake < desiredStake - 0.01;
+  const stakeMxn = isFinalStepCapped
+    ? Math.min(safePot, neededStake)
+    : Math.min(safePot, desiredStake);
+  const reserveKeptMxn = roundMoney(Math.max(0, safePot - stakeMxn));
+  const surplusProtectedMxn = isFinalStepCapped ? reserveKeptMxn : 0;
+  const riskPctOfPot = safePot > 0 ? Math.round((stakeMxn / safePot) * 1000) / 10 : 0;
 
   const projectedNetProfitMxn = roundMoney(stakeMxn * b);
   const projectedVaultAddMxn =
     effectiveVaultPct > 0 ? roundMoney(projectedNetProfitMxn * (effectiveVaultPct / 100)) : 0;
   const rollProfit = roundMoney(projectedNetProfitMxn - projectedVaultAddMxn);
-  const projectedNextPotMxn = roundMoney(surplusProtectedMxn + stakeMxn + rollProfit);
+  const projectedNextPotMxn = roundMoney(reserveKeptMxn + stakeMxn + rollProfit);
   const projectedTotalAfterWinMxn = roundMoney(safeVault + projectedVaultAddMxn + projectedNextPotMxn);
 
   return {
     stakeMxn,
+    reserveKeptMxn,
+    riskPctOfPot,
     isFinalStepCapped,
     surplusProtectedMxn,
     projectedNetProfitMxn,
@@ -283,6 +352,7 @@ export function projectLadderRoadmap(
     steps.push({
       stepNumber: startStepNumber + i,
       stakeMxn: plan.stakeMxn,
+      reserveKeptMxn: plan.reserveKeptMxn,
       netProfitMxn: plan.projectedNetProfitMxn,
       vaultAddMxn: plan.projectedVaultAddMxn,
       totalAfterWinMxn: plan.projectedTotalAfterWinMxn,
@@ -375,15 +445,13 @@ export function rankLadderCandidates(
 
     const reasons: string[] = [];
     if (evPct < LADDER_MIN_EV_PCT) {
-      reasons.push(`EV ${evPct >= 0 ? '+' : ''}${evPct.toFixed(1)}% (< +${LADDER_MIN_EV_PCT.toFixed(1)}%)`);
+      reasons.push(`Ventaja baja (+${evPct.toFixed(1)}%)`);
     }
     if (probEdgePp < LADDER_MIN_PROB_EDGE_PP) {
-      reasons.push(
-        `Ventaja ${probEdgePp >= 0 ? '+' : ''}${probEdgePp.toFixed(1)} pp (< +${LADDER_MIN_PROB_EDGE_PP.toFixed(1)} pp)`
-      );
+      reasons.push(`Margen corto (+${probEdgePp.toFixed(1)}%)`);
     }
     if (coverPct < LADDER_MIN_COVER_PROB_PCT) {
-      reasons.push(`Prob. ${coverPct.toFixed(1)}% (< ${LADDER_MIN_COVER_PROB_PCT.toFixed(0)}%)`);
+      reasons.push(`Probabilidad justa (${coverPct.toFixed(0)}%)`);
     }
 
     if (reasons.length > 0) {

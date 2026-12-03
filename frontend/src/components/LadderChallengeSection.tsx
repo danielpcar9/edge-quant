@@ -19,9 +19,9 @@ import {
   computeLadderMetrics,
   computeNextStepStake,
   createLadderChallenge,
-  LADDER_MIN_COVER_PROB_PCT,
-  LADDER_MIN_EV_PCT,
-  LADDER_MIN_PROB_EDGE_PP,
+  getLadderLevel,
+  getLadderLevelMeta,
+  LADDER_LEVELS,
   marketShortLabel,
   projectLadderRoadmap,
   rankLadderCandidates,
@@ -56,7 +56,7 @@ interface LadderChallengeSectionProps {
 
 const INITIAL_PRESETS = [50, 100, 200, 500] as const;
 const TARGET_MULTIPLIERS = [3, 5, 10] as const;
-const VAULT_PCT_OPTIONS = [20, 25, 35] as const;
+const ROADMAP_ODDS_PRESETS = [-150, -110, 100, 150, 200] as const;
 
 const STEP_RESULT_PILLS: {
   value: LadderStepResult;
@@ -80,7 +80,7 @@ const STEP_RESULT_PILLS: {
   },
   {
     value: 'push',
-    label: 'Push',
+    label: 'Empate',
     activeClass: 'border-amber-300/45 bg-amber-400/14 text-amber-200',
   },
 ];
@@ -111,6 +111,7 @@ export function LadderChallengeSection({
   const [draftTargetMxn, setDraftTargetMxn] = useState<number>(1000);
   const [draftMode, setDraftMode] = useState<LadderMode>('vault');
   const [draftVaultPct, setDraftVaultPct] = useState<number>(25);
+  const [roadmapOddsOverride, setRoadmapOddsOverride] = useState<number | null>(null);
 
   const [include1H, setInclude1H] = useState<boolean>(false);
   const [editingStepId, setEditingStepId] = useState<string | null>(null);
@@ -147,10 +148,14 @@ export function LadderChallengeSection({
   );
 
   const topCandidate = candidates[0] ?? null;
+  const draftLevel = getLadderLevel(draftMode, draftVaultPct);
+  const activeLevelMeta = active
+    ? getLadderLevelMeta(getLadderLevel(active.mode, active.vault_pct))
+    : null;
 
   // Roadmap calculation (for active ladder OR pre-start setup preview)
   const roadmapParams = useMemo(() => {
-    const refOdds = topCandidate?.signal.side_odds || -110;
+    const refOdds = roadmapOddsOverride ?? (topCandidate?.signal.side_odds || -110);
     const refProb = topCandidate?.signal.cover_prob_pct ?? 57.0;
     if (active && metrics) {
       return {
@@ -174,7 +179,16 @@ export function LadderChallengeSection({
       refProb,
       startNum: 1,
     };
-  }, [active, metrics, topCandidate, draftInitialMxn, draftTargetMxn, draftMode, draftVaultPct]);
+  }, [
+    active,
+    metrics,
+    topCandidate,
+    roadmapOddsOverride,
+    draftInitialMxn,
+    draftTargetMxn,
+    draftMode,
+    draftVaultPct,
+  ]);
 
   const roadmap = useMemo(
     () =>
@@ -321,19 +335,19 @@ export function LadderChallengeSection({
         <div className="flex flex-wrap items-start justify-between gap-3 border-b border-white/[0.08] pb-4">
           <div>
             <p className="mono-nums text-xs font-semibold tracking-[0.14em] text-[#9CA3AF] uppercase">
-              Reto escalera · Presupuesto aparte
+              Reto escalera · Dinero aparte
             </p>
             <h3 className="font-display-condensed mt-1 flex items-center gap-2 text-2xl font-extrabold text-[#F8FAFC] sm:text-3xl">
               <Flame className="h-5 w-5 text-[#C8F135]" aria-hidden="true" />
               <span>
                 {active
                   ? `Escalera activa (${formatMxn(active.initial_mxn)} → ${formatMxn(active.target_mxn)})`
-                  : 'Reto escalera EV+'}
+                  : 'Reto escalera'}
               </span>
             </h3>
             <p className="mt-1 text-xs text-[#9CA3AF]">
-              Presupuesto aislado de tu bankroll principal para no mezclar el ROI. Solo sugiere picks con EV+
-              claro y probabilidad real superior al momio.
+              Presupuesto separado de tu dinero principal. Solo te sugiere partidos con buena oportunidad real de
+              ganar, ajustando cada paso según la cuota para proteger ganancias.
             </p>
           </div>
 
@@ -449,57 +463,42 @@ export function LadderChallengeSection({
                 </div>
               </div>
 
-              {/* Mode: Classic vs Vault */}
+              {/* Nivel de riesgo (Conservador / Normal / Agresiva) */}
               <div>
-                <p className="text-xs font-medium text-[#D1D5DB]">Estrategia de protección</p>
-                <div className="mt-1.5 grid grid-cols-2 gap-1.5">
-                  <button
-                    type="button"
-                    aria-pressed={draftMode === 'vault'}
-                    onClick={() => setDraftMode('vault')}
-                    className={`min-h-[40px] rounded-xl border px-2.5 py-2 text-left text-xs font-semibold transition-colors ${
-                      draftMode === 'vault'
-                        ? 'border-[#C8F135]/55 bg-[#C8F135]/14 text-[#C8F135]'
-                        : 'border-white/[0.12] bg-white/[0.03] text-[#D1D5DB] hover:border-white/25'
-                    }`}
-                  >
-                    Con Bóveda
-                    <span className="block text-[10px] font-normal text-[#9CA3AF]">Guarda % al ganar</span>
-                  </button>
-                  <button
-                    type="button"
-                    aria-pressed={draftMode === 'classic'}
-                    onClick={() => setDraftMode('classic')}
-                    className={`min-h-[40px] rounded-xl border px-2.5 py-2 text-left text-xs font-semibold transition-colors ${
-                      draftMode === 'classic'
-                        ? 'border-[#C8F135]/55 bg-[#C8F135]/14 text-[#C8F135]'
-                        : 'border-white/[0.12] bg-white/[0.03] text-[#D1D5DB] hover:border-white/25'
-                    }`}
-                  >
-                    Clásica 100%
-                    <span className="block text-[10px] font-normal text-[#9CA3AF]">Rollover total</span>
-                  </button>
-                </div>
-
-                {draftMode === 'vault' && (
-                  <div className="mt-1.5 flex flex-wrap items-center gap-1">
-                    <span className="text-[11px] text-[#9CA3AF]">A Bóveda:</span>
-                    {VAULT_PCT_OPTIONS.map((pct) => (
+                <p className="text-xs font-medium text-[#D1D5DB]">Nivel de riesgo</p>
+                <div className="mt-1.5 grid grid-cols-1 gap-1.5 sm:grid-cols-3">
+                  {LADDER_LEVELS.map((lvl) => {
+                    const isSel = draftLevel === lvl.id;
+                    return (
                       <button
-                        key={pct}
+                        key={lvl.id}
                         type="button"
-                        onClick={() => setDraftVaultPct(pct)}
-                        className={`mono-nums min-h-[28px] rounded-md border px-2 text-[11px] font-semibold ${
-                          draftVaultPct === pct
-                            ? 'border-teal-400/50 bg-teal-500/16 text-teal-300'
-                            : 'border-white/[0.10] bg-white/[0.03] text-[#9CA3AF]'
+                        aria-pressed={isSel}
+                        onClick={() => {
+                          setDraftMode(lvl.mode);
+                          setDraftVaultPct(lvl.vaultPct);
+                        }}
+                        className={`min-h-[44px] rounded-xl border px-2.5 py-2 text-left text-xs font-semibold transition-colors ${
+                          isSel
+                            ? 'border-[#C8F135]/55 bg-[#C8F135]/14 text-[#C8F135]'
+                            : 'border-white/[0.12] bg-white/[0.03] text-[#D1D5DB] hover:border-white/25'
                         }`}
                       >
-                        {pct}%
+                        <span className="flex items-center justify-between gap-1">
+                          <span>{lvl.label}</span>
+                          {lvl.id === 'normal' && (
+                            <span className="rounded-full border border-[#C8F135]/40 bg-[#C8F135]/12 px-1.5 py-0.5 text-[9px] font-bold text-[#C8F135]">
+                              Recomendado
+                            </span>
+                          )}
+                        </span>
+                        <span className="mt-0.5 block text-[10px] font-normal text-[#9CA3AF]">
+                          {lvl.shortDesc}
+                        </span>
                       </button>
-                    ))}
-                  </div>
-                )}
+                    );
+                  })}
+                </div>
               </div>
             </div>
 
@@ -511,9 +510,9 @@ export function LadderChallengeSection({
               >
                 <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
                 <p>
-                  Tu monto inicial ({formatMxn(draftInitialMxn)}) supera el <strong>5%</strong> de tu bankroll
-                  principal ({formatMxn(mainBankrollMxn)}). Para proteger tu banca, lo más sano es iniciar un reto
-                  escalera con máximo <strong>{formatMxn(maxRecommendedInitMxn)}</strong>.
+                  Tu dinero inicial ({formatMxn(draftInitialMxn)}) es más alto de lo recomendable frente a tu
+                  presupuesto principal ({formatMxn(mainBankrollMxn)}). Para cuidar tu dinero, empieza con máximo{' '}
+                  <strong>{formatMxn(maxRecommendedInitMxn)}</strong>.
                 </p>
               </div>
             )}
@@ -535,7 +534,7 @@ export function LadderChallengeSection({
                 <p>
                   Plan estimado: <strong className="text-[#F3F4F6]">{roadmap.stepsRemaining} escalones</strong>{' '}
                   para ir de <strong>{formatMxn(draftInitialMxn)}</strong> a{' '}
-                  <strong className="text-[#C8F135]">{formatMxn(draftTargetMxn)}</strong> (ref.{' '}
+                  <strong className="text-[#C8F135]">{formatMxn(draftTargetMxn)}</strong> (con cuota{' '}
                   {formatAmericanOdds(roadmapParams.refOdds)})
                 </p>
                 <p className="text-[11px] text-[#9CA3AF]">
@@ -592,8 +591,8 @@ export function LadderChallengeSection({
                     <p className="text-sm font-bold text-rose-300">Escalera detenida por pérdida en escalón</p>
                     <p className="mono-nums mt-0.5 text-[#D1D5DB]">
                       {metrics.vaultMxn > 0
-                        ? `Tu Bóveda protegió ${formatMxn(metrics.vaultMxn)} (resultado neto ${formatSignedMxn(metrics.netPnlMxn)}).`
-                        : `Pérdida limitada a tu monto inicial (${formatMxn(active.initial_mxn)}), sin tocar tu bankroll principal.`}
+                        ? `Tu guardado seguro protegió ${formatMxn(metrics.vaultMxn)} (resultado neto ${formatSignedMxn(metrics.netPnlMxn)}).`
+                        : `Pérdida limitada a tu dinero inicial (${formatMxn(active.initial_mxn)}), sin tocar tu presupuesto principal.`}
                     </p>
                   </div>
                   <button
@@ -611,9 +610,9 @@ export function LadderChallengeSection({
                   <span className="flex items-center gap-2">
                     <ShieldCheck className="h-4 w-4 shrink-0 text-teal-300" aria-hidden="true" />
                     <span>
-                      <strong>Dinero de la casa asegurado:</strong> tu Bóveda ({formatMxn(metrics.vaultMxn)}) ya
-                      cubre tu inversión inicial ({formatMxn(active.initial_mxn)}). Ya no puedes perder dinero en
-                      este reto.
+                      <strong>Ya recuperaste tu dinero inicial:</strong> tienes {formatMxn(metrics.vaultMxn)}{' '}
+                      guardados seguros (más que tus {formatMxn(active.initial_mxn)} iniciales). Ya no puedes
+                      perder dinero en este reto.
                     </span>
                   </span>
                 </div>
@@ -623,7 +622,7 @@ export function LadderChallengeSection({
               <div>
                 <div className="mono-nums flex items-center justify-between text-xs">
                   <span className="text-[#9CA3AF]">
-                    Progreso hacia {formatMxn(active.target_mxn)} ({active.mode === 'vault' ? `Bóveda ${active.vault_pct}%` : 'Clásica 100%'})
+                    Progreso hacia {formatMxn(active.target_mxn)} (Nivel {activeLevelMeta?.label ?? 'Normal'})
                   </span>
                   <strong className="text-[#C8F135]">{metrics.progressPct.toFixed(1)}%</strong>
                 </div>
@@ -649,7 +648,7 @@ export function LadderChallengeSection({
               {/* 4 KPI tiles (unified midnight-navy tokens) */}
               <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
                 <div className="navy-inset rounded-xl p-3">
-                  <p className="text-[11px] font-medium text-[#8B9BB8]">En juego (próx. escalón)</p>
+                  <p className="text-[11px] font-medium text-[#8B9BB8]">En juego (siguiente paso)</p>
                   <p className="mono-nums mt-1 text-lg font-bold text-[#F8FAFC]">
                     <AnimatedNumber
                       value={metrics.activePotMxn}
@@ -658,12 +657,12 @@ export function LadderChallengeSection({
                     />
                   </p>
                   <p className="mono-nums mt-0.5 text-[11px] text-[#8B9BB8]">
-                    Faltan {formatMxn(metrics.remainingToTargetMxn)} a meta
+                    Faltan {formatMxn(metrics.remainingToTargetMxn)} para tu meta
                   </p>
                 </div>
 
                 <div className="navy-inset rounded-xl p-3">
-                  <p className="text-[11px] font-medium text-[#8B9BB8]">Bóveda asegurada</p>
+                  <p className="text-[11px] font-medium text-[#8B9BB8]">Guardado seguro</p>
                   <p className="mono-nums mt-1 text-lg font-bold text-teal-300">
                     <AnimatedNumber
                       value={metrics.vaultMxn}
@@ -672,7 +671,9 @@ export function LadderChallengeSection({
                     />
                   </p>
                   <p className="mono-nums mt-0.5 text-[11px] text-[#8B9BB8]">
-                    {active.mode === 'vault' ? `${active.vault_pct}% de cada ganancia` : 'Modo 100% rollover'}
+                    {active.mode === 'vault'
+                      ? `Guarda ${active.vault_pct}% de cada ganancia`
+                      : 'Reinvierte todo para ir rápido'}
                   </p>
                 </div>
 
@@ -694,7 +695,7 @@ export function LadderChallengeSection({
                           : 'text-[#8B9BB8]'
                     }`}
                   >
-                    P&amp;L{' '}
+                    Ganancia neta{' '}
                     <AnimatedNumber
                       value={metrics.netPnlMxn}
                       format={formatSignedMxn}
@@ -704,12 +705,12 @@ export function LadderChallengeSection({
                 </div>
 
                 <div className="navy-inset rounded-xl p-3">
-                  <p className="text-[11px] font-medium text-[#8B9BB8]">Escalón actual</p>
+                  <p className="text-[11px] font-medium text-[#8B9BB8]">Paso actual</p>
                   <p className="mono-nums mt-1 text-lg font-bold text-[#C8F135]">
                     {metrics.targetReached ? '¡Meta!' : `#${metrics.nextStepNumber}`}
                   </p>
                   <p className="mono-nums mt-0.5 text-[11px] text-[#8B9BB8]">
-                    {metrics.wins}G-{metrics.losses}P · ~{roadmap.stepsRemaining} restantes
+                    {metrics.wins} ganados · {metrics.losses} perdidos · ~{roadmap.stepsRemaining} restantes
                   </p>
                 </div>
               </div>
@@ -723,16 +724,15 @@ export function LadderChallengeSection({
         <div className="flex flex-wrap items-start justify-between gap-3 border-b border-white/[0.08] pb-3.5">
           <div>
             <p className="mono-nums text-xs font-semibold tracking-[0.14em] text-[#9CA3AF] uppercase">
-              Radar EV+ para {currentStepLabel}
+              Mejores jugadas para tu {currentStepLabel}
             </p>
             <h3 className="font-display-condensed mt-1 flex items-center gap-2 text-2xl font-extrabold text-[#F8FAFC] sm:text-3xl">
               <Sparkles className="h-5 w-5 text-[#C8F135]" aria-hidden="true" />
-              <span>Radar EV+ · Picks del modelo</span>
+              <span>Partidos recomendados para tu escalera</span>
             </h3>
-            <p className="mono-nums mt-1 text-[11px] text-[#9CA3AF]">
-              Filtro: EV ≥ +{LADDER_MIN_EV_PCT.toFixed(1)}% · Prob. − impl. ≥ +
-              {LADDER_MIN_PROB_EDGE_PP.toFixed(1)} pp · Prob. ≥ {LADDER_MIN_COVER_PROB_PCT.toFixed(0)}% · Orden:
-              PICK &gt; VALOR → Confluencia → Supervivencia × EV (tope 12%).
+            <p className="mt-1 text-xs text-[#9CA3AF]">
+              Ordenados de mayor probabilidad y mejor ventaja, calculando cuánto apostar según la cuota para cuidar
+              tu dinero.
             </p>
           </div>
 
@@ -869,48 +869,43 @@ export function LadderChallengeSection({
                     </button>
                   </div>
 
-                  {/* Proof metrics + Exact Step Payout */}
+                  {/* Plain-Spanish confidence + Exact Step Payout */}
                   <div className="mono-nums mt-3 grid grid-cols-1 gap-2 border-t border-white/[0.08] pt-2.5 text-xs sm:grid-cols-2">
-                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[#D1D5DB]">
+                    <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[#D1D5DB]">
                       <span>
-                        Prob. modelo: <strong className="text-[#F3F4F6]">{s.cover_prob_pct.toFixed(1)}%</strong>{' '}
-                        <span className="text-[#9CA3AF]">vs impl. {s.implied_prob_pct.toFixed(1)}%</span>{' '}
-                        <strong className="text-teal-300">(+{cand.probEdgePp.toFixed(1)} pp)</strong>
+                        Prob. estimada:{' '}
+                        <strong className="text-[#F3F4F6]">~{s.cover_prob_pct.toFixed(0)}%</strong>
                       </span>
-                      <span>
-                        EV:{' '}
-                        <strong className="text-[#C8F135]">
-                          {isTop ? (
-                            <AnimatedNumber
-                              value={s.ev_pct}
-                              format={(v) => `+${v.toFixed(1)}%`}
-                              durationMs={220}
-                            />
-                          ) : (
-                            `+${s.ev_pct.toFixed(1)}%`
-                          )}
-                        </strong>
+                      <span className="rounded-full border border-[#C8F135]/40 bg-[#C8F135]/12 px-2 py-0.5 text-[10px] font-bold text-[#C8F135]">
+                        {s.ev_pct >= 7 ? 'Ventaja muy clara' : 'Buena ventaja'}
                       </span>
-                      <span className="text-[#9CA3AF]">Conf. {s.confluence_score}/3</span>
                     </div>
 
                     {stepPlan.stakeMxn > 0 && (
-                      <div className="text-left sm:text-right">
-                        <span className="text-[#9CA3AF]">Apostar: </span>
-                        <strong className="text-[#F3F4F6]">{formatMxn(stepPlan.stakeMxn)}</strong>
-                        <span className="text-[#9CA3AF]"> → Si ganas: </span>
-                        <strong className="text-teal-300">+{formatMxn(stepPlan.projectedNetProfitMxn)}</strong>
-                        {stepPlan.projectedVaultAddMxn > 0 && (
-                          <span className="text-[#9CA3AF]">
-                            {' '}
-                            (Bóveda +{formatMxn(stepPlan.projectedVaultAddMxn)})
-                          </span>
-                        )}
-                        {stepPlan.isFinalStepCapped && (
-                          <span className="ml-1.5 inline-block rounded-full border border-teal-400/45 bg-teal-500/14 px-2 py-0.5 text-[10px] font-bold text-teal-300">
-                            Tope meta · proteges {formatMxn(stepPlan.surplusProtectedMxn)}
-                          </span>
-                        )}
+                      <div className="space-y-0.5 text-left sm:text-right">
+                        <p>
+                          <span className="text-[#9CA3AF]">Apuesta sugerida: </span>
+                          <strong className="text-[#F3F4F6]">{formatMxn(stepPlan.stakeMxn)}</strong>
+                          <span className="text-[#9CA3AF]"> → Si ganas: </span>
+                          <strong className="text-teal-300">+{formatMxn(stepPlan.projectedNetProfitMxn)}</strong>
+                        </p>
+                        <p className="flex flex-wrap items-center gap-1.5 text-[11px] text-[#9CA3AF] sm:justify-end">
+                          {stepPlan.projectedVaultAddMxn > 0 && (
+                            <span className="text-teal-300">
+                              Guardas {formatMxn(stepPlan.projectedVaultAddMxn)} seguros
+                            </span>
+                          )}
+                          {!stepPlan.isFinalStepCapped && stepPlan.reserveKeptMxn >= 1 && (
+                            <span className="rounded-full border border-sky-400/35 bg-sky-500/12 px-2 py-0.5 text-[10px] font-semibold text-sky-300">
+                              Proteges {formatMxn(stepPlan.reserveKeptMxn)} de colchón
+                            </span>
+                          )}
+                          {stepPlan.isFinalStepCapped && (
+                            <span className="rounded-full border border-teal-400/45 bg-teal-500/14 px-2 py-0.5 text-[10px] font-bold text-teal-300">
+                              Último paso: solo arriesgas lo justo para la meta
+                            </span>
+                          )}
+                        </p>
                       </div>
                     )}
                   </div>
@@ -942,9 +937,8 @@ export function LadderChallengeSection({
                 <span>Hoy NO juegues escalera — espera un mejor spot</span>
               </p>
               <p className="mt-1 text-xs leading-relaxed text-[#D1D5DB]">
-                Ningún partido activo cumple simultáneamente los 3 filtros de supervivencia (EV ≥ +3.0%,
-                probabilidad real ≥ +2.5 pp sobre la implícita y probabilidad ≥ 54% sin bloqueos de mercado). En
-                un reto escalera, esperar un día sin ventaja clara protege tu racha.
+                Hoy ningún partido tiene una ventaja lo bastante clara y segura para arriesgar tu racha. En un
+                reto escalera, esperar un día sin buenas jugadas protege tu dinero.
               </p>
             </div>
 
@@ -984,17 +978,48 @@ export function LadderChallengeSection({
           <div className="flex flex-wrap items-end justify-between gap-2 border-b border-white/[0.08] pb-3">
             <div>
               <p className="mono-nums text-xs font-semibold tracking-[0.14em] text-[#9CA3AF] uppercase">
-                Hoja de ruta proyectada
+                Plan paso a paso
               </p>
               <h3 className="mt-0.5 text-base font-bold text-[#F3F4F6] sm:text-lg">
-                Cuánto subir en cada escalón hasta {formatMxn(roadmapParams.target)}
+                Cuánto apostar en cada escalón hasta llegar a {formatMxn(roadmapParams.target)}
               </h3>
             </div>
             <p className="mono-nums text-xs text-[#9CA3AF]">
-              Ref. {formatAmericanOdds(roadmapParams.refOdds)} ({roadmapParams.refProb.toFixed(1)}% prob.) ·
-              Supervivencia total:{' '}
+              Cuota de referencia {formatAmericanOdds(roadmapParams.refOdds)} · Prob. de llegar:{' '}
               <strong className="text-[#C8F135]">{roadmap.overallSurvivalPct.toFixed(1)}%</strong>
             </p>
+          </div>
+
+          <div className="mt-3 flex flex-wrap items-center gap-1.5">
+            <span className="text-[11px] font-medium text-[#9CA3AF]">Simular con cuota:</span>
+            <button
+              type="button"
+              onClick={() => setRoadmapOddsOverride(null)}
+              className={`min-h-[30px] rounded-full border px-2.5 text-[11px] font-semibold transition-colors ${
+                roadmapOddsOverride === null
+                  ? 'border-[#C8F135]/55 bg-[#C8F135]/14 text-[#C8F135]'
+                  : 'border-white/[0.12] bg-white/[0.03] text-[#D1D5DB] hover:border-white/25'
+              }`}
+            >
+              Auto ({formatAmericanOdds(topCandidate?.signal.side_odds || -110)})
+            </button>
+            {ROADMAP_ODDS_PRESETS.map((odd) => {
+              const isSel = roadmapOddsOverride === odd;
+              return (
+                <button
+                  key={odd}
+                  type="button"
+                  onClick={() => setRoadmapOddsOverride(odd)}
+                  className={`mono-nums min-h-[30px] rounded-full border px-2.5 text-[11px] font-semibold transition-colors ${
+                    isSel
+                      ? 'border-[#C8F135]/55 bg-[#C8F135]/14 text-[#C8F135]'
+                      : 'border-white/[0.12] bg-white/[0.03] text-[#D1D5DB] hover:border-white/25'
+                  }`}
+                >
+                  {formatAmericanOdds(odd)}
+                </button>
+              );
+            })}
           </div>
 
           <div className="mt-3 overflow-x-auto rounded-xl border border-white/[0.08] bg-[#090A0D]/55">
@@ -1005,21 +1030,19 @@ export function LadderChallengeSection({
                     Escalón
                   </th>
                   <th scope="col" className="px-2 py-2 text-right font-semibold">
-                    Apostar
+                    Apuesta sugerida
                   </th>
                   <th scope="col" className="px-2 py-2 text-right font-semibold">
-                    Ganancia neta
+                    Si ganas
                   </th>
-                  {roadmapParams.mode === 'vault' && (
-                    <th scope="col" className="px-2 py-2 text-right font-semibold">
-                      A Bóveda
-                    </th>
-                  )}
                   <th scope="col" className="px-2 py-2 text-right font-semibold">
-                    Acumulado
+                    Guardado / Colchón
+                  </th>
+                  <th scope="col" className="px-2 py-2 text-right font-semibold">
+                    Total
                   </th>
                   <th scope="col" className="px-3 py-2 text-right font-semibold">
-                    Prob. acum.
+                    Prob. de llegar
                   </th>
                 </tr>
               </thead>
@@ -1033,7 +1056,7 @@ export function LadderChallengeSection({
                       #{st.stepNumber}
                       {st.isFinalStepCapped && (
                         <span className="ml-1.5 rounded-full border border-teal-400/45 bg-teal-500/14 px-1.5 py-0.5 text-[10px] font-semibold text-teal-300">
-                          Tope meta
+                          Solo lo justo
                         </span>
                       )}
                     </td>
@@ -1043,11 +1066,17 @@ export function LadderChallengeSection({
                     <td className="px-2 py-2 text-right font-semibold text-teal-300">
                       +{formatMxn(st.netProfitMxn)}
                     </td>
-                    {roadmapParams.mode === 'vault' && (
-                      <td className="px-2 py-2 text-right text-sky-300">
-                        +{formatMxn(st.vaultAddMxn)}
-                      </td>
-                    )}
+                    <td className="px-2 py-2 text-right text-[11px]">
+                      {st.vaultAddMxn > 0 && (
+                        <span className="block text-teal-300">+{formatMxn(st.vaultAddMxn)} guardado</span>
+                      )}
+                      {st.reserveKeptMxn >= 1 && (
+                        <span className="block text-sky-300">{formatMxn(st.reserveKeptMxn)} colchón</span>
+                      )}
+                      {st.vaultAddMxn <= 0 && st.reserveKeptMxn < 1 && (
+                        <span className="text-[#9CA3AF]">—</span>
+                      )}
+                    </td>
                     <td className="px-2 py-2 text-right font-bold text-[#C8F135]">
                       {formatMxn(st.totalAfterWinMxn)}
                     </td>
@@ -1118,7 +1147,7 @@ export function LadderChallengeSection({
                         )}
                       </p>
                       <p className="mono-nums mt-0.5 text-xs text-[#9CA3AF]">
-                        {step.matchup} · {sched.fullLabel} · EV +{step.ev_pct.toFixed(1)}%
+                        {step.matchup} · {sched.fullLabel}
                       </p>
                     </div>
 
@@ -1140,7 +1169,7 @@ export function LadderChallengeSection({
                         </p>
                       )}
                       {step.result === 'push' && (
-                        <p className="text-xs font-semibold text-amber-200">Push · repite escalón</p>
+                        <p className="text-xs font-semibold text-amber-200">Empate · se repite este paso</p>
                       )}
                     </div>
                   </div>
@@ -1208,7 +1237,7 @@ export function LadderChallengeSection({
                         }`}
                       >
                         <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
-                        <span>{isEditing ? 'Listo' : 'Momio'}</span>
+                        <span>{isEditing ? 'Listo' : 'Cuota'}</span>
                       </button>
 
                       <button
@@ -1230,7 +1259,7 @@ export function LadderChallengeSection({
                           htmlFor={`ladder-odds-${step.id}`}
                           className="block text-[11px] font-medium text-[#9CA3AF]"
                         >
-                          Momio real de tu casa (ej. -110 o +100)
+                          Cuota actual de tu casa (ej. -110 o +100)
                         </label>
                         <input
                           id={`ladder-odds-${step.id}`}
@@ -1252,7 +1281,7 @@ export function LadderChallengeSection({
                           htmlFor={`ladder-stake-${step.id}`}
                           className="block text-[11px] font-medium text-[#9CA3AF]"
                         >
-                          Monto real apostado (MXN)
+                          Cuánto apostaste (MXN)
                         </label>
                         <input
                           id={`ladder-stake-${step.id}`}
@@ -1290,7 +1319,7 @@ export function LadderChallengeSection({
             </h3>
             <p className="mono-nums text-xs text-[#9CA3AF]">
               Cobradas/Completadas: <strong className="text-[#F3F4F6]">{historySummary.positiveRuns}</strong> ·
-              P&amp;L neto:{' '}
+              Ganancia neta:{' '}
               <strong
                 className={
                   historySummary.netPnlMxn > 0

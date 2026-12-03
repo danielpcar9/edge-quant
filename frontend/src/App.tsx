@@ -71,7 +71,6 @@ import {
 import {
   computeBankrollSummary,
   formatMxn,
-  formatUnitsValue,
   loadBankrollConfig,
   loadTrackedPicks,
   pickStorageId,
@@ -551,9 +550,9 @@ export default function App() {
         const added = signalToTrackedPick(signal, bankroll, prev);
         const next = [added, ...prev];
         saveTrackedPicks(next);
-        const mxnText = added.risk_mxn !== undefined ? ` (${formatMxn(added.risk_mxn)})` : '';
+        const mxnText = added.risk_mxn !== undefined ? ` · ${formatMxn(added.risk_mxn)}` : '';
         pushToast({
-          message: `Siguiendo ${added.recommended_side} · ${formatUnitsValue(added.stake_units)}${mxnText}`,
+          message: `Siguiendo ${added.recommended_side}${mxnText}`,
           actionLabel: activeView !== 'mispicks' ? 'Ver Mis picks' : undefined,
           durationMs: 4000,
           onAction: activeView !== 'mispicks' ? () => handleSelectView('mispicks') : undefined,

@@ -76,15 +76,15 @@ function TeaserGhostPreview({
         className="dashed-teaser-ghost mb-3 grid grid-cols-3 gap-2 rounded-xl p-2.5 text-[10px]"
       >
         <div className="space-y-1">
-          <span className="block opacity-70">Señal</span>
+          <span className="block opacity-70">Partido</span>
           <span className="block h-2.5 w-14 rounded bg-current opacity-20" />
         </div>
         <div className="space-y-1">
-          <span className="block opacity-70">¼ Kelly</span>
+          <span className="block opacity-70">Apuesta MXN</span>
           <span className="block h-2.5 w-12 rounded bg-[#C8F135]/35" />
         </div>
         <div className="space-y-1 text-right">
-          <span className="block opacity-70">CLV / ROI</span>
+          <span className="block opacity-70">Resultado</span>
           <span className="ml-auto block h-2.5 w-10 rounded bg-current opacity-20" />
         </div>
       </div>
