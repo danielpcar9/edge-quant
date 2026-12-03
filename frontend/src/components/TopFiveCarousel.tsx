@@ -283,10 +283,6 @@ export function TopFiveCarousel({
     onToggleTrack(signal);
   };
 
-  const detailsTransition = prefersReducedMotion
-    ? { duration: 0 }
-    : { duration: 0.22, ease: [0.22, 1, 0.36, 1] as const };
-
   return (
     <section
       aria-roledescription="carousel"
@@ -627,7 +623,9 @@ export function TopFiveCarousel({
                       } ${
                         isTracked
                           ? 'border border-[#C8F135]/60 bg-[#C8F135]/15 text-[#C8F135]'
-                          : 'cta-close-shadow bg-[#C8F135] text-[#080C18] hover:opacity-90'
+                          : isLeadPick
+                            ? 'cta-close-shadow bg-[#C8F135] text-[#080C18] hover:opacity-90'
+                            : 'top5-cta-secondary'
                       }`}
                     >
                       <motion.span
@@ -791,15 +789,28 @@ export function TopFiveCarousel({
             </nav>
           )}
 
-          {/* Full-width expanded Details / Calc. MX panel for the selected carousel card */}
+          {/* Full-width expanded Details / Calc. MX panel (Fast closing: 220ms ease-out open, 110ms ease-in close) */}
           <AnimatePresence initial={false}>
             {expandedSignal && (
               <motion.div
                 key={`top5-details-${pickStorageId(expandedSignal)}`}
                 initial={prefersReducedMotion ? false : { opacity: 0, height: 0 }}
-                animate={{ opacity: 1, height: 'auto' }}
-                exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, height: 0 }}
-                transition={detailsTransition}
+                animate={{
+                  opacity: 1,
+                  height: 'auto',
+                  transition: prefersReducedMotion
+                    ? { duration: 0 }
+                    : { duration: 0.22, ease: [0.16, 1, 0.3, 1] },
+                }}
+                exit={
+                  prefersReducedMotion
+                    ? { opacity: 0, transition: { duration: 0 } }
+                    : {
+                        opacity: 0,
+                        height: 0,
+                        transition: { duration: 0.11, ease: [0.7, 0, 0.84, 0] },
+                      }
+                }
                 className="overflow-hidden"
               >
                 <div className="elevated-card rounded-2xl p-3.5 sm:p-5">

@@ -56,6 +56,14 @@ import {
 
 type AppView = 'senales' | 'mispicks' | 'quiniela' | 'auditoria' | 'como-funciona';
 
+interface ToastItem {
+  id: number;
+  message: string;
+  actionLabel?: string;
+  onAction?: () => void;
+  durationMs: number;
+}
+
 const API_BASE = import.meta.env.VITE_API_URL ?? '';
 const FORCE_STATIC = import.meta.env.VITE_STATIC_MODE === 'true';
 const SPRING = { type: 'spring' as const, stiffness: 300, damping: 30 };
@@ -131,12 +139,12 @@ export default function App() {
   const [ladderSignals, setLadderSignals] = useState<ActiveSignal[]>([]);
   const [ladderSignalsLoading, setLadderSignalsLoading] = useState(false);
   const ladderLoadedRef = useRef(false);
-  const [trackToast, setTrackToast] = useState<string | null>(null);
-  const [toastNonce, setToastNonce] = useState(0);
+  const [toasts, setToasts] = useState<ToastItem[]>([]);
+  const [toastsPaused, setToastsPaused] = useState(false);
+  const toastIdRef = useRef(1);
   const [badgePulseNonce, setBadgePulseNonce] = useState(0);
   const [recentTrackedIds, setRecentTrackedIds] = useState<Set<string>>(() => new Set());
   const [newlySyncedPickIds, setNewlySyncedPickIds] = useState<Set<string>>(() => new Set());
-  const trackToastTimerRef = useRef<number | null>(null);
   const seenPicksByMarketRef = useRef<Map<MarketFilter, Set<string>>>(new Map());
   const newlySyncedTimerRef = useRef<number | null>(null);
   const filterScrollerRef = useRef<HTMLDivElement | null>(null);
@@ -176,25 +184,42 @@ export default function App() {
     [trackedPicks, bankroll]
   );
 
-  const showTrackToast = useCallback((msg: string) => {
-    setTrackToast(msg);
-    setToastNonce((n) => n + 1);
-    if (typeof window !== 'undefined') {
-      if (trackToastTimerRef.current !== null) {
-        window.clearTimeout(trackToastTimerRef.current);
-      }
-      trackToastTimerRef.current = window.setTimeout(() => {
-        setTrackToast(null);
-        trackToastTimerRef.current = null;
-      }, 4000);
-    }
+  const dismissToast = useCallback((id: number) => {
+    setToasts((prev) => prev.filter((t) => t.id !== id));
   }, []);
+
+  const pushToast = useCallback(
+    (item: {
+      message: string;
+      actionLabel?: string;
+      onAction?: () => void;
+      durationMs?: number;
+    }) => {
+      const id = toastIdRef.current++;
+      const nextToast: ToastItem = {
+        id,
+        message: item.message,
+        actionLabel: item.actionLabel,
+        onAction: item.onAction,
+        durationMs: item.durationMs ?? 4000,
+      };
+      setToasts((prev) => [nextToast, ...prev].slice(0, 3));
+    },
+    []
+  );
+
+  // Auto-dismiss oldest visible toast (pauses cleanly while pointer/focus is inside stack)
+  useEffect(() => {
+    if (toasts.length === 0 || toastsPaused) return;
+    const front = toasts[0];
+    const timer = window.setTimeout(() => {
+      setToasts((prev) => prev.filter((t) => t.id !== front.id));
+    }, front.durationMs);
+    return () => window.clearTimeout(timer);
+  }, [toasts, toastsPaused]);
 
   useEffect(() => {
     return () => {
-      if (trackToastTimerRef.current !== null) {
-        window.clearTimeout(trackToastTimerRef.current);
-      }
       if (newlySyncedTimerRef.current !== null) {
         window.clearTimeout(newlySyncedTimerRef.current);
       }
@@ -225,24 +250,41 @@ export default function App() {
         });
       }
       setTrackedPicks((prev) => {
-        const exists = prev.some((p) => p.id === id);
-        if (exists) {
+        const existingIdx = prev.findIndex((p) => p.id === id);
+        if (existingIdx !== -1) {
+          const removed = prev[existingIdx];
           const next = prev.filter((p) => p.id !== id);
           saveTrackedPicks(next);
-          showTrackToast(`Quitado de Mis picks: ${signal.recommended_side}`);
+          pushToast({
+            message: `Quitado: ${signal.recommended_side}`,
+            actionLabel: 'Deshacer',
+            durationMs: 6000,
+            onAction: () => {
+              setTrackedPicks((cur) => {
+                if (cur.some((p) => p.id === removed.id)) return cur;
+                const restored = [...cur];
+                restored.splice(Math.min(existingIdx, restored.length), 0, removed);
+                saveTrackedPicks(restored);
+                return restored;
+              });
+            },
+          });
           return next;
         }
         const added = signalToTrackedPick(signal, bankroll, prev);
         const next = [added, ...prev];
         saveTrackedPicks(next);
         const mxnText = added.risk_mxn !== undefined ? ` (${formatMxn(added.risk_mxn)})` : '';
-        showTrackToast(
-          `Siguiendo ${added.recommended_side} · ${formatUnitsValue(added.stake_units)}${mxnText}`
-        );
+        pushToast({
+          message: `Siguiendo ${added.recommended_side} · ${formatUnitsValue(added.stake_units)}${mxnText}`,
+          actionLabel: activeView !== 'mispicks' ? 'Ver Mis picks' : undefined,
+          durationMs: 4000,
+          onAction: activeView !== 'mispicks' ? () => handleSelectView('mispicks') : undefined,
+        });
         return next;
       });
     },
-    [bankroll, showTrackToast, trackedIds]
+    [activeView, bankroll, handleSelectView, pushToast, trackedIds]
   );
 
   const handleUpdateTracked = useCallback((id: string, patch: Partial<TrackedPick>) => {
@@ -253,19 +295,52 @@ export default function App() {
     });
   }, []);
 
-  const handleRemoveTracked = useCallback((id: string) => {
-    setTrackedPicks((prev) => {
-      const next = prev.filter((p) => p.id !== id);
-      saveTrackedPicks(next);
-      return next;
-    });
-  }, []);
+  const handleRemoveTracked = useCallback(
+    (id: string) => {
+      setTrackedPicks((prev) => {
+        const idx = prev.findIndex((p) => p.id === id);
+        if (idx === -1) return prev;
+        const removed = prev[idx];
+        const next = prev.filter((p) => p.id !== id);
+        saveTrackedPicks(next);
+        pushToast({
+          message: `Eliminado: ${removed.recommended_side}`,
+          actionLabel: 'Deshacer',
+          durationMs: 6000,
+          onAction: () => {
+            setTrackedPicks((cur) => {
+              if (cur.some((p) => p.id === removed.id)) return cur;
+              const restored = [...cur];
+              restored.splice(Math.min(idx, restored.length), 0, removed);
+              saveTrackedPicks(restored);
+              return restored;
+            });
+          },
+        });
+        return next;
+      });
+    },
+    [pushToast]
+  );
 
   const handleClearTracked = useCallback(() => {
-    setTrackedPicks([]);
-    saveTrackedPicks([]);
-    setRecentTrackedIds(new Set());
-  }, []);
+    setTrackedPicks((prev) => {
+      if (prev.length === 0) return prev;
+      const snapshot = prev;
+      saveTrackedPicks([]);
+      setRecentTrackedIds(new Set());
+      pushToast({
+        message: `Limpiados ${snapshot.length} ${snapshot.length === 1 ? 'pick' : 'picks'}`,
+        actionLabel: 'Deshacer',
+        durationMs: 6500,
+        onAction: () => {
+          setTrackedPicks(snapshot);
+          saveTrackedPicks(snapshot);
+        },
+      });
+      return [];
+    });
+  }, [pushToast]);
 
   const handleChangeBankroll = useCallback((next: BankrollConfig) => {
     setBankroll(next);
@@ -1324,47 +1399,76 @@ export default function App() {
           </div>
         </footer>
 
-        {/* Instant follow/unfollow feedback toast */}
-        <AnimatePresence>
-          {trackToast && (
-            <motion.div
-              key="track-toast"
-              role="status"
-              aria-live="polite"
-              initial={prefersReducedMotion ? false : { opacity: 0, y: 12, scale: 0.94 }}
-              animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: 8, scale: 0.96 }}
-              transition={
-                prefersReducedMotion
-                  ? { duration: 0 }
-                  : { type: 'spring', stiffness: 520, damping: 28, mass: 0.7 }
-              }
-              className="fixed right-4 bottom-20 left-4 z-50 mx-auto flex max-w-md items-center justify-between gap-2 rounded-2xl border border-[#C8F135]/45 bg-[#12141A] px-3.5 py-2.5 text-xs shadow-lg md:bottom-5 md:left-auto"
-            >
-              <motion.span
-                key={toastNonce}
-                initial={prefersReducedMotion ? false : { opacity: 0.7, scale: 0.97 }}
-                animate={{ opacity: 1, scale: 1 }}
-                transition={prefersReducedMotion ? { duration: 0 } : { duration: 0.16 }}
-                className="mono-nums font-semibold text-[#F3F4F6]"
-              >
-                {trackToast}
-              </motion.span>
-              {activeView !== 'mispicks' && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setTrackToast(null);
-                    handleSelectView('mispicks');
-                  }}
-                  className="shrink-0 rounded-full bg-[#C8F135] px-2.5 py-1 text-[11px] font-bold text-[#090A0D]"
-                >
-                  Ver Mis picks
-                </button>
-              )}
-            </motion.div>
-          )}
-        </AnimatePresence>
+        {/* Stacked Toast Notifications (Sonner-style: max 3 visible, hover expands & pauses timer, Undo action) */}
+        <div
+          role="region"
+          aria-label="Notificaciones"
+          aria-live="polite"
+          onMouseEnter={() => setToastsPaused(true)}
+          onMouseLeave={() => setToastsPaused(false)}
+          onFocusCapture={() => setToastsPaused(true)}
+          onBlurCapture={() => setToastsPaused(false)}
+          className="pointer-events-none fixed right-4 bottom-20 left-4 z-50 mx-auto w-[min(356px,calc(100vw-2rem))] md:right-5 md:bottom-5 md:left-auto md:mx-0"
+        >
+          <div className="relative flex flex-col-reverse">
+            <AnimatePresence initial={false}>
+              {toasts.map((toast, idx) => {
+                const isFront = idx === 0;
+                const yOffset = toastsPaused ? -(idx * 58) : -(idx * 12);
+                const scaleVal = toastsPaused ? 1 : Math.max(0.88, 1 - idx * 0.05);
+                return (
+                  <motion.div
+                    key={toast.id}
+                    role="status"
+                    initial={prefersReducedMotion ? false : { opacity: 0, y: 14, scale: 0.94 }}
+                    animate={{
+                      opacity: isFront || toastsPaused ? 1 : 0.72,
+                      y: yOffset,
+                      scale: scaleVal,
+                      transition: prefersReducedMotion
+                        ? { duration: 0 }
+                        : { duration: 0.2, ease: [0.16, 1, 0.3, 1] },
+                    }}
+                    exit={
+                      prefersReducedMotion
+                        ? { opacity: 0, transition: { duration: 0 } }
+                        : {
+                            opacity: 0,
+                            y: 8,
+                            scale: 0.94,
+                            transition: { duration: 0.11, ease: [0.7, 0, 0.84, 0] },
+                          }
+                    }
+                    style={{ zIndex: 30 - idx }}
+                    className={`pointer-events-auto flex w-full items-center justify-between gap-2.5 rounded-2xl border border-[#C8F135]/45 bg-[#10192E] px-3.5 py-2.5 text-xs shadow-xl ${
+                      idx === 0 ? 'relative' : 'absolute inset-x-0 bottom-0'
+                    }`}
+                  >
+                    <span
+                      className={`mono-nums min-w-0 truncate font-semibold text-[#F8FAFC] ${
+                        !isFront && !toastsPaused ? 'opacity-0' : 'opacity-100'
+                      }`}
+                    >
+                      {toast.message}
+                    </span>
+                    {toast.actionLabel && toast.onAction && (isFront || toastsPaused) && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          toast.onAction?.();
+                          dismissToast(toast.id);
+                        }}
+                        className="shrink-0 rounded-full bg-[#C8F135] px-2.5 py-1 text-[11px] font-bold text-[#080C18] transition-opacity hover:opacity-90"
+                      >
+                        {toast.actionLabel}
+                      </button>
+                    )}
+                  </motion.div>
+                );
+              })}
+            </AnimatePresence>
+          </div>
+        </div>
 
         {/* Mobile-only fixed bottom navigation bar (clean navy bar + lime active icon/text) */}
         <nav

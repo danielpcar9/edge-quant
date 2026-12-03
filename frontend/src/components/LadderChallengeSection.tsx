@@ -1164,13 +1164,27 @@ export function LadderChallengeSection({
                                 result_source: 'manual',
                               })
                             }
-                            className={`min-h-[38px] rounded-full border px-3 py-1 text-xs font-semibold transition-colors ${
+                            className={`inline-flex min-h-[38px] items-center gap-1 rounded-full border px-3 py-1 text-xs font-semibold transition-colors ${
                               isAct
                                 ? pill.activeClass
                                 : 'border-white/[0.12] bg-white/[0.03] text-[#9CA3AF] hover:border-white/25 hover:text-[#F3F4F6]'
                             }`}
                           >
-                            {pill.label}
+                            {pill.value === 'win' && isAct && (
+                              <motion.span
+                                initial={prefersReducedMotion ? false : { scale: 0.55, opacity: 0 }}
+                                animate={{ scale: [0.55, 1.18, 1], opacity: 1 }}
+                                transition={
+                                  prefersReducedMotion
+                                    ? { duration: 0 }
+                                    : { duration: 0.24, ease: [0.16, 1, 0.3, 1] }
+                                }
+                                className="inline-flex items-center"
+                              >
+                                <Check className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                              </motion.span>
+                            )}
+                            <span>{pill.label}</span>
                           </button>
                         );
                       })}

@@ -1055,9 +1055,34 @@
 
   @media (min-width: 1024px) {
     .top5-slide {
-      flex: 0 0 calc(50% - 0.375rem);
+      flex: 0 0 43.5%;
       scroll-snap-align: start;
     }
+  }
+
+  /* Von Restorff secondary CTA for Top 5 cards #2-#5 (reserves solid lime for #1 Pick destacado) */
+  .top5-cta-secondary {
+    border: 1px solid rgba(200, 241, 53, 0.45);
+    background-color: rgba(200, 241, 53, 0.11);
+    color: #C8F135;
+  }
+
+  .top5-cta-secondary:hover {
+    background-color: #C8F135;
+    color: #080C18;
+    border-color: #C8F135;
+  }
+
+  :root[data-theme="light"] .top5-cta-secondary {
+    border-color: rgba(63, 98, 18, 0.42);
+    background-color: rgba(132, 204, 22, 0.14);
+    color: #3F6212;
+  }
+
+  :root[data-theme="light"] .top5-cta-secondary:hover {
+    background-color: #C8F135;
+    color: #0B1224;
+    border-color: #4D7C0F;
   }
 
   .top5-dot-btn {
@@ -1416,6 +1441,36 @@
   border: 1px solid var(--surface-border-strong);
   box-shadow: 0 16px 38px rgba(2, 6, 23, 0.68);
   z-index: 60;
+  transform-origin: top right;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .share-popover[popover] {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.95);
+    transition:
+      opacity 110ms cubic-bezier(0.7, 0, 0.84, 0),
+      transform 110ms cubic-bezier(0.7, 0, 0.84, 0),
+      overlay 110ms allow-discrete,
+      display 110ms allow-discrete;
+  }
+
+  .share-popover[popover]:popover-open {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+    transition:
+      opacity 180ms cubic-bezier(0.16, 1, 0.3, 1),
+      transform 180ms cubic-bezier(0.16, 1, 0.3, 1),
+      overlay 180ms allow-discrete,
+      display 180ms allow-discrete;
+  }
+
+  @starting-style {
+    .share-popover[popover]:popover-open {
+      opacity: 0;
+      transform: translateY(-4px) scale(0.95);
+    }
+  }
 }
 
 :root[data-theme="light"] .share-popover {

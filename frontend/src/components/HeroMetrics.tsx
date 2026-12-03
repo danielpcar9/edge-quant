@@ -200,12 +200,21 @@ export function HeroMetrics({
           {trustExpanded && (
             <motion.div
               initial={prefersReducedMotion ? false : { opacity: 0, height: 0 }}
-              animate={{ opacity: 1, height: 'auto' }}
-              exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, height: 0 }}
-              transition={
-                prefersReducedMotion
+              animate={{
+                opacity: 1,
+                height: 'auto',
+                transition: prefersReducedMotion
                   ? { duration: 0 }
-                  : { duration: 0.2, ease: [0.22, 1, 0.36, 1] }
+                  : { duration: 0.22, ease: [0.16, 1, 0.3, 1] },
+              }}
+              exit={
+                prefersReducedMotion
+                  ? { opacity: 0, transition: { duration: 0 } }
+                  : {
+                      opacity: 0,
+                      height: 0,
+                      transition: { duration: 0.11, ease: [0.7, 0, 0.84, 0] },
+                    }
               }
               className="overflow-hidden border-t border-white/[0.08]"
             >

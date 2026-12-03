@@ -164,21 +164,21 @@ export function MyPicksSection({
     return () => window.clearTimeout(timer);
   }, [recentTrackedIds, onAcknowledgeRecentPicks, highlightedNewIds.size]);
 
-  const subTabDir = subTab === 'ladder' ? 1 : -1;
+  // Spatial model (ui-principles-3 #8): tabs don't move through space, so crossfade cleanly without sliding
   const subTabVariants: Variants = {
-    enter: (dir: number) =>
-      prefersReducedMotion ? { opacity: 1, x: 0 } : { opacity: 0, x: dir * 12 },
+    enter: { opacity: prefersReducedMotion ? 1 : 0 },
     center: {
       opacity: 1,
-      x: 0,
       transition: prefersReducedMotion
         ? { duration: 0 }
-        : { duration: 0.14, ease: [0.22, 1, 0.36, 1] },
+        : { duration: 0.14, ease: [0.16, 1, 0.3, 1] },
     },
-    exit: (dir: number) =>
-      prefersReducedMotion
-        ? { opacity: 0, transition: { duration: 0 } }
-        : { opacity: 0, x: dir * -10, transition: { duration: 0.09, ease: 'easeIn' } },
+    exit: {
+      opacity: 0,
+      transition: prefersReducedMotion
+        ? { duration: 0 }
+        : { duration: 0.08, ease: [0.7, 0, 0.84, 0] },
+    },
   };
 
   // Simulator state (overrideBank = null follows live currentBankrollMxn automatically)
@@ -488,14 +488,13 @@ export function MyPicksSection({
       </div>
 
       <div className="overflow-x-clip">
-        <AnimatePresence mode="wait" initial={false} custom={subTabDir}>
+        <AnimatePresence mode="wait" initial={false}>
           {subTab === 'ladder' ? (
             <motion.div
               key="ladder"
               id={`${bankrollId}-panel-ladder`}
               role="tabpanel"
               aria-labelledby={`${bankrollId}-tab-ladder`}
-              custom={subTabDir}
               variants={subTabVariants}
               initial="enter"
               animate="center"
@@ -517,7 +516,6 @@ export function MyPicksSection({
               id={`${bankrollId}-panel-bankroll`}
               role="tabpanel"
               aria-labelledby={`${bankrollId}-tab-bankroll`}
-              custom={subTabDir}
               variants={subTabVariants}
               initial="enter"
               animate="center"
@@ -572,7 +570,7 @@ export function MyPicksSection({
                 className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-white/[0.14] bg-white/[0.04] px-3 py-2 text-xs font-medium text-[#D1D5DB] transition-colors hover:border-rose-400/45 hover:text-rose-300"
               >
                 <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Limpiar</span>
+                <span>Limpiar ({picks.length})</span>
               </button>
             )}
           </div>
@@ -996,13 +994,27 @@ export function MyPicksSection({
                                 result_source: 'manual',
                               })
                             }
-                            className={`min-h-[40px] rounded-full border px-3 py-1.5 text-xs font-semibold transition-colors ${
+                            className={`inline-flex min-h-[40px] items-center gap-1 rounded-full border px-3 py-1.5 text-xs font-semibold transition-colors ${
                               isActive
                                 ? pill.activeClass
                                 : 'border-white/[0.12] bg-white/[0.03] text-[#9CA3AF] hover:border-white/25 hover:text-[#F3F4F6]'
                             }`}
                           >
-                            {pill.label}
+                            {pill.value === 'win' && isActive && (
+                              <motion.span
+                                initial={prefersReducedMotion ? false : { scale: 0.55, opacity: 0 }}
+                                animate={{ scale: [0.55, 1.18, 1], opacity: 1 }}
+                                transition={
+                                  prefersReducedMotion
+                                    ? { duration: 0 }
+                                    : { duration: 0.24, ease: [0.16, 1, 0.3, 1] }
+                                }
+                                className="inline-flex items-center"
+                              >
+                                <Check className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                              </motion.span>
+                            )}
+                            <span>{pill.label}</span>
                           </button>
                         );
                       })}

@@ -287,10 +287,6 @@ export function ProjectionsTable({
     onToggleTrack(signal);
   };
 
-  const detailsTransition = prefersReducedMotion
-    ? { duration: 0 }
-    : { duration: 0.22, ease: [0.22, 1, 0.36, 1] as const };
-
   const marketBaseLabel =
     marketFilter === 'moneyline'
       ? 'Moneyline'
@@ -609,7 +605,13 @@ export function ProjectionsTable({
 
                   return (
                     <Fragment key={rowKey}>
-                      <tr
+                      <motion.tr
+                        layout={prefersReducedMotion ? false : 'position'}
+                        transition={
+                          prefersReducedMotion
+                            ? { duration: 0 }
+                            : { layout: { duration: 0.24, ease: [0.16, 1, 0.3, 1] } }
+                        }
                         onClick={() => handleRowSelect(rowKey)}
                         aria-selected={isDesktopSelected}
                         className={`proj-data-row proj-row-reveal cursor-pointer transition-colors ${
@@ -792,9 +794,9 @@ export function ProjectionsTable({
                             </span>
                           )}
                         </td>
-                      </tr>
+                      </motion.tr>
 
-                      {/* Mobile & Tablet (< lg) inline accordion details */}
+                      {/* Mobile & Tablet (< lg) inline accordion details (Fast closing: 220ms open, 110ms close) */}
                       <AnimatePresence initial={false}>
                         {isExpanded && (
                           <tr className="bg-[#0B1224] lg:hidden">
@@ -803,13 +805,22 @@ export function ProjectionsTable({
                                 initial={
                                   prefersReducedMotion ? false : { opacity: 0, height: 0 }
                                 }
-                                animate={{ opacity: 1, height: 'auto' }}
+                                animate={{
+                                  opacity: 1,
+                                  height: 'auto',
+                                  transition: prefersReducedMotion
+                                    ? { duration: 0 }
+                                    : { duration: 0.22, ease: [0.16, 1, 0.3, 1] },
+                                }}
                                 exit={
                                   prefersReducedMotion
-                                    ? { opacity: 0 }
-                                    : { opacity: 0, height: 0 }
+                                    ? { opacity: 0, transition: { duration: 0 } }
+                                    : {
+                                        opacity: 0,
+                                        height: 0,
+                                        transition: { duration: 0.11, ease: [0.7, 0, 0.84, 0] },
+                                      }
                                 }
-                                transition={detailsTransition}
                                 className="overflow-hidden"
                               >
                                 <div className="max-w-[calc(100vw-26px)] space-y-3 border-b border-white/[0.08] px-2.5 py-3 sm:max-w-none sm:px-5 sm:py-4">
