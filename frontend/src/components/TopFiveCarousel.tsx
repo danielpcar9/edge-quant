@@ -44,7 +44,6 @@ interface TopFiveCarouselProps {
   staticMode?: boolean;
   trackedIds: Set<string>;
   oneUnitMxn?: number;
-  currentBankrollMxn?: number;
   onToggleTrack: (signal: ActiveSignal) => void;
   hasActiveFilters?: boolean;
   onResetFilters?: () => void;
@@ -66,7 +65,6 @@ export function TopFiveCarousel({
   staticMode = false,
   trackedIds,
   oneUnitMxn = 0,
-  currentBankrollMxn = 0,
   onToggleTrack,
   hasActiveFilters = false,
   onResetFilters,
@@ -291,25 +289,12 @@ export function TopFiveCarousel({
       aria-label="Top 5 jugadas de hoy"
       className="space-y-3"
     >
-      {/* Header: Condensed title + honest counts + live bankroll unit chip + desktop carousel controls */}
+      {/* Header: Condensed title + honest counts + desktop carousel controls */}
       <div className="flex flex-wrap items-end justify-between gap-2">
         <div>
-          <div className="flex flex-wrap items-center gap-2">
-            <h2 className="font-display-condensed text-2xl font-extrabold text-[#F8FAFC] sm:text-4xl">
-              {heading}
-            </h2>
-            {oneUnitMxn > 0 && (
-              <span className="mono-nums rounded-full border border-[#C8F135]/35 bg-[#C8F135]/10 px-2 py-0.5 text-[10.5px] font-bold text-[#C8F135]">
-                1u = {formatMxn(oneUnitMxn)}
-                {currentBankrollMxn > 0 && (
-                  <span className="hidden font-normal text-[#CBD5E1] sm:inline">
-                    {' '}
-                    · Bank {formatMxn(currentBankrollMxn)}
-                  </span>
-                )}
-              </span>
-            )}
-          </div>
+          <h2 className="font-display-condensed text-2xl font-extrabold text-[#F8FAFC] sm:text-4xl">
+            {heading}
+          </h2>
           <p className="mono-nums mt-0.5 text-xs text-[#8B9BB8]">
             {totalGamesCount} {totalGamesCount === 1 ? 'partido' : 'partidos'} ·{' '}
             <strong className={pickCount > 0 ? 'text-[#C8F135]' : 'text-[#CBD5E1]'}>

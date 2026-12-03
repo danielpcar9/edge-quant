@@ -1335,7 +1335,7 @@ export default function App() {
 
             {/* Right Actions: ThemeToggle + Compact Actualizar + Account / Login */}
             <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
-              <div className="hidden xl:inline-flex">
+              <div className="hidden 2xl:inline-flex">
                 <InstallAppButton />
               </div>
 
@@ -1423,6 +1423,20 @@ export default function App() {
                       </div>
 
                       <div className="mt-1 space-y-0.5">
+                        {liveBankrollSummary.oneUnitMxn > 0 && (
+                          <button
+                            type="button"
+                            role="menuitem"
+                            onClick={() => {
+                              setAccountMenuOpen(false);
+                              handleSelectView('mispicks');
+                            }}
+                            className="mono-nums flex min-h-[38px] w-full items-center justify-between gap-2 rounded-xl px-2.5 text-left text-[11px] font-semibold text-[#C8F135] transition-colors hover:bg-white/[0.06]"
+                          >
+                            <span>Bank {formatMxn(liveBankrollSummary.currentBankrollMxn)}</span>
+                            <span className="text-[#CBD5E1]">1u = {formatMxn(liveBankrollSummary.oneUnitMxn)}</span>
+                          </button>
+                        )}
                         <button
                           type="button"
                           role="menuitem"
@@ -1622,10 +1636,7 @@ export default function App() {
                 staticMode={staticMode}
                 trackedIds={trackedIds}
                 oneUnitMxn={liveBankrollSummary.oneUnitMxn}
-                currentBankrollMxn={liveBankrollSummary.currentBankrollMxn}
                 onToggleTrack={handleToggleTrack}
-                onOpenAudit={() => handleSelectView('auditoria')}
-                onOpenHowItWorks={() => handleSelectView('como-funciona')}
                 hasActiveFilters={anyNonDefaultFilter}
                 onResetFilters={handleResetFilters}
                 motionPaused={bgPaused}
