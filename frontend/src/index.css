@@ -1894,6 +1894,7 @@ th[aria-sort="descending"] .sort-indicator {
   .bg-\[\#090A0D\]\/88 {
     background-color: rgba(255, 255, 255, 0.90);
   }
+  .bg-\[\#080C18\]\/90,
   .bg-\[\#080C18\]\/92,
   .bg-\[\#090A0D\]\/92 {
     background-color: rgba(255, 255, 255, 0.93);
@@ -2273,6 +2274,99 @@ th[aria-sort="descending"] .sort-indicator {
   .trust-pill-shell {
     background-color: rgba(13, 148, 136, 0.08);
     border-color: rgba(13, 148, 136, 0.30);
+  }
+
+  /* Landing 3D Scene Light Mode polish (keeps crisp obsidian 3D hero contrast) */
+  .landing-3d-stage {
+    box-shadow: 0 26px 60px rgba(15, 23, 42, 0.22), 0 8px 20px rgba(15, 23, 42, 0.12);
+  }
+}
+
+/* Landing Page 3D Perspective Depth (figma-3d-transforms + ux-motion #10: perspective on outer container only!) */
+.landing-3d-scene {
+  perspective: 1100px;
+}
+
+.landing-3d-stage {
+  transform-style: preserve-3d;
+  will-change: transform;
+}
+
+/* Preserve crisp dark obsidian showcase surface + high-contrast ink even in Light Mode */
+.landing-obsidian-stage {
+  background-color: #0B1224 !important;
+  border-color: rgba(148, 163, 184, 0.24) !important;
+  color: #F8FAFC !important;
+}
+
+:root[data-theme="light"] .landing-obsidian-stage {
+  box-shadow: 0 28px 64px rgba(11, 18, 36, 0.24), 0 8px 20px rgba(11, 18, 36, 0.14);
+}
+
+.landing-obsidian-stage .landing-obsidian-panel {
+  background-color: rgba(11, 18, 36, 0.92) !important;
+  border-color: rgba(148, 163, 184, 0.20) !important;
+}
+
+.landing-obsidian-stage .landing-obsidian-chip {
+  background-color: rgba(6, 10, 20, 0.88) !important;
+}
+
+.landing-obsidian-stage .landing-obsidian-footer {
+  background-color: rgba(6, 10, 20, 0.72) !important;
+  border-color: rgba(148, 163, 184, 0.16) !important;
+}
+
+.landing-obsidian-stage .landing-obsidian-row:hover {
+  background-color: rgba(255, 255, 255, 0.06) !important;
+}
+
+.landing-obsidian-stage .landing-ink-primary {
+  color: #F8FAFC !important;
+}
+
+.landing-obsidian-stage .landing-ink-secondary {
+  color: #CBD5E1 !important;
+}
+
+.landing-obsidian-stage .landing-ink-muted {
+  color: #94A3B8 !important;
+}
+
+.landing-obsidian-stage .landing-ink-lime {
+  color: #C8F135 !important;
+}
+
+.landing-obsidian-stage .landing-ink-teal {
+  color: #5EEAD4 !important;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .landing-3d-stage {
+    transition: transform 220ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
+  .landing-3d-layer-mid {
+    transform: translateZ(20px);
+  }
+
+  .landing-3d-layer-front {
+    transform: translateZ(36px);
+  }
+}
+
+@media (max-width: 1023px) {
+  .landing-3d-stage {
+    transform: none !important;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .landing-3d-stage,
+  .landing-3d-layer-mid,
+  .landing-3d-layer-front {
+    transform: none !important;
+    transition: none !important;
   }
 }
 

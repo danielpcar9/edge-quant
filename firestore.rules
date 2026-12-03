@@ -1,0 +1,244 @@
+rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model — ODDSLOCK (Cloud Firestore Standard/Native)
+// ===============================================================
+//
+// Collection: users
+// Document ID: {uid} (matches Firebase Auth request.auth.uid)
+// Access: Strictly private, owner-only read/create/update/delete.
+//         Contains PII (email, displayName) and private betting state;
+//         never readable or listable by other users or unauthenticated clients.
+//
+// Top-level Fields (strictly allowlisted via keys().hasOnly):
+//   - schemaVersion: int (required, must equal 1)
+//   - email: string (optional, nullable, <= 320 chars, valid email format when non-null)
+//   - displayName: string (optional, nullable, <= 120 chars)
+//   - bankroll: map (required, strict keys: bankrollMxn, unitPct, unitMode, fixedUnitMxn)
+//       - bankrollMxn: number (required, >= 0 and <= 100000000)
+//       - unitPct: number (required, > 0 and <= 100)
+//       - unitMode: string (optional, nullable, enum: 'pct' | 'mxn')
+//       - fixedUnitMxn: number (optional, nullable, >= 0 and <= 100000000)
+//   - trackedPicks: list (required, size <= 500)
+//   - ladderState: map (required, strict keys: active, history)
+//       - active: map or null (required; when non-null, validated LadderChallenge map)
+//           - id: string (required, 1..128 chars)
+//           - created_at: string (required, <= 64 chars)
+//           - finished_at: string (optional, nullable, <= 64 chars)
+//           - initial_mxn: number (required, > 0 and <= 100000000)
+//           - target_mxn: number (required, > 0 and <= 1000000000)
+//           - mode: string (required, enum: 'classic' | 'vault')
+//           - vault_pct: number (required, >= 0 and <= 50)
+//           - status: string (required, enum: 'active' | 'completed' | 'cashed_out' | 'busted')
+//           - steps: list (required, size <= 100)
+//       - history: list (required, size <= 100)
+//   - migratedFromLocalAt: string (optional, nullable, <= 64 chars)
+//   - updatedAtMs: number (required, > 0 and <= 8640000000000000)
+//   - updatedAt: timestamp (optional; must equal request.time via serverTimestamp()
+//       on create and whenever modified on update)
+//
+// All other collections and subcollections are denied by default.
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    // Check if the caller is authenticated with Firebase Auth
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    // Check if the authenticated caller owns the target user document
+    function isOwner(uid) {
+      return isAuthenticated() && request.auth.uid == uid;
+    }
+
+    // Ensure the document contains all required top-level fields
+    function hasRequiredFields(data, fields) {
+      return data.keys().hasAll(fields);
+    }
+
+    // Ensure the document contains no extraneous top-level fields
+    function hasOnlyAllowedFields(data, fields) {
+      return data.keys().hasOnly(fields);
+    }
+
+    // Validate an optional, nullable string with strict max length bound
+    function isValidOptionalNullableString(data, field, maxLen) {
+      return !(field in data) ||
+        data[field] == null ||
+        (data[field] is string && data[field].size() <= maxLen);
+    }
+
+    // Validate standard email format and length bound
+    function isValidEmail(email) {
+      return email is string &&
+        email.size() <= 320 &&
+        email.matches("^[a-zA-Z0-9._%+'-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$");
+    }
+
+    // Validate optional, nullable email field
+    function isValidOptionalNullableEmail(data, field) {
+      return !(field in data) ||
+        data[field] == null ||
+        isValidEmail(data[field]);
+    }
+
+    // Validate list type and maximum element count
+    function isValidList(listVal, maxSize) {
+      return listVal is list && listVal.size() <= maxSize;
+    }
+
+    // Validate updatedAt server timestamp on document creation
+    function isValidUpdatedAtOnCreate(data) {
+      return !('updatedAt' in data) ||
+        (data.updatedAt is timestamp && data.updatedAt == request.time);
+    }
+
+    // Validate updatedAt server timestamp on document update:
+    // allows serverTimestamp() (== request.time) or leaving the existing timestamp untouched
+    function isValidUpdatedAtOnUpdate(data, prevData) {
+      return !('updatedAt' in data) ||
+        (data.updatedAt is timestamp &&
+          (data.updatedAt == request.time ||
+            ('updatedAt' in prevData && data.updatedAt == prevData.updatedAt)));
+    }
+
+    // ===============================================================
+    // Domain Validators (invoked on BOTH create and update)
+    // ===============================================================
+
+    function isValidBankroll(bankroll) {
+      return bankroll is map &&
+        bankroll.keys().hasOnly(['bankrollMxn', 'unitPct', 'unitMode', 'fixedUnitMxn']) &&
+        bankroll.keys().hasAll(['bankrollMxn', 'unitPct']) &&
+        bankroll.bankrollMxn is number &&
+        bankroll.bankrollMxn >= 0 &&
+        bankroll.bankrollMxn <= 100000000 &&
+        bankroll.unitPct is number &&
+        bankroll.unitPct > 0 &&
+        bankroll.unitPct <= 100 &&
+        (!('unitMode' in bankroll) ||
+          bankroll.unitMode == null ||
+          (bankroll.unitMode is string && bankroll.unitMode in ['pct', 'mxn'])) &&
+        (!('fixedUnitMxn' in bankroll) ||
+          bankroll.fixedUnitMxn == null ||
+          (bankroll.fixedUnitMxn is number &&
+            bankroll.fixedUnitMxn >= 0 &&
+            bankroll.fixedUnitMxn <= 100000000));
+    }
+
+    function isValidLadderChallenge(challenge) {
+      return challenge is map &&
+        challenge.keys().hasOnly([
+          'id',
+          'created_at',
+          'finished_at',
+          'initial_mxn',
+          'target_mxn',
+          'mode',
+          'vault_pct',
+          'status',
+          'steps'
+        ]) &&
+        challenge.keys().hasAll([
+          'id',
+          'created_at',
+          'initial_mxn',
+          'target_mxn',
+          'mode',
+          'vault_pct',
+          'status',
+          'steps'
+        ]) &&
+        challenge.id is string &&
+        challenge.id.size() > 0 &&
+        challenge.id.size() <= 128 &&
+        challenge.created_at is string &&
+        challenge.created_at.size() <= 64 &&
+        isValidOptionalNullableString(challenge, 'finished_at', 64) &&
+        challenge.initial_mxn is number &&
+        challenge.initial_mxn > 0 &&
+        challenge.initial_mxn <= 100000000 &&
+        challenge.target_mxn is number &&
+        challenge.target_mxn > 0 &&
+        challenge.target_mxn <= 1000000000 &&
+        challenge.mode is string &&
+        challenge.mode in ['classic', 'vault'] &&
+        challenge.vault_pct is number &&
+        challenge.vault_pct >= 0 &&
+        challenge.vault_pct <= 50 &&
+        challenge.status is string &&
+        challenge.status in ['active', 'completed', 'cashed_out', 'busted'] &&
+        isValidList(challenge.steps, 100);
+    }
+
+    function isValidLadderState(ladderState) {
+      return ladderState is map &&
+        ladderState.keys().hasOnly(['active', 'history']) &&
+        ladderState.keys().hasAll(['active', 'history']) &&
+        (ladderState.active == null || isValidLadderChallenge(ladderState.active)) &&
+        isValidList(ladderState.history, 100);
+    }
+
+    function isValidUserState(data) {
+      return hasOnlyAllowedFields(data, [
+          'schemaVersion',
+          'email',
+          'displayName',
+          'bankroll',
+          'trackedPicks',
+          'ladderState',
+          'migratedFromLocalAt',
+          'updatedAtMs',
+          'updatedAt'
+        ]) &&
+        hasRequiredFields(data, [
+          'schemaVersion',
+          'bankroll',
+          'trackedPicks',
+          'ladderState',
+          'updatedAtMs'
+        ]) &&
+        data.schemaVersion is int &&
+        data.schemaVersion == 1 &&
+        isValidOptionalNullableEmail(data, 'email') &&
+        isValidOptionalNullableString(data, 'displayName', 120) &&
+        isValidBankroll(data.bankroll) &&
+        isValidList(data.trackedPicks, 500) &&
+        isValidLadderState(data.ladderState) &&
+        isValidOptionalNullableString(data, 'migratedFromLocalAt', 64) &&
+        data.updatedAtMs is number &&
+        data.updatedAtMs > 0 &&
+        data.updatedAtMs <= 8640000000000000;
+    }
+
+    // ===============================================================
+    // Default-Deny Catch-All
+    // ===============================================================
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ===============================================================
+    // User Synced State: users/{uid}
+    // ===============================================================
+    match /users/{uid} {
+      allow read: if isOwner(uid);
+
+      allow create: if isOwner(uid) &&
+        isValidUserState(request.resource.data) &&
+        isValidUpdatedAtOnCreate(request.resource.data);
+
+      allow update: if isOwner(uid) &&
+        isValidUserState(request.resource.data) &&
+        isValidUpdatedAtOnUpdate(request.resource.data, resource.data);
+
+      allow delete: if isOwner(uid);
+    }
+  }
+}

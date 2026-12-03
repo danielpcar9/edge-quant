@@ -1,6 +1,4 @@
-import { useState } from 'react';
-import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
-import { ArrowRight, CheckCircle2, ChevronDown, HelpCircle } from 'lucide-react';
+import { ArrowRight, CheckCircle2, HelpCircle } from 'lucide-react';
 import type {
   ActiveSignal,
   ClvValidationResponse,
@@ -62,9 +60,6 @@ export function HeroMetrics({
   onResetFilters,
   motionPaused = false,
 }: HeroMetricsProps) {
-  const prefersReducedMotion = useReducedMotion();
-  const [trustExpanded, setTrustExpanded] = useState(false);
-
   const activeClvRoot = periodFilter === '1h' ? clv1h : clv;
   const isSpreadsMarket = marketFilter === 'spreads' || marketFilter === 'spreads_1h';
   const activeClv =
@@ -103,167 +98,111 @@ export function HeroMetrics({
   const sampleCount = bucket?.count ?? 0;
 
   return (
-    <section aria-label="Resumen del día" className="space-y-3 pt-2.5 pb-1 sm:space-y-4 sm:pt-3.5 sm:pb-2">
-      <h1 className="visually-hidden">
-        ODDSLOCK — Líneas deportivas con ventaja antes del cierre auditadas con CLV
-      </h1>
+    <section aria-label="Resumen del día" className="space-y-3 pt-2.5 pb-1 sm:space-y-4 sm:pt-4 sm:pb-2">
+      {/* Bold Editorial Desktop Headline + Audited OOS Bar (compact on 360px mobile so Pick #1 stays high) */}
+      <div className="space-y-2.5">
+        <div className="hidden items-end justify-between gap-4 sm:flex">
+          <div>
+            <h1 className="font-display-condensed text-3xl leading-[0.95] font-extrabold tracking-tight text-[#F8FAFC] lg:text-4xl">
+              LÍNEAS CON VENTAJA{' '}
+              <span className="text-[#C8F135]">ANTES DEL CIERRE.</span>
+            </h1>
+            <p className="mt-1 text-xs text-[#8B9BB8]">
+              Modelo estadístico, bajas confirmadas y dinero sharp auditados contra la línea de cierre (CLV).
+            </p>
+          </div>
+          {onOpenHowItWorks && (
+            <button
+              type="button"
+              onClick={onOpenHowItWorks}
+              className="inline-flex min-h-[36px] shrink-0 items-center gap-1.5 rounded-full border border-white/[0.12] bg-white/[0.04] px-3 text-[11px] font-semibold text-[#CBD5E1] transition-colors hover:border-[#C8F135]/45 hover:text-[#C8F135]"
+            >
+              <HelpCircle className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Cómo funciona</span>
+            </button>
+          )}
+        </div>
 
-      {/* Compact Collapsible Verified Trust Pill (keeps Pick #1 immediately above the fold on 390px mobile!) */}
-      <div className="trust-pill-shell overflow-hidden rounded-xl border border-teal-400/30 bg-teal-500/[0.07] sm:rounded-2xl">
-        <div className="flex items-center justify-between gap-2 px-3 py-1.5 sm:px-4 sm:py-2">
-          <button
-            type="button"
-            onClick={() => setTrustExpanded((prev) => !prev)}
-            aria-expanded={trustExpanded}
-            aria-label="Ver detalles de verificación histórica y metodología"
-            className="mono-nums flex min-h-[36px] min-w-0 flex-1 items-center gap-2 text-left text-[11px] sm:text-xs"
-          >
-            <span
-              aria-hidden="true"
-              className={`live-halo-dot shrink-0 ${!motionPaused ? 'live-halo-dot-active' : ''}`}
-            />
+        <h1 className="visually-hidden sm:hidden">
+          ODDSLOCK — Líneas deportivas con ventaja antes del cierre auditadas con CLV
+        </h1>
 
-            {sampleCount === 0 && marketBadge ? (
-              <span className="flex min-w-0 items-center gap-1.5 truncate text-[#CBD5E1]">
-                <span className="shrink-0 rounded-full border border-sky-400/45 bg-sky-500/14 px-1.5 py-0.5 text-[10px] font-bold text-sky-300">
-                  {marketBadge}
-                </span>
-                <span className="truncate">{marketEmptyText}</span>
-              </span>
-            ) : (
-              <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-[#CBD5E1]">
-                <span className="hidden items-center gap-1 font-bold text-teal-300 md:inline-flex">
-                  <CheckCircle2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                  <span>VERIFICADO OOS</span>
-                </span>
-                {marketBadge && (
+        <div className="trust-pill-shell overflow-hidden rounded-xl border border-teal-400/30 bg-teal-500/[0.07] sm:rounded-2xl">
+          <div className="flex items-center justify-between gap-2 px-3 py-2 sm:px-4">
+            <div className="mono-nums flex min-w-0 flex-1 items-center gap-2 text-[11px] sm:text-xs">
+              <span
+                aria-hidden="true"
+                className={`live-halo-dot shrink-0 ${!motionPaused ? 'live-halo-dot-active' : ''}`}
+              />
+
+              {sampleCount === 0 && marketBadge ? (
+                <span className="flex min-w-0 items-center gap-1.5 truncate text-[#CBD5E1]">
                   <span className="shrink-0 rounded-full border border-sky-400/45 bg-sky-500/14 px-1.5 py-0.5 text-[10px] font-bold text-sky-300">
                     {marketBadge}
                   </span>
-                )}
-                <span className="whitespace-nowrap">
-                  <strong className={winRate > 52.4 ? 'text-teal-300' : 'text-[#F8FAFC]'}>
-                    {winRate.toFixed(1)}%
-                  </strong>{' '}
-                  <span className="text-[#8B9BB8]">Acierto</span>
+                  <span className="truncate">{marketEmptyText}</span>
                 </span>
-                <span className="text-white/20" aria-hidden="true">
-                  ·
-                </span>
-                <span className="whitespace-nowrap">
-                  <strong
-                    className={
-                      roi > 0 ? 'text-[#C8F135]' : roi < 0 ? 'text-rose-400' : 'text-[#F8FAFC]'
-                    }
-                  >
-                    <AnimatedNumber
-                      value={roi}
-                      format={(v) => (v >= 0 ? `+${v.toFixed(1)}%` : `${v.toFixed(1)}%`)}
-                      durationMs={220}
-                    />
-                  </strong>{' '}
-                  <span className="text-[#8B9BB8]">ROI</span>
-                </span>
-                <span className="hidden text-white/20 sm:inline" aria-hidden="true">
-                  ·
-                </span>
-                <span className="hidden whitespace-nowrap sm:inline">
-                  <strong className={posClvPct >= 55 ? 'text-teal-300' : 'text-[#F8FAFC]'}>
-                    {posClvPct.toFixed(1)}%
-                  </strong>{' '}
-                  <span className="text-[#8B9BB8]">CLV+</span>
-                </span>
-                <span className="text-white/20" aria-hidden="true">
-                  ·
-                </span>
-                <span className="font-semibold text-[#CBD5E1]">n={sampleCount}</span>
-              </span>
-            )}
-
-            <ChevronDown
-              className={`ml-auto h-3.5 w-3.5 shrink-0 text-[#8B9BB8] transition-transform ${
-                trustExpanded ? 'rotate-180 text-[#C8F135]' : ''
-              }`}
-              aria-hidden="true"
-            />
-          </button>
-
-          <button
-            type="button"
-            onClick={onOpenAudit}
-            className="hidden min-h-[36px] shrink-0 items-center gap-1 rounded-full border border-white/[0.12] bg-white/[0.04] px-3 text-[11px] font-semibold text-[#C8F135] transition-colors hover:border-[#C8F135]/50 sm:inline-flex"
-          >
-            <span>Auditoría</span>
-            <ArrowRight className="h-3 w-3" aria-hidden="true" />
-          </button>
-        </div>
-
-        <AnimatePresence initial={false}>
-          {trustExpanded && (
-            <motion.div
-              initial={prefersReducedMotion ? false : { opacity: 0, height: 0 }}
-              animate={{
-                opacity: 1,
-                height: 'auto',
-                transition: prefersReducedMotion
-                  ? { duration: 0 }
-                  : { duration: 0.22, ease: [0.16, 1, 0.3, 1] },
-              }}
-              exit={
-                prefersReducedMotion
-                  ? { opacity: 0, transition: { duration: 0 } }
-                  : {
-                      opacity: 0,
-                      height: 0,
-                      transition: { duration: 0.11, ease: [0.7, 0, 0.84, 0] },
-                    }
-              }
-              className="overflow-hidden border-t border-white/[0.08]"
-            >
-              <div className="navy-inset space-y-2.5 border-0 px-3.5 py-3 sm:px-5 sm:py-3.5">
-                <div className="flex flex-wrap items-baseline justify-between gap-2">
-                  <p className="font-display-condensed text-xl font-extrabold tracking-wide text-[#F8FAFC] sm:text-2xl">
-                    LÍNEAS CON VENTAJA{' '}
-                    <span className="text-[#C8F135]">ANTES DEL CIERRE.</span>
-                  </p>
-                  <span className="mono-nums text-[11px] text-[#8B9BB8]">
-                    {sportFilter === 'ALL' ? 'NFL · NBA · NHL' : sportFilter} · {totalGamesCount}{' '}
-                    {totalGamesCount === 1 ? 'partido' : 'partidos'} ·{' '}
-                    <strong className="text-[#C8F135]">{pickCount} picks</strong> · {valueCount}{' '}
-                    valor
+              ) : (
+                <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-[#CBD5E1]">
+                  <span className="hidden items-center gap-1 font-bold text-teal-300 md:inline-flex">
+                    <CheckCircle2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                    <span>VERIFICADO OOS</span>
                   </span>
-                </div>
-
-                <p className="max-w-[68ch] text-xs leading-relaxed text-[#CBD5E1]">
-                  Comparamos el modelo estadístico, bajas confirmadas y dinero profesional frente al
-                  mercado para detectar picks auditados fuera de muestra (OOS) con valor de cierre
-                  (CLV+ {posClvPct.toFixed(1)}%).
-                </p>
-
-                <div className="flex flex-wrap items-center gap-2 pt-0.5">
-                  <button
-                    type="button"
-                    onClick={onOpenAudit}
-                    className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full bg-[#C8F135] px-3.5 text-xs font-bold text-[#080C18] transition-opacity hover:opacity-90"
-                  >
-                    <span>Ver auditoría CLV</span>
-                    <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
-                  </button>
-                  {onOpenHowItWorks && (
-                    <button
-                      type="button"
-                      onClick={onOpenHowItWorks}
-                      className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full border border-white/[0.14] bg-white/[0.04] px-3.5 text-xs font-semibold text-[#CBD5E1] transition-colors hover:border-[#C8F135]/45 hover:text-[#C8F135]"
-                    >
-                      <HelpCircle className="h-3.5 w-3.5" aria-hidden="true" />
-                      <span>Cómo funciona el modelo</span>
-                    </button>
+                  {marketBadge && (
+                    <span className="shrink-0 rounded-full border border-sky-400/45 bg-sky-500/14 px-1.5 py-0.5 text-[10px] font-bold text-sky-300">
+                      {marketBadge}
+                    </span>
                   )}
-                </div>
-              </div>
-            </motion.div>
-          )}
-        </AnimatePresence>
+                  <span className="whitespace-nowrap">
+                    <strong className={winRate > 52.4 ? 'text-teal-300' : 'text-[#F8FAFC]'}>
+                      {winRate.toFixed(1)}%
+                    </strong>{' '}
+                    <span className="text-[#8B9BB8]">Acierto</span>
+                  </span>
+                  <span className="text-white/20" aria-hidden="true">
+                    ·
+                  </span>
+                  <span className="whitespace-nowrap">
+                    <strong
+                      className={
+                        roi > 0 ? 'text-[#C8F135]' : roi < 0 ? 'text-rose-400' : 'text-[#F8FAFC]'
+                      }
+                    >
+                      <AnimatedNumber
+                        value={roi}
+                        format={(v) => (v >= 0 ? `+${v.toFixed(1)}%` : `${v.toFixed(1)}%`)}
+                        durationMs={220}
+                      />
+                    </strong>{' '}
+                    <span className="text-[#8B9BB8]">ROI</span>
+                  </span>
+                  <span className="hidden text-white/20 sm:inline" aria-hidden="true">
+                    ·
+                  </span>
+                  <span className="hidden whitespace-nowrap sm:inline">
+                    <strong className={posClvPct >= 55 ? 'text-teal-300' : 'text-[#F8FAFC]'}>
+                      {posClvPct.toFixed(1)}%
+                    </strong>{' '}
+                    <span className="text-[#8B9BB8]">CLV+</span>
+                  </span>
+                  <span className="text-white/20" aria-hidden="true">
+                    ·
+                  </span>
+                  <span className="font-semibold text-[#CBD5E1]">n={sampleCount}</span>
+                </span>
+              )}
+            </div>
+
+            <button
+              type="button"
+              onClick={onOpenAudit}
+              className="inline-flex min-h-[36px] shrink-0 items-center gap-1 rounded-full border border-white/[0.12] bg-white/[0.04] px-3 text-[11px] font-semibold text-[#C8F135] transition-colors hover:border-[#C8F135]/50"
+            >
+              <span>Auditoría</span>
+              <ArrowRight className="h-3 w-3" aria-hidden="true" />
+            </button>
+          </div>
+        </div>
       </div>
 
       {/* Top 5 Multi-Market Horizontal Scroll-Snap Carousel */}

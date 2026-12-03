@@ -1,17 +1,46 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, MotionConfig, motion, useReducedMotion } from 'framer-motion';
-import { ArrowRight, BarChart3, Bookmark, HelpCircle, Pause, Play, RefreshCw, Trophy, Zap } from 'lucide-react';
+import {
+  ArrowRight,
+  BarChart3,
+  Bookmark,
+  Cloud,
+  CloudOff,
+  Loader2,
+  LogIn,
+  LogOut,
+  Pause,
+  Play,
+  RefreshCw,
+  Sparkles,
+  Trophy,
+  Zap,
+} from 'lucide-react';
 import { AmbientGrid } from './components/AmbientGrid';
+import { AuthModal, type AuthModalMode } from './components/AuthModal';
 import { BrandLockup } from './components/BrandMark';
 import { ClvAuditSection } from './components/ClvAuditSection';
 import { DayFilterDropdown } from './components/DayFilterDropdown';
 import { HeroMetrics } from './components/HeroMetrics';
 import { HowItWorksPage } from './components/HowItWorksPage';
 import { InstallAppButton } from './components/InstallAppButton';
+import { LandingPage } from './components/LandingPage';
 import { MyPicksSection } from './components/MyPicksSection';
 import { ProjectionsTable } from './components/ProjectionsTable';
 import { QuinielaSection } from './components/QuinielaSection';
 import { ThemeToggle } from './components/ThemeToggle';
+import {
+  bootstrapUserCloudSync,
+  stableAccountDigest,
+  subscribeUserCloudState,
+  writeUserCloudState,
+  type CloudSyncStatus,
+} from './utils/cloudSync';
+import {
+  signOutUser,
+  subscribeToAuthState,
+  type AuthUserSummary,
+} from './utils/firebase';
 import type {
   ActiveSignal,
   ActiveSignalsResponse,
@@ -67,6 +96,7 @@ interface ToastItem {
 const API_BASE = import.meta.env.VITE_API_URL ?? '';
 const FORCE_STATIC = import.meta.env.VITE_STATIC_MODE === 'true';
 const SPRING = { type: 'spring' as const, stiffness: 300, damping: 30 };
+const GUEST_MODE_KEY = 'oddslock_guest_mode_v1';
 
 const SPORT_TABS: { id: SportFilter; label: string; shortLabel: string }[] = [
   { id: 'ALL', label: 'Todos', shortLabel: 'Todo' },
@@ -80,6 +110,28 @@ const BASE_MARKET_TABS: { id: BaseMarketFilter; label: string; shortLabel: strin
   { id: 'spreads', label: 'Spreads', shortLabel: 'Spreads' },
   { id: 'totals', label: 'Over / Under', shortLabel: 'O/U' },
 ];
+
+function isLandingHash(): boolean {
+  if (typeof window === 'undefined') return false;
+  const hash = window.location.hash.toLowerCase();
+  return hash === '#inicio' || hash === '#landing';
+}
+
+function hasDashboardDeepLink(): boolean {
+  if (typeof window === 'undefined') return false;
+  const hash = window.location.hash.toLowerCase();
+  return (
+    hash === '#senales' ||
+    hash === '#mis-picks' ||
+    hash === '#mis-picks-section' ||
+    hash === '#quiniela' ||
+    hash === '#noviquiniela' ||
+    hash === '#auditoria' ||
+    hash === '#clv-audit-heading' ||
+    hash === '#como-funciona' ||
+    hash === '#how-it-works'
+  );
+}
 
 function parseHashView(): AppView {
   if (typeof window === 'undefined') return 'senales';
@@ -100,6 +152,22 @@ function viewToHash(view: AppView): string {
 }
 
 export default function App() {
+  const [authUser, setAuthUser] = useState<AuthUserSummary | null>(null);
+  const [guestMode, setGuestMode] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    try {
+      return sessionStorage.getItem(GUEST_MODE_KEY) === '1' || hasDashboardDeepLink();
+    } catch {
+      return hasDashboardDeepLink();
+    }
+  });
+  const [showLandingOverride, setShowLandingOverride] = useState<boolean>(() => isLandingHash());
+  const [authModalOpen, setAuthModalOpen] = useState(false);
+  const [authModalMode, setAuthModalMode] = useState<AuthModalMode>('signup');
+  const [accountMenuOpen, setAccountMenuOpen] = useState(false);
+  const [cloudSyncStatus, setCloudSyncStatus] = useState<CloudSyncStatus>('idle');
+  const accountMenuRef = useRef<HTMLDivElement | null>(null);
+
   const [activeView, setActiveView] = useState<AppView>(() => parseHashView());
   const [sportFilter, setSportFilter] = useState<SportFilter>('ALL');
   const [baseMarket, setBaseMarket] = useState<BaseMarketFilter>('spreads');
@@ -154,11 +222,44 @@ export default function App() {
 
   useEffect(() => {
     const onHashChange = () => {
+      if (isLandingHash()) {
+        setShowLandingOverride(true);
+        return;
+      }
+      if (hasDashboardDeepLink()) {
+        setShowLandingOverride(false);
+        setGuestMode(true);
+      }
       setActiveView(parseHashView());
     };
     window.addEventListener('hashchange', onHashChange);
     return () => window.removeEventListener('hashchange', onHashChange);
   }, []);
+
+  useEffect(() => {
+    const unsubscribe = subscribeToAuthState((user) => {
+      setAuthUser(user);
+    });
+    return unsubscribe;
+  }, []);
+
+  useEffect(() => {
+    if (!accountMenuOpen) return;
+    const onClickOutside = (e: MouseEvent) => {
+      if (accountMenuRef.current && !accountMenuRef.current.contains(e.target as Node)) {
+        setAccountMenuOpen(false);
+      }
+    };
+    const onEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setAccountMenuOpen(false);
+    };
+    document.addEventListener('mousedown', onClickOutside);
+    document.addEventListener('keydown', onEsc);
+    return () => {
+      document.removeEventListener('mousedown', onClickOutside);
+      document.removeEventListener('keydown', onEsc);
+    };
+  }, [accountMenuOpen]);
 
   const handleSelectView = useCallback(
     (nextView: AppView) => {
@@ -207,6 +308,179 @@ export default function App() {
     },
     []
   );
+
+  // Refs for lossless local -> Firestore cloud sync & anti-echo loop guard
+  const latestLocalStateRef = useRef({ bankroll, trackedPicks, ladderState });
+  const cloudReadyUidRef = useRef<string | null>(null);
+  const lastSyncedDigestRef = useRef<string>('');
+  const migratedAtRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    latestLocalStateRef.current = { bankroll, trackedPicks, ladderState };
+  }, [bankroll, trackedPicks, ladderState]);
+
+  // Bootstrap + first-login migration + live Firestore subscription
+  useEffect(() => {
+    if (!authUser) {
+      cloudReadyUidRef.current = null;
+      lastSyncedDigestRef.current = '';
+      migratedAtRef.current = null;
+      return;
+    }
+
+    let cancelled = false;
+    let unsubscribeSnapshot: (() => void) | null = null;
+
+    void Promise.resolve().then(() => {
+      if (!cancelled) setCloudSyncStatus('migrating');
+    });
+
+    bootstrapUserCloudSync(authUser, latestLocalStateRef.current)
+      .then(({ merged, migratedCount, migratedFromLocalAt }) => {
+        if (cancelled) return;
+        const digest = stableAccountDigest(merged);
+        lastSyncedDigestRef.current = digest;
+        migratedAtRef.current = migratedFromLocalAt;
+        cloudReadyUidRef.current = authUser.uid;
+
+        setBankroll(merged.bankroll);
+        saveBankrollConfig(merged.bankroll);
+        setTrackedPicks(merged.trackedPicks);
+        saveTrackedPicks(merged.trackedPicks);
+        setLadderState(merged.ladderState);
+        saveLadderState(merged.ladderState);
+        setCloudSyncStatus('synced');
+
+        if (migratedCount > 0) {
+          pushToast({
+            message: `Progreso migrado a la nube (${migratedCount} ${migratedCount === 1 ? 'registro' : 'registros'})`,
+            durationMs: 5000,
+          });
+        }
+
+        unsubscribeSnapshot = subscribeUserCloudState(
+          authUser.uid,
+          merged.bankroll,
+          (remoteState) => {
+            if (cancelled) return;
+            const remoteDigest = stableAccountDigest(remoteState);
+            if (remoteDigest === lastSyncedDigestRef.current) return;
+            lastSyncedDigestRef.current = remoteDigest;
+            setBankroll(remoteState.bankroll);
+            saveBankrollConfig(remoteState.bankroll);
+            setTrackedPicks(remoteState.trackedPicks);
+            saveTrackedPicks(remoteState.trackedPicks);
+            setLadderState(remoteState.ladderState);
+            saveLadderState(remoteState.ladderState);
+            setCloudSyncStatus('synced');
+          },
+          () => {
+            if (!cancelled) setCloudSyncStatus('error');
+          }
+        );
+      })
+      .catch(() => {
+        if (!cancelled) setCloudSyncStatus('error');
+      });
+
+    return () => {
+      cancelled = true;
+      if (unsubscribeSnapshot) unsubscribeSnapshot();
+    };
+  }, [authUser, pushToast]);
+
+  // Debounced cloud write when bankroll, picks or ladder change while signed in
+  useEffect(() => {
+    if (!authUser || cloudReadyUidRef.current !== authUser.uid) return;
+    const current = { bankroll, trackedPicks, ladderState };
+    const digest = stableAccountDigest(current);
+    if (digest === lastSyncedDigestRef.current) return;
+
+    const timer = window.setTimeout(() => {
+      setCloudSyncStatus('syncing');
+      writeUserCloudState(authUser, current, migratedAtRef.current)
+        .then(() => {
+          lastSyncedDigestRef.current = digest;
+          setCloudSyncStatus('synced');
+        })
+        .catch(() => {
+          setCloudSyncStatus('error');
+        });
+    }, 600);
+
+    return () => window.clearTimeout(timer);
+  }, [authUser, bankroll, trackedPicks, ladderState]);
+
+  const openAuthModal = useCallback((mode: AuthModalMode) => {
+    setAuthModalMode(mode);
+    setAuthModalOpen(true);
+  }, []);
+
+  const handleExploreGuest = useCallback(() => {
+    try {
+      sessionStorage.setItem(GUEST_MODE_KEY, '1');
+    } catch {
+      // Ignore storage quota errors
+    }
+    setGuestMode(true);
+    setShowLandingOverride(false);
+    handleSelectView('senales');
+  }, [handleSelectView]);
+
+  const handleAuthSuccess = useCallback(
+    (user: AuthUserSummary) => {
+      setAuthUser(user);
+      setAuthModalOpen(false);
+      setShowLandingOverride(false);
+      handleSelectView('senales');
+      const label = user.displayName || user.email || 'tu cuenta';
+      pushToast({
+        message: `Sesión iniciada · ${label}`,
+        durationMs: 4000,
+      });
+    },
+    [handleSelectView, pushToast]
+  );
+
+  const handleSignOut = useCallback(async () => {
+    setAccountMenuOpen(false);
+    try {
+      await signOutUser();
+      try {
+        sessionStorage.removeItem(GUEST_MODE_KEY);
+      } catch {
+        // Ignore storage errors
+      }
+      cloudReadyUidRef.current = null;
+      lastSyncedDigestRef.current = '';
+      setAuthUser(null);
+      setCloudSyncStatus('idle');
+      setGuestMode(false);
+      setShowLandingOverride(false);
+      if (typeof window !== 'undefined') {
+        window.history.pushState(null, '', '#inicio');
+        window.scrollTo({ top: 0, behavior: prefersReducedMotion ? 'auto' : 'smooth' });
+      }
+      pushToast({
+        message: 'Sesión cerrada · Tus datos siguen seguros en la nube',
+        durationMs: 4000,
+      });
+    } catch {
+      pushToast({
+        message: 'No se pudo cerrar sesión. Intenta de nuevo.',
+        durationMs: 4000,
+      });
+    }
+  }, [prefersReducedMotion, pushToast]);
+
+  const handleOpenLanding = useCallback(() => {
+    setAccountMenuOpen(false);
+    setShowLandingOverride(true);
+    if (typeof window !== 'undefined') {
+      window.history.pushState(null, '', '#inicio');
+      window.scrollTo({ top: 0, behavior: prefersReducedMotion ? 'auto' : 'smooth' });
+    }
+  }, [prefersReducedMotion]);
 
   // Auto-dismiss oldest visible toast (pauses cleanly while pointer/focus is inside stack)
   useEffect(() => {
@@ -946,6 +1220,12 @@ export default function App() {
     },
   ];
   const mobileNavItems = navItems.filter((item) => !item.desktopOnly);
+  const showLandingPage = showLandingOverride || (!authUser && !guestMode);
+  const landingSignals = ladderSignals.length > 0 ? ladderSignals : (activeData?.signals ?? []);
+  const userInitial = (authUser?.displayName || authUser?.email || 'U')
+    .trim()
+    .charAt(0)
+    .toUpperCase();
 
   return (
     <MotionConfig reducedMotion="user">
@@ -959,9 +1239,20 @@ export default function App() {
 
         <AmbientGrid paused={bgPaused} />
 
+        {showLandingPage ? (
+          <LandingPage
+            signals={landingSignals}
+            clv={clvData}
+            nowMs={nowMs}
+            onOpenSignUp={() => openAuthModal('signup')}
+            onOpenLogin={() => openAuthModal('login')}
+            onExploreGuest={handleExploreGuest}
+          />
+        ) : (
+          <>
         {/* Compact Sticky Top Header (single row at 360px + minimalist desktop nav) */}
         <header className="header-scroll-depth sticky top-0 z-40 border-b border-white/[0.08] bg-[#080C18]/92 pt-[env(safe-area-inset-top,0px)] backdrop-blur-md">
-          <div className="mx-auto flex h-14 max-w-7xl flex-nowrap items-center justify-between gap-2 px-3.5 sm:px-8">
+          <div className="mx-auto flex h-14 max-w-7xl flex-nowrap items-center justify-between gap-2 px-3 sm:px-8">
             {/* Brand + Desktop Freshness */}
             <div className="flex min-w-0 shrink-0 items-center gap-2.5">
               <div className="m-0 shrink-0 text-[15px] font-bold tracking-tight text-[#F8FAFC] sm:text-lg">
@@ -979,7 +1270,7 @@ export default function App() {
                 role="status"
                 aria-live="polite"
                 title={freshness.label}
-                className={`mono-nums hidden min-h-[30px] items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-medium lg:inline-flex ${freshnessChipClass}`}
+                className={`mono-nums hidden min-h-[30px] items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-medium xl:inline-flex ${freshnessChipClass}`}
               >
                 <span className={`h-2 w-2 shrink-0 rounded-full ${freshnessDotClass}`} aria-hidden="true" />
                 <span>{syncing ? (syncStatusText ?? 'Actualizando...') : freshness.shortLabel}</span>
@@ -999,7 +1290,7 @@ export default function App() {
                     type="button"
                     aria-current={isCurrent ? 'page' : undefined}
                     onClick={() => handleSelectView(item.id)}
-                    className={`mono-nums relative inline-flex h-full min-h-[44px] items-center gap-1.5 px-3 text-xs transition-colors lg:px-3.5 ${
+                    className={`mono-nums relative inline-flex h-full min-h-[44px] items-center gap-1.5 px-2.5 text-xs transition-colors lg:px-3.5 ${
                       isCurrent
                         ? 'font-bold text-[#F8FAFC]'
                         : 'font-medium text-[#8B9BB8] hover:text-[#F8FAFC]'
@@ -1042,26 +1333,11 @@ export default function App() {
               })}
             </nav>
 
-            {/* Right Actions: Mobile ?, ThemeToggle + Compact Actualizar (with lg+ InstallAppButton) */}
+            {/* Right Actions: ThemeToggle + Compact Actualizar + Account / Login */}
             <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
-              <div className="hidden lg:inline-flex">
+              <div className="hidden xl:inline-flex">
                 <InstallAppButton />
               </div>
-
-              <button
-                type="button"
-                onClick={() => handleSelectView('como-funciona')}
-                aria-label="Cómo funciona ODDSLOCK"
-                aria-current={activeView === 'como-funciona' ? 'page' : undefined}
-                title="Cómo funciona ODDSLOCK"
-                className={`inline-flex h-[44px] w-[44px] items-center justify-center rounded-full border transition-colors md:hidden ${
-                  activeView === 'como-funciona'
-                    ? 'border-[#C8F135]/60 bg-[#C8F135]/15 text-[#C8F135]'
-                    : 'border-white/[0.14] bg-[#12141A] text-[#CBD5E1] hover:border-[#C8F135]/50 hover:text-[#C8F135]'
-                }`}
-              >
-                <HelpCircle className="h-4 w-4" aria-hidden="true" />
-              </button>
 
               <ThemeToggle />
 
@@ -1071,21 +1347,115 @@ export default function App() {
                 disabled={syncing}
                 aria-label={refreshButtonLabel}
                 title={`${refreshButtonLabel} · ${freshness.label}`}
-                className="relative inline-flex h-[44px] min-w-[44px] items-center justify-center gap-1.5 rounded-full border border-white/[0.14] bg-[#12141A] px-2.5 text-xs font-medium text-[#F3F4F6] transition-colors hover:border-[#C8F135]/50 hover:text-[#C8F135] disabled:cursor-wait disabled:opacity-70 sm:px-3.5"
+                className="relative inline-flex h-[42px] min-w-[42px] items-center justify-center gap-1.5 rounded-full border border-white/[0.14] bg-[#12141A] px-2.5 text-xs font-medium text-[#F3F4F6] transition-colors hover:border-[#C8F135]/50 hover:text-[#C8F135] disabled:cursor-wait disabled:opacity-70 sm:h-[44px] sm:min-w-[44px] sm:px-3"
               >
                 <span
                   aria-hidden="true"
-                  className={`absolute -top-0.5 -right-0.5 h-2.5 w-2.5 rounded-full ring-2 ring-[#080C18] lg:hidden ${freshnessDotClass}`}
+                  className={`absolute -top-0.5 -right-0.5 h-2.5 w-2.5 rounded-full ring-2 ring-[#080C18] xl:hidden ${freshnessDotClass}`}
                 />
-                <span role="status" aria-live="polite" className="visually-hidden lg:hidden">
+                <span role="status" aria-live="polite" className="visually-hidden xl:hidden">
                   {syncing ? (syncStatusText ?? 'Actualizando...') : freshness.label}
                 </span>
                 <RefreshCw
                   className={`h-4 w-4 shrink-0 sm:h-3.5 sm:w-3.5 ${syncing || loading ? 'animate-spin text-[#C8F135]' : ''}`}
                   aria-hidden="true"
                 />
-                <span className="hidden sm:inline">{refreshButtonShortLabel}</span>
+                <span className="hidden lg:inline">{refreshButtonShortLabel}</span>
               </button>
+
+              {authUser ? (
+                <div ref={accountMenuRef} className="relative">
+                  <button
+                    type="button"
+                    onClick={() => setAccountMenuOpen((o) => !o)}
+                    aria-expanded={accountMenuOpen}
+                    aria-haspopup="menu"
+                    aria-label="Menú de cuenta y sincronización"
+                    className="inline-flex h-[42px] items-center gap-1.5 rounded-full border border-white/[0.16] bg-[#12141A] pr-2.5 pl-1.5 text-xs font-semibold text-[#F8FAFC] transition-colors hover:border-[#C8F135]/55 sm:h-[44px]"
+                  >
+                    {authUser.photoURL ? (
+                      <img
+                        src={authUser.photoURL}
+                        alt=""
+                        referrerPolicy="no-referrer"
+                        className="h-7 w-7 rounded-full object-cover"
+                      />
+                    ) : (
+                      <span className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-[#C8F135] text-xs font-extrabold text-[#080C18]">
+                        {userInitial}
+                      </span>
+                    )}
+                    {cloudSyncStatus === 'syncing' || cloudSyncStatus === 'migrating' ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin text-[#C8F135]" aria-hidden="true" />
+                    ) : cloudSyncStatus === 'error' ? (
+                      <CloudOff className="h-3.5 w-3.5 text-amber-300" aria-hidden="true" />
+                    ) : (
+                      <Cloud className="h-3.5 w-3.5 text-teal-300" aria-hidden="true" />
+                    )}
+                  </button>
+
+                  {accountMenuOpen && (
+                    <div
+                      role="menu"
+                      className="elevated-card absolute right-0 mt-2 w-60 overflow-hidden rounded-2xl border border-white/[0.14] p-2 shadow-2xl"
+                    >
+                      <div className="border-b border-white/[0.08] px-2.5 py-2">
+                        <p className="truncate text-xs font-bold text-[#F8FAFC]">
+                          {authUser.displayName || 'Cuenta ODDSLOCK'}
+                        </p>
+                        {authUser.email && (
+                          <p className="mono-nums truncate text-[11px] text-[#8B9BB8]">
+                            {authUser.email}
+                          </p>
+                        )}
+                        <p className="mono-nums mt-1.5 inline-flex items-center gap-1 text-[10.5px] font-semibold text-teal-300">
+                          <Cloud className="h-3 w-3" aria-hidden="true" />
+                          <span>
+                            {cloudSyncStatus === 'migrating'
+                              ? 'Migrando progreso local...'
+                              : cloudSyncStatus === 'syncing'
+                                ? 'Guardando en la nube...'
+                                : cloudSyncStatus === 'error'
+                                  ? 'Sync pendiente · modo local activo'
+                                  : 'Sincronizado en Firestore'}
+                          </span>
+                        </p>
+                      </div>
+
+                      <div className="mt-1 space-y-0.5">
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={handleOpenLanding}
+                          className="flex min-h-[38px] w-full items-center gap-2 rounded-xl px-2.5 text-left text-xs font-medium text-[#CBD5E1] transition-colors hover:bg-white/[0.06] hover:text-[#F8FAFC]"
+                        >
+                          <Sparkles className="h-3.5 w-3.5 text-[#C8F135]" aria-hidden="true" />
+                          <span>Ver portada</span>
+                        </button>
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={() => void handleSignOut()}
+                          className="flex min-h-[38px] w-full items-center gap-2 rounded-xl px-2.5 text-left text-xs font-semibold text-rose-300 transition-colors hover:bg-rose-500/12"
+                        >
+                          <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
+                          <span>Cerrar sesión</span>
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => openAuthModal('login')}
+                  aria-label="Iniciar sesión o crear cuenta"
+                  className="inline-flex h-[42px] items-center justify-center gap-1.5 rounded-full bg-[#C8F135] px-3 text-xs font-extrabold text-[#080C18] transition-opacity hover:opacity-90 sm:h-[44px] sm:px-3.5"
+                >
+                  <LogIn className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  <span className="hidden sm:inline">Iniciar sesión</span>
+                </button>
+              )}
             </div>
           </div>
         </header>
@@ -1303,26 +1673,48 @@ export default function App() {
 
           {/* VIEW 2: MIS PICKS */}
           {activeView === 'mispicks' && (
-            <MyPicksSection
-              picks={trackedPicks}
-              bankroll={bankroll}
-              nowMs={nowMs}
-              activeSignals={activeData?.signals ?? []}
-              ladderState={ladderState}
-              ladderSignals={ladderSignals}
-              ladderSignalsLoading={ladderSignalsLoading}
-              recentTrackedIds={recentTrackedIds}
-              onAcknowledgeRecentPicks={handleAcknowledgeRecentPicks}
-              onChangeBankroll={handleChangeBankroll}
-              onUpdatePick={handleUpdateTracked}
-              onRemovePick={handleRemoveTracked}
-              onClearAll={handleClearTracked}
-              onImportBackup={handleImportTrackedBackup}
-              onChangeLadderState={handleChangeLadderState}
-              onOpenLadderTab={handleOpenLadderTab}
-              onRefreshLadderSignals={() => void loadLadderSignals(true)}
-              onGoToSignals={() => handleSelectView('senales')}
-            />
+            <>
+              {!authUser && (
+                <div className="elevated-card mt-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-teal-400/30 bg-teal-500/[0.06] px-4 py-3 text-xs">
+                  <div className="flex items-center gap-2.5 text-[#CBD5E1]">
+                    <Cloud className="h-4 w-4 shrink-0 text-teal-300" aria-hidden="true" />
+                    <span>
+                      <strong className="text-[#F8FAFC]">Modo local activo.</strong> Inicia sesión para
+                      respaldar y sincronizar tus picks, bankroll y Reto Escalera en la nube sin perder
+                      nada.
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => openAuthModal('signup')}
+                    className="inline-flex min-h-[38px] shrink-0 items-center gap-1.5 rounded-full bg-[#C8F135] px-3.5 text-xs font-extrabold text-[#080C18] transition-opacity hover:opacity-90"
+                  >
+                    <span>Guardar en la nube</span>
+                    <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                  </button>
+                </div>
+              )}
+              <MyPicksSection
+                picks={trackedPicks}
+                bankroll={bankroll}
+                nowMs={nowMs}
+                activeSignals={activeData?.signals ?? []}
+                ladderState={ladderState}
+                ladderSignals={ladderSignals}
+                ladderSignalsLoading={ladderSignalsLoading}
+                recentTrackedIds={recentTrackedIds}
+                onAcknowledgeRecentPicks={handleAcknowledgeRecentPicks}
+                onChangeBankroll={handleChangeBankroll}
+                onUpdatePick={handleUpdateTracked}
+                onRemovePick={handleRemoveTracked}
+                onClearAll={handleClearTracked}
+                onImportBackup={handleImportTrackedBackup}
+                onChangeLadderState={handleChangeLadderState}
+                onOpenLadderTab={handleOpenLadderTab}
+                onRefreshLadderSignals={() => void loadLadderSignals(true)}
+                onGoToSignals={() => handleSelectView('senales')}
+              />
+            </>
           )}
 
           {/* VIEW 3: QUINIELA NFL (NOVIQUINIELA) */}
@@ -1390,6 +1782,13 @@ export default function App() {
               >
                 Cómo funciona y descargo
               </button>
+              <button
+                type="button"
+                onClick={handleOpenLanding}
+                className="font-medium text-[#8B9BB8] underline-offset-4 hover:text-[#CBD5E1] hover:underline"
+              >
+                Portada
+              </button>
             </div>
             {!prefersReducedMotion && (
               <button
@@ -1413,7 +1812,71 @@ export default function App() {
           </div>
         </footer>
 
-        {/* Stacked Toast Notifications (Sonner-style: max 3 visible, hover expands & pauses timer, Undo action) */}
+        {/* Mobile-only fixed bottom navigation bar (clean navy bar + lime active icon/text) */}
+        <nav
+          aria-label="Navegación principal móvil"
+          className="fixed inset-x-0 bottom-0 z-40 border-t border-white/[0.10] bg-[#080C18]/96 pr-[env(safe-area-inset-right,0px)] pb-[env(safe-area-inset-bottom,0px)] pl-[env(safe-area-inset-left,0px)] backdrop-blur-md md:hidden"
+        >
+          <div className="mx-auto grid max-w-md grid-cols-4">
+            {mobileNavItems.map((item) => {
+              const isCurrent = activeView === item.id;
+              const Icon =
+                item.id === 'senales'
+                  ? Zap
+                  : item.id === 'mispicks'
+                    ? Bookmark
+                    : item.id === 'quiniela'
+                      ? Trophy
+                      : BarChart3;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  aria-current={isCurrent ? 'page' : undefined}
+                  onClick={() => handleSelectView(item.id)}
+                  className={`relative flex min-h-[58px] flex-col items-center justify-center gap-1 pt-2 pb-1.5 text-[11px] transition-colors ${
+                    isCurrent ? 'font-bold text-[#C8F135]' : 'font-medium text-[#8B9BB8] hover:text-[#F8FAFC]'
+                  }`}
+                >
+                  {/* Non-color-alone top bar indicator for active view (WCAG 1.4.1) */}
+                  {isCurrent && (
+                    <span
+                      aria-hidden="true"
+                      className="absolute top-0 h-[2.5px] w-7 rounded-b-full bg-[#C8F135]"
+                    />
+                  )}
+                  <span className="relative inline-flex items-center justify-center">
+                    <Icon className="h-5 w-5" aria-hidden="true" />
+                    {item.badge !== undefined && (
+                      <motion.span
+                        key={`mob-${item.badge}-${badgePulseNonce}`}
+                        initial={
+                          badgePulseNonce > 0 && !prefersReducedMotion
+                            ? { scale: 0.72, opacity: 0.5 }
+                            : false
+                        }
+                        animate={{ scale: 1, opacity: 1 }}
+                        transition={
+                          prefersReducedMotion
+                            ? { duration: 0 }
+                            : { type: 'spring', stiffness: 540, damping: 20 }
+                        }
+                        className="mono-nums -top-1.5 -right-2.5 absolute rounded-full bg-[#C8F135] px-1.5 text-[10px] leading-tight font-bold text-[#080C18]"
+                      >
+                        {item.badge}
+                      </motion.span>
+                    )}
+                  </span>
+                  <span>{item.label}</span>
+                </button>
+              );
+            })}
+          </div>
+        </nav>
+          </>
+        )}
+
+        {/* Stacked Toast Notifications (shared across Landing Page & Dashboard) */}
         <div
           role="region"
           aria-label="Notificaciones"
@@ -1484,67 +1947,18 @@ export default function App() {
           </div>
         </div>
 
-        {/* Mobile-only fixed bottom navigation bar (clean navy bar + lime active icon/text) */}
-        <nav
-          aria-label="Navegación principal móvil"
-          className="fixed inset-x-0 bottom-0 z-40 border-t border-white/[0.10] bg-[#080C18]/96 pr-[env(safe-area-inset-right,0px)] pb-[env(safe-area-inset-bottom,0px)] pl-[env(safe-area-inset-left,0px)] backdrop-blur-md md:hidden"
-        >
-          <div className="mx-auto grid max-w-md grid-cols-4">
-            {mobileNavItems.map((item) => {
-              const isCurrent = activeView === item.id;
-              const Icon =
-                item.id === 'senales'
-                  ? Zap
-                  : item.id === 'mispicks'
-                    ? Bookmark
-                    : item.id === 'quiniela'
-                      ? Trophy
-                      : BarChart3;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  aria-current={isCurrent ? 'page' : undefined}
-                  onClick={() => handleSelectView(item.id)}
-                  className={`relative flex min-h-[58px] flex-col items-center justify-center gap-1 pt-2 pb-1.5 text-[11px] transition-colors ${
-                    isCurrent ? 'font-bold text-[#C8F135]' : 'font-medium text-[#8B9BB8] hover:text-[#F8FAFC]'
-                  }`}
-                >
-                  {/* Non-color-alone top bar indicator for active view (WCAG 1.4.1) */}
-                  {isCurrent && (
-                    <span
-                      aria-hidden="true"
-                      className="absolute top-0 h-[2.5px] w-7 rounded-b-full bg-[#C8F135]"
-                    />
-                  )}
-                  <span className="relative inline-flex items-center justify-center">
-                    <Icon className="h-5 w-5" aria-hidden="true" />
-                    {item.badge !== undefined && (
-                      <motion.span
-                        key={`mob-${item.badge}-${badgePulseNonce}`}
-                        initial={
-                          badgePulseNonce > 0 && !prefersReducedMotion
-                            ? { scale: 0.72, opacity: 0.5 }
-                            : false
-                        }
-                        animate={{ scale: 1, opacity: 1 }}
-                        transition={
-                          prefersReducedMotion
-                            ? { duration: 0 }
-                            : { type: 'spring', stiffness: 540, damping: 20 }
-                        }
-                        className="mono-nums -top-1.5 -right-2.5 absolute rounded-full bg-[#C8F135] px-1.5 text-[10px] leading-tight font-bold text-[#080C18]"
-                      >
-                        {item.badge}
-                      </motion.span>
-                    )}
-                  </span>
-                  <span>{item.label}</span>
-                </button>
-              );
-            })}
-          </div>
-        </nav>
+        {/* Auth Modal (shared between Landing Page and Dashboard) */}
+        <AuthModal
+          open={authModalOpen}
+          initialMode={authModalMode}
+          localPicksCount={trackedPicks.length}
+          hasLocalLadder={
+            ladderState.active !== null || ladderState.history.length > 0
+          }
+          onClose={() => setAuthModalOpen(false)}
+          onSuccess={handleAuthSuccess}
+          onContinueGuest={showLandingPage ? handleExploreGuest : undefined}
+        />
       </div>
     </MotionConfig>
   );
