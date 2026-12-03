@@ -35,6 +35,32 @@
   </head>
   <body class="antialiased">
     <div id="root"></div>
+    <script>
+      (function () {
+        var RELOAD_KEY = 'oddslock_chunk_recover_v1';
+        function recoverOnce() {
+          try {
+            var last = Number(sessionStorage.getItem(RELOAD_KEY) || '0');
+            if (Date.now() - last < 15000) return;
+            sessionStorage.setItem(RELOAD_KEY, String(Date.now()));
+          } catch (e) {}
+          var url = new URL(window.location.href);
+          url.searchParams.set('_r', String(Date.now()));
+          window.location.replace(url.toString());
+        }
+        window.addEventListener(
+          'error',
+          function (ev) {
+            var target = ev && ev.target;
+            if (target && target.tagName === 'SCRIPT' && target.src && target.src.indexOf('/assets/') !== -1) {
+              recoverOnce();
+            }
+          },
+          true
+        );
+        window.addEventListener('vite:preloadError', recoverOnce);
+      })();
+    </script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

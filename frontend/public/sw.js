@@ -1,5 +1,5 @@
 // Minimal network-first Service Worker for PWA installability without ever caching live odds/CLV data
-const CACHE_NAME = 'oddslock-shell-v3';
+const CACHE_NAME = 'oddslock-shell-v4';
 const SHELL_ASSETS = [
   '/manifest.webmanifest?v=2',
   '/favicon.svg?v=2',
@@ -38,10 +38,24 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Network-first for HTML navigations so deploys appear immediately
+  // Always bypass HTTP cache on HTML navigations so PWAs never load a stale index.html after deploys
   if (request.mode === 'navigate') {
     event.respondWith(
-      fetch(request).catch(() => caches.match('/'))
+      fetch(new Request(request, { cache: 'no-store' })).catch(() => caches.match('/'))
+    );
+    return;
+  }
+
+  // If a stale hashed JS/CSS chunk hits Cloudflare's SPA fallback (text/html), return 404 so the boot guard recovers cleanly
+  if (url.pathname.startsWith('/assets/')) {
+    event.respondWith(
+      fetch(request).then((resp) => {
+        const ct = resp.headers.get('content-type') || '';
+        if (resp.ok && ct.includes('text/html')) {
+          return new Response('Stale asset', { status: 404, statusText: 'Not Found' });
+        }
+        return resp;
+      })
     );
     return;
   }
