@@ -245,7 +245,7 @@ export function LandingPage({
             </motion.div>
 
             {/* TextStagger-inspired stacked headline */}
-            <h1 className="font-display-condensed text-display leading-[0.92] font-extrabold tracking-tight text-[#F8FAFC]">
+            <h1 className="font-display-condensed landing-hero-title leading-[0.92] font-extrabold tracking-tight text-[#F8FAFC]">
               <motion.span
                 className="block"
                 initial={prefersReducedMotion ? false : { opacity: 0, y: 14 }}

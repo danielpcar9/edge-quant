@@ -1533,7 +1533,7 @@ export default function App() {
 
                 {/* Mobile-only right-aligned Date Popover Dropdown */}
                 {dayOptions.length > 0 && (
-                  <div className="ml-auto shrink-0 md:hidden">
+                  <div className="ml-auto flex min-w-0 justify-end md:hidden">
                     <DayFilterDropdown
                       dayOptions={dayOptions}
                       activeDayKey={activeDayKey}

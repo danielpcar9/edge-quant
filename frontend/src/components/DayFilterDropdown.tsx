@@ -233,12 +233,12 @@ export function DayFilterDropdown({
         aria-controls={popoverId}
         aria-label={`Filtrar por fecha: ${activeDay ? activeDay.fullLabel : 'Todas las fechas'} (${triggerCount})`}
         style={{ anchorName } as AnchorCSSProperties}
-        className={`mono-nums inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-full px-3 text-small whitespace-nowrap transition-colors ${
+        className={`mono-nums inline-flex min-h-[44px] max-w-full min-w-0 items-center gap-1 rounded-full px-2.5 text-small whitespace-nowrap transition-colors sm:gap-1.5 sm:px-3 ${
           isSpecificDay ? 'filter-chip-active font-bold' : 'filter-chip-secondary font-semibold'
         }`}
       >
         <Calendar className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-        <span>
+        <span className="min-w-0 truncate">
           {triggerLabel} <span className="opacity-80">({triggerCount})</span>
         </span>
         <ChevronDown

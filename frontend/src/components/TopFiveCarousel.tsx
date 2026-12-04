@@ -522,7 +522,7 @@ export function TopFiveCarousel({
 
                   {/* Single non-redundant 3-cell Decision Strip (Prob. Modelo · EV+ · Señales) */}
                   <div className="mt-1.5 grid grid-cols-3 gap-1.5 sm:mt-2 sm:gap-2">
-                    <div className="navy-inset min-w-0 rounded-xl px-2 py-1.5 sm:px-2.5 sm:py-2">
+                    <div className="navy-inset min-w-0 rounded-xl px-2 py-1 sm:px-2.5 sm:py-2">
                       <p className="text-caption font-medium text-[#8B9BB8] whitespace-nowrap">
                         Prob.<span className="hidden sm:inline"> modelo</span>
                       </p>
@@ -535,7 +535,7 @@ export function TopFiveCarousel({
                       </p>
                     </div>
 
-                    <div className="navy-inset min-w-0 rounded-xl px-2 py-1.5 sm:px-2.5 sm:py-2">
+                    <div className="navy-inset min-w-0 rounded-xl px-2 py-1 sm:px-2.5 sm:py-2">
                       <p className="text-caption font-medium text-[#8B9BB8]">Valor EV+</p>
                       <p
                         className={`num mt-0.5 truncate text-small font-bold sm:text-body ${
@@ -565,7 +565,7 @@ export function TopFiveCarousel({
                       </p>
                     </div>
 
-                    <div className="navy-inset flex min-w-0 flex-col justify-between rounded-xl px-2 py-1.5 sm:px-2.5 sm:py-2">
+                    <div className="navy-inset flex min-w-0 flex-col justify-between rounded-xl px-2 py-1 sm:px-2.5 sm:py-2">
                       <p className="text-caption font-medium text-[#8B9BB8]">Señales</p>
                       <div className="mt-0.5">
                         <PillarDots
@@ -630,7 +630,7 @@ export function TopFiveCarousel({
                   )}
 
                   {/* Primary CTA with live $MXN stake preview + quick Calc. MX & Detalles */}
-                  <div className="mt-2 space-y-2 sm:mt-2.5">
+                  <div className="mt-1.5 space-y-2 sm:mt-2.5">
                     <button
                       type="button"
                       onClick={() => handleFollowClick(signal)}
@@ -746,7 +746,7 @@ export function TopFiveCarousel({
                         ? { duration: 0 }
                         : { duration: 0.22, ease: [0.22, 1, 0.36, 1] }
                     }
-                    className={`top5-slide elevated-card elevated-card-lift relative flex flex-col justify-between overflow-hidden rounded-2xl p-3.5 sm:p-4 ${
+                    className={`top5-slide elevated-card elevated-card-lift relative flex flex-col justify-between overflow-hidden rounded-2xl px-3.5 pt-3 pb-3.5 sm:p-4 ${
                       isLeadPick
                         ? 'elevated-card-close hero-spotlight-card ring-1 ring-[#C8F135]/35'
                         : isPick
@@ -768,7 +768,7 @@ export function TopFiveCarousel({
                   role="group"
                   aria-roledescription="slide"
                   aria-label={`${idx + 1} de ${signals.length}: ${signal.recommended_side}`}
-                  className={`top5-slide elevated-card elevated-card-lift relative flex flex-col justify-between overflow-hidden rounded-2xl p-3.5 sm:p-4 ${
+                  className={`top5-slide elevated-card elevated-card-lift relative flex flex-col justify-between overflow-hidden rounded-2xl px-3.5 pt-3 pb-3.5 sm:p-4 ${
                     isPick ? 'ring-1 ring-[#C8F135]/28' : ''
                   }`}
                 >

@@ -33,7 +33,8 @@ export function BrandMark({ className = 'h-5 w-5' }: BrandMarkProps) {
 }
 
 /**
- * Primary header lockup: Pick Confirmado badge + ODDSLOCK wordmark + vertical 利確 kanji stamp.
+ * Primary header lockup: Pick Confirmado badge + ODDSLOCK wordmark + vertical 利確 kanji stamp
+ * (stamp from `sm` up; on phones the header needs the width and 利確 stays in the footer).
  */
 export function BrandLockup() {
   return (
@@ -49,7 +50,7 @@ export function BrandLockup() {
         <span
           lang="ja"
           aria-hidden="true"
-          className="border-l border-[#C8F135]/40 pl-1.5 text-small leading-[1.05] font-bold text-[#C8F135] select-none"
+          className="hidden border-l border-[#C8F135]/40 pl-1.5 text-small leading-[1.05] font-bold text-[#C8F135] select-none sm:inline"
           style={{ writingMode: 'vertical-rl', textOrientation: 'upright' }}
         >
           利確

@@ -695,7 +695,7 @@ export function SignalDetailsPanel({
               tabIndex={selected ? 0 : -1}
               onClick={() => selectTab(tab.id)}
               onKeyDown={(e) => handleTabKeyDown(e, idx)}
-              className="details-tab inline-flex min-h-[44px] items-center px-3.5 text-small font-semibold text-[#9CA3AF] transition-colors hover:text-[#F3F4F6]"
+              className="details-tab inline-flex min-h-[44px] items-center px-2.5 sm:px-3.5 text-small font-semibold text-[#9CA3AF] transition-colors hover:text-[#F3F4F6]"
             >
               {tab.label}
             </button>
