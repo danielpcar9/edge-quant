@@ -12,6 +12,7 @@ import {
   getShortTeamMascot,
   getSignalAxisValues,
   computeProbabilityBridgeMetrics,
+  isActionableSignal,
 } from '../utils/signalSummary';
 import { getTeamBranding } from '../utils/teamLogos';
 import { formatGameSchedule } from '../utils/timeFormat';
@@ -210,12 +211,12 @@ export function ProjectionsTable({
   );
 
   const actionableCount = useMemo(
-    () => signals.filter((s) => s.verdict !== 'SKIP').length,
+    () => signals.filter(isActionableSignal).length,
     [signals]
   );
 
   const visibleSignals = useMemo(
-    () => (valueOnly ? signals.filter((s) => s.verdict !== 'SKIP') : signals),
+    () => (valueOnly ? signals.filter(isActionableSignal) : signals),
     [signals, valueOnly]
   );
 
@@ -325,7 +326,7 @@ export function ProjectionsTable({
     <div className="flex flex-wrap items-center justify-between gap-2">
       <div
         role="group"
-        aria-label="Filtrar filas por valor"
+        aria-label="Filtrar filas accionables"
         className="seg-tray inline-flex rounded-full p-0.5"
       >
         <button
@@ -350,7 +351,7 @@ export function ProjectionsTable({
               : 'text-[#CBD5E1] hover:text-[#F8FAFC]'
           }`}
         >
-          Con valor ({actionableCount})
+          Accionables ({actionableCount})
         </button>
       </div>
 

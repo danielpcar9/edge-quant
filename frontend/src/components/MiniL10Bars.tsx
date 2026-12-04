@@ -62,8 +62,8 @@ export function MiniL10Bars({ signal, compact = false }: MiniL10BarsProps) {
     const count = series?.bars.length ?? 0;
     return (
       <div className="dashed-teaser flex items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-[10px] text-[#8B9BB8]">
-        <span>L10 en construcción</span>
-        <span className="mono-nums font-medium">
+        <span className="whitespace-nowrap">L10 en construcción</span>
+        <span className="mono-nums font-medium whitespace-nowrap">
           {count > 0 ? `${count} juegos registrados` : 'Sincroniza historial'}
         </span>
       </div>

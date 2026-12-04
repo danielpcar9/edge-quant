@@ -1,4 +1,4 @@
-import { CheckCircle2 } from 'lucide-react';
+import { Hourglass } from 'lucide-react';
 import type {
   ActiveSignal,
   ClvValidationResponse,
@@ -16,8 +16,7 @@ interface HeroMetricsProps {
   marketFilter?: MarketFilter;
   topFiveSignals: ActiveSignal[];
   totalGamesCount: number;
-  pickCount: number;
-  valueCount: number;
+  actionableCount: number;
   sportFilter: SportFilter;
   topFiveHeading?: string;
   nowMs: number;
@@ -39,8 +38,7 @@ export function HeroMetrics({
   marketFilter = 'spreads',
   topFiveSignals,
   totalGamesCount,
-  pickCount,
-  valueCount,
+  actionableCount,
   sportFilter,
   topFiveHeading = 'TOP 5 DE HOY',
   nowMs,
@@ -90,6 +88,8 @@ export function HeroMetrics({
   const roi = bucket?.roi_pct ?? 0;
   const posClvPct = bucket?.positive_clv_pct ?? 0;
   const sampleCount = bucket?.count ?? 0;
+  const sampleTarget = activeClv?.targets?.min_sample_size ?? 150;
+  const sampleComplete = sampleCount >= sampleTarget;
 
   return (
     <section aria-label="Resumen del día" className="space-y-3 pt-2.5 pb-1 sm:space-y-4 sm:pt-4 sm:pb-2">
@@ -120,9 +120,17 @@ export function HeroMetrics({
               </span>
             ) : (
               <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-[#CBD5E1]">
-                <span className="hidden items-center gap-1 font-bold text-teal-300 md:inline-flex">
-                  <CheckCircle2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                  <span>VERIFICADO OOS</span>
+                <span className="inline-flex items-center gap-1 font-bold whitespace-nowrap text-teal-300">
+                  <Hourglass className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  <span>{sampleComplete ? 'Auditoría OOS' : 'En auditoría'}</span>
+                </span>
+                <span className="font-semibold whitespace-nowrap text-[#CBD5E1]">
+                  {sampleComplete
+                    ? `${sampleCount} picks auditados`
+                    : `${sampleCount} de ${sampleTarget} picks auditados`}
+                </span>
+                <span className="hidden text-white/20 sm:inline" aria-hidden="true">
+                  ·
                 </span>
                 {marketBadge && (
                   <span className="shrink-0 rounded-full border border-sky-400/45 bg-sky-500/14 px-1.5 py-0.5 text-[10px] font-bold text-sky-300">
@@ -161,10 +169,6 @@ export function HeroMetrics({
                   </strong>{' '}
                   <span className="text-[#8B9BB8]">CLV+</span>
                 </span>
-                <span className="text-white/20" aria-hidden="true">
-                  ·
-                </span>
-                <span className="font-semibold text-[#CBD5E1]">n={sampleCount}</span>
               </span>
             )}
           </div>
@@ -176,8 +180,7 @@ export function HeroMetrics({
         signals={topFiveSignals}
         heading={topFiveHeading}
         totalGamesCount={totalGamesCount}
-        pickCount={pickCount}
-        valueCount={valueCount}
+        actionableCount={actionableCount}
         nowMs={nowMs}
         lastUpdatedAt={lastUpdatedAt}
         apiBaseUrl={apiBaseUrl}

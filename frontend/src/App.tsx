@@ -24,6 +24,7 @@ import { DayFilterDropdown } from './components/DayFilterDropdown';
 import { HeroMetrics } from './components/HeroMetrics';
 import { HowItWorksPage } from './components/HowItWorksPage';
 import { InstallAppButton } from './components/InstallAppButton';
+import { isActionableSignal } from './utils/signalSummary';
 import { LandingPage } from './components/LandingPage';
 import { MyPicksSection } from './components/MyPicksSection';
 import { ProjectionsTable } from './components/ProjectionsTable';
@@ -1159,16 +1160,8 @@ export default function App() {
     () => new Set(sportDayFilteredPool.map((s) => s.game_id)).size,
     [sportDayFilteredPool]
   );
-  const topPickCount = useMemo(
-    () =>
-      sportDayFilteredPool.filter((s) => !s.injury_shock && s.verdict === 'PICK')
-        .length,
-    [sportDayFilteredPool]
-  );
-  const topValueCount = useMemo(
-    () =>
-      sportDayFilteredPool.filter((s) => !s.injury_shock && s.verdict === 'MAYBE')
-        .length,
+  const topActionableCount = useMemo(
+    () => sportDayFilteredPool.filter(isActionableSignal).length,
     [sportDayFilteredPool]
   );
 
@@ -1628,8 +1621,7 @@ export default function App() {
                 marketFilter={marketFilter}
                 topFiveSignals={topFiveSignals}
                 totalGamesCount={topTotalGamesCount}
-                pickCount={topPickCount}
-                valueCount={topValueCount}
+                actionableCount={topActionableCount}
                 sportFilter={sportFilter}
                 topFiveHeading={topFiveHeading}
                 nowMs={nowMs}

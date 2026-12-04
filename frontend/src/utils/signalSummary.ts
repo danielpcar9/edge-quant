@@ -50,6 +50,15 @@ export interface SignalSummaryContext {
   cleanedVerdictReason: string;
 }
 
+/**
+ * Single definition of an "Accionable" signal, shared by the Top 5 header and
+ * the Modelo vs Mercado table filter: PICK or VALOR (MAYBE) tier, never
+ * blocked by an injury shock.
+ */
+export function isActionableSignal(signal: Pick<ActiveSignal, 'verdict' | 'injury_shock'>): boolean {
+  return !signal.injury_shock && (signal.verdict === 'PICK' || signal.verdict === 'MAYBE');
+}
+
 export function getEdgeUnit(signal: Pick<ActiveSignal, 'sport' | 'market' | 'edge_unit'>): EdgeUnit {
   if (signal.edge_unit) return signal.edge_unit;
   if (signal.market === 'moneyline') return 'prob_pct';

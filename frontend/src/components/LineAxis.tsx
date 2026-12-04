@@ -214,7 +214,7 @@ export function LineAxis({
             <span>Apertura</span>
           </dt>
           <dd className="mt-0.5 font-semibold text-[#D1D5DB]">
-            <span className="block">{openDisplay.primary}</span>
+            <span className="block whitespace-nowrap">{openDisplay.primary}</span>
             {openDisplay.secondary && (
               <span className="block text-[11px] font-normal text-[#9CA3AF]">
                 {openDisplay.secondary}
@@ -230,7 +230,7 @@ export function LineAxis({
             <span className={compact ? 'hidden sm:inline' : ''}>Momio actual</span>
           </dt>
           <dd className="mt-0.5 font-semibold text-[#F3F4F6]">
-            <span className="block">
+            <span className="block whitespace-nowrap">
               {currDisplay.primary}
               {!compact && <span className="hidden font-normal text-[#9CA3AF] sm:inline"> ({bookmaker})</span>}
             </span>
@@ -269,7 +269,7 @@ export function LineAxis({
                     : 'text-[#F3F4F6]'
             }`}
           >
-            <span className="block">{modelDisplay.primary}</span>
+            <span className="block whitespace-nowrap">{modelDisplay.primary}</span>
             {modelDisplay.secondary && (
               <span className="block text-[11px] font-normal text-[#9CA3AF]">
                 {modelDisplay.secondary}

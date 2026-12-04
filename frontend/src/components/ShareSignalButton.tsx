@@ -7,6 +7,8 @@ import { type ShareCardMode, shareOrDownloadSignalCard } from '../utils/shareSig
 interface ShareSignalButtonProps {
   signal: ActiveSignal;
   compact?: boolean;
+  /** Idle label collapses to icon-only below `sm` (aria-label still names the action). */
+  iconOnlyMobile?: boolean;
   rank?: number;
 }
 
@@ -53,7 +55,12 @@ function positionPopoverNearTrigger(trigger: HTMLElement, popover: HTMLElement):
   popover.style.top = `${Math.round(top)}px`;
 }
 
-export function ShareSignalButton({ signal, compact = false, rank }: ShareSignalButtonProps) {
+export function ShareSignalButton({
+  signal,
+  compact = false,
+  iconOnlyMobile = false,
+  rank,
+}: ShareSignalButtonProps) {
   const [state, setState] = useState<ShareButtonState>('idle');
   const [activeMode, setActiveMode] = useState<ShareCardMode>('card');
   const [isOpen, setIsOpen] = useState(false);
@@ -240,7 +247,7 @@ export function ShareSignalButton({ signal, compact = false, rank }: ShareSignal
         ) : (
           <Share2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
         )}
-        <span>
+        <span className={iconOnlyMobile && state === 'idle' ? 'hidden sm:inline' : undefined}>
           {state === 'generating'
             ? activeMode === 'card'
               ? 'Creando tarjeta...'

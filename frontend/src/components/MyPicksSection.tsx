@@ -187,6 +187,7 @@ export function MyPicksSection({
 
   // Simulator state (overrideBank = null follows live currentBankrollMxn automatically)
   const [simBankOverride, setSimBankOverride] = useState<number | null>(null);
+  const simBankInputRef = useRef<HTMLInputElement>(null);
   const [simOddsRaw, setSimOddsRaw] = useState<string>('+100');
   const [simSource, setSimSource] = useState<string>('ev:5');
 
@@ -1223,22 +1224,53 @@ export function MyPicksSection({
         {/* Simulator controls */}
         <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <div>
-            <label htmlFor={simBankId} className="block text-xs font-medium text-[#D1D5DB]">
-              Tu dinero disponible (MXN)
-            </label>
-            <input
-              id={simBankId}
-              type="number"
-              min="0"
-              step="100"
-              inputMode="decimal"
-              value={simBankrollMxn === 0 ? '' : simBankrollMxn}
-              onChange={(e) => {
-                const parsed = Number(e.target.value);
-                setSimBankOverride(Number.isFinite(parsed) && parsed >= 0 ? parsed : 0);
-              }}
-              className="mono-nums mt-1.5 w-full rounded-xl border border-white/[0.14] bg-[#090A0D]/75 px-3 py-2 text-base text-[#F3F4F6] sm:text-sm"
-            />
+            {simBankOverride === null ? (
+              <>
+                <p id={simBankId} className="block text-xs font-medium text-[#D1D5DB]">
+                  Tu dinero disponible (MXN)
+                </p>
+                <div
+                  aria-labelledby={simBankId}
+                  className="mt-1.5 flex min-h-[42px] w-full items-center justify-between gap-2 rounded-xl border border-white/[0.14] bg-[#090A0D]/75 py-1 pr-1 pl-3"
+                >
+                  <span className="mono-nums text-base whitespace-nowrap text-[#F3F4F6] sm:text-sm">
+                    {formatMxn(summary.currentBankrollMxn)}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSimBankOverride(summary.currentBankrollMxn);
+                      requestAnimationFrame(() => simBankInputRef.current?.focus());
+                    }}
+                    className="inline-flex min-h-[36px] items-center rounded-lg px-2 text-xs font-semibold whitespace-nowrap text-[#C8F135] hover:underline"
+                  >
+                    Probar con otro monto
+                  </button>
+                </div>
+                <p className="mt-1 text-[11px] text-[#9CA3AF]">Sale de tu bankroll en Seguimiento.</p>
+              </>
+            ) : (
+              <>
+                <label htmlFor={simBankId} className="block text-xs font-medium text-[#D1D5DB]">
+                  Monto de prueba (MXN)
+                </label>
+                <input
+                  id={simBankId}
+                  ref={simBankInputRef}
+                  type="number"
+                  min="0"
+                  step="100"
+                  inputMode="decimal"
+                  value={simBankrollMxn === 0 ? '' : simBankrollMxn}
+                  onChange={(e) => {
+                    const parsed = Number(e.target.value);
+                    setSimBankOverride(Number.isFinite(parsed) && parsed >= 0 ? parsed : 0);
+                  }}
+                  className="mono-nums mt-1.5 w-full rounded-xl border border-white/[0.14] bg-[#090A0D]/75 px-3 py-2 text-base text-[#F3F4F6] sm:text-sm"
+                />
+                <p className="mt-1 text-[11px] text-[#9CA3AF]">Solo para esta calculadora; no cambia tu bankroll.</p>
+              </>
+            )}
           </div>
 
           <div>

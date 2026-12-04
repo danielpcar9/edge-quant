@@ -18,7 +18,9 @@ import {
   formatCondensedPickHeadline,
   formatGapPp,
   getEdgeUnit,
+  getShortTeamMascot,
   getSignalAxisValues,
+  buildL10Series,
 } from '../utils/signalSummary';
 import { getTeamBranding } from '../utils/teamLogos';
 import { formatGameSchedule } from '../utils/timeFormat';
@@ -36,8 +38,7 @@ interface TopFiveCarouselProps {
   signals: ActiveSignal[];
   heading?: string;
   totalGamesCount: number;
-  pickCount: number;
-  valueCount: number;
+  actionableCount: number;
   nowMs: number;
   lastUpdatedAt?: string | null;
   apiBaseUrl: string;
@@ -57,8 +58,7 @@ export function TopFiveCarousel({
   signals,
   heading = 'TOP 5 DE HOY',
   totalGamesCount,
-  pickCount,
-  valueCount,
+  actionableCount,
   nowMs,
   lastUpdatedAt = null,
   apiBaseUrl,
@@ -297,10 +297,9 @@ export function TopFiveCarousel({
           </h2>
           <p className="mono-nums mt-0.5 text-xs text-[#8B9BB8]">
             {totalGamesCount} {totalGamesCount === 1 ? 'partido' : 'partidos'} ·{' '}
-            <strong className={pickCount > 0 ? 'text-[#C8F135]' : 'text-[#CBD5E1]'}>
-              {pickCount} {pickCount === 1 ? 'pick' : 'picks'}
-            </strong>{' '}
-            · {valueCount} valor
+            <strong className={actionableCount > 0 ? 'text-[#C8F135]' : 'text-[#CBD5E1]'}>
+              {actionableCount} {actionableCount === 1 ? 'accionable' : 'accionables'}
+            </strong>
           </p>
         </div>
 
@@ -399,6 +398,13 @@ export function TopFiveCarousel({
                     : sharpConfirms
                       ? 'Dinero Sharp'
                       : `${signal.confluence_score}/3 pilares`;
+              const awayAbbr =
+                getTeamBranding(signal.sport, signal.away_team)?.abbr ??
+                getShortTeamMascot(signal.away_team).slice(0, 3).toUpperCase();
+              const homeAbbr =
+                getTeamBranding(signal.sport, signal.home_team)?.abbr ??
+                getShortTeamMascot(signal.home_team).slice(0, 3).toUpperCase();
+              const hasL10 = (buildL10Series(signal)?.bars.length ?? 0) >= 3;
               const awayColor =
                 getTeamBranding(signal.sport, signal.away_team)?.color ?? '#38BDF8';
               const homeColor =
@@ -448,20 +454,30 @@ export function TopFiveCarousel({
                       <div className="min-w-0">
                         <div className="flex flex-wrap items-center gap-1.5">
                           <span
-                            className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${
+                            className={`rounded-full px-2 py-0.5 text-[11px] font-bold whitespace-nowrap ${
                               isPick
                                 ? 'bg-[#C8F135] text-[#080C18]'
                                 : 'border border-amber-300/45 bg-amber-400/14 text-amber-200'
                             }`}
                           >
-                            {isPick ? (idx === 0 ? 'Pick destacado' : 'Pick') : 'Valor'}
+                            {isPick ? (
+                              idx === 0 ? (
+                                <>
+                                  Pick<span className="hidden sm:inline"> destacado</span>
+                                </>
+                              ) : (
+                                'Pick'
+                              )
+                            ) : (
+                              'Valor'
+                            )}
                           </span>
-                          <span className="mono-nums rounded-full border border-white/[0.14] bg-white/[0.04] px-2 py-0.5 text-[10px] font-semibold text-[#CBD5E1]">
+                          <span className="mono-nums rounded-full border border-white/[0.14] bg-white/[0.04] px-2 py-0.5 text-[10px] font-semibold whitespace-nowrap text-[#CBD5E1]">
                             {signal.sport} · {headline.marketBadge}
                           </span>
                           {sched.relativeDay !== 'today' && (
                             <span
-                              className={`mono-nums rounded-full border px-2 py-0.5 text-[10px] font-semibold ${
+                              className={`mono-nums rounded-full border px-2 py-0.5 text-[10px] font-semibold whitespace-nowrap ${
                                 sched.relativeDay === 'tomorrow'
                                   ? 'border-[#8B5CF6]/45 bg-[#8B5CF6]/18 text-[#DDD6FE]'
                                   : 'border-white/15 bg-white/[0.05] text-[#CBD5E1]'
@@ -472,9 +488,17 @@ export function TopFiveCarousel({
                           )}
                         </div>
                         <p className="mono-nums mt-1 truncate text-[11px] text-[#8B9BB8]">
-                          {signal.away_team} @ {signal.home_team} ·{' '}
-                          <span className={sched.isLive ? 'font-semibold text-amber-200' : ''}>
-                            {sched.fullLabel}
+                          <span className="sm:hidden">
+                            {awayAbbr} @ {homeAbbr} ·{' '}
+                            <span className={sched.isLive ? 'font-semibold text-amber-200' : ''}>
+                              {sched.isLive ? sched.countdownLabel : sched.timeLabel}
+                            </span>
+                          </span>
+                          <span className="hidden sm:inline">
+                            {signal.away_team} @ {signal.home_team} ·{' '}
+                            <span className={sched.isLive ? 'font-semibold text-amber-200' : ''}>
+                              {sched.fullLabel}
+                            </span>
                           </span>
                         </p>
                       </div>
@@ -548,7 +572,7 @@ export function TopFiveCarousel({
                           compact
                         />
                       </div>
-                      <p className="mono-nums mt-0.5 truncate text-[10px] text-[#CBD5E1]">
+                      <p className="mt-0.5 truncate text-[10px] text-[#CBD5E1]" title={confluenceSubLabel}>
                         {confluenceSubLabel}
                       </p>
                     </div>
@@ -576,7 +600,10 @@ export function TopFiveCarousel({
                       openingOdds={signal.side_opening_odds ?? null}
                       currentOdds={signal.side_odds}
                     />
-                    <div className="border-t border-white/[0.08] pt-2">
+                    {/* Empty L10 teaser is desktop-only so the Seguir CTA clears the 360px bottom nav */}
+                    <div
+                      className={`border-t border-white/[0.08] pt-2 ${hasL10 ? '' : 'hidden sm:block'}`}
+                    >
                       <MiniL10Bars signal={signal} compact />
                     </div>
                   </div>
@@ -684,10 +711,10 @@ export function TopFiveCarousel({
                         }`}
                       >
                         <Calculator className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                        <span>Calc. MX</span>
+                        <span className="whitespace-nowrap">Calc. MX</span>
                       </button>
 
-                      <ShareSignalButton signal={signal} compact rank={idx + 1} />
+                      <ShareSignalButton signal={signal} compact iconOnlyMobile rank={idx + 1} />
                     </div>
                   </div>
                 </>

@@ -4,7 +4,7 @@ import {
   ArrowRight,
   BookmarkCheck,
   Calculator,
-  CheckCircle2,
+  Hourglass,
   Cloud,
   Flame,
   Lock,
@@ -169,6 +169,8 @@ export function LandingPage({
   const roi = overall?.roi_pct ?? 16.4;
   const posClv = overall?.positive_clv_pct ?? 55.7;
   const sampleN = overall?.count ?? 70;
+  const sampleTarget = clv?.targets?.min_sample_size ?? 150;
+  const sampleComplete = sampleN >= sampleTarget;
 
   // Interactive 3D tilt (figma-3d-transforms + ux-motion #10: perspective on outer container, tilt on inner preserve-3d wrapper)
   const handleStageMove = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -332,25 +334,30 @@ export function LandingPage({
             {/* Verified OOS Trust Bar */}
             <div className="navy-inset mono-nums flex flex-wrap items-center gap-x-4 gap-y-1.5 rounded-2xl px-4 py-3 text-xs">
               <span className="inline-flex items-center gap-1.5 font-bold text-teal-300">
-                <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
-                <span>AUDITORÍA OOS</span>
+                <Hourglass className="h-4 w-4 shrink-0" aria-hidden="true" />
+                <span>{sampleComplete ? 'Auditoría OOS' : 'En auditoría'}</span>
               </span>
-              <span>
-                <strong className="text-[#F8FAFC]">{winRate.toFixed(1)}%</strong>{' '}
-                <span className="text-[#8B9BB8]">Acierto</span>
+              <span className="whitespace-nowrap text-[#CBD5E1]">
+                {sampleComplete
+                  ? `${sampleN} picks auditados`
+                  : `${sampleN} de ${sampleTarget} picks auditados`}
               </span>
-              <span className="text-white/20" aria-hidden="true">·</span>
-              <span>
-                <strong className="text-[#C8F135]">+{roi.toFixed(1)}%</strong>{' '}
-                <span className="text-[#8B9BB8]">ROI</span>
+              <span className="inline-flex items-center gap-x-3 whitespace-nowrap">
+                <span>
+                  <strong className="text-[#F8FAFC]">{winRate.toFixed(1)}%</strong>{' '}
+                  <span className="text-[#8B9BB8]">Acierto</span>
+                </span>
+                <span className="text-white/20" aria-hidden="true">·</span>
+                <span>
+                  <strong className="text-[#C8F135]">+{roi.toFixed(1)}%</strong>{' '}
+                  <span className="text-[#8B9BB8]">ROI</span>
+                </span>
+                <span className="text-white/20" aria-hidden="true">·</span>
+                <span>
+                  <strong className="text-teal-300">{posClv.toFixed(1)}%</strong>{' '}
+                  <span className="text-[#8B9BB8]">CLV+</span>
+                </span>
               </span>
-              <span className="text-white/20" aria-hidden="true">·</span>
-              <span>
-                <strong className="text-teal-300">{posClv.toFixed(1)}%</strong>{' '}
-                <span className="text-[#8B9BB8]">CLV+</span>
-              </span>
-              <span className="text-white/20" aria-hidden="true">·</span>
-              <span className="text-[#CBD5E1]">n={sampleN}</span>
             </div>
           </div>
 
