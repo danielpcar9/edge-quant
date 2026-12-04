@@ -6,13 +6,15 @@ interface PillarDotsProps {
   };
   score: number;
   compact?: boolean;
+  /** Tighter spacing below `sm` so the pill fits narrow 3-column cells (Top 5 at 360px). */
+  dense?: boolean;
 }
 
 /**
  * Accessible 3-dot pillar indicator (Edge en pts, Sharp, RLM) with descriptive tooltip
  * replacing raw confidence percentage badges.
  */
-export function PillarDots({ pillars, score, compact = false }: PillarDotsProps) {
+export function PillarDots({ pillars, score, compact = false, dense = false }: PillarDotsProps) {
   const items = [
     {
       key: 'fair_line',
@@ -42,11 +44,16 @@ export function PillarDots({ pillars, score, compact = false }: PillarDotsProps)
     <span
       title={`Señales (${score}/3): ${tooltip}`}
       aria-label={`${score} de 3 señales activas: ${tooltip}`}
-      className={`mono-nums inline-flex items-center gap-1.5 rounded-full border border-white/[0.12] bg-white/[0.04] text-xs font-semibold text-[#E5E7EB] ${
-        compact ? 'px-2 py-0.5' : 'px-2.5 py-1'
+      className={`mono-nums inline-flex max-w-full items-center rounded-full border border-white/[0.12] bg-white/[0.04] font-semibold whitespace-nowrap text-[#E5E7EB] ${
+        dense ? 'gap-1 text-[11px] sm:gap-1.5 sm:text-xs' : 'gap-1.5 text-xs'
+      } ${
+        compact ? (dense ? 'px-1.5 py-0.5 sm:px-2' : 'px-2 py-0.5') : 'px-2.5 py-1'
       }`}
     >
-      <span className="inline-flex items-center gap-1" aria-hidden="true">
+      <span
+        className={`inline-flex items-center ${dense ? 'gap-0.5 sm:gap-1' : 'gap-1'}`}
+        aria-hidden="true"
+      >
         {items.map((item) => (
           <span
             key={item.key}

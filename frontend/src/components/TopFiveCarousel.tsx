@@ -570,6 +570,7 @@ export function TopFiveCarousel({
                           pillars={signal.confluence_pillars}
                           score={signal.confluence_score}
                           compact
+                          dense
                         />
                       </div>
                       <p className="mt-0.5 truncate text-[10px] text-[#CBD5E1]" title={confluenceSubLabel}>
