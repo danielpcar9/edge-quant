@@ -61,7 +61,7 @@ export function MiniL10Bars({ signal, compact = false }: MiniL10BarsProps) {
   if (!series || series.bars.length < 3) {
     const count = series?.bars.length ?? 0;
     return (
-      <div className="dashed-teaser flex items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-[10px] text-[#8B9BB8]">
+      <div className="dashed-teaser flex items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-caption text-[#8B9BB8]">
         <span className="whitespace-nowrap">L10 en construcción</span>
         <span className="mono-nums font-medium whitespace-nowrap">
           {count > 0 ? `${count} juegos registrados` : 'Sincroniza historial'}
@@ -119,10 +119,10 @@ export function MiniL10Bars({ signal, compact = false }: MiniL10BarsProps) {
 
   return (
     <div ref={rootRef} className="space-y-1">
-      <div className="flex items-center justify-between gap-2 text-[10px]">
+      <div className="flex items-center justify-between gap-2 text-caption">
         <span className="truncate font-medium text-[#8B9BB8]">{title}</span>
         <span
-          className={`mono-nums shrink-0 rounded-full border px-1.5 py-0.5 text-[9.5px] leading-none font-bold ${summaryToneClass}`}
+          className={`mono-nums shrink-0 rounded-full border px-1.5 py-0.5 text-caption leading-none font-bold ${summaryToneClass}`}
         >
           {summaryText}
         </span>
@@ -153,7 +153,7 @@ export function MiniL10Bars({ signal, compact = false }: MiniL10BarsProps) {
           >
             {thresholdLabel && (
               <span
-                className={`l10-ref-tag mono-nums absolute right-0 px-1 text-[8px] leading-tight font-semibold ${
+                className={`l10-ref-tag mono-nums absolute right-0 px-1 text-caption leading-tight font-semibold ${
                   refTopPct < 24 ? 'top-0.5' : '-top-3.5'
                 }`}
               >
@@ -252,7 +252,7 @@ export function MiniL10Bars({ signal, compact = false }: MiniL10BarsProps) {
         {bars.map((bar, i) => (
           <span
             key={`lbl-${bar.date}-${i}`}
-            className={`mono-nums truncate text-center text-[8px] leading-none tracking-tight sm:text-[9px] ${
+            className={`mono-nums truncate text-center text-caption leading-none tracking-tight ${
               active?.index === i ? 'font-bold text-[#F8FAFC]' : 'text-[#8B9BB8]'
             }`}
           >
@@ -262,7 +262,7 @@ export function MiniL10Bars({ signal, compact = false }: MiniL10BarsProps) {
       </div>
 
       {splitIndex !== undefined && leftLabel && rightLabel && (
-        <div className="mono-nums flex items-center justify-between pt-0.5 text-[9px] text-[#8B9BB8]">
+        <div className="mono-nums flex items-center justify-between pt-0.5 text-caption text-[#8B9BB8]">
           <span>← {leftLabel}</span>
           <span>{rightLabel} →</span>
         </div>
@@ -276,25 +276,25 @@ export function MiniL10Bars({ signal, compact = false }: MiniL10BarsProps) {
         createPortal(
           <div
             role="tooltip"
-            className="l10-tooltip pointer-events-none fixed z-[70] rounded-xl px-2.5 py-2 text-[11px]"
+            className="l10-tooltip pointer-events-none fixed z-[70] rounded-xl px-2.5 py-2 text-caption"
             style={tooltipStyle}
           >
-            <div className="flex items-center justify-between gap-2 text-[10px]">
+            <div className="flex items-center justify-between gap-2 text-caption">
               <span className="font-bold text-[#F8FAFC]">
                 {activeBar.teamAbbr} {activeBar.isHome ? 'vs' : '@'} {activeBar.label}
               </span>
               <span className="mono-nums text-[#8B9BB8]">{activeBar.date}</span>
             </div>
             <div className="mono-nums mt-0.5 flex items-baseline justify-between gap-2">
-              <span className="text-xs font-bold text-[#F8FAFC]">
+              <span className="text-small font-bold text-[#F8FAFC]">
                 {activeBar.teamScore}–{activeBar.oppScore}
               </span>
-              <span className="text-[10.5px] font-semibold text-[#CBD5E1]">
+              <span className="text-caption font-semibold text-[#CBD5E1]">
                 {activeBar.valueLabel}
               </span>
             </div>
             <p
-              className={`mt-0.5 text-[10px] font-semibold ${
+              className={`mt-0.5 text-caption font-semibold ${
                 activeBar.outcome === 'hit'
                   ? 'text-[#C8F135]'
                   : activeBar.outcome === 'miss'

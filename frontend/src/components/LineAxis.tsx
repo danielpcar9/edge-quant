@@ -138,9 +138,9 @@ export function LineAxis({
   return (
     <div className={compact ? 'space-y-1.5' : 'space-y-2.5'}>
       {!compact && (
-        <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+        <div className="flex flex-wrap items-center justify-between gap-2 text-small">
           <span className="font-semibold text-[#D1D5DB]">{axisTitle}</span>
-          <span className={`mono-nums rounded-full border px-2 py-0.5 text-xs font-bold ${gapBadgeClass}`}>
+          <span className={`mono-nums rounded-full border px-2 py-0.5 text-small font-bold ${gapBadgeClass}`}>
             {edgeLabel}
           </span>
         </div>
@@ -190,7 +190,7 @@ export function LineAxis({
         {/* Floating gap callout centered above the shaded gap */}
         {!hideCallout && (
           <span
-            className={`mono-nums pointer-events-none absolute -top-1.5 -translate-x-1/2 text-xs font-semibold ${
+            className={`mono-nums pointer-events-none absolute -top-1.5 -translate-x-1/2 text-small font-semibold ${
               useLime
                 ? 'text-[#C8F135]'
                 : isPositive
@@ -207,16 +207,16 @@ export function LineAxis({
       </div>
 
       {/* Clean non-overlapping marker legend underneath (safe at 360px) */}
-      <dl className="mono-nums grid grid-cols-3 gap-2 text-xs">
+      <dl className="mono-nums grid grid-cols-3 gap-2 text-small">
         <div className="min-w-0">
           <dt className="flex items-center gap-1.5 text-[#9CA3AF]">
             <span className="h-2 w-2 shrink-0 rounded-full border border-[#9CA3AF] bg-[#090A0D]" aria-hidden="true" />
             <span>Apertura</span>
           </dt>
           <dd className="mt-0.5 font-semibold text-[#D1D5DB]">
-            <span className="block whitespace-nowrap">{openDisplay.primary}</span>
+            <span className="num block whitespace-nowrap">{openDisplay.primary}</span>
             {openDisplay.secondary && (
-              <span className="block text-[11px] font-normal text-[#9CA3AF]">
+              <span className="num block text-caption font-normal text-[#9CA3AF]">
                 {openDisplay.secondary}
               </span>
             )}
@@ -230,12 +230,12 @@ export function LineAxis({
             <span className={compact ? 'hidden sm:inline' : ''}>Momio actual</span>
           </dt>
           <dd className="mt-0.5 font-semibold text-[#F3F4F6]">
-            <span className="block whitespace-nowrap">
+            <span className="num block whitespace-nowrap">
               {currDisplay.primary}
-              {!compact && <span className="hidden font-normal text-[#9CA3AF] sm:inline"> ({bookmaker})</span>}
+              {!compact && <span className="hidden font-display font-normal text-[#9CA3AF] sm:inline"> ({bookmaker})</span>}
             </span>
             {currDisplay.secondary && (
-              <span className="block text-[11px] font-normal text-[#9CA3AF]">
+              <span className="num block text-caption font-normal text-[#9CA3AF]">
                 {currDisplay.secondary}
               </span>
             )}
@@ -269,9 +269,9 @@ export function LineAxis({
                     : 'text-[#F3F4F6]'
             }`}
           >
-            <span className="block whitespace-nowrap">{modelDisplay.primary}</span>
+            <span className="num block whitespace-nowrap">{modelDisplay.primary}</span>
             {modelDisplay.secondary && (
-              <span className="block text-[11px] font-normal text-[#9CA3AF]">
+              <span className="num block text-caption font-normal text-[#9CA3AF]">
                 {modelDisplay.secondary}
               </span>
             )}

@@ -45,7 +45,7 @@ export function PillarDots({ pillars, score, compact = false, dense = false }: P
       title={`Señales (${score}/3): ${tooltip}`}
       aria-label={`${score} de 3 señales activas: ${tooltip}`}
       className={`mono-nums inline-flex max-w-full items-center rounded-full border border-white/[0.12] bg-white/[0.04] font-semibold whitespace-nowrap text-[#E5E7EB] ${
-        dense ? 'gap-1 text-[11px] sm:gap-1.5 sm:text-xs' : 'gap-1.5 text-xs'
+        dense ? 'gap-1 text-caption sm:gap-1.5' : 'gap-1.5 text-small'
       } ${
         compact ? (dense ? 'px-1.5 py-0.5 sm:px-2' : 'px-2 py-0.5') : 'px-2.5 py-1'
       }`}

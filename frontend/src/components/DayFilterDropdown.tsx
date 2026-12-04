@@ -137,7 +137,7 @@ export function DayFilterDropdown({
   if (dayOptions.length === 1) {
     const onlyDay = dayOptions[0];
     return (
-      <span className="filter-chip-secondary mono-nums inline-flex min-h-[40px] shrink-0 items-center gap-1.5 rounded-full px-3 text-xs font-semibold whitespace-nowrap">
+      <span className="filter-chip-secondary mono-nums inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-full px-3 text-small font-semibold whitespace-nowrap">
         <Calendar className="h-3.5 w-3.5 shrink-0 opacity-80" aria-hidden="true" />
         <span>
           {onlyDay.compactLabel} ({onlyDay.count})
@@ -153,7 +153,7 @@ export function DayFilterDropdown({
 
   const popoverContent = (
     <>
-      <p className="share-popover-caption px-2.5 pt-1.5 pb-1 font-mono text-[10px] font-semibold tracking-wider uppercase">
+      <p className="share-popover-caption px-2.5 pt-1.5 pb-1 text-caption font-semibold tracking-wider uppercase">
         Filtrar por fecha
       </p>
       <div className="space-y-0.5">
@@ -163,14 +163,14 @@ export function DayFilterDropdown({
             onSelectDay('all');
             closePopover();
           }}
-          className={`share-popover-item flex min-h-[44px] w-full items-center justify-between gap-2 rounded-xl border px-2.5 py-2 text-left text-xs ${
+          className={`share-popover-item flex min-h-[44px] w-full items-center justify-between gap-2 rounded-xl border px-2.5 py-2 text-left text-small ${
             !isSpecificDay
               ? 'border-[#C8F135]/45 bg-[#C8F135]/12 font-bold text-[#C8F135]'
               : 'border-transparent font-medium'
           }`}
         >
           <span>Todas las fechas</span>
-          <span className="mono-nums inline-flex items-center gap-1.5 text-[11px]">
+          <span className="mono-nums inline-flex items-center gap-1.5 text-caption">
             <span className={!isSpecificDay ? 'opacity-90' : 'share-popover-sub'}>
               {totalCount}
             </span>
@@ -188,7 +188,7 @@ export function DayFilterDropdown({
                 onSelectDay(day.key);
                 closePopover();
               }}
-              className={`share-popover-item flex min-h-[44px] w-full items-center justify-between gap-2 rounded-xl border px-2.5 py-2 text-left text-xs ${
+              className={`share-popover-item flex min-h-[44px] w-full items-center justify-between gap-2 rounded-xl border px-2.5 py-2 text-left text-small ${
                 isSelected
                   ? 'border-[#C8F135]/45 bg-[#C8F135]/12 font-bold text-[#C8F135]'
                   : 'border-transparent font-medium'
@@ -203,7 +203,7 @@ export function DayFilterDropdown({
                 )}
                 <span className="truncate">{day.fullLabel}</span>
               </span>
-              <span className="mono-nums inline-flex shrink-0 items-center gap-1.5 text-[11px]">
+              <span className="mono-nums inline-flex shrink-0 items-center gap-1.5 text-caption">
                 <span className={isSelected ? 'opacity-90' : 'share-popover-sub'}>
                   {day.count}
                 </span>
@@ -233,7 +233,7 @@ export function DayFilterDropdown({
         aria-controls={popoverId}
         aria-label={`Filtrar por fecha: ${activeDay ? activeDay.fullLabel : 'Todas las fechas'} (${triggerCount})`}
         style={{ anchorName } as AnchorCSSProperties}
-        className={`mono-nums inline-flex min-h-[40px] shrink-0 items-center gap-1.5 rounded-full px-3 text-xs whitespace-nowrap transition-colors ${
+        className={`mono-nums inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-full px-3 text-small whitespace-nowrap transition-colors ${
           isSpecificDay ? 'filter-chip-active font-bold' : 'filter-chip-secondary font-semibold'
         }`}
       >

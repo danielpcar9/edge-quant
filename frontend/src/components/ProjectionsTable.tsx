@@ -333,7 +333,7 @@ export function ProjectionsTable({
           type="button"
           onClick={() => setValueOnly(false)}
           aria-pressed={!valueOnly}
-          className={`inline-flex min-h-[36px] items-center rounded-full px-3 text-xs font-bold transition-colors ${
+          className={`inline-flex min-h-[44px] items-center rounded-full px-3 text-small font-bold transition-colors ${
             !valueOnly
               ? 'seg-pill-active seg-btn-active'
               : 'text-[#CBD5E1] hover:text-[#F8FAFC]'
@@ -345,7 +345,7 @@ export function ProjectionsTable({
           type="button"
           onClick={() => setValueOnly(true)}
           aria-pressed={valueOnly}
-          className={`inline-flex min-h-[36px] items-center rounded-full px-3 text-xs font-bold transition-colors ${
+          className={`inline-flex min-h-[44px] items-center rounded-full px-3 text-small font-bold transition-colors ${
             valueOnly
               ? 'seg-pill-active seg-btn-active'
               : 'text-[#CBD5E1] hover:text-[#F8FAFC]'
@@ -359,14 +359,14 @@ export function ProjectionsTable({
         type="button"
         onClick={() => handleSort('time', 'Hora de inicio')}
         aria-pressed={sortKey === 'time'}
-        className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-full px-3 text-xs font-bold transition-colors ${
+        className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-full px-3 text-small font-bold transition-colors ${
           sortKey === 'time' ? 'filter-chip-active' : 'filter-chip-secondary'
         }`}
       >
         <Clock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
         <span>Hora</span>
         {sortKey === 'time' && (
-          <span className="mono-nums text-[11px]" aria-hidden="true">
+          <span className="mono-nums text-caption" aria-hidden="true">
             {sortDir === 'asc' ? '↑' : '↓'}
           </span>
         )}
@@ -438,7 +438,7 @@ export function ProjectionsTable({
           Comparativa Modelo vs Mercado ordenada por Edge
         </h3>
         {controlsBar}
-        <p className="text-xs text-[#8B9BB8]">
+        <p className="text-small text-[#8B9BB8]">
           {marketSubtitle}{' '}
           <span className="hidden sm:inline">
             Solo la celda del Edge usa color de calor; haz clic en cualquier partido para abrir el Detalle de la tabla y Calc. MX.
@@ -459,12 +459,12 @@ export function ProjectionsTable({
             aria-labelledby={headingId}
             className="projections-table-wrapper rounded-2xl"
           >
-            <table className="projections-table w-full table-fixed border-collapse text-left text-xs sm:table-auto">
+            <table className="projections-table w-full table-fixed border-collapse text-left text-small sm:table-auto">
               <caption className="visually-hidden">
                 Comparativa de proyecciones del modelo frente al mercado ordenada por Edge
               </caption>
               <thead>
-                <tr className="text-[11px] font-semibold text-[#8B9BB8]">
+                <tr className="text-caption font-semibold text-[#8B9BB8]">
                   <th
                     scope="col"
                     aria-sort={
@@ -480,7 +480,7 @@ export function ProjectionsTable({
                       type="button"
                       aria-description="Ordenable"
                       onClick={() => handleSort('matchup', 'Partido')}
-                      className="flex min-h-[42px] w-full items-center gap-1 px-2.5 py-2 text-left transition-colors hover:text-[#F8FAFC] sm:px-3.5"
+                      className="flex min-h-[44px] w-full items-center gap-1 px-2.5 py-2 text-left transition-colors hover:text-[#F8FAFC] sm:px-3.5"
                     >
                       <span>Partido</span>
                       <ArrowDownUp className="sort-indicator h-3 w-3 shrink-0" aria-hidden="true" />
@@ -506,7 +506,7 @@ export function ProjectionsTable({
                       type="button"
                       aria-description="Ordenable"
                       onClick={() => handleSort('model', 'Modelo')}
-                      className="flex min-h-[42px] w-full items-center justify-end gap-1 px-1.5 py-2 text-right transition-colors hover:text-[#F8FAFC] sm:px-2.5 lg:px-3"
+                      className="flex min-h-[44px] w-full items-center justify-end gap-1 px-1.5 py-2 text-right transition-colors hover:text-[#F8FAFC] sm:px-2.5 lg:px-3"
                     >
                       <span className="sm:hidden">Mod.</span>
                       <span className="hidden sm:inline">Modelo</span>
@@ -529,7 +529,7 @@ export function ProjectionsTable({
                       type="button"
                       aria-description="Ordenable"
                       onClick={() => handleSort('market', 'Mercado')}
-                      className="flex min-h-[42px] w-full items-center justify-end gap-1 px-1.5 py-2 text-right transition-colors hover:text-[#F8FAFC] sm:px-2.5 lg:px-3"
+                      className="flex min-h-[44px] w-full items-center justify-end gap-1 px-1.5 py-2 text-right transition-colors hover:text-[#F8FAFC] sm:px-2.5 lg:px-3"
                     >
                       <span className="sm:hidden">Mkt.</span>
                       <span className="hidden sm:inline">Mercado</span>
@@ -552,7 +552,7 @@ export function ProjectionsTable({
                       type="button"
                       aria-description="Ordenable"
                       onClick={() => handleSort('edge', 'Edge')}
-                      className="flex min-h-[42px] w-full items-center justify-end gap-1 px-2 py-2 text-right transition-colors hover:text-[#F8FAFC] sm:px-3"
+                      className="flex min-h-[44px] w-full items-center justify-end gap-1 px-2 py-2 text-right transition-colors hover:text-[#F8FAFC] sm:px-3"
                     >
                       <span>Edge</span>
                       <ArrowDownUp className="sort-indicator h-3 w-3 shrink-0" aria-hidden="true" />
@@ -574,7 +574,7 @@ export function ProjectionsTable({
                       type="button"
                       aria-description="Ordenable"
                       onClick={() => handleSort('ev', 'EV est.')}
-                      className="flex min-h-[42px] w-full items-center justify-end gap-1 whitespace-nowrap px-2.5 py-2 text-right transition-colors hover:text-[#F8FAFC] lg:px-3"
+                      className="flex min-h-[44px] w-full items-center justify-end gap-1 whitespace-nowrap px-2.5 py-2 text-right transition-colors hover:text-[#F8FAFC] lg:px-3"
                     >
                       <span>EV est.</span>
                       <ArrowDownUp className="sort-indicator h-3 w-3 shrink-0" aria-hidden="true" />
@@ -651,7 +651,7 @@ export function ProjectionsTable({
                               handleRowSelect(rowKey);
                             }}
                             aria-expanded={isExpanded}
-                            className="flex min-h-[40px] w-full items-center justify-between gap-1.5 text-left"
+                            className="flex min-h-[44px] w-full items-center justify-between gap-1.5 text-left"
                           >
                             <div className="proj-row-shift sm:max-w-[265px] lg:max-w-[315px]">
                               <span className="hidden shrink-0 sm:inline-flex">
@@ -663,7 +663,7 @@ export function ProjectionsTable({
                                 />
                               </span>
                               <div className="min-w-0">
-                                <p className="flex items-center gap-1.5 truncate text-xs font-semibold text-[#F8FAFC] sm:text-[13px]">
+                                <p className="flex items-center gap-1.5 truncate text-small font-semibold text-[#F8FAFC]">
                                   <span className="truncate sm:hidden">
                                     {awayAbbr} @ {homeAbbr}
                                   </span>
@@ -672,7 +672,7 @@ export function ProjectionsTable({
                                   </span>
                                   {!isSkip && (
                                     <span
-                                      className={`mono-nums shrink-0 rounded px-1 py-0.5 text-[8.5px] font-bold sm:text-[9px] ${
+                                      className={`mono-nums shrink-0 rounded px-1 py-0.5 text-caption font-bold ${
                                         isPick
                                           ? 'bg-[#C8F135]/16 text-[#C8F135] border border-[#C8F135]/40'
                                           : 'border border-teal-400/35 bg-teal-500/12 text-teal-300'
@@ -682,14 +682,14 @@ export function ProjectionsTable({
                                     </span>
                                   )}
                                 </p>
-                                <p className="mono-nums truncate text-[10px] font-medium text-[#CBD5E1] sm:hidden">
+                                <p className="mono-nums truncate text-caption font-medium text-[#CBD5E1] sm:hidden">
                                   {formattedCompact.sideCompact}
                                   {skipReason && (
                                     <span className="ml-1.5 text-[#8B9BB8]">· {skipReason}</span>
                                   )}
                                 </p>
                                 <p
-                                  className={`mono-nums truncate text-[10px] font-normal ${
+                                  className={`mono-nums truncate text-caption font-normal ${
                                     sched.isLive ? 'text-amber-300' : 'text-[#8B9BB8]'
                                   }`}
                                 >
@@ -713,35 +713,35 @@ export function ProjectionsTable({
                         </th>
 
                         {/* Recommended side + explicit SKIP micro-tag (desktop/tablet) */}
-                        <td className="hidden whitespace-nowrap px-2 py-2.5 text-xs font-semibold text-[#CBD5E1] sm:table-cell lg:px-2.5">
+                        <td className="hidden whitespace-nowrap px-2 py-2.5 text-small font-semibold text-[#CBD5E1] sm:table-cell lg:px-2.5">
                           <span className={`block ${isDesktopSelected ? 'lg:text-[#C8F135]' : ''}`}>
                             {formatted.sideCompact}
                           </span>
                           {skipReason ? (
                             <span
                               title={`SKIP: ${skipReason}`}
-                              className="mono-nums mt-0.5 inline-block rounded-full border border-white/[0.12] bg-white/[0.04] px-1.5 py-0.5 text-[9.5px] font-medium text-[#8B9BB8]"
+                              className="mono-nums mt-0.5 inline-block rounded-full border border-white/[0.12] bg-white/[0.04] px-1.5 py-0.5 text-caption font-medium text-[#8B9BB8]"
                             >
                               {skipReason}
                             </span>
                           ) : isTracked ? (
-                            <span className="mono-nums mt-0.5 inline-block rounded-full border border-[#C8F135]/45 bg-[#C8F135]/12 px-1.5 py-0.5 text-[9.5px] font-bold text-[#C8F135]">
+                            <span className="mono-nums mt-0.5 inline-block rounded-full border border-[#C8F135]/45 bg-[#C8F135]/12 px-1.5 py-0.5 text-caption font-bold text-[#C8F135]">
                               ✓ Siguiendo
                             </span>
                           ) : null}
                         </td>
 
                         {/* Model column (strictly neutral) */}
-                        <td className="mono-nums whitespace-nowrap px-1.5 py-2.5 text-right text-xs font-bold text-[#F8FAFC] sm:px-2 sm:text-[13px] lg:px-2.5">
+                        <td className="num whitespace-nowrap px-1.5 py-2.5 text-right text-small font-bold text-[#F8FAFC] sm:px-2 lg:px-2.5">
                           {formatted.modelText}
                         </td>
 
                         {/* Market column (strictly neutral) */}
-                        <td className="mono-nums whitespace-nowrap px-1.5 py-2.5 text-right text-xs text-[#CBD5E1] sm:px-2 sm:text-[13px] lg:px-2.5">
+                        <td className="num whitespace-nowrap px-1.5 py-2.5 text-right text-small text-[#CBD5E1] sm:px-2 lg:px-2.5">
                           <span className="block sm:hidden">{formattedCompact.marketText}</span>
                           <span className="hidden sm:block">{formatted.marketText}</span>
                           {formatted.marketSub && (
-                            <span className="hidden text-[10px] font-normal text-[#8B9BB8] sm:block">
+                            <span className="hidden text-caption font-normal text-[#8B9BB8] sm:block">
                               {formatted.marketSub}
                             </span>
                           )}
@@ -753,7 +753,7 @@ export function ProjectionsTable({
                         >
                           <span className="inline-flex items-baseline justify-end gap-0.5 sm:gap-1">
                             {heatTier === 'strong' && (
-                              <span aria-hidden="true" className="self-center text-[9px] leading-none">
+                              <span aria-hidden="true" className="self-center text-caption leading-none">
                                 ▲
                               </span>
                             )}
@@ -763,13 +763,13 @@ export function ProjectionsTable({
                               {edgeParts.unitDesktop}
                             </span>
                           </span>
-                          <span className="mt-0.5 hidden text-[10px] font-medium opacity-85 sm:block">
+                          <span className="mt-0.5 hidden text-caption font-medium opacity-85 sm:block">
                             {formatGapPp(bridge.gapPp)} vs eq.
                           </span>
                         </td>
 
                         {/* EV est. column (visible on md+ full-width table) */}
-                        <td className="mono-nums hidden whitespace-nowrap px-2.5 py-2.5 text-right text-xs font-semibold text-[#CBD5E1] md:table-cell lg:px-3">
+                        <td className="num hidden whitespace-nowrap px-2.5 py-2.5 text-right text-small font-semibold text-[#CBD5E1] md:table-cell lg:px-3">
                           {signal.ev_pct >= 0
                             ? `+${signal.ev_pct.toFixed(1)}%`
                             : `−${Math.abs(signal.ev_pct).toFixed(1)}%`}
@@ -791,7 +791,7 @@ export function ProjectionsTable({
                                   : `Seguir ${signal.recommended_side}`
                               }
                               data-always-visible="true"
-                              className={`btn-overshoot inline-flex min-h-[34px] items-center justify-center gap-1 rounded-full px-3 text-[11px] font-bold transition-colors ${
+                              className={`btn-overshoot inline-flex min-h-[44px] items-center justify-center gap-1 rounded-full px-3 text-caption font-bold transition-colors ${
                                 poppingFollowId === id ? 'btn-overshoot-pop' : ''
                               } ${
                                 isTracked
@@ -807,7 +807,7 @@ export function ProjectionsTable({
                               <span>{isTracked ? 'Siguiendo' : 'Seguir'}</span>
                             </button>
                           ) : (
-                            <span className="mono-nums inline-flex items-center gap-1 text-[11px] font-semibold text-[#8B9BB8]">
+                            <span className="mono-nums inline-flex items-center gap-1 text-caption font-semibold text-[#8B9BB8]">
                               Detalle →
                             </span>
                           )}
@@ -847,7 +847,7 @@ export function ProjectionsTable({
                                       <div className="min-w-0 flex-1 space-y-2">
                                         <div className="flex flex-wrap items-center gap-1.5">
                                           <span
-                                            className={`inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-bold tracking-wide uppercase ${
+                                            className={`inline-flex items-center rounded-full px-2 py-0.5 text-caption font-bold tracking-wide uppercase ${
                                               isPick
                                                 ? 'bg-[#C8F135] text-[#080C18]'
                                                 : isSkip
@@ -858,28 +858,28 @@ export function ProjectionsTable({
                                             {isPick ? 'Pick' : isSkip ? 'Sin valor' : 'Valor'}
                                           </span>
                                           {isFirstHalf && (
-                                            <span className="inline-flex items-center rounded-full border border-sky-400/45 bg-sky-500/14 px-1.5 py-0.5 text-[10px] font-bold text-sky-300">
+                                            <span className="inline-flex items-center rounded-full border border-sky-400/45 bg-sky-500/14 px-1.5 py-0.5 text-caption font-bold text-sky-300">
                                               1H
                                             </span>
                                           )}
-                                          <span className="mono-nums min-w-0 break-words text-xs font-semibold text-[#F8FAFC] sm:text-sm">
+                                          <span className="mono-nums min-w-0 break-words text-small font-semibold text-[#F8FAFC] sm:text-body">
                                             {signal.recommended_side}
                                           </span>
-                                          <span className="mono-nums text-xs text-[#8B9BB8]">
+                                          <span className="mono-nums text-small text-[#8B9BB8]">
                                             · {signal.bookmaker} ({formatOdds(signal.side_odds)})
                                           </span>
                                         </div>
 
-                                        <div className="flex flex-wrap items-center gap-2 text-xs">
+                                        <div className="flex flex-wrap items-center gap-2 text-small">
                                           {stakeStr ? (
-                                            <span className="mono-nums inline-flex items-center rounded-full border border-[#C8F135]/40 bg-[#C8F135]/12 px-2.5 py-0.5 text-xs font-bold text-[#C8F135]">
+                                            <span className="mono-nums inline-flex items-center rounded-full border border-[#C8F135]/40 bg-[#C8F135]/12 px-2.5 py-0.5 text-small font-bold text-[#C8F135]">
                                               Stake {stakeStr}
                                               {oneUnitMxn > 0
                                                 ? ` (${formatMxn(roundMoney(oneUnitMxn * signal.stake_units))})`
                                                 : ''}
                                             </span>
                                           ) : isSkip ? (
-                                            <span className="inline-flex items-center rounded-full border border-white/[0.12] bg-white/[0.04] px-2.5 py-0.5 text-xs font-medium text-[#CBD5E1]">
+                                            <span className="inline-flex items-center rounded-full border border-white/[0.12] bg-white/[0.04] px-2.5 py-0.5 text-small font-medium text-[#CBD5E1]">
                                               {skipReason}
                                             </span>
                                           ) : null}
@@ -891,7 +891,7 @@ export function ProjectionsTable({
                                           />
 
                                           <span
-                                            className={`mono-nums inline-flex items-center gap-1 text-xs ${
+                                            className={`mono-nums inline-flex items-center gap-1 text-small ${
                                               sched.isLive
                                                 ? 'font-semibold text-amber-300'
                                                 : 'text-[#CBD5E1]'
@@ -914,7 +914,7 @@ export function ProjectionsTable({
                                             type="button"
                                             onClick={() => handleFollowClick(signal)}
                                             aria-pressed={isTracked}
-                                            className={`btn-overshoot inline-flex min-h-[44px] items-center gap-1.5 rounded-full px-3.5 text-xs font-bold transition-colors ${
+                                            className={`btn-overshoot inline-flex min-h-[44px] items-center gap-1.5 rounded-full px-3.5 text-small font-bold transition-colors ${
                                               poppingFollowId === id ? 'btn-overshoot-pop' : ''
                                             } ${
                                               isTracked
@@ -961,7 +961,7 @@ export function ProjectionsTable({
             </table>
           </div>
 
-          <p className="mono-nums text-[11px] text-[#8B9BB8]">
+          <p className="mono-nums text-caption text-[#8B9BB8]">
             <span className="lg:hidden">
               Toca cualquier partido para ver stake, señales, compartir, Puente de Probabilidad y Calc. MX.
             </span>
@@ -1039,7 +1039,7 @@ export function ProjectionsTable({
                     <div className="space-y-2.5 border-b border-white/[0.08] pb-3.5">
                       <div className="flex items-start justify-between gap-2">
                         <div className="min-w-0">
-                          <div className="mono-nums flex flex-wrap items-center gap-1.5 text-[10.5px] font-bold">
+                          <div className="mono-nums flex flex-wrap items-center gap-1.5 text-caption font-bold">
                             <span className="text-[#C8F135]">
                               DETALLE DE LA TABLA · {inspAwayAbbr} @ {inspHomeAbbr}
                             </span>
@@ -1050,7 +1050,7 @@ export function ProjectionsTable({
                               {inspectedSignal.sport} · {inspSched.fullLabel}
                             </span>
                           </div>
-                          <h3 className="font-display-condensed mt-1 text-2xl font-extrabold text-[#F8FAFC]">
+                          <h3 className="font-display-condensed mt-1 text-display font-extrabold text-[#F8FAFC]">
                             <span
                               className={
                                 inspPick
@@ -1068,7 +1068,7 @@ export function ProjectionsTable({
 
                         <div className="flex shrink-0 items-center gap-1.5">
                           <span
-                            className={`mono-nums rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${
+                            className={`mono-nums rounded-full px-2 py-0.5 text-caption font-bold uppercase ${
                               inspPick
                                 ? 'bg-[#C8F135] text-[#080C18]'
                                 : inspSkip
@@ -1098,7 +1098,7 @@ export function ProjectionsTable({
                             compact
                           />
                           {inspSkip && (
-                            <span className="mono-nums rounded-full border border-white/[0.12] bg-white/[0.04] px-2 py-0.5 text-[10px] font-medium text-[#CBD5E1]">
+                            <span className="mono-nums rounded-full border border-white/[0.12] bg-white/[0.04] px-2 py-0.5 text-caption font-medium text-[#CBD5E1]">
                               {getSkipReason(inspectedSignal)}
                             </span>
                           )}
@@ -1111,7 +1111,7 @@ export function ProjectionsTable({
                               setInspectorTab('calc');
                               setInspectorTabNonce((n) => n + 1);
                             }}
-                            className="mono-nums inline-flex min-h-[34px] items-center gap-1 rounded-full border border-[#C8F135]/40 bg-[#C8F135]/10 px-2.5 text-[11px] font-bold text-[#C8F135] transition-colors hover:bg-[#C8F135]/20"
+                            className="mono-nums inline-flex min-h-[44px] items-center gap-1 rounded-full border border-[#C8F135]/40 bg-[#C8F135]/10 px-2.5 text-caption font-bold text-[#C8F135] transition-colors hover:bg-[#C8F135]/20"
                           >
                             <Calculator className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                             <span>Calc. MX</span>
@@ -1125,7 +1125,7 @@ export function ProjectionsTable({
                           type="button"
                           onClick={() => handleFollowClick(inspectedSignal)}
                           aria-pressed={inspTracked}
-                          className={`btn-overshoot mono-nums inline-flex min-h-[42px] w-full items-center justify-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition-colors ${
+                          className={`btn-overshoot mono-nums inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-xl px-3.5 py-2 text-small font-bold transition-colors ${
                             poppingFollowId === inspId ? 'btn-overshoot-pop' : ''
                           } ${
                             inspTracked

@@ -456,7 +456,7 @@ export function MyPicksSection({
             aria-selected={subTab === 'bankroll'}
             aria-controls={`${bankrollId}-panel-bankroll`}
             onClick={() => setSubTab('bankroll')}
-            className={`relative z-10 inline-flex min-h-[40px] items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 text-xs font-bold transition-colors sm:px-3.5 ${
+            className={`relative z-10 inline-flex min-h-[44px] items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 text-small font-bold transition-colors sm:px-3.5 ${
               subTab === 'bankroll'
                 ? 'seg-btn-active'
                 : 'text-[#CBD5E1] hover:text-[#F8FAFC]'
@@ -486,7 +486,7 @@ export function MyPicksSection({
               setSubTab('ladder');
               onOpenLadderTab();
             }}
-            className={`relative z-10 inline-flex min-h-[40px] items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 text-xs font-bold transition-colors sm:px-3.5 ${
+            className={`relative z-10 inline-flex min-h-[44px] items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 text-small font-bold transition-colors sm:px-3.5 ${
               subTab === 'ladder'
                 ? 'seg-btn-active'
                 : 'text-[#CBD5E1] hover:text-[#F8FAFC]'
@@ -507,7 +507,7 @@ export function MyPicksSection({
             <span>Reto Escalera</span>
             {ladderState.active && (
               <span
-                className={`mono-nums rounded-full px-1.5 py-0.5 text-[10px] font-bold ${
+                className={`mono-nums rounded-full px-1.5 py-0.5 text-caption font-bold ${
                   subTab === 'ladder'
                     ? 'bg-[#C8F135] text-[#080C18]'
                     : 'border border-[#C8F135]/45 bg-[#C8F135]/14 text-[#C8F135]'
@@ -559,12 +559,12 @@ export function MyPicksSection({
         {/* Header + Export / Import / Clear actions */}
         <div className="flex flex-wrap items-end justify-between gap-3 border-b border-white/[0.08] pb-4">
           <div>
-            <p className="mono-nums text-xs font-semibold tracking-[0.14em] text-[#9CA3AF] uppercase">
+            <p className="mono-nums text-small font-semibold tracking-[0.14em] text-[#9CA3AF] uppercase">
               Mis picks
             </p>
             <h2
               id="my-picks-heading"
-              className="font-display-condensed mt-1 flex items-center gap-2 text-2xl font-extrabold text-[#F8FAFC] sm:text-3xl"
+              className="font-display-condensed mt-1 flex items-center gap-2 text-display font-extrabold text-[#F8FAFC]"
             >
               <Bookmark className="h-5 w-5 text-[#C8F135]" aria-hidden="true" />
               <span>Seguimiento y tu dinero</span>
@@ -583,7 +583,7 @@ export function MyPicksSection({
             <button
               type="button"
               onClick={handleExportJson}
-              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-white/[0.14] bg-white/[0.04] px-3 py-2 text-xs font-medium text-[#D1D5DB] transition-colors hover:border-white/30 hover:text-[#F3F4F6]"
+              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-white/[0.14] bg-white/[0.04] px-3 py-2 text-small font-medium text-[#D1D5DB] transition-colors hover:border-white/30 hover:text-[#F3F4F6]"
             >
               <Download className="h-3.5 w-3.5" aria-hidden="true" />
               <span>Exportar</span>
@@ -591,7 +591,7 @@ export function MyPicksSection({
             <button
               type="button"
               onClick={() => importInputRef.current?.click()}
-              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-white/[0.14] bg-white/[0.04] px-3 py-2 text-xs font-medium text-[#D1D5DB] transition-colors hover:border-white/30 hover:text-[#F3F4F6]"
+              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-white/[0.14] bg-white/[0.04] px-3 py-2 text-small font-medium text-[#D1D5DB] transition-colors hover:border-white/30 hover:text-[#F3F4F6]"
             >
               <Upload className="h-3.5 w-3.5" aria-hidden="true" />
               <span>Importar</span>
@@ -600,7 +600,7 @@ export function MyPicksSection({
               <button
                 type="button"
                 onClick={onClearAll}
-                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-white/[0.14] bg-white/[0.04] px-3 py-2 text-xs font-medium text-[#D1D5DB] transition-colors hover:border-rose-400/45 hover:text-rose-300"
+                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-white/[0.14] bg-white/[0.04] px-3 py-2 text-small font-medium text-[#D1D5DB] transition-colors hover:border-rose-400/45 hover:text-rose-300"
               >
                 <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>Limpiar ({picks.length})</span>
@@ -612,7 +612,7 @@ export function MyPicksSection({
         {backupFeedback && (
           <div
             role="status"
-            className={`mt-3 flex items-center justify-between gap-2 rounded-xl border px-3 py-2 text-xs ${
+            className={`mt-3 flex items-center justify-between gap-2 rounded-xl border px-3 py-2 text-small ${
               backupFeedback.kind === 'ok'
                 ? 'border-teal-400/40 bg-teal-500/14 text-teal-200'
                 : 'border-rose-400/45 bg-rose-500/14 text-rose-300'
@@ -632,38 +632,38 @@ export function MyPicksSection({
         {/* Live KPI Strip in plain Spanish */}
         <div className="mt-4 grid grid-cols-2 gap-2.5 lg:grid-cols-4">
           <div className="navy-inset rounded-xl p-3">
-            <p className="text-[11px] font-medium text-[#8B9BB8]">Tu dinero actual</p>
-            <p className="mono-nums mt-1 text-lg font-bold text-[#F8FAFC] sm:text-xl">
+            <p className="text-caption font-medium text-[#8B9BB8]">Tu dinero actual</p>
+            <p className="mono-nums mt-1 text-title font-bold text-[#F8FAFC]">
               <AnimatedNumber
                 value={summary.currentBankrollMxn}
                 format={formatMxn}
                 durationMs={260}
               />
             </p>
-            <p className="mono-nums mt-0.5 text-[11px] text-[#8B9BB8]">
+            <p className="mono-nums mt-0.5 text-caption text-[#8B9BB8]">
               Inicial {formatMxn(summary.initialBankrollMxn)} · Libre{' '}
               <strong className="text-[#CBD5E1]">{formatMxn(summary.availableBankrollMxn)}</strong>
             </p>
           </div>
 
           <div className="navy-inset rounded-xl p-3">
-            <p className="text-[11px] font-medium text-[#8B9BB8]">Ganancia neta</p>
-            <p className={`mono-nums mt-1 text-lg font-bold sm:text-xl ${pnlColorClass}`}>
+            <p className="text-caption font-medium text-[#8B9BB8]">Ganancia neta</p>
+            <p className={`mono-nums mt-1 text-title font-bold ${pnlColorClass}`}>
               <AnimatedNumber
                 value={summary.settledProfitMxn}
                 format={formatSignedMxn}
                 durationMs={260}
               />
             </p>
-            <p className="mono-nums mt-0.5 text-[11px] text-[#8B9BB8]">
+            <p className="mono-nums mt-0.5 text-caption text-[#8B9BB8]">
               En juego{' '}
               <strong className="text-[#CBD5E1]">{formatMxn(summary.pendingRiskMxn)}</strong>
             </p>
           </div>
 
           <div className="navy-inset rounded-xl p-3">
-            <p className="text-[11px] font-medium text-[#8B9BB8]">Rendimiento</p>
-            <p className={`mono-nums mt-1 text-lg font-bold sm:text-xl ${roiColorClass}`}>
+            <p className="text-caption font-medium text-[#8B9BB8]">Rendimiento</p>
+            <p className={`mono-nums mt-1 text-title font-bold ${roiColorClass}`}>
               {summary.roiPct == null ? (
                 '—'
               ) : (
@@ -674,7 +674,7 @@ export function MyPicksSection({
                 />
               )}
             </p>
-            <p className="mono-nums mt-0.5 text-[11px] text-[#8B9BB8]">
+            <p className="mono-nums mt-0.5 text-caption text-[#8B9BB8]">
               {summary.settledRiskMxn > 0
                 ? `Sobre ${formatMxn(summary.settledRiskMxn)} jugados`
                 : 'Marca tus resultados'}
@@ -682,12 +682,12 @@ export function MyPicksSection({
           </div>
 
           <div className="navy-inset rounded-xl p-3">
-            <p className="text-[11px] font-medium text-[#8B9BB8]">Resultados (G-P-E)</p>
-            <p className="mono-nums mt-1 text-lg font-bold text-[#F8FAFC] sm:text-xl">
+            <p className="text-caption font-medium text-[#8B9BB8]">Resultados (G-P-E)</p>
+            <p className="mono-nums mt-1 text-title font-bold text-[#F8FAFC]">
               {summary.wins}-{summary.losses}
               {summary.pushes > 0 ? `-${summary.pushes}` : ''}
             </p>
-            <p className="mono-nums mt-0.5 text-[11px] text-[#8B9BB8]">
+            <p className="mono-nums mt-0.5 text-caption text-[#8B9BB8]">
               {summary.winRatePct != null ? `${summary.winRatePct.toFixed(1)}% de acierto` : 'Sin cerrados'} ·{' '}
               {summary.pendingCount} pend.
             </p>
@@ -701,7 +701,7 @@ export function MyPicksSection({
         <div className="mt-4 space-y-3 border-b border-white/[0.08] pb-4">
           <div className="grid grid-cols-1 gap-3 lg:grid-cols-12 lg:items-end">
             <div className="lg:col-span-4">
-              <label htmlFor={bankrollId} className="block text-xs font-medium text-[#CBD5E1]">
+              <label htmlFor={bankrollId} className="block text-small font-medium text-[#CBD5E1]">
                 ¿Con cuánto dinero empiezas? (MXN)
               </label>
               <input
@@ -720,12 +720,12 @@ export function MyPicksSection({
                     bankrollMxn: nextBank,
                   });
                 }}
-                className="mono-nums mt-1.5 w-full rounded-xl border border-white/[0.14] bg-[#090A0D]/75 px-3 py-2 text-base text-[#F3F4F6] sm:text-sm"
+                className="mono-nums mt-1.5 w-full rounded-xl border border-white/[0.14] bg-[#090A0D]/75 px-3 py-2 text-body text-[#F3F4F6]"
               />
             </div>
 
             <div className="lg:col-span-8">
-              <p className="text-xs font-medium text-[#CBD5E1]">
+              <p className="text-small font-medium text-[#CBD5E1]">
                 ¿Cómo quieres apostar?
               </p>
               <div
@@ -751,19 +751,19 @@ export function MyPicksSection({
                     >
                       <span className="flex items-center justify-between gap-1.5">
                         <span
-                          className={`text-xs font-bold ${
+                          className={`text-small font-bold ${
                             isActive ? 'text-[#C8F135]' : 'text-[#F8FAFC]'
                           }`}
                         >
                           {lvl.label}
                         </span>
                         {lvl.id === 'normal' && (
-                          <span className="rounded-full border border-[#C8F135]/40 bg-[#C8F135]/12 px-1.5 py-0.5 text-[9.5px] font-bold text-[#C8F135]">
+                          <span className="rounded-full border border-[#C8F135]/40 bg-[#C8F135]/12 px-1.5 py-0.5 text-caption font-bold text-[#C8F135]">
                             Recomendado
                           </span>
                         )}
                       </span>
-                      <span className="mt-0.5 text-[11px] leading-snug text-[#8B9BB8]">
+                      <span className="mt-0.5 text-caption leading-snug text-[#8B9BB8]">
                         {lvl.shortDesc}
                       </span>
                     </button>
@@ -774,7 +774,7 @@ export function MyPicksSection({
           </div>
 
           {/* Plain-Spanish Protection Cap Strip + Optional Sync Button */}
-          <div className="mono-nums flex flex-wrap items-center justify-between gap-2 text-xs text-[#8B9BB8]">
+          <div className="mono-nums flex flex-wrap items-center justify-between gap-2 text-small text-[#8B9BB8]">
             <p>
               Límite para cuidar tu dinero:{' '}
               <strong className="text-[#C8F135]">
@@ -790,7 +790,7 @@ export function MyPicksSection({
               <button
                 type="button"
                 onClick={handleApplyLevelToPending}
-                className="inline-flex min-h-[36px] items-center gap-1 rounded-full border border-[#C8F135]/45 bg-[#C8F135]/12 px-3 py-1 text-[11px] font-bold text-[#C8F135] transition-colors hover:bg-[#C8F135]/20"
+                className="inline-flex min-h-[44px] items-center gap-1 rounded-full border border-[#C8F135]/45 bg-[#C8F135]/12 px-3 py-1 text-caption font-bold text-[#C8F135] transition-colors hover:bg-[#C8F135]/20"
               >
                 <Check className="h-3 w-3 shrink-0" aria-hidden="true" />
                 <span>
@@ -823,7 +823,7 @@ export function MyPicksSection({
                     type="button"
                     aria-pressed={active}
                     onClick={() => setFilter(tab.id)}
-                    className={`mono-nums min-h-[38px] whitespace-nowrap rounded-full px-2.5 text-xs font-semibold transition-colors sm:px-3 ${
+                    className={`mono-nums min-h-[44px] whitespace-nowrap rounded-full px-2.5 text-small font-semibold transition-colors sm:px-3 ${
                       active
                         ? 'seg-pill-active seg-btn-active'
                         : 'text-[#CBD5E1] hover:text-[#F8FAFC]'
@@ -834,7 +834,7 @@ export function MyPicksSection({
                 );
               })}
             </div>
-            <p className="text-[11px] text-[#9CA3AF]">
+            <p className="text-caption text-[#9CA3AF]">
               Los resultados finales se auto-detectan desde Auditoría y siempre puedes editarlos en 1 clic.
             </p>
           </div>
@@ -920,26 +920,26 @@ export function MyPicksSection({
                         ) : null;
                       })()}
                       <div className="min-w-0">
-                        <p className="flex flex-wrap items-center gap-1.5 text-sm font-bold text-[#F3F4F6]">
+                        <p className="flex flex-wrap items-center gap-1.5 text-body font-bold text-[#F3F4F6]">
                           <span>{pick.recommended_side}</span>
                           {isFirstHalf && (
-                            <span className="mono-nums rounded-full border border-sky-400/45 bg-sky-500/14 px-2 py-0.5 text-[11px] font-bold text-sky-300">
+                            <span className="mono-nums rounded-full border border-sky-400/45 bg-sky-500/14 px-2 py-0.5 text-caption font-bold text-sky-300">
                               1H
                             </span>
                           )}
-                          <span className="mono-nums rounded-md border border-white/[0.12] bg-white/[0.04] px-1.5 py-0.5 text-xs font-semibold text-[#D1D5DB]">
+                          <span className="num rounded-md border border-white/[0.12] bg-white/[0.04] px-1.5 py-0.5 text-small font-semibold text-[#D1D5DB]">
                             {oddsStr}
                           </span>
-                          <span className="mono-nums text-xs font-normal text-[#9CA3AF]">
+                          <span className="mono-nums text-small font-normal text-[#9CA3AF]">
                             {pick.sport}
                           </span>
                           {pick.result_source === 'auto' && res !== 'pending' && (
-                            <span className="mono-nums rounded-full border border-teal-400/40 bg-teal-500/14 px-2 py-0.5 text-[10px] font-semibold text-teal-300">
+                            <span className="mono-nums rounded-full border border-teal-400/40 bg-teal-500/14 px-2 py-0.5 text-caption font-semibold text-teal-300">
                               Auto{pick.final_score ? ` · ${pick.final_score}` : ''}
                             </span>
                           )}
                         </p>
-                        <p className="mono-nums mt-0.5 text-xs text-[#9CA3AF]">
+                        <p className="mono-nums mt-0.5 text-small text-[#9CA3AF]">
                           {pick.matchup} · {sched.fullLabel}
                         </p>
                       </div>
@@ -947,26 +947,26 @@ export function MyPicksSection({
 
                     {/* Right side: Actual bet money & realized or potential profit in pesos */}
                     <div className="mono-nums text-left sm:text-right">
-                      <p className="text-sm font-bold text-[#F3F4F6]">
+                      <p className="text-body font-bold text-[#F3F4F6]">
                         Apuesta: {formatMxn(calc.riskMxn)}
                       </p>
                       {res === 'pending' && (
-                        <p className="text-xs font-semibold text-teal-300">
+                        <p className="text-small font-semibold text-teal-300">
                           Si ganas +{formatMxn(calc.profitMxn)}
                         </p>
                       )}
                       {res === 'win' && (
-                        <p className="text-xs font-bold text-teal-300">
+                        <p className="text-small font-bold text-teal-300">
                           Ganado {formatSignedMxn(calc.settledProfitMxn)}
                         </p>
                       )}
                       {res === 'loss' && (
-                        <p className="text-xs font-bold text-rose-300">
+                        <p className="text-small font-bold text-rose-300">
                           Perdido {formatSignedMxn(calc.settledProfitMxn)}
                         </p>
                       )}
                       {res === 'push' && (
-                        <p className="text-xs font-semibold text-amber-200">
+                        <p className="text-small font-semibold text-amber-200">
                           Empate · $0 (se devuelve)
                         </p>
                       )}
@@ -975,7 +975,7 @@ export function MyPicksSection({
 
                   {/* Plain-Spanish suggestion strip (according to money, odds & level) */}
                   {suggestion && res === 'pending' && (
-                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/[0.08] bg-[#090A0D]/55 px-3 py-2 text-xs">
+                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/[0.08] bg-[#090A0D]/55 px-3 py-2 text-small">
                       <div className="mono-nums flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[#D1D5DB]">
                         <span className="inline-flex items-center gap-1 font-semibold text-[#C8F135]">
                           <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
@@ -1008,7 +1008,7 @@ export function MyPicksSection({
                           <button
                             type="button"
                             onClick={applySuggestionToPick}
-                            className="inline-flex min-h-[36px] items-center gap-1 rounded-full border border-[#C8F135]/45 bg-[#C8F135]/12 px-2.5 py-1 text-[11px] font-bold text-[#C8F135] transition-colors hover:bg-[#C8F135]/20"
+                            className="inline-flex min-h-[44px] items-center gap-1 rounded-full border border-[#C8F135]/45 bg-[#C8F135]/12 px-2.5 py-1 text-caption font-bold text-[#C8F135] transition-colors hover:bg-[#C8F135]/20"
                           >
                             <Check className="h-3 w-3" aria-hidden="true" />
                             <span>Usar {formatMxn(suggestion.suggestedMxn)}</span>
@@ -1037,7 +1037,7 @@ export function MyPicksSection({
                                 result_source: 'manual',
                               })
                             }
-                            className={`inline-flex min-h-[40px] items-center gap-1 rounded-full border px-3 py-1.5 text-xs font-semibold transition-colors ${
+                            className={`inline-flex min-h-[44px] items-center gap-1 rounded-full border px-3 py-1.5 text-small font-semibold transition-colors ${
                               isActive
                                 ? pill.activeClass
                                 : 'border-white/[0.12] bg-white/[0.03] text-[#9CA3AF] hover:border-white/25 hover:text-[#F3F4F6]'
@@ -1074,7 +1074,7 @@ export function MyPicksSection({
                             setEditingId(pick.id);
                           }
                         }}
-                        className={`inline-flex min-h-[40px] items-center gap-1 rounded-full border px-3 py-1.5 text-xs font-medium transition-colors ${
+                        className={`inline-flex min-h-[44px] items-center gap-1 rounded-full border px-3 py-1.5 text-small font-medium transition-colors ${
                           isEditing
                             ? 'border-[#C8F135]/50 bg-[#C8F135]/14 text-[#C8F135]'
                             : 'border-white/[0.14] bg-white/[0.04] text-[#D1D5DB] hover:border-white/30 hover:text-[#F3F4F6]'
@@ -1088,7 +1088,7 @@ export function MyPicksSection({
                         type="button"
                         onClick={() => onRemovePick(pick.id)}
                         aria-label={`Quitar ${pick.recommended_side} de Mis picks`}
-                        className="inline-flex min-h-[40px] items-center gap-1 rounded-full border border-white/[0.14] bg-white/[0.04] px-3 py-1.5 text-xs font-medium text-[#D1D5DB] transition-colors hover:border-rose-400/45 hover:text-rose-300"
+                        className="inline-flex min-h-[44px] items-center gap-1 rounded-full border border-white/[0.14] bg-white/[0.04] px-3 py-1.5 text-small font-medium text-[#D1D5DB] transition-colors hover:border-rose-400/45 hover:text-rose-300"
                       >
                         <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                         <span>Quitar</span>
@@ -1102,7 +1102,7 @@ export function MyPicksSection({
                       <div>
                         <label
                           htmlFor={`edit-odds-${pick.id}`}
-                          className="block text-[11px] font-medium text-[#9CA3AF]"
+                          className="block text-caption font-medium text-[#9CA3AF]"
                         >
                           Cuota actual de tu casa (ej. -110 o +100)
                         </label>
@@ -1119,14 +1119,14 @@ export function MyPicksSection({
                               onUpdatePick(pick.id, { side_odds: parsed });
                             }
                           }}
-                          className="mono-nums mt-1 w-full rounded-lg border border-white/[0.14] bg-[#12141A] px-2.5 py-1.5 text-base text-[#F3F4F6] sm:text-xs"
+                          className="mono-nums mt-1 w-full rounded-lg border border-white/[0.14] bg-[#12141A] px-2.5 py-1.5 text-body text-[#F3F4F6] sm:text-small"
                         />
                       </div>
 
                       <div>
                         <label
                           htmlFor={`edit-mxn-${pick.id}`}
-                          className="block text-[11px] font-medium text-[#9CA3AF]"
+                          className="block text-caption font-medium text-[#9CA3AF]"
                         >
                           Cuánto apostaste (MXN)
                         </label>
@@ -1147,7 +1147,7 @@ export function MyPicksSection({
                               stake_units: nextUnits,
                             });
                           }}
-                          className="mono-nums mt-1 w-full rounded-lg border border-white/[0.14] bg-[#12141A] px-2.5 py-1.5 text-base text-[#F3F4F6] sm:text-xs"
+                          className="mono-nums mt-1 w-full rounded-lg border border-white/[0.14] bg-[#12141A] px-2.5 py-1.5 text-body text-[#F3F4F6] sm:text-small"
                         />
                       </div>
                     </div>
@@ -1196,14 +1196,14 @@ export function MyPicksSection({
       <div className="elevated-card rounded-2xl p-4 sm:rounded-3xl sm:p-6">
         <div className="flex flex-wrap items-start justify-between gap-3 border-b border-white/[0.08] pb-3.5">
           <div>
-            <p className="mono-nums text-xs font-semibold tracking-[0.14em] text-[#9CA3AF] uppercase">
+            <p className="mono-nums text-small font-semibold tracking-[0.14em] text-[#9CA3AF] uppercase">
               Calculadora en pesos · Máx. 2.5% Pick · 1% Valor
             </p>
-            <h3 className="font-display-condensed mt-1 flex items-center gap-2 text-2xl font-extrabold text-[#F8FAFC] sm:text-3xl">
+            <h3 className="font-display-condensed mt-1 flex items-center gap-2 text-display font-extrabold text-[#F8FAFC]">
               <Calculator className="h-5 w-5 text-[#C8F135]" aria-hidden="true" />
               <span>¿Cuánto apostar?</span>
             </h3>
-            <p className="mt-1 text-xs text-[#9CA3AF]">
+            <p className="mt-1 text-small text-[#9CA3AF]">
               Elige un partido o escribe la cuota de tu casa. Calculamos cuánto meter en pesos según tu dinero y tu nivel{' '}
               <strong className="text-[#CBD5E1]">{activeLevelMeta.label}</strong> para ganar bien sin arriesgar de más.
             </p>
@@ -1213,7 +1213,7 @@ export function MyPicksSection({
             <button
               type="button"
               onClick={() => setSimBankOverride(null)}
-              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-full border border-white/[0.14] bg-white/[0.04] px-3 py-1.5 text-xs font-medium text-[#D1D5DB] hover:border-white/30 hover:text-[#F3F4F6]"
+              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-white/[0.14] bg-white/[0.04] px-3 py-1.5 text-small font-medium text-[#D1D5DB] hover:border-white/30 hover:text-[#F3F4F6]"
             >
               <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
               <span>Usar mi dinero ({formatMxn(summary.currentBankrollMxn)})</span>
@@ -1226,14 +1226,14 @@ export function MyPicksSection({
           <div>
             {simBankOverride === null ? (
               <>
-                <p id={simBankId} className="block text-xs font-medium text-[#D1D5DB]">
+                <p id={simBankId} className="block text-small font-medium text-[#D1D5DB]">
                   Tu dinero disponible (MXN)
                 </p>
                 <div
                   aria-labelledby={simBankId}
-                  className="mt-1.5 flex min-h-[42px] w-full items-center justify-between gap-2 rounded-xl border border-white/[0.14] bg-[#090A0D]/75 py-1 pr-1 pl-3"
+                  className="mt-1.5 flex min-h-[44px] w-full items-center justify-between gap-2 rounded-xl border border-white/[0.14] bg-[#090A0D]/75 py-1 pr-1 pl-3"
                 >
-                  <span className="mono-nums text-base whitespace-nowrap text-[#F3F4F6] sm:text-sm">
+                  <span className="mono-nums text-body whitespace-nowrap text-[#F3F4F6]">
                     {formatMxn(summary.currentBankrollMxn)}
                   </span>
                   <button
@@ -1242,16 +1242,16 @@ export function MyPicksSection({
                       setSimBankOverride(summary.currentBankrollMxn);
                       requestAnimationFrame(() => simBankInputRef.current?.focus());
                     }}
-                    className="inline-flex min-h-[36px] items-center rounded-lg px-2 text-xs font-semibold whitespace-nowrap text-[#C8F135] hover:underline"
+                    className="inline-flex min-h-[44px] items-center rounded-lg px-2 text-small font-semibold whitespace-nowrap text-[#C8F135] hover:underline"
                   >
                     Probar con otro monto
                   </button>
                 </div>
-                <p className="mt-1 text-[11px] text-[#9CA3AF]">Sale de tu bankroll en Seguimiento.</p>
+                <p className="mt-1 text-caption text-[#9CA3AF]">Sale de tu bankroll en Seguimiento.</p>
               </>
             ) : (
               <>
-                <label htmlFor={simBankId} className="block text-xs font-medium text-[#D1D5DB]">
+                <label htmlFor={simBankId} className="block text-small font-medium text-[#D1D5DB]">
                   Monto de prueba (MXN)
                 </label>
                 <input
@@ -1266,15 +1266,15 @@ export function MyPicksSection({
                     const parsed = Number(e.target.value);
                     setSimBankOverride(Number.isFinite(parsed) && parsed >= 0 ? parsed : 0);
                   }}
-                  className="mono-nums mt-1.5 w-full rounded-xl border border-white/[0.14] bg-[#090A0D]/75 px-3 py-2 text-base text-[#F3F4F6] sm:text-sm"
+                  className="mono-nums mt-1.5 w-full rounded-xl border border-white/[0.14] bg-[#090A0D]/75 px-3 py-2 text-body text-[#F3F4F6]"
                 />
-                <p className="mt-1 text-[11px] text-[#9CA3AF]">Solo para esta calculadora; no cambia tu bankroll.</p>
+                <p className="mt-1 text-caption text-[#9CA3AF]">Solo para esta calculadora; no cambia tu bankroll.</p>
               </>
             )}
           </div>
 
           <div>
-            <label htmlFor={simOddsId} className="block text-xs font-medium text-[#D1D5DB]">
+            <label htmlFor={simOddsId} className="block text-small font-medium text-[#D1D5DB]">
               Cuota del momento
             </label>
             <input
@@ -1284,7 +1284,7 @@ export function MyPicksSection({
               value={simOddsRaw}
               onChange={(e) => setSimOddsRaw(e.target.value)}
               placeholder="+100 o -110"
-              className="mono-nums mt-1.5 w-full rounded-xl border border-white/[0.14] bg-[#090A0D]/75 px-3 py-2 text-base text-[#F3F4F6] sm:text-sm"
+              className="mono-nums mt-1.5 w-full rounded-xl border border-white/[0.14] bg-[#090A0D]/75 px-3 py-2 text-body text-[#F3F4F6]"
             />
             <div className="mt-1.5 flex flex-wrap gap-1">
               {SIM_ODDS_PRESETS.map((preset) => {
@@ -1295,7 +1295,7 @@ export function MyPicksSection({
                     key={preset}
                     type="button"
                     onClick={() => setSimOddsRaw(lbl)}
-                    className={`mono-nums min-h-[30px] rounded-md border px-2 text-[11px] font-semibold transition-colors ${
+                    className={`mono-nums min-h-[44px] rounded-md border px-2 text-caption font-semibold transition-colors ${
                       active
                         ? 'border-[#C8F135]/55 bg-[#C8F135]/14 text-[#C8F135]'
                         : 'border-white/[0.10] bg-white/[0.03] text-[#9CA3AF] hover:text-[#F3F4F6]'
@@ -1309,7 +1309,7 @@ export function MyPicksSection({
           </div>
 
           <div>
-            <label htmlFor={simModeId} className="block text-xs font-medium text-[#D1D5DB]">
+            <label htmlFor={simModeId} className="block text-small font-medium text-[#D1D5DB]">
               Partido o claridad de ventaja
             </label>
             <select
@@ -1323,7 +1323,7 @@ export function MyPicksSection({
                   setSimOddsRaw(formatAmericanOdds(cand.odds));
                 }
               }}
-              className="mt-1.5 w-full rounded-xl border border-white/[0.14] bg-[#090A0D]/75 px-3 py-2 text-base text-[#F3F4F6] sm:text-sm"
+              className="mt-1.5 w-full rounded-xl border border-white/[0.14] bg-[#090A0D]/75 px-3 py-2 text-body text-[#F3F4F6]"
             >
               <optgroup label="Si no eliges partido">
                 <option value="ev:3">Ventaja ligera</option>
@@ -1344,23 +1344,23 @@ export function MyPicksSection({
 
           {/* Highlighted Recommendation Box in MXN */}
           <div className="flex flex-col justify-between rounded-xl border border-[#C8F135]/40 bg-[#C8F135]/10 p-3">
-            <p className="text-[11px] font-semibold text-[#C8F135]">
+            <p className="text-caption font-semibold text-[#C8F135]">
               Apuesta sugerida ({formatAmericanOdds(simOdds)})
             </p>
             {simSuggestion.hasValue && simSuggestion.suggestedMxn > 0 ? (
               <>
-                <p className="mono-nums mt-1 text-2xl font-bold text-[#F3F4F6]">
+                <p className="mono-nums mt-1 text-display font-bold text-[#F3F4F6]">
                   <AnimatedNumber
                     value={simSuggestion.suggestedMxn}
                     format={formatMxn}
                     durationMs={220}
                   />
                 </p>
-                <p className="mono-nums mt-1 text-[11px] text-[#D1D5DB]">
+                <p className="mono-nums mt-1 text-caption text-[#D1D5DB]">
                   Si ganas te llevas{' '}
                   <strong className="text-teal-300">+{formatMxn(simSuggestion.potentialProfitMxn)}</strong>
                 </p>
-                <p className="mono-nums text-[11px] text-[#9CA3AF]">
+                <p className="mono-nums text-caption text-[#9CA3AF]">
                   Nivel {activeLevelMeta.label}
                   {simSuggestion.isCapped
                     ? ` · Tope ${simSuggestion.capPct}%${selectedCandidate?.verdict === 'MAYBE' ? ' Valor' : ''}`
@@ -1369,8 +1369,8 @@ export function MyPicksSection({
               </>
             ) : (
               <>
-                <p className="mono-nums mt-1 text-xl font-bold text-rose-300">$0 MXN</p>
-                <p className="mono-nums mt-1 text-[11px] text-[#D1D5DB]">
+                <p className="mono-nums mt-1 text-title font-bold text-rose-300">$0 MXN</p>
+                <p className="mono-nums mt-1 text-caption text-[#D1D5DB]">
                   Mejor pasar a {formatAmericanOdds(simOdds)}: la cuota paga muy poco para el riesgo de este partido.
                 </p>
               </>
@@ -1380,7 +1380,7 @@ export function MyPicksSection({
 
         {/* Clean 3-column Quick Reference Table (fits 360px cleanly without horizontal overflow) */}
         <div className="mt-4 overflow-hidden rounded-xl border border-white/[0.08] bg-[#090A0D]/55">
-          <table className="w-full border-collapse text-left text-xs">
+          <table className="w-full border-collapse text-left text-small">
             <thead>
               <tr className="border-b border-white/[0.08] text-[#9CA3AF]">
                 <th scope="col" className="px-3 py-2 font-semibold">
@@ -1410,13 +1410,13 @@ export function MyPicksSection({
                     <td className="px-3 py-2 font-bold">
                       {row.oddsLabel}
                       {isSelected && (
-                        <span className="ml-1.5 text-[10px] font-semibold text-[#C8F135]">●</span>
+                        <span className="ml-1.5 text-caption font-semibold text-[#C8F135]">●</span>
                       )}
                     </td>
                     <td className="px-2 py-2 text-right font-bold text-[#F3F4F6]">
                       {row.suggestedMxn > 0 ? formatMxn(row.suggestedMxn) : '$0'}
                       {row.isCapped && (
-                        <span className="ml-1 rounded border border-[#C8F135]/40 px-1 py-0.5 text-[9px] font-bold text-[#C8F135]">
+                        <span className="ml-1 rounded border border-[#C8F135]/40 px-1 py-0.5 text-caption font-bold text-[#C8F135]">
                           Máx.
                         </span>
                       )}
@@ -1430,7 +1430,7 @@ export function MyPicksSection({
             </tbody>
           </table>
         </div>
-        <p className="mt-2 text-[11px] text-[#9CA3AF]">
+        <p className="mt-2 text-caption text-[#9CA3AF]">
           Cuando la cuota es más alta (+200, +300), es más difícil acertar; por eso bajamos el monto para cuidar tu dinero (Máx. = límite de seguridad: 2.5% Pick / 1% Valor). Toca cualquier fila para probar esa cuota.
         </p>
       </div>

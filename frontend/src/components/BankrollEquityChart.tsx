@@ -1,3 +1,4 @@
+import { useSvgPxScale } from '../hooks/useSvgPxScale';
 import { useMemo, useState } from 'react';
 import { TrendingDown, TrendingUp } from 'lucide-react';
 import {
@@ -94,6 +95,7 @@ export function BankrollEquityChart({
   // SVG layout coordinates (wide proportional viewBox for crisp desktop typography)
   const W = 780;
   const H = 175;
+  const [pxScale, measureSvg] = useSvgPxScale(W);
   const padL = 74;
   const padR = 20;
   const padT = 18;
@@ -162,16 +164,16 @@ export function BankrollEquityChart({
     <div className="navy-inset mt-4 rounded-2xl p-3.5 sm:p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <p className="mono-nums text-[10px] font-semibold tracking-[0.14em] text-[#8B9BB8] uppercase">
+          <p className="mono-nums text-caption font-semibold tracking-[0.14em] text-[#8B9BB8] uppercase">
             Cómo crece tu dinero
           </p>
           <div className="mt-0.5 flex flex-wrap items-center gap-2">
-            <span className="mono-nums text-sm font-bold text-[#F8FAFC]">
+            <span className="mono-nums text-body font-bold text-[#F8FAFC]">
               {formatMxn(summary.currentBankrollMxn)}
             </span>
             {hasSettled ? (
               <span
-                className={`mono-nums inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-bold ${
+                className={`mono-nums inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-caption font-bold ${
                   netDeltaMxn > 0
                     ? 'border-teal-400/45 bg-teal-500/14 text-teal-300'
                     : netDeltaMxn < 0
@@ -190,14 +192,14 @@ export function BankrollEquityChart({
                 </span>
               </span>
             ) : (
-              <span className="mono-nums rounded-full border border-white/[0.12] bg-white/[0.04] px-2 py-0.5 text-[10.5px] font-medium text-[#8B9BB8]">
+              <span className="mono-nums rounded-full border border-white/[0.12] bg-white/[0.04] px-2 py-0.5 text-caption font-medium text-[#8B9BB8]">
                 Base inicial
               </span>
             )}
           </div>
         </div>
 
-        <div className="mono-nums flex flex-wrap items-center gap-2 text-[11px] text-[#8B9BB8]">
+        <div className="mono-nums flex flex-wrap items-center gap-2 text-caption text-[#8B9BB8]">
           {hasSettled ? (
             <>
               <span>
@@ -230,6 +232,7 @@ export function BankrollEquityChart({
         <div className="mt-3">
           <div className="relative">
             <svg
+              ref={measureSvg}
               viewBox={`0 0 ${W} ${H}`}
               role="img"
               aria-label={`Evolución del bankroll desde ${formatMxn(summary.initialBankrollMxn)} hasta ${formatMxn(summary.currentBankrollMxn)} en ${points.length - 1} picks cerrados`}
@@ -258,7 +261,7 @@ export function BankrollEquityChart({
                     y={t.y + 3.5}
                     textAnchor="end"
                     fill="var(--chart-label)"
-                    fontSize="10"
+                    fontSize={11 * pxScale}
                     className="mono-nums"
                   >
                     {formatMxn(t.val)}
@@ -333,7 +336,7 @@ export function BankrollEquityChart({
                 y={H - 6}
                 textAnchor="start"
                 fill="var(--chart-label)"
-                fontSize="10"
+                fontSize={11 * pxScale}
                 className="mono-nums"
               >
                 Inicio
@@ -344,7 +347,7 @@ export function BankrollEquityChart({
                   y={H - 6}
                   textAnchor="middle"
                   fill="var(--chart-label)"
-                  fontSize="10"
+                  fontSize={11 * pxScale}
                   className="mono-nums"
                 >
                   Pick #{Math.ceil((points.length - 1) / 2)}
@@ -355,7 +358,7 @@ export function BankrollEquityChart({
                 y={H - 6}
                 textAnchor="end"
                 fill="var(--chart-label)"
-                fontSize="10"
+                fontSize={11 * pxScale}
                 className="mono-nums"
               >
                 Pick #{points.length - 1} (Hoy)
@@ -365,7 +368,7 @@ export function BankrollEquityChart({
 
           {/* Active point detail caption */}
           {activePoint && (
-            <div className="mono-nums mt-1.5 flex flex-wrap items-center justify-between gap-2 border-t border-white/[0.08] pt-2 text-[11px] text-[#8B9BB8]">
+            <div className="mono-nums mt-1.5 flex flex-wrap items-center justify-between gap-2 border-t border-white/[0.08] pt-2 text-caption text-[#8B9BB8]">
               <span className="truncate">
                 <strong className="text-[#F8FAFC]">{activePoint.label}</strong>{' '}
                 <span>· {activePoint.subLabel}</span>
@@ -390,7 +393,7 @@ export function BankrollEquityChart({
           )}
         </div>
       ) : (
-        <div className="mt-3 flex flex-col gap-2 rounded-xl border border-dashed border-white/[0.12] px-3.5 py-3 text-xs sm:flex-row sm:items-center sm:justify-between">
+        <div className="mt-3 flex flex-col gap-2 rounded-xl border border-dashed border-white/[0.12] px-3.5 py-3 text-small sm:flex-row sm:items-center sm:justify-between">
           <div className="flex items-center gap-2.5">
             <span
               aria-hidden="true"
@@ -404,7 +407,7 @@ export function BankrollEquityChart({
             </p>
           </div>
           {summary.pendingCount > 0 && (
-            <span className="mono-nums shrink-0 rounded-full border border-amber-300/40 bg-amber-400/12 px-2.5 py-1 text-[11px] font-semibold text-amber-200">
+            <span className="mono-nums shrink-0 rounded-full border border-amber-300/40 bg-amber-400/12 px-2.5 py-1 text-caption font-semibold text-amber-200">
               {summary.pendingCount} pendiente{summary.pendingCount === 1 ? '' : 's'}
             </span>
           )}

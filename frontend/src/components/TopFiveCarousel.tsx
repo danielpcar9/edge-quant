@@ -292,10 +292,10 @@ export function TopFiveCarousel({
       {/* Header: Condensed title + honest counts + desktop carousel controls */}
       <div className="flex flex-wrap items-end justify-between gap-2">
         <div>
-          <h2 className="font-display-condensed text-2xl font-extrabold text-[#F8FAFC] sm:text-4xl">
+          <h2 className="font-display-condensed text-display font-extrabold text-[#F8FAFC]">
             {heading}
           </h2>
-          <p className="mono-nums mt-0.5 text-xs text-[#8B9BB8]">
+          <p className="mono-nums mt-0.5 text-small text-[#8B9BB8]">
             {totalGamesCount} {totalGamesCount === 1 ? 'partido' : 'partidos'} ·{' '}
             <strong className={actionableCount > 0 ? 'text-[#C8F135]' : 'text-[#CBD5E1]'}>
               {actionableCount} {actionableCount === 1 ? 'accionable' : 'accionables'}
@@ -454,7 +454,7 @@ export function TopFiveCarousel({
                       <div className="min-w-0">
                         <div className="flex flex-wrap items-center gap-1.5">
                           <span
-                            className={`rounded-full px-2 py-0.5 text-[11px] font-bold whitespace-nowrap ${
+                            className={`rounded-full px-2 py-0.5 text-caption font-bold whitespace-nowrap ${
                               isPick
                                 ? 'bg-[#C8F135] text-[#080C18]'
                                 : 'border border-amber-300/45 bg-amber-400/14 text-amber-200'
@@ -472,12 +472,12 @@ export function TopFiveCarousel({
                               'Valor'
                             )}
                           </span>
-                          <span className="mono-nums rounded-full border border-white/[0.14] bg-white/[0.04] px-2 py-0.5 text-[10px] font-semibold whitespace-nowrap text-[#CBD5E1]">
+                          <span className="mono-nums rounded-full border border-white/[0.14] bg-white/[0.04] px-2 py-0.5 text-caption font-semibold whitespace-nowrap text-[#CBD5E1]">
                             {signal.sport} · {headline.marketBadge}
                           </span>
                           {sched.relativeDay !== 'today' && (
                             <span
-                              className={`mono-nums rounded-full border px-2 py-0.5 text-[10px] font-semibold whitespace-nowrap ${
+                              className={`mono-nums rounded-full border px-2 py-0.5 text-caption font-semibold whitespace-nowrap ${
                                 sched.relativeDay === 'tomorrow'
                                   ? 'border-[#8B5CF6]/45 bg-[#8B5CF6]/18 text-[#DDD6FE]'
                                   : 'border-white/15 bg-white/[0.05] text-[#CBD5E1]'
@@ -487,7 +487,7 @@ export function TopFiveCarousel({
                             </span>
                           )}
                         </div>
-                        <p className="mono-nums mt-1 truncate text-[11px] text-[#8B9BB8]">
+                        <p className="mono-nums mt-1 truncate text-caption text-[#8B9BB8]">
                           <span className="sm:hidden">
                             {awayAbbr} @ {homeAbbr} ·{' '}
                             <span className={sched.isLive ? 'font-semibold text-amber-200' : ''}>
@@ -506,14 +506,14 @@ export function TopFiveCarousel({
 
                     <span
                       aria-hidden="true"
-                      className="font-display-condensed shrink-0 text-2xl font-extrabold text-[#8B9BB8]/60"
+                      className="font-display-condensed shrink-0 text-display font-extrabold text-[#8B9BB8]/60"
                     >
                       {idx + 1}
                     </span>
                   </div>
 
                   {/* Condensed bi-color sportsbook pick headline */}
-                  <h3 className="font-display-condensed mt-2 text-[28px] font-extrabold sm:text-[32px]">
+                  <h3 className="font-display-condensed mt-1.5 text-display sm:mt-2 font-extrabold">
                     <span className={isPick ? 'text-[#C8F135]' : 'text-teal-300'}>
                       {headline.accent}
                     </span>{' '}
@@ -521,22 +521,24 @@ export function TopFiveCarousel({
                   </h3>
 
                   {/* Single non-redundant 3-cell Decision Strip (Prob. Modelo · EV+ · Señales) */}
-                  <div className="mt-2 grid grid-cols-3 gap-1.5 sm:gap-2">
+                  <div className="mt-1.5 grid grid-cols-3 gap-1.5 sm:mt-2 sm:gap-2">
                     <div className="navy-inset min-w-0 rounded-xl px-2 py-1.5 sm:px-2.5 sm:py-2">
-                      <p className="text-[10px] font-medium text-[#8B9BB8]">Prob. modelo</p>
-                      <p className="mono-nums mt-0.5 truncate text-[13px] font-bold text-[#F8FAFC] sm:text-sm">
+                      <p className="text-caption font-medium text-[#8B9BB8] whitespace-nowrap">
+                        Prob.<span className="hidden sm:inline"> modelo</span>
+                      </p>
+                      <p className="num mt-0.5 truncate text-small font-bold text-[#F8FAFC] sm:text-body">
                         {signal.cover_prob_pct.toFixed(1)}%
                       </p>
-                      <p className="mono-nums mt-0.5 truncate text-[10px] text-[#8B9BB8]">
+                      <p className="mono-nums mt-0.5 truncate text-caption text-[#8B9BB8]">
                         {formatGapPp(probBridge.gapPp)}
                         <span className="hidden sm:inline"> vs imp.</span>
                       </p>
                     </div>
 
                     <div className="navy-inset min-w-0 rounded-xl px-2 py-1.5 sm:px-2.5 sm:py-2">
-                      <p className="text-[10px] font-medium text-[#8B9BB8]">Valor EV+</p>
+                      <p className="text-caption font-medium text-[#8B9BB8]">Valor EV+</p>
                       <p
-                        className={`mono-nums mt-0.5 truncate text-[13px] font-bold sm:text-sm ${
+                        className={`num mt-0.5 truncate text-small font-bold sm:text-body ${
                           signal.ev_pct > 0
                             ? 'text-[#C8F135]'
                             : signal.ev_pct < 0
@@ -558,13 +560,13 @@ export function TopFiveCarousel({
                           `−${Math.abs(signal.ev_pct).toFixed(1)}%`
                         )}
                       </p>
-                      <p className="mono-nums mt-0.5 truncate text-[10px] text-[#8B9BB8]">
+                      <p className="mono-nums mt-0.5 truncate text-caption text-[#8B9BB8]">
                         {signal.bookmaker}
                       </p>
                     </div>
 
                     <div className="navy-inset flex min-w-0 flex-col justify-between rounded-xl px-2 py-1.5 sm:px-2.5 sm:py-2">
-                      <p className="text-[10px] font-medium text-[#8B9BB8]">Señales</p>
+                      <p className="text-caption font-medium text-[#8B9BB8]">Señales</p>
                       <div className="mt-0.5">
                         <PillarDots
                           pillars={signal.confluence_pillars}
@@ -573,14 +575,14 @@ export function TopFiveCarousel({
                           dense
                         />
                       </div>
-                      <p className="mt-0.5 truncate text-[10px] text-[#CBD5E1]" title={confluenceSubLabel}>
+                      <p className="mt-0.5 truncate text-caption text-[#CBD5E1]" title={confluenceSubLabel}>
                         {confluenceSubLabel}
                       </p>
                     </div>
                   </div>
 
                   {/* Visual 3-marker LineAxis (hideCallout avoids repeating edge/prob!) + MiniL10 */}
-                  <div className="navy-inset mt-2 space-y-2 rounded-xl p-2.5 sm:p-3">
+                  <div className="navy-inset mt-1.5 space-y-2 rounded-xl p-2 sm:mt-2 sm:p-3">
                     <LineAxis
                       compact
                       hideCallout
@@ -611,7 +613,7 @@ export function TopFiveCarousel({
 
                   {/* Single non-redundant context/market insight (only when RLM/Sharp/Injury exists) */}
                   {contextProof && (
-                    <p className="mt-2 flex items-start gap-1.5 text-[11px] leading-snug text-[#CBD5E1]">
+                    <p className="mt-1.5 flex items-start gap-1.5 text-caption sm:mt-2 leading-snug text-[#CBD5E1]">
                       {contextProof.kind === 'market' ? (
                         <TrendingUp
                           className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#A78BFA]"
@@ -628,12 +630,12 @@ export function TopFiveCarousel({
                   )}
 
                   {/* Primary CTA with live $MXN stake preview + quick Calc. MX & Detalles */}
-                  <div className="mt-2.5 space-y-2">
+                  <div className="mt-2 space-y-2 sm:mt-2.5">
                     <button
                       type="button"
                       onClick={() => handleFollowClick(signal)}
                       aria-pressed={isTracked}
-                      className={`btn-overshoot mono-nums inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition-colors ${
+                      className={`btn-overshoot mono-nums inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-xl px-3.5 py-2 text-small font-bold transition-colors ${
                         poppingFollowId === id ? 'btn-overshoot-pop' : ''
                       } ${
                         isTracked
@@ -678,7 +680,7 @@ export function TopFiveCarousel({
                           }
                         }}
                         aria-expanded={isExpanded && expandedTab === 'resumen'}
-                        className={`inline-flex min-h-[40px] flex-1 items-center justify-center gap-1 rounded-xl border px-2.5 py-1.5 text-xs font-semibold transition-colors ${
+                        className={`inline-flex min-h-[44px] flex-1 items-center justify-center gap-1 rounded-xl border px-2.5 py-1.5 text-small font-semibold transition-colors ${
                           isExpanded && expandedTab !== 'calc'
                             ? 'border-[#C8F135]/55 bg-[#C8F135]/12 text-[#C8F135]'
                             : 'border-white/[0.14] bg-white/[0.04] text-[#CBD5E1] hover:border-white/25 hover:text-[#F8FAFC]'
@@ -705,7 +707,7 @@ export function TopFiveCarousel({
                           }
                         }}
                         aria-expanded={isExpanded && expandedTab === 'calc'}
-                        className={`mono-nums inline-flex min-h-[40px] items-center justify-center gap-1 rounded-xl border px-3 py-1.5 text-xs font-semibold transition-colors ${
+                        className={`mono-nums inline-flex min-h-[44px] items-center justify-center gap-1 rounded-xl border px-3 py-1.5 text-small font-semibold transition-colors ${
                           isExpanded && expandedTab === 'calc'
                             ? 'border-[#C8F135]/55 bg-[#C8F135]/12 text-[#C8F135]'
                             : 'border-white/[0.14] bg-white/[0.04] text-[#CBD5E1] hover:border-[#C8F135]/45 hover:text-[#C8F135]'
@@ -830,7 +832,7 @@ export function TopFiveCarousel({
               >
                 <div className="elevated-card rounded-2xl p-3.5 sm:p-5">
                   <div className="mb-2 flex items-center justify-between gap-2 border-b border-white/[0.08] pb-2">
-                    <p className="mono-nums text-xs font-semibold text-[#F8FAFC]">
+                    <p className="mono-nums text-small font-semibold text-[#F8FAFC]">
                       Detalles · {expandedSignal.recommended_side}{' '}
                       <span className="font-normal text-[#8B9BB8]">
                         ({expandedSignal.away_team} @ {expandedSignal.home_team})
@@ -840,7 +842,7 @@ export function TopFiveCarousel({
                       type="button"
                       onClick={() => setExpandedSignalId(null)}
                       aria-label="Cerrar panel de detalles"
-                      className="inline-flex min-h-[36px] items-center gap-1 rounded-full border border-white/[0.14] px-2.5 text-xs font-medium text-[#CBD5E1] hover:text-[#F8FAFC]"
+                      className="inline-flex min-h-[44px] items-center gap-1 rounded-full border border-white/[0.14] px-2.5 text-small font-medium text-[#CBD5E1] hover:text-[#F8FAFC]"
                     >
                       <X className="h-3.5 w-3.5" aria-hidden="true" />
                       <span>Cerrar</span>

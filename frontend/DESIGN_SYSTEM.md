@@ -55,7 +55,9 @@ Definidos en `:root`, `:root[data-theme="light"]` y `@supports (color: light-dar
 ### 1.3 Tipografía (`frontend/index.html`)
 - **UI & Títulos:** `Space Grotesk` (`400–700`).
 - **Titulares Hero / Impacto:** `Barlow Condensed` (`600–800`, `.hero-landing-title` en `uppercase`).
-- **Cifras, Momios, Probabilidades y Tablas:** `JetBrains Mono` (`400–700`) siempre con `.mono-nums` (`tabular-nums`).
+- **`JetBrains Mono` solo para cuotas, líneas y porcentajes** (`+1.5`, `-115`, `55.6%`, `+2.4 pts`) con la clase `.num`. Etiquetas, horas, conteos y montos en pesos usan `.mono-nums` = `Space Grotesk` + `tabular-nums` (columnas alineadas, sin mono). Nunca `font-mono` en texto.
+- **Escala de 5 pasos (únicos tamaños permitidos, mínimo 11px):** `text-caption` 11 · `text-small` 13 · `text-body` 15 · `text-title` 20 · `text-display` 28. Los `text-xs…text-9xl` de Tailwind están desactivados (`--text-*: initial`), así que no compilan. Texto SVG dentro de un `viewBox` escalable usa `useSvgPxScale` para medir 11px reales. Única excepción: inputs a 16px en dispositivos táctiles (`pointer: coarse`) para que iOS no haga zoom.
+- **Área táctil:** todo control (`button`, `a[href]` fuera de texto corrido, `[role=tab|option|menuitem|switch]`, inputs, `select`, `summary`) mide ≥ 44×44 px en todas las resoluciones (`--target-size`). Íconos chicos usan `.icon-button`, cuyo `::after` centra un área de ≥ 44×44 sin cambiar el tamaño visual. No usar `min-h-[<44px]` en controles.
 
 ### 1.4 Invariantes de Tema y Persistencia
 - Anti-FOUC síncrono en `frontend/index.html` + `frontend/src/utils/theme.ts`.

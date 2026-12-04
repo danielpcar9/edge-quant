@@ -202,13 +202,13 @@ function OutcomeBadge({
   if (row.outcome === 'win') {
     return (
       <div className="flex flex-col items-end">
-        <span className="mono-nums inline-flex items-center gap-1 rounded-full border border-teal-400/45 bg-teal-500/15 px-2.5 py-0.5 text-xs font-semibold text-teal-300">
+        <span className="mono-nums inline-flex items-center gap-1 rounded-full border border-teal-400/45 bg-teal-500/15 px-2.5 py-0.5 text-small font-semibold text-teal-300">
           <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
           Ganada · {unitsLabel}
         </span>
         {scoreDisplay && (
           <span
-            className="mono-nums mt-0.5 text-xs text-[#9CA3AF]"
+            className="mono-nums mt-0.5 text-small text-[#9CA3AF]"
             title={`Marcador ${isFirstHalf ? 'al medio tiempo' : 'final'} (${row.matchup}): ${scoreLabel}`}
           >
             {scoreDisplay}
@@ -221,13 +221,13 @@ function OutcomeBadge({
   if (row.outcome === 'loss') {
     return (
       <div className="flex flex-col items-end">
-        <span className="mono-nums inline-flex items-center gap-1 rounded-full border border-rose-400/40 bg-rose-500/12 px-2.5 py-0.5 text-xs font-semibold text-rose-200">
+        <span className="mono-nums inline-flex items-center gap-1 rounded-full border border-rose-400/40 bg-rose-500/12 px-2.5 py-0.5 text-small font-semibold text-rose-200">
           <XCircle className="h-3.5 w-3.5" aria-hidden="true" />
           Perdida · {unitsLabel}
         </span>
         {scoreDisplay && (
           <span
-            className="mono-nums mt-0.5 text-xs text-[#9CA3AF]"
+            className="mono-nums mt-0.5 text-small text-[#9CA3AF]"
             title={`Marcador ${isFirstHalf ? 'al medio tiempo' : 'final'} (${row.matchup}): ${scoreLabel}`}
           >
             {scoreDisplay}
@@ -240,12 +240,12 @@ function OutcomeBadge({
   if (row.outcome === 'push') {
     return (
       <div className="flex flex-col items-end">
-        <span className="mono-nums inline-flex items-center gap-1 rounded-full border border-white/15 bg-white/[0.06] px-2.5 py-0.5 text-xs font-semibold text-[#D1D5DB]">
+        <span className="mono-nums inline-flex items-center gap-1 rounded-full border border-white/15 bg-white/[0.06] px-2.5 py-0.5 text-small font-semibold text-[#D1D5DB]">
           <MinusCircle className="h-3.5 w-3.5" aria-hidden="true" />
           Empate · 0.00u
         </span>
         {scoreDisplay && (
-          <span className="mono-nums mt-0.5 text-xs text-[#9CA3AF]">
+          <span className="mono-nums mt-0.5 text-small text-[#9CA3AF]">
             {scoreDisplay}
           </span>
         )}
@@ -254,7 +254,7 @@ function OutcomeBadge({
   }
 
   return (
-    <span className="mono-nums text-xs text-[#9CA3AF]">
+    <span className="mono-nums text-small text-[#9CA3AF]">
       {isFirstHalf ? 'Sin marcador 1H' : 'Sin marcador final'}
     </span>
   );
@@ -396,12 +396,12 @@ export function ClvAuditSection({
     <section aria-labelledby="clv-audit-heading" className="mt-4 sm:mt-6">
       <div className="mb-5 flex flex-wrap items-end justify-between gap-4">
         <div>
-          <p className="mono-nums text-xs font-semibold tracking-[0.14em] text-[#9CA3AF] uppercase">
+          <p className="mono-nums text-small font-semibold tracking-[0.14em] text-[#9CA3AF] uppercase">
             Auditoría CLV · {marketLabelEs}
           </p>
           <h2
             id="clv-audit-heading"
-            className="font-display-condensed mt-1 text-3xl font-extrabold text-[#F8FAFC] sm:text-4xl"
+            className="font-display-condensed mt-1 text-display font-extrabold text-[#F8FAFC]"
           >
             Auditoría CLV · Cierre de mercado
           </h2>
@@ -425,7 +425,7 @@ export function ClvAuditSection({
                     setAuditMarket(tab.id);
                     setShowAll(false);
                   }}
-                  className={`mono-nums inline-flex min-h-[44px] items-center rounded-full px-3 text-xs font-semibold transition-colors sm:px-3.5 ${
+                  className={`mono-nums inline-flex min-h-[44px] items-center rounded-full px-3 text-small font-semibold transition-colors sm:px-3.5 ${
                     active ? 'seg-pill-active seg-btn-active' : 'text-[#CBD5E1] hover:text-[#F8FAFC]'
                   }`}
                 >
@@ -458,7 +458,7 @@ export function ClvAuditSection({
                     setAuditPeriod(tab.id);
                     setShowAll(false);
                   }}
-                  className={`mono-nums inline-flex min-h-[44px] items-center rounded-full px-3.5 text-xs font-semibold transition-colors ${
+                  className={`mono-nums inline-flex min-h-[44px] shrink-0 items-center whitespace-nowrap rounded-full px-3.5 text-small font-semibold transition-colors ${
                     active ? 'seg-pill-active seg-btn-active' : 'text-[#CBD5E1] hover:text-[#F8FAFC]'
                   }`}
                 >
@@ -468,7 +468,7 @@ export function ClvAuditSection({
             })}
           </div>
 
-          <span className="mono-nums hidden items-center gap-1.5 text-xs text-[#9CA3AF] xl:inline-flex">
+          <span className="mono-nums hidden items-center gap-1.5 text-small text-[#9CA3AF] xl:inline-flex">
             <Activity className="h-3.5 w-3.5 text-teal-400" aria-hidden="true" />
             {isMoneyline
               ? 'CLV = cierre sin vig − prob. tomada'
@@ -485,7 +485,7 @@ export function ClvAuditSection({
           <div className="flex flex-wrap items-start justify-between gap-3 border-b border-white/[0.08] pb-4">
             <div>
               <span
-                className={`mono-nums inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-bold ${
+                className={`mono-nums inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-small font-bold ${
                   health.verdictTone === 'good'
                     ? 'border border-teal-400/45 bg-teal-500/15 text-teal-300'
                     : health.verdictTone === 'early'
@@ -495,7 +495,7 @@ export function ClvAuditSection({
               >
                 {health.verdictTitle}
               </span>
-              <p className="mt-2 text-sm text-[#E5E7EB]">{health.verdictText}</p>
+              <p className="mt-2 text-body text-[#E5E7EB]">{health.verdictText}</p>
             </div>
           </div>
 
@@ -503,10 +503,10 @@ export function ClvAuditSection({
           <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
             {/* 1. Sample size */}
             <div className="border-l-2 border-white/[0.12] pl-3">
-              <p className="text-xs font-medium text-[#D1D5DB]">
+              <p className="text-small font-medium text-[#D1D5DB]">
                 Muestra auditada <span className="mono-nums text-[#9CA3AF]">· n={health.bucket.count}</span>
               </p>
-              <p className="mono-nums mt-1 text-lg font-bold text-[#F3F4F6]">
+              <p className="mono-nums mt-1 text-title font-bold text-[#F3F4F6]">
                 {health.bucket.count} / {health.minSample}
               </p>
               <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-white/[0.10]">
@@ -515,7 +515,7 @@ export function ClvAuditSection({
                   style={{ width: `${Math.max(4, health.samplePct)}%` }}
                 />
               </div>
-              <p className="mt-1.5 text-xs text-[#9CA3AF]">
+              <p className="mt-1.5 text-small text-[#9CA3AF]">
                 {health.remaining > 0
                   ? `Faltan ${health.remaining} para concluir sin sesgo`
                   : 'Muestra mínima alcanzada'}
@@ -524,11 +524,11 @@ export function ClvAuditSection({
 
             {/* 2. Beating the closing line */}
             <div className="border-l-2 border-white/[0.12] pl-3">
-              <p className="text-xs font-medium text-[#D1D5DB]">
+              <p className="text-small font-medium text-[#D1D5DB]">
                 CLV positivo <span className="mono-nums text-[#9CA3AF]">· n={health.bucket.count}</span>
               </p>
               <p
-                className={`mono-nums mt-1 text-lg font-bold ${
+                className={`num mt-1 text-title font-bold ${
                   health.clvStatus === 'good'
                     ? 'text-teal-300'
                     : health.clvStatus === 'mixed'
@@ -538,24 +538,24 @@ export function ClvAuditSection({
               >
                 {health.bucket.positive_clv_pct.toFixed(1)}% · {formatSpread(health.bucket.avg_clv_points, 2)}{health.unitSuffix}
               </p>
-              <p className="mt-1.5 text-xs text-[#9CA3AF]">
+              <p className="mt-1.5 text-small text-[#9CA3AF]">
                 Meta: &gt;55% CLV+ y &gt;+{health.avgTarget.toFixed(2)}{health.unitSuffix}
               </p>
             </div>
 
             {/* 3. Market convergence (MAE) */}
             <div className="border-l-2 border-white/[0.12] pl-3">
-              <p className="text-xs font-medium text-[#D1D5DB]">
+              <p className="text-small font-medium text-[#D1D5DB]">
                 Dirección del mercado <span className="mono-nums text-[#9CA3AF]">· n={health.bucket.count}</span>
               </p>
               <p
-                className={`mono-nums mt-1 text-lg font-bold ${
+                className={`mono-nums mt-1 text-title font-bold ${
                   health.maeConverges ? 'text-teal-300' : 'text-[#F3F4F6]'
                 }`}
               >
                 {health.maeOpen.toFixed(2)} → {health.maeClose.toFixed(2)}{health.unitSuffix}
               </p>
-              <p className="mt-1.5 text-xs text-[#9CA3AF]">
+              <p className="mt-1.5 text-small text-[#9CA3AF]">
                 {health.maeConverges
                   ? 'El cierre converge hacia el precio del modelo'
                   : 'El cierre no converge hacia el precio del modelo'}
@@ -564,11 +564,11 @@ export function ClvAuditSection({
 
             {/* 4. Real outcome */}
             <div className="border-l-2 border-white/[0.12] pl-3">
-              <p className="text-xs font-medium text-[#D1D5DB]">
+              <p className="text-small font-medium text-[#D1D5DB]">
                 Acierto y retorno <span className="mono-nums text-[#9CA3AF]">· n={health.bucket.count}</span>
               </p>
               <p
-                className={`mono-nums mt-1 text-lg font-bold ${
+                className={`mono-nums mt-1 text-title font-bold ${
                   health.atsProfitable ? 'text-teal-300' : 'text-[#F3F4F6]'
                 }`}
               >
@@ -579,7 +579,7 @@ export function ClvAuditSection({
                   durationMs={260}
                 />
               </p>
-              <p className="mt-1.5 text-xs text-[#9CA3AF]">
+              <p className="mt-1.5 text-small text-[#9CA3AF]">
                 ROI{' '}
                 <AnimatedNumber
                   value={health.bucket.roi_pct}
@@ -605,15 +605,15 @@ export function ClvAuditSection({
                 className="flex flex-wrap items-center justify-between gap-2 border-l-2 border-white/[0.12] pl-3 py-0.5"
               >
                 <div className="flex items-center gap-2">
-                  <span className="mono-nums text-xs font-bold text-[#F3F4F6]">
+                  <span className="mono-nums text-small font-bold text-[#F3F4F6]">
                     {sport}
                   </span>
-                  <span className="text-xs text-[#9CA3AF]">
+                  <span className="text-small text-[#9CA3AF]">
                     CLV por liga {bucket && bucket.count > 0 ? `· n=${bucket.count}` : ''}
                   </span>
                 </div>
                 {bucket && bucket.count > 0 ? (
-                  <div className="mono-nums flex flex-wrap items-center gap-2 text-xs">
+                  <div className="mono-nums flex flex-wrap items-center gap-2 text-small">
                     <span
                       className={`font-bold ${
                         bucket.avg_clv_points >= 0 ? 'text-teal-300' : 'text-rose-400'
@@ -627,7 +627,7 @@ export function ClvAuditSection({
                     <span className="text-[#D1D5DB]">{bucket.win_rate_pct.toFixed(1)}% acierto</span>
                   </div>
                 ) : (
-                  <span className="text-xs text-[#9CA3AF]">
+                  <span className="text-small text-[#9CA3AF]">
                     Sin picks {sport} auditados todavía
                   </span>
                 )}
@@ -674,10 +674,10 @@ export function ClvAuditSection({
 
       {/* Collapsible Plain-Language Guide using native <details> (flat dividers, no nested boxes) */}
       <details className="clv-guide-details elevated-card mb-5 rounded-2xl px-4 py-1.5 sm:px-5 sm:py-2.5">
-        <summary className="min-h-[44px] text-xs font-semibold text-[#F3F4F6] select-none hover:text-[#C8F135]">
+        <summary className="min-h-[44px] text-small font-semibold text-[#F3F4F6] select-none hover:text-[#C8F135]">
           ¿Cómo leer esta tabla?
         </summary>
-        <div className="mt-3 grid grid-cols-1 gap-4 border-t border-white/[0.08] pt-3.5 pb-2 text-xs leading-relaxed text-[#D1D5DB] md:grid-cols-3">
+        <div className="mt-3 grid grid-cols-1 gap-4 border-t border-white/[0.08] pt-3.5 pb-2 text-small leading-relaxed text-[#D1D5DB] md:grid-cols-3">
           <div>
             <p className="font-semibold text-[#F3F4F6]">1. Qué mide el CLV</p>
             <p className="mt-1">
@@ -722,14 +722,19 @@ export function ClvAuditSection({
         </div>
       </details>
 
-      {/* Audit Filters: League + Confirmation + Outcome (all >= 44px touch targets) */}
-      <div className="mb-3 space-y-2.5">
-        <div className="flex flex-wrap items-center gap-2">
+      {/* Audit Filters: League + Confirmation + Outcome in ONE horizontally scrollable row (>= 44px targets) */}
+      <div className="mb-3 space-y-2">
+        <div
+          className="audit-filter-scroll w-full overflow-x-auto overscroll-x-contain pb-1"
+          aria-label="Filtros de auditoría"
+          role="toolbar"
+        >
+          <div className="flex w-max flex-nowrap items-center gap-2">
           {/* League filter */}
           <div
             role="group"
             aria-label="Filtrar auditoría por liga"
-            className="seg-tray inline-flex flex-wrap items-center gap-1 rounded-full p-1"
+            className="seg-tray inline-flex shrink-0 flex-nowrap items-center gap-1 rounded-full p-1"
           >
             {(
               [
@@ -749,7 +754,7 @@ export function ClvAuditSection({
                     setLeagueOverride(tab.id);
                     setShowAll(false);
                   }}
-                  className={`mono-nums inline-flex min-h-[44px] items-center rounded-full px-3.5 text-xs font-semibold transition-colors ${
+                  className={`mono-nums inline-flex min-h-[44px] shrink-0 items-center whitespace-nowrap rounded-full px-3.5 text-small font-semibold transition-colors ${
                     active ? 'seg-pill-active seg-btn-active' : 'text-[#CBD5E1] hover:text-[#F8FAFC]'
                   }`}
                 >
@@ -763,7 +768,7 @@ export function ClvAuditSection({
           <div
             role="group"
             aria-label="Filtrar auditoría por confirmación"
-            className="seg-tray inline-flex flex-wrap items-center gap-1 rounded-2xl p-1 sm:rounded-full"
+            className="seg-tray inline-flex shrink-0 flex-nowrap items-center gap-1 rounded-full p-1"
           >
             {(
               [
@@ -783,7 +788,7 @@ export function ClvAuditSection({
                     setConfirmFilter(tab.id);
                     setShowAll(false);
                   }}
-                  className={`mono-nums inline-flex min-h-[44px] items-center rounded-full px-3.5 text-xs font-semibold transition-colors ${
+                  className={`mono-nums inline-flex min-h-[44px] shrink-0 items-center whitespace-nowrap rounded-full px-3.5 text-small font-semibold transition-colors ${
                     active ? 'seg-pill-active seg-btn-active' : 'text-[#CBD5E1] hover:text-[#F8FAFC]'
                   }`}
                 >
@@ -792,13 +797,11 @@ export function ClvAuditSection({
               );
             })}
           </div>
-        </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-2.5">
           <div
             role="group"
             aria-label="Filtrar historial por resultado"
-            className="seg-tray inline-flex w-full flex-wrap items-center gap-1 rounded-2xl p-1 sm:w-auto sm:rounded-full"
+            className="seg-tray inline-flex shrink-0 flex-nowrap items-center gap-1 rounded-full p-1"
           >
             {(
               [
@@ -815,7 +818,7 @@ export function ClvAuditSection({
                   type="button"
                   aria-pressed={active}
                   onClick={() => setRowFilter(tab.id)}
-                  className={`mono-nums inline-flex min-h-[44px] items-center rounded-full px-3.5 text-xs font-semibold transition-colors ${
+                  className={`mono-nums inline-flex min-h-[44px] shrink-0 items-center whitespace-nowrap rounded-full px-3.5 text-small font-semibold transition-colors ${
                     active
                       ? 'seg-pill-active seg-btn-active'
                       : 'text-[#CBD5E1] hover:text-[#F8FAFC]'
@@ -826,11 +829,12 @@ export function ClvAuditSection({
               );
             })}
           </div>
-
-          <span className="mono-nums text-xs text-[#9CA3AF]">
-            Mostrando {visibleRows.length} de {filteredRows.length} señales únicas
-          </span>
+          </div>
         </div>
+
+        <p className="mono-nums text-small text-[#9CA3AF]">
+          Mostrando {visibleRows.length} de {filteredRows.length} señales únicas
+        </p>
       </div>
 
       {/* Responsive Semantic Table */}
@@ -841,13 +845,13 @@ export function ClvAuditSection({
           aria-labelledby="clv-audit-table-caption"
           className="clv-table-wrapper elevated-card rounded-2xl sm:rounded-3xl"
         >
-          <table className="clv-table text-left text-sm">
+          <table className="clv-table text-left text-body">
             <caption id="clv-audit-table-caption" className="visually-hidden">
               Historial de señales auditadas comparando modelo, línea tomada, cierre sin vig, ventaja CLV y resultado
               real contra el spread
             </caption>
             <thead>
-              <tr className="text-xs font-semibold text-[#D1D5DB]">
+              <tr className="text-small font-semibold text-[#D1D5DB]">
                 <th scope="col" className="px-5 py-3.5">
                   Pick y partido
                 </th>
@@ -902,14 +906,14 @@ export function ClvAuditSection({
                         <div className="min-w-0">
                           <div className="flex flex-wrap items-center gap-1.5">
                             <span className="font-semibold text-[#F3F4F6]">{row.recommended_side}</span>
-                            <span className="mono-nums rounded border border-white/15 bg-white/[0.05] px-1.5 py-0.5 text-xs font-semibold text-[#D1D5DB]">
+                            <span className="mono-nums rounded border border-white/15 bg-white/[0.05] px-1.5 py-0.5 text-small font-semibold text-[#D1D5DB]">
                               {row.sport}
                             </span>
-                            <span className="mono-nums text-xs text-[#9CA3AF]">
+                            <span className="mono-nums text-small text-[#9CA3AF]">
                               {row.stake_units.toFixed(1)}u
                             </span>
                           </div>
-                          <p className="mt-0.5 text-xs text-[#9CA3AF]" title={row.matchup}>
+                          <p className="mt-0.5 text-small text-[#9CA3AF]" title={row.matchup}>
                             {shortMatchup(row.matchup)}
                             {dateLabel ? ` · ${dateLabel}` : ''}
                           </p>
@@ -920,29 +924,29 @@ export function ClvAuditSection({
                     <td className="px-4 py-3.5">
                       <div className="flex flex-wrap items-center justify-end gap-1.5 md:justify-start">
                         {row.rlm_detected && (
-                          <span className="mono-nums inline-flex items-center gap-1 rounded-md bg-teal-500/15 px-2 py-0.5 text-xs font-semibold text-teal-300">
+                          <span className="mono-nums inline-flex items-center gap-1 rounded-md bg-teal-500/15 px-2 py-0.5 text-small font-semibold text-teal-300">
                             <TrendingUp className="h-3 w-3" aria-hidden="true" />
                             RLM
                           </span>
                         )}
                         {row.sharp_money_detected && (
-                          <span className="mono-nums inline-flex items-center gap-1 rounded-md bg-[#8B5CF6]/20 px-2 py-0.5 text-xs font-semibold text-[#C4B5FD]">
+                          <span className="mono-nums inline-flex items-center gap-1 rounded-md bg-[#8B5CF6]/20 px-2 py-0.5 text-small font-semibold text-[#C4B5FD]">
                             <Flame className="h-3 w-3 text-[#A78BFA]" aria-hidden="true" />
                             Sharp
                           </span>
                         )}
                         {!row.rlm_detected && !row.sharp_money_detected && (
-                          <span className="text-xs text-[#9CA3AF]">Solo stats</span>
+                          <span className="text-small text-[#9CA3AF]">Solo stats</span>
                         )}
                       </div>
                     </td>
 
                     {/* Neutral color for Línea real column per single-meaning color rule */}
-                    <td className="mono-nums px-4 py-3.5 text-right text-xs font-semibold text-[#E5E7EB]">
+                    <td className="num px-4 py-3.5 text-right text-small font-semibold text-[#E5E7EB]">
                       {formatAuditValue(row.fair_line, resolvedMarketKey, 1)}
                     </td>
 
-                    <td className="mono-nums px-4 py-3.5 text-right text-xs">
+                    <td className="mono-nums px-4 py-3.5 text-right text-small">
                       <div className="flex flex-col items-end">
                         <div className="inline-flex items-center justify-end gap-1.5">
                           <span className="font-semibold text-[#F3F4F6]">
@@ -953,7 +957,7 @@ export function ClvAuditSection({
                             {formatAuditValue(row.closing_line, resolvedMarketKey, isMoneyline ? 1 : 2)}
                           </span>
                         </div>
-                        <span className="mt-0.5 text-xs text-[#9CA3AF]">
+                        <span className="mt-0.5 text-small text-[#9CA3AF]">
                           {row.bookmaker}
                         </span>
                       </div>
@@ -962,7 +966,7 @@ export function ClvAuditSection({
                     <td className="mono-nums px-4 py-3.5 text-right">
                       <div className="flex flex-col items-end">
                         <span
-                          className={`inline-flex items-center gap-1 text-xs font-bold ${
+                          className={`inline-flex items-center gap-1 text-small font-bold ${
                             clvPos ? 'text-teal-300' : clvFlat ? 'text-[#9CA3AF]' : 'text-rose-400'
                           }`}
                         >
@@ -979,7 +983,7 @@ export function ClvAuditSection({
                           {rowClvUnit}
                         </span>
                         <span
-                          className={`mt-0.5 text-xs ${
+                          className={`mt-0.5 text-small ${
                             clvPos ? 'text-teal-200/90' : clvFlat ? 'text-[#9CA3AF]' : 'text-rose-300/90'
                           }`}
                         >
@@ -1036,7 +1040,7 @@ export function ClvAuditSection({
           <button
             type="button"
             onClick={() => setShowAll((prev) => !prev)}
-            className="mono-nums inline-flex min-h-[44px] items-center rounded-full border border-white/[0.12] bg-[#12141A] px-4 py-2 text-xs font-medium text-[#D1D5DB] transition-colors hover:border-[#C8F135]/40 hover:text-[#C8F135]"
+            className="mono-nums inline-flex min-h-[44px] items-center rounded-full border border-white/[0.12] bg-[#12141A] px-4 py-2 text-small font-medium text-[#D1D5DB] transition-colors hover:border-[#C8F135]/40 hover:text-[#C8F135]"
           >
             {showAll
               ? 'Mostrar solo las 12 más recientes'

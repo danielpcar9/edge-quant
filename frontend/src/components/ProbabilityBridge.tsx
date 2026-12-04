@@ -105,7 +105,7 @@ export function ProbabilityBridge({
   return (
     <div className="space-y-2 pt-1.5">
       {/* Header + compact gap pill */}
-      <div className="flex flex-wrap items-center justify-between gap-1.5 text-xs">
+      <div className="flex flex-wrap items-center justify-between gap-1.5 text-small">
         <span className="font-semibold text-[#D1D5DB]">
           {title}
           {bookLabel && !title.includes(bookLabel) && (
@@ -113,7 +113,7 @@ export function ProbabilityBridge({
           )}
         </span>
         <span
-          className={`mono-nums rounded-full border px-2 py-0.5 text-[11px] font-bold leading-tight ${badgeClass}`}
+          className={`mono-nums rounded-full border px-2 py-0.5 text-caption font-bold leading-tight ${badgeClass}`}
         >
           {absEqGapText}
         </span>
@@ -168,7 +168,7 @@ export function ProbabilityBridge({
 
         {/* Floating gap label centered above the shaded bridge */}
         <span
-          className={`mono-nums pointer-events-none absolute -top-1 -translate-x-1/2 text-[11px] font-bold ${
+          className={`mono-nums pointer-events-none absolute -top-1 -translate-x-1/2 text-caption font-bold ${
             isNoValue ? 'text-rose-300' : 'text-[#C8F135]'
           }`}
           style={{ left: `${gapCenter}%` }}
@@ -178,7 +178,7 @@ export function ProbabilityBridge({
       </div>
 
       {/* 3-column non-overlapping legend (360px safe) */}
-      <dl className="mono-nums grid grid-cols-3 gap-1 text-[10.5px] sm:gap-1.5 sm:text-xs">
+      <dl className="mono-nums grid grid-cols-3 gap-1 text-caption sm:gap-1.5 sm:text-small">
         <div className="min-w-0">
           <dt className="flex items-center gap-1 text-[#9CA3AF]">
             <span className="prob-bridge-eq-dot inline-block h-2 w-2 shrink-0 rounded-full" aria-hidden="true" />
@@ -186,7 +186,7 @@ export function ProbabilityBridge({
           </dt>
           <dd className="mt-0.5 font-semibold text-[#F3F4F6]">
             <span className="block">{equilibriumProbPct.toFixed(1)}%</span>
-            <span className="block text-[10px] font-normal text-[#9CA3AF]">
+            <span className="block text-caption font-normal text-[#9CA3AF]">
               {formatOdds(sideOdds)}
               {pushProbPct > 0 ? ' · aj. emp.' : ''}
             </span>
@@ -209,7 +209,7 @@ export function ProbabilityBridge({
             }`}
           >
             <span className="block">{modelProbPct.toFixed(1)}%</span>
-            <span className="block text-[10px] font-normal text-[#9CA3AF]">
+            <span className="block text-caption font-normal text-[#9CA3AF]">
               {pushProbPct > 0
                 ? `empate ${pushProbPct.toFixed(1)}%`
                 : consensusNoVigProbPct !== null
@@ -233,7 +233,7 @@ export function ProbabilityBridge({
                 ? noValueLimitOdds.american
                 : `${noValueLimitProbPct.toFixed(1)}%`}
             </span>
-            <span className="block text-[10px] font-normal text-[#9CA3AF]">
+            <span className="block text-caption font-normal text-[#9CA3AF]">
               {noValueLimitOdds
                 ? `(${noValueLimitOdds.decimal})`
                 : 'límite EV 0%'}

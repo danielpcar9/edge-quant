@@ -1227,7 +1227,7 @@ export default function App() {
       <div className="relative min-h-dvh text-[#F8FAFC]">
         <a
           href="#main-content"
-          className="visually-hidden fixed top-4 left-4 z-50 rounded-xl bg-[#C8F135] px-4 py-2 text-sm font-bold text-[#080C18]"
+          className="visually-hidden fixed top-4 left-4 z-50 rounded-xl bg-[#C8F135] px-4 py-2 text-body font-bold text-[#080C18]"
         >
           Ir al contenido principal
         </a>
@@ -1250,7 +1250,7 @@ export default function App() {
           <div className="mx-auto flex h-14 max-w-7xl flex-nowrap items-center justify-between gap-2 px-3 sm:px-8">
             {/* Brand + Desktop Freshness */}
             <div className="flex min-w-0 shrink-0 items-center gap-2.5">
-              <div className="m-0 shrink-0 text-[15px] font-bold tracking-tight text-[#F8FAFC] sm:text-lg">
+              <div className="m-0 shrink-0 text-body font-bold tracking-tight text-[#F8FAFC] sm:text-title">
                 <button
                   type="button"
                   onClick={() => handleSelectView('senales')}
@@ -1265,7 +1265,7 @@ export default function App() {
                 role="status"
                 aria-live="polite"
                 title={freshness.label}
-                className={`mono-nums hidden min-h-[30px] items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-medium xl:inline-flex ${freshnessChipClass}`}
+                className={`mono-nums hidden min-h-[44px] items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-caption font-medium xl:inline-flex ${freshnessChipClass}`}
               >
                 <span className={`h-2 w-2 shrink-0 rounded-full ${freshnessDotClass}`} aria-hidden="true" />
                 <span>{syncing ? (syncStatusText ?? 'Actualizando...') : freshness.shortLabel}</span>
@@ -1285,7 +1285,7 @@ export default function App() {
                     type="button"
                     aria-current={isCurrent ? 'page' : undefined}
                     onClick={() => handleSelectView(item.id)}
-                    className={`mono-nums relative inline-flex h-full min-h-[44px] items-center gap-1.5 px-2.5 text-xs transition-colors lg:px-3.5 ${
+                    className={`mono-nums relative inline-flex h-full min-h-[44px] items-center gap-1.5 px-2.5 text-small transition-colors lg:px-3.5 ${
                       isCurrent
                         ? 'font-bold text-[#F8FAFC]'
                         : 'font-medium text-[#8B9BB8] hover:text-[#F8FAFC]'
@@ -1342,7 +1342,7 @@ export default function App() {
                 disabled={syncing}
                 aria-label={refreshButtonLabel}
                 title={`${refreshButtonLabel} · ${freshness.label}`}
-                className="relative inline-flex h-[42px] min-w-[42px] items-center justify-center gap-1.5 rounded-full border border-white/[0.14] bg-[#12141A] px-2.5 text-xs font-medium text-[#F3F4F6] transition-colors hover:border-[#C8F135]/50 hover:text-[#C8F135] disabled:cursor-wait disabled:opacity-70 sm:h-[44px] sm:min-w-[44px] sm:px-3"
+                className="relative inline-flex h-[42px] min-w-[44px] items-center justify-center gap-1.5 rounded-full border border-white/[0.14] bg-[#12141A] px-2.5 text-small font-medium text-[#F3F4F6] transition-colors hover:border-[#C8F135]/50 hover:text-[#C8F135] disabled:cursor-wait disabled:opacity-70 sm:h-[44px] sm:min-w-[44px] sm:px-3"
               >
                 <span
                   aria-hidden="true"
@@ -1366,7 +1366,7 @@ export default function App() {
                     aria-expanded={accountMenuOpen}
                     aria-haspopup="menu"
                     aria-label="Menú de cuenta y sincronización"
-                    className="inline-flex h-[42px] items-center gap-1.5 rounded-full border border-white/[0.16] bg-[#12141A] pr-2.5 pl-1.5 text-xs font-semibold text-[#F8FAFC] transition-colors hover:border-[#C8F135]/55 sm:h-[44px]"
+                    className="inline-flex h-[42px] items-center gap-1.5 rounded-full border border-white/[0.16] bg-[#12141A] pr-2.5 pl-1.5 text-small font-semibold text-[#F8FAFC] transition-colors hover:border-[#C8F135]/55 sm:h-[44px]"
                   >
                     {authUser.photoURL ? (
                       <img
@@ -1376,7 +1376,7 @@ export default function App() {
                         className="h-7 w-7 rounded-full object-cover"
                       />
                     ) : (
-                      <span className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-[#C8F135] text-xs font-extrabold text-[#080C18]">
+                      <span className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-[#C8F135] text-small font-extrabold text-[#080C18]">
                         {userInitial}
                       </span>
                     )}
@@ -1395,15 +1395,15 @@ export default function App() {
                       className="elevated-card absolute right-0 mt-2 w-60 overflow-hidden rounded-2xl border border-white/[0.14] p-2 shadow-2xl"
                     >
                       <div className="border-b border-white/[0.08] px-2.5 py-2">
-                        <p className="truncate text-xs font-bold text-[#F8FAFC]">
+                        <p className="truncate text-small font-bold text-[#F8FAFC]">
                           {authUser.displayName || 'Cuenta ODDSLOCK'}
                         </p>
                         {authUser.email && (
-                          <p className="mono-nums truncate text-[11px] text-[#8B9BB8]">
+                          <p className="mono-nums truncate text-caption text-[#8B9BB8]">
                             {authUser.email}
                           </p>
                         )}
-                        <p className="mono-nums mt-1.5 inline-flex items-center gap-1 text-[10.5px] font-semibold text-teal-300">
+                        <p className="mono-nums mt-1.5 inline-flex items-center gap-1 text-caption font-semibold text-teal-300">
                           <Cloud className="h-3 w-3" aria-hidden="true" />
                           <span>
                             {cloudSyncStatus === 'migrating'
@@ -1426,7 +1426,7 @@ export default function App() {
                               setAccountMenuOpen(false);
                               handleSelectView('mispicks');
                             }}
-                            className="mono-nums flex min-h-[38px] w-full items-center justify-between gap-2 rounded-xl px-2.5 text-left text-[11px] font-semibold text-[#C8F135] transition-colors hover:bg-white/[0.06]"
+                            className="mono-nums flex min-h-[44px] w-full items-center justify-between gap-2 rounded-xl px-2.5 text-left text-caption font-semibold text-[#C8F135] transition-colors hover:bg-white/[0.06]"
                           >
                             <span>Bank {formatMxn(liveBankrollSummary.currentBankrollMxn)}</span>
                             <span className="text-[#CBD5E1]">1u = {formatMxn(liveBankrollSummary.oneUnitMxn)}</span>
@@ -1436,7 +1436,7 @@ export default function App() {
                           type="button"
                           role="menuitem"
                           onClick={handleOpenLanding}
-                          className="flex min-h-[38px] w-full items-center gap-2 rounded-xl px-2.5 text-left text-xs font-medium text-[#CBD5E1] transition-colors hover:bg-white/[0.06] hover:text-[#F8FAFC]"
+                          className="flex min-h-[44px] w-full items-center gap-2 rounded-xl px-2.5 text-left text-small font-medium text-[#CBD5E1] transition-colors hover:bg-white/[0.06] hover:text-[#F8FAFC]"
                         >
                           <Sparkles className="h-3.5 w-3.5 text-[#C8F135]" aria-hidden="true" />
                           <span>Ver portada</span>
@@ -1445,7 +1445,7 @@ export default function App() {
                           type="button"
                           role="menuitem"
                           onClick={() => void handleSignOut()}
-                          className="flex min-h-[38px] w-full items-center gap-2 rounded-xl px-2.5 text-left text-xs font-semibold text-rose-300 transition-colors hover:bg-rose-500/12"
+                          className="flex min-h-[44px] w-full items-center gap-2 rounded-xl px-2.5 text-left text-small font-semibold text-rose-300 transition-colors hover:bg-rose-500/12"
                         >
                           <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
                           <span>Cerrar sesión</span>
@@ -1459,7 +1459,7 @@ export default function App() {
                   type="button"
                   onClick={() => openAuthModal('login')}
                   aria-label="Iniciar sesión o crear cuenta"
-                  className="inline-flex h-[42px] items-center justify-center gap-1.5 rounded-full bg-[#C8F135] px-3 text-xs font-extrabold text-[#080C18] transition-opacity hover:opacity-90 sm:h-[44px] sm:px-3.5"
+                  className="inline-flex h-[42px] items-center justify-center gap-1.5 rounded-full bg-[#C8F135] px-3 text-small font-extrabold text-[#080C18] transition-opacity hover:opacity-90 sm:h-[44px] sm:px-3.5"
                 >
                   <LogIn className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                   <span className="hidden sm:inline">Iniciar sesión</span>
@@ -1492,7 +1492,7 @@ export default function App() {
                         type="button"
                         aria-pressed={isActive}
                         onClick={() => setBaseMarket(tab.id)}
-                        className={`relative z-10 inline-flex min-h-[38px] min-w-[40px] items-center justify-center rounded-full px-2.5 text-xs whitespace-nowrap transition-colors sm:min-h-[40px] sm:px-3 ${
+                        className={`relative z-10 inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full px-2.5 text-small whitespace-nowrap transition-colors sm:min-h-[44px] sm:px-3 ${
                           isActive
                             ? 'filter-btn-lime-active font-bold'
                             : 'font-semibold text-[#CBD5E1] hover:text-[#F8FAFC]'
@@ -1521,7 +1521,7 @@ export default function App() {
                     onClick={() =>
                       setPeriodFilter((prev) => (prev === '1h' ? 'full' : '1h'))
                     }
-                    className={`mono-nums inline-flex min-h-[38px] min-w-[40px] shrink-0 items-center justify-center rounded-full px-2.5 text-xs whitespace-nowrap transition-colors sm:min-h-[40px] sm:min-w-[44px] sm:px-3 ${
+                    className={`mono-nums inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-full px-2.5 text-small whitespace-nowrap transition-colors sm:min-h-[44px] sm:min-w-[44px] sm:px-3 ${
                       effectivePeriod === '1h'
                         ? 'filter-chip-active font-bold'
                         : 'filter-chip-secondary font-semibold'
@@ -1560,7 +1560,7 @@ export default function App() {
                       type="button"
                       aria-pressed={isActive}
                       onClick={() => setSportFilter(tab.id)}
-                      className={`relative z-10 inline-flex min-h-[36px] items-center justify-center rounded-full px-2 text-xs whitespace-nowrap transition-colors md:min-h-[40px] md:min-w-[40px] md:px-3 ${
+                      className={`relative z-10 inline-flex min-h-[44px] items-center justify-center rounded-full px-2 text-small whitespace-nowrap transition-colors md:min-h-[44px] md:min-w-[44px] md:px-3 ${
                         isActive
                           ? 'filter-btn-lime-active font-bold'
                           : 'font-semibold text-[#CBD5E1] hover:text-[#F8FAFC]'
@@ -1604,7 +1604,7 @@ export default function App() {
           {error && (
             <div
               role="alert"
-              className="mt-4 rounded-2xl border border-rose-400/35 bg-rose-500/12 px-4 py-3 text-sm text-rose-200"
+              className="mt-4 rounded-2xl border border-rose-400/35 bg-rose-500/12 px-4 py-3 text-body text-rose-200"
             >
               <strong>Aviso de sincronización:</strong> {error}.
             </div>
@@ -1642,7 +1642,7 @@ export default function App() {
                 className="mt-4 space-y-3 sm:mt-6"
               >
                 <div className="flex flex-wrap items-center justify-between gap-2.5">
-                  <h2 className="font-display-condensed text-2xl font-extrabold text-[#F8FAFC] sm:text-3xl">
+                  <h2 className="font-display-condensed text-display font-extrabold text-[#F8FAFC]">
                     MODELO VS MERCADO
                   </h2>
                 </div>
@@ -1680,7 +1680,7 @@ export default function App() {
           {activeView === 'mispicks' && (
             <>
               {!authUser && (
-                <div className="elevated-card mt-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-teal-400/30 bg-teal-500/[0.06] px-4 py-3 text-xs">
+                <div className="elevated-card mt-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-teal-400/30 bg-teal-500/[0.06] px-4 py-3 text-small">
                   <div className="flex items-center gap-2.5 text-[#CBD5E1]">
                     <Cloud className="h-4 w-4 shrink-0 text-teal-300" aria-hidden="true" />
                     <span>
@@ -1692,7 +1692,7 @@ export default function App() {
                   <button
                     type="button"
                     onClick={() => openAuthModal('signup')}
-                    className="inline-flex min-h-[38px] shrink-0 items-center gap-1.5 rounded-full bg-[#C8F135] px-3.5 text-xs font-extrabold text-[#080C18] transition-opacity hover:opacity-90"
+                    className="inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-full bg-[#C8F135] px-3.5 text-small font-extrabold text-[#080C18] transition-opacity hover:opacity-90"
                   >
                     <span>Guardar en la nube</span>
                     <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
@@ -1745,17 +1745,17 @@ export default function App() {
               />
               <div className="elevated-card mt-6 flex flex-wrap items-center justify-between gap-3 rounded-2xl p-4 sm:p-5">
                 <div>
-                  <h3 className="text-sm font-bold text-[#F8FAFC]">
+                  <h3 className="text-body font-bold text-[#F8FAFC]">
                     ¿Quieres ver un ejemplo numérico paso a paso?
                   </h3>
-                  <p className="mt-0.5 text-xs text-[#CBD5E1]">
+                  <p className="mt-0.5 text-small text-[#CBD5E1]">
                     Consulta el cálculo exacto de prior bayesiano, Student-t, ¼ Kelly y descargo completo.
                   </p>
                 </div>
                 <button
                   type="button"
                   onClick={() => handleSelectView('como-funciona')}
-                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-white/[0.16] bg-white/[0.04] px-4 py-2 text-xs font-semibold text-[#C8F135] transition-colors hover:border-[#C8F135]/50"
+                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-white/[0.16] bg-white/[0.04] px-4 py-2 text-small font-semibold text-[#C8F135] transition-colors hover:border-[#C8F135]/50"
                 >
                   <span>Cómo funciona ODDSLOCK</span>
                   <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
@@ -1774,7 +1774,7 @@ export default function App() {
           )}
         </main>
 
-        <footer className="border-t border-white/[0.08] pt-6 pb-[calc(5.25rem+env(safe-area-inset-bottom,0px))] text-center text-xs text-[#9CA3AF] md:pb-8">
+        <footer className="border-t border-white/[0.08] pt-6 pb-[calc(5.25rem+env(safe-area-inset-bottom,0px))] text-center text-small text-[#9CA3AF] md:pb-8">
           <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-center gap-4 px-3.5 sm:justify-between sm:px-8">
             <div className="flex flex-wrap items-center justify-center gap-3">
               <p className="mono-nums">
@@ -1799,7 +1799,7 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => setBgPaused((p) => !p)}
-                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-white/[0.12] bg-[#12141A] px-3.5 text-xs font-medium text-[#D1D5DB] transition-colors hover:border-white/25 hover:text-[#F3F4F6]"
+                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-white/[0.12] bg-[#12141A] px-3.5 text-small font-medium text-[#D1D5DB] transition-colors hover:border-white/25 hover:text-[#F3F4F6]"
               >
                 {bgPaused ? (
                   <>
@@ -1839,7 +1839,7 @@ export default function App() {
                   type="button"
                   aria-current={isCurrent ? 'page' : undefined}
                   onClick={() => handleSelectView(item.id)}
-                  className={`relative flex min-h-[58px] flex-col items-center justify-center gap-1 pt-2 pb-1.5 text-[11px] transition-colors ${
+                  className={`relative flex min-h-[58px] flex-col items-center justify-center gap-1 pt-2 pb-1.5 text-caption transition-colors ${
                     isCurrent ? 'font-bold text-[#C8F135]' : 'font-medium text-[#8B9BB8] hover:text-[#F8FAFC]'
                   }`}
                 >
@@ -1866,7 +1866,7 @@ export default function App() {
                             ? { duration: 0 }
                             : { type: 'spring', stiffness: 540, damping: 20 }
                         }
-                        className="mono-nums -top-1.5 -right-2.5 absolute rounded-full bg-[#C8F135] px-1.5 text-[10px] leading-tight font-bold text-[#080C18]"
+                        className="mono-nums -top-1.5 -right-2.5 absolute rounded-full bg-[#C8F135] px-1.5 text-caption leading-tight font-bold text-[#080C18]"
                       >
                         {item.badge}
                       </motion.span>
@@ -1922,7 +1922,7 @@ export default function App() {
                           }
                     }
                     style={{ zIndex: 30 - idx }}
-                    className={`pointer-events-auto flex w-full items-center justify-between gap-2.5 rounded-2xl border border-[#C8F135]/45 bg-[#10192E] px-3.5 py-2.5 text-xs shadow-xl ${
+                    className={`pointer-events-auto flex w-full items-center justify-between gap-2.5 rounded-2xl border border-[#C8F135]/45 bg-[#10192E] px-3.5 py-2.5 text-small shadow-xl ${
                       idx === 0 ? 'relative' : 'absolute inset-x-0 bottom-0'
                     }`}
                   >
@@ -1940,7 +1940,7 @@ export default function App() {
                           toast.onAction?.();
                           dismissToast(toast.id);
                         }}
-                        className="shrink-0 rounded-full bg-[#C8F135] px-2.5 py-1 text-[11px] font-bold text-[#080C18] transition-opacity hover:opacity-90"
+                        className="shrink-0 rounded-full bg-[#C8F135] px-2.5 py-1 text-caption font-bold text-[#080C18] transition-opacity hover:opacity-90"
                       >
                         {toast.actionLabel}
                       </button>

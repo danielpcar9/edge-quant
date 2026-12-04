@@ -5,6 +5,20 @@
   --font-condensed: "Barlow Condensed", "Space Grotesk", system-ui, -apple-system, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
 
+  /* 5-step type scale (11 / 13 / 15 / 20 / 28). Tailwind's default text-* sizes are
+     disabled so every size in the UI comes from these tokens. 11px is the floor. */
+  --text-*: initial;
+  --text-caption: 0.6875rem;
+  --text-caption--line-height: 1rem;
+  --text-small: 0.8125rem;
+  --text-small--line-height: 1.125rem;
+  --text-body: 0.9375rem;
+  --text-body--line-height: 1.375rem;
+  --text-title: 1.25rem;
+  --text-title--line-height: 1.625rem;
+  --text-display: 1.75rem;
+  --text-display--line-height: 2rem;
+
   --color-bg-base: #080C18;
   --color-surface: #10192E;
   --color-surface-hover: #162340;
@@ -43,7 +57,7 @@
 :root {
   color-scheme: dark;
   interpolate-size: allow-keywords;
-  --target-size: 24px;
+  --target-size: 44px;
 
   /* Dark fallback values for browsers without CSS light-dark() */
   --bg-canvas: #060A14;
@@ -297,11 +311,6 @@
   }
 }
 
-@media (pointer: coarse) {
-  :root {
-    --target-size: 44px;
-  }
-}
 
 @layer base {
   html {
@@ -333,6 +342,9 @@
 
   body {
     overflow-wrap: break-word;
+    /* Unclassed text inherits the scale's body step, never the browser's 16px. */
+    font-size: var(--text-body);
+    line-height: var(--text-body--line-height);
   }
 
   :where(a, code) {
@@ -356,34 +368,29 @@
     text-wrap: pretty;
   }
 
-  /* Touch-friendly target sizing (WCAG 2.5.5 / 2.5.8) */
+  /* 44px minimum touch target on every control, at every width (WCAG 2.5.5).
+     Inline links inside running text are unaffected (min sizes do not apply to inline boxes). */
   :where(
       button:not(.icon-button),
       select,
       textarea,
-      input:not([type="checkbox"], [type="radio"]),
+      input:not([type="checkbox"], [type="radio"], [type="range"], [type="hidden"]),
       [role="button"],
-      nav a,
+      [role="tab"],
+      [role="option"],
+      [role="menuitem"],
+      [role="switch"],
+      a[href],
       summary
     ) {
     min-block-size: var(--target-size);
+    min-inline-size: var(--target-size);
   }
 }
 
-/* Enforce 44px touch targets & >= 16px form inputs on coarse-pointer (touch) devices to prevent iOS zoom */
+/* Touch devices: form fields stay at 16px, the one exception to the type scale,
+   because iOS Safari zooms the page when a focused field is smaller than 16px. */
 @media (pointer: coarse) {
-  :where(
-      button:not(.icon-button),
-      select,
-      textarea,
-      input:not([type="checkbox"], [type="radio"]),
-      [role="button"],
-      nav a,
-      summary
-    ) {
-    min-block-size: 44px;
-  }
-
   :where(input, select, textarea) {
     font-size: max(1rem, 1em);
   }
@@ -393,10 +400,15 @@
   position: relative;
 }
 
+/* Small visual icon buttons keep their look but get a centred hit area of at least 44 x 44. */
 .icon-button::after {
   content: "";
   position: absolute;
-  inset: -10px;
+  top: 50%;
+  left: 50%;
+  width: max(100%, 44px);
+  height: max(100%, 44px);
+  transform: translate(-50%, -50%);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -451,14 +463,21 @@
 /* Expressive Giant Hero Metric Typography */
 .hero-kpi-value {
   font-family: var(--font-display);
-  font-size: clamp(2.25rem, 1.5rem + 3vw, 4.75rem);
+  font-size: var(--text-display);
   font-weight: 700;
   letter-spacing: -0.04em;
   line-height: 0.95;
   font-variant-numeric: tabular-nums;
 }
 
+/* Tabular figures in the UI sans: labels, times, counts, money. Columns stay aligned. */
 .mono-nums {
+  font-family: var(--font-display);
+  font-variant-numeric: tabular-nums;
+}
+
+/* JetBrains Mono is reserved for odds, lines and percentages ("+1.5", "-115", "55.6%"). */
+.num {
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
 }
@@ -499,7 +518,7 @@
 
 .hero-landing-title {
   font-family: var(--font-condensed);
-  font-size: clamp(2.25rem, 1.45rem + 3.2vw, 4.1rem);
+  font-size: var(--text-display);
   font-weight: 800;
   line-height: 0.94;
   letter-spacing: 0.012em;
@@ -1163,7 +1182,7 @@
   /* Giant condensed Edge readout + desktop hover nudge & Seguir reveal */
   .edge-giant-num {
     font-family: var(--font-condensed);
-    font-size: 1.25rem;
+    font-size: var(--text-title);
     font-weight: 800;
     line-height: 0.92;
     letter-spacing: 0.01em;
@@ -1172,13 +1191,13 @@
 
   @media (min-width: 640px) {
     .edge-giant-num {
-      font-size: clamp(1.5rem, 1.15rem + 0.75vw, 2.05rem);
+      font-size: var(--text-display);
     }
   }
 
   .edge-giant-unit {
-    font-family: var(--font-mono);
-    font-size: 0.6rem;
+    font-family: var(--font-display);
+    font-size: var(--text-caption);
     font-weight: 700;
     line-height: 1;
     opacity: 0.85;
@@ -1186,7 +1205,7 @@
 
   @media (min-width: 640px) {
     .edge-giant-unit {
-      font-size: 0.6875rem;
+      font-size: var(--text-caption);
     }
   }
 
@@ -1669,8 +1688,8 @@ th[aria-sort="descending"] .sort-indicator {
   }
 
   .clv-table tbody td::before {
-    font-family: var(--font-mono);
-    font-size: 0.75rem;
+    font-family: var(--font-display);
+    font-size: var(--text-small);
     color: var(--text-muted);
     text-align: left;
     flex-shrink: 0;
@@ -2441,4 +2460,10 @@ th[aria-sort="descending"] .sort-indicator {
     border: 1px solid CanvasText;
     box-shadow: none;
   }
+}
+
+/* Audit filters: one row that scrolls sideways on narrow screens (thin, still discoverable scrollbar). */
+.audit-filter-scroll {
+  scrollbar-width: thin;
+  scroll-padding-inline: 0.25rem;
 }

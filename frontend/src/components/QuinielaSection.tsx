@@ -174,7 +174,7 @@ function QuinielaCard({
         {/* Card top bar: slot number + logos + matchup + kickoff + remove */}
         <div className="flex items-start justify-between gap-2">
           <div className="flex min-w-0 items-center gap-2.5">
-            <span className="mono-nums inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-[#C8F135]/40 bg-[#C8F135]/12 text-xs font-bold text-[#C8F135]">
+            <span className="mono-nums inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-[#C8F135]/40 bg-[#C8F135]/12 text-small font-bold text-[#C8F135]">
               #{index + 1}
             </span>
             <MatchupLogos
@@ -184,12 +184,12 @@ function QuinielaCard({
               size={28}
             />
             <div className="min-w-0">
-              <p className="truncate text-sm font-bold text-[#F3F4F6]">
+              <p className="truncate text-body font-bold text-[#F3F4F6]">
                 {game.away_team} @ {game.home_team}
               </p>
               <time
                 dateTime={game.commence_time}
-                className="mono-nums block text-xs text-[#9CA3AF]"
+                className="mono-nums block text-small text-[#9CA3AF]"
               >
                 {sched.fullLabel}
               </time>
@@ -211,7 +211,7 @@ function QuinielaCard({
         {/* Selectors: Matchup + Question Type (visible stacked labels per forms guide) */}
         <div className="mt-3 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
           <div>
-            <label htmlFor={gameSelectId} className="block text-xs font-medium text-[#9CA3AF]">
+            <label htmlFor={gameSelectId} className="block text-small font-medium text-[#9CA3AF]">
               Partido NFL
             </label>
             <select
@@ -219,7 +219,7 @@ function QuinielaCard({
               name={`game-${index}`}
               value={game.game_id}
               onChange={(e) => onChangeGame(e.target.value)}
-              className="mt-1 min-h-[44px] w-full rounded-xl border border-white/[0.14] bg-[#090A0D]/85 px-3 py-2 text-base text-[#F3F4F6] sm:text-xs"
+              className="mt-1 min-h-[44px] w-full rounded-xl border border-white/[0.14] bg-[#090A0D]/85 px-3 py-2 text-body text-[#F3F4F6] sm:text-small"
             >
               {games.map((g) => (
                 <option key={g.game_id} value={g.game_id}>
@@ -231,7 +231,7 @@ function QuinielaCard({
           </div>
 
           <div>
-            <label htmlFor={typeSelectId} className="block text-xs font-medium text-[#9CA3AF]">
+            <label htmlFor={typeSelectId} className="block text-small font-medium text-[#9CA3AF]">
               Pregunta de la semana
             </label>
             <select
@@ -239,7 +239,7 @@ function QuinielaCard({
               name={`type-${index}`}
               value={item.questionType}
               onChange={(e) => onChangeType(e.target.value as QuinielaQuestionType)}
-              className="mt-1 min-h-[44px] w-full rounded-xl border border-white/[0.14] bg-[#090A0D]/85 px-3 py-2 text-base text-[#F3F4F6] sm:text-xs"
+              className="mt-1 min-h-[44px] w-full rounded-xl border border-white/[0.14] bg-[#090A0D]/85 px-3 py-2 text-body text-[#F3F4F6] sm:text-small"
             >
               {QUINIELA_TEMPLATES.map((tpl) => (
                 <option key={tpl.type} value={tpl.type}>
@@ -253,18 +253,18 @@ function QuinielaCard({
         {/* Question title + model anchor metrics */}
         <div className="mt-3.5 border-t border-white/[0.08] pt-3">
           <div className="flex flex-wrap items-start justify-between gap-2">
-            <h3 className="text-sm leading-snug font-bold text-[#F3F4F6] sm:text-base">
+            <h3 className="text-body leading-snug font-bold text-[#F3F4F6]">
               {template.questionEs}
             </h3>
             {bestOption && (
-              <span className="mono-nums inline-flex shrink-0 items-center gap-1 rounded-full bg-teal-500/18 px-2.5 py-0.5 text-xs font-bold text-teal-300 ring-1 ring-teal-400/45">
+              <span className="mono-nums inline-flex shrink-0 items-center gap-1 rounded-full bg-teal-500/18 px-2.5 py-0.5 text-small font-bold text-teal-300 ring-1 ring-teal-400/45">
                 <Sparkles className="h-3 w-3" aria-hidden="true" />
                 {bestOption.label} ({bestOption.prob.toFixed(1)}%)
               </span>
             )}
           </div>
 
-          <p className="mono-nums mt-1 text-xs text-[#9CA3AF]">
+          <p className="mono-nums mt-1 text-small text-[#9CA3AF]">
             {game.params.market_home_spread !== undefined
               ? `Mkt ${formatSpreadSigned(game.params.market_home_spread)} · `
               : ''}
@@ -298,11 +298,11 @@ function QuinielaCard({
                       : 'border-white/[0.08] bg-[#090A0D]/55 text-[#D1D5DB]'
                 }`}
               >
-                <span className="text-xs leading-tight font-bold tracking-tight">
+                <span className="text-small leading-tight font-bold tracking-tight">
                   {opt.label}
                 </span>
                 <span
-                  className={`mono-nums mt-1.5 text-sm font-bold ${
+                  className={`num mt-1.5 text-body font-bold ${
                     opt.isBest
                       ? 'text-teal-300'
                       : opt.isRunnerUp
@@ -313,7 +313,7 @@ function QuinielaCard({
                   {opt.prob.toFixed(1)}%
                 </span>
                 {opt.isBest && (
-                  <span className="mono-nums mt-0.5 text-[10px] font-semibold text-teal-300 uppercase">
+                  <span className="mono-nums mt-0.5 text-caption font-semibold text-teal-300 uppercase">
                     ★ Mejor
                   </span>
                 )}
@@ -341,16 +341,16 @@ function QuinielaCard({
 
       {/* Footer note + optional native <details> range editor */}
       <div className="mt-3 space-y-2">
-        <p className="text-xs leading-snug text-[#9CA3AF]">{template.helperEs}</p>
+        <p className="text-small leading-snug text-[#9CA3AF]">{template.helperEs}</p>
 
         {template.supportsCustomRanges && (
           <details className="clv-guide-details rounded-xl border border-white/[0.09] bg-[#090A0D]/55 px-3 py-1">
-            <summary className="min-h-[44px] text-xs font-semibold text-[#D1D5DB] select-none hover:text-[#C8F135]">
+            <summary className="min-h-[44px] text-small font-semibold text-[#D1D5DB] select-none hover:text-[#C8F135]">
               <SlidersHorizontal className="h-3.5 w-3.5 text-[#9CA3AF]" aria-hidden="true" />
               <span>Editar rangos de esta semana</span>
             </summary>
 
-            <div className="space-y-3 border-t border-white/[0.08] pt-3 pb-2.5 text-xs">
+            <div className="space-y-3 border-t border-white/[0.08] pt-3 pb-2.5 text-small">
               {item.questionType === 'winning_margin' && (
                 <>
                   <div className="flex flex-wrap gap-1.5">
@@ -361,7 +361,7 @@ function QuinielaCard({
                         onClick={() =>
                           onChangeCutoffs({ ...item.cutoffs, marginCuts: preset.cuts })
                         }
-                        className={`mono-nums min-h-[44px] rounded-lg border px-2.5 text-xs font-semibold transition-colors ${
+                        className={`mono-nums min-h-[44px] rounded-lg border px-2.5 text-small font-semibold transition-colors ${
                           marginCuts[0] === preset.cuts[0] && marginCuts[1] === preset.cuts[1]
                             ? 'border-[#C8F135] bg-[#C8F135]/15 text-[#C8F135]'
                             : 'border-white/[0.12] bg-white/[0.03] text-[#D1D5DB] hover:border-white/25'
@@ -376,7 +376,7 @@ function QuinielaCard({
                       onClick={() =>
                         onChangeCutoffs({ ...item.cutoffs, includeTie: !includeTie })
                       }
-                      className={`mono-nums min-h-[44px] rounded-lg border px-2.5 text-xs font-semibold transition-colors ${
+                      className={`mono-nums min-h-[44px] rounded-lg border px-2.5 text-small font-semibold transition-colors ${
                         includeTie
                           ? 'border-teal-400/75 bg-teal-500/16 text-teal-300'
                           : 'border-white/[0.12] bg-white/[0.03] text-[#D1D5DB] hover:border-white/25'
@@ -387,7 +387,7 @@ function QuinielaCard({
                   </div>
                   <div className="grid grid-cols-2 gap-2.5">
                     <div>
-                      <label htmlFor={`${idBase}-m1`} className="block text-xs text-[#9CA3AF]">
+                      <label htmlFor={`${idBase}-m1`} className="block text-small text-[#9CA3AF]">
                         Corte banda 1 (1–X)
                       </label>
                       <input
@@ -401,11 +401,11 @@ function QuinielaCard({
                           const c2 = Math.max(v + 1, marginCuts[1]);
                           onChangeCutoffs({ ...item.cutoffs, marginCuts: [v, c2] });
                         }}
-                        className="mono-nums mt-1 min-h-[44px] w-full rounded-lg border border-white/[0.14] bg-[#12141A] px-2.5 text-base text-[#F3F4F6] sm:text-xs"
+                        className="mono-nums mt-1 min-h-[44px] w-full rounded-lg border border-white/[0.14] bg-[#12141A] px-2.5 text-body text-[#F3F4F6] sm:text-small"
                       />
                     </div>
                     <div>
-                      <label htmlFor={`${idBase}-m2`} className="block text-xs text-[#9CA3AF]">
+                      <label htmlFor={`${idBase}-m2`} className="block text-small text-[#9CA3AF]">
                         Corte banda 2 (hasta X)
                       </label>
                       <input
@@ -421,7 +421,7 @@ function QuinielaCard({
                           );
                           onChangeCutoffs({ ...item.cutoffs, marginCuts: [marginCuts[0], v] });
                         }}
-                        className="mono-nums mt-1 min-h-[44px] w-full rounded-lg border border-white/[0.14] bg-[#12141A] px-2.5 text-base text-[#F3F4F6] sm:text-xs"
+                        className="mono-nums mt-1 min-h-[44px] w-full rounded-lg border border-white/[0.14] bg-[#12141A] px-2.5 text-body text-[#F3F4F6] sm:text-small"
                       />
                     </div>
                   </div>
@@ -438,7 +438,7 @@ function QuinielaCard({
                         onClick={() =>
                           onChangeCutoffs({ ...item.cutoffs, fgBounds: preset.bounds })
                         }
-                        className={`mono-nums min-h-[44px] rounded-lg border px-2.5 text-xs font-semibold transition-colors ${
+                        className={`mono-nums min-h-[44px] rounded-lg border px-2.5 text-small font-semibold transition-colors ${
                           fgBounds[0] === preset.bounds[0] && fgBounds[1] === preset.bounds[1]
                             ? 'border-[#C8F135] bg-[#C8F135]/15 text-[#C8F135]'
                             : 'border-white/[0.12] bg-white/[0.03] text-[#D1D5DB] hover:border-white/25'
@@ -450,7 +450,7 @@ function QuinielaCard({
                   </div>
                   <div className="grid grid-cols-2 gap-2.5">
                     <div>
-                      <label htmlFor={`${idBase}-fg1`} className="block text-xs text-[#9CA3AF]">
+                      <label htmlFor={`${idBase}-fg1`} className="block text-small text-[#9CA3AF]">
                         Banda baja (0–X)
                       </label>
                       <input
@@ -464,11 +464,11 @@ function QuinielaCard({
                           const hi = Math.max(lo + 2, fgBounds[1]);
                           onChangeCutoffs({ ...item.cutoffs, fgBounds: [lo, hi] });
                         }}
-                        className="mono-nums mt-1 min-h-[44px] w-full rounded-lg border border-white/[0.14] bg-[#12141A] px-2.5 text-base text-[#F3F4F6] sm:text-xs"
+                        className="mono-nums mt-1 min-h-[44px] w-full rounded-lg border border-white/[0.14] bg-[#12141A] px-2.5 text-body text-[#F3F4F6] sm:text-small"
                       />
                     </div>
                     <div>
-                      <label htmlFor={`${idBase}-fg2`} className="block text-xs text-[#9CA3AF]">
+                      <label htmlFor={`${idBase}-fg2`} className="block text-small text-[#9CA3AF]">
                         Banda alta (X+)
                       </label>
                       <input
@@ -484,7 +484,7 @@ function QuinielaCard({
                           );
                           onChangeCutoffs({ ...item.cutoffs, fgBounds: [fgBounds[0], hi] });
                         }}
-                        className="mono-nums mt-1 min-h-[44px] w-full rounded-lg border border-white/[0.14] bg-[#12141A] px-2.5 text-base text-[#F3F4F6] sm:text-xs"
+                        className="mono-nums mt-1 min-h-[44px] w-full rounded-lg border border-white/[0.14] bg-[#12141A] px-2.5 text-body text-[#F3F4F6] sm:text-small"
                       />
                     </div>
                   </div>
@@ -501,7 +501,7 @@ function QuinielaCard({
                         onClick={() =>
                           onChangeCutoffs({ ...item.cutoffs, tdBounds: preset.bounds })
                         }
-                        className={`mono-nums min-h-[44px] rounded-lg border px-2.5 text-xs font-semibold transition-colors ${
+                        className={`mono-nums min-h-[44px] rounded-lg border px-2.5 text-small font-semibold transition-colors ${
                           tdBounds[0] === preset.bounds[0] && tdBounds[1] === preset.bounds[1]
                             ? 'border-[#C8F135] bg-[#C8F135]/15 text-[#C8F135]'
                             : 'border-white/[0.12] bg-white/[0.03] text-[#D1D5DB] hover:border-white/25'
@@ -513,7 +513,7 @@ function QuinielaCard({
                   </div>
                   <div className="grid grid-cols-2 gap-2.5">
                     <div>
-                      <label htmlFor={`${idBase}-td1`} className="block text-xs text-[#9CA3AF]">
+                      <label htmlFor={`${idBase}-td1`} className="block text-small text-[#9CA3AF]">
                         Banda baja (0–X)
                       </label>
                       <input
@@ -527,11 +527,11 @@ function QuinielaCard({
                           const hi = Math.max(lo + 2, tdBounds[1]);
                           onChangeCutoffs({ ...item.cutoffs, tdBounds: [lo, hi] });
                         }}
-                        className="mono-nums mt-1 min-h-[44px] w-full rounded-lg border border-white/[0.14] bg-[#12141A] px-2.5 text-base text-[#F3F4F6] sm:text-xs"
+                        className="mono-nums mt-1 min-h-[44px] w-full rounded-lg border border-white/[0.14] bg-[#12141A] px-2.5 text-body text-[#F3F4F6] sm:text-small"
                       />
                     </div>
                     <div>
-                      <label htmlFor={`${idBase}-td2`} className="block text-xs text-[#9CA3AF]">
+                      <label htmlFor={`${idBase}-td2`} className="block text-small text-[#9CA3AF]">
                         Banda alta (X+)
                       </label>
                       <input
@@ -547,7 +547,7 @@ function QuinielaCard({
                           );
                           onChangeCutoffs({ ...item.cutoffs, tdBounds: [tdBounds[0], hi] });
                         }}
-                        className="mono-nums mt-1 min-h-[44px] w-full rounded-lg border border-white/[0.14] bg-[#12141A] px-2.5 text-base text-[#F3F4F6] sm:text-xs"
+                        className="mono-nums mt-1 min-h-[44px] w-full rounded-lg border border-white/[0.14] bg-[#12141A] px-2.5 text-body text-[#F3F4F6] sm:text-small"
                       />
                     </div>
                   </div>
@@ -574,7 +574,7 @@ function QuinielaCard({
                           key={preset.label}
                           type="button"
                           onClick={() => applyCuts(preset.cuts)}
-                          className={`mono-nums min-h-[44px] rounded-lg border px-2.5 text-xs font-semibold transition-colors ${
+                          className={`mono-nums min-h-[44px] rounded-lg border px-2.5 text-small font-semibold transition-colors ${
                             current.every((v, i) => v === preset.cuts[i])
                               ? 'border-[#C8F135] bg-[#C8F135]/15 text-[#C8F135]'
                               : 'border-white/[0.12] bg-white/[0.03] text-[#D1D5DB] hover:border-white/25'
@@ -589,7 +589,7 @@ function QuinielaCard({
                         <div key={ci}>
                           <label
                             htmlFor={`${idBase}-tp-${ci}`}
-                            className="block text-xs text-[#9CA3AF]"
+                            className="block text-small text-[#9CA3AF]"
                           >
                             Tope #{ci + 1}
                           </label>
@@ -609,7 +609,7 @@ function QuinielaCard({
                               }
                               applyCuts(next);
                             }}
-                            className="mono-nums mt-1 min-h-[44px] w-full rounded-lg border border-white/[0.14] bg-[#12141A] px-2.5 text-base text-[#F3F4F6] sm:text-xs"
+                            className="mono-nums mt-1 min-h-[44px] w-full rounded-lg border border-white/[0.14] bg-[#12141A] px-2.5 text-body text-[#F3F4F6] sm:text-small"
                           />
                         </div>
                       ))}
@@ -728,22 +728,22 @@ export function QuinielaSection({ data, nowMs, loading = false, onOpenHowItWorks
       <div className="elevated-card rounded-2xl p-4 sm:rounded-3xl sm:p-6">
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div className="max-w-2xl">
-            <p className="mono-nums text-xs font-semibold tracking-[0.14em] text-[#9CA3AF] uppercase">
+            <p className="mono-nums text-small font-semibold tracking-[0.14em] text-[#9CA3AF] uppercase">
               Noviquiniela · Modelo NFL
             </p>
             <h2
               id="quiniela-heading"
-              className="font-display-condensed mt-1 flex items-center gap-2 text-3xl font-extrabold text-[#F8FAFC] sm:text-4xl"
+              className="font-display-condensed mt-1 flex items-center gap-2 text-display font-extrabold text-[#F8FAFC]"
             >
               <Trophy className="h-6 w-6 shrink-0 text-[#C8F135]" aria-hidden="true" />
               <span>Quiniela NFL · Boleta semanal</span>
             </h2>
-            <p className="mt-1.5 text-xs leading-relaxed text-[#D1D5DB] sm:text-sm">
+            <p className="mt-1.5 text-small leading-relaxed text-[#D1D5DB] sm:text-body">
               Modelos calibrados individualmente por pregunta contra el mercado sin vig, EPA ajustado, Success Rate,
               Red Zone TD% y números clave NFL. Puedes cambiar partidos, preguntas o rangos cada semana en segundos.
             </p>
             {modelMeta && modelMeta.trained_games > 0 && (
-              <div className="mono-nums mt-2.5 flex flex-wrap items-center gap-1.5 text-[11px]">
+              <div className="mono-nums mt-2.5 flex flex-wrap items-center gap-1.5 text-caption">
                 <span className="rounded-full border border-white/[0.12] bg-white/[0.04] px-2.5 py-0.5 text-[#D1D5DB]">
                   Base histórica: {modelMeta.trained_games.toLocaleString('es-MX')} juegos NFL ({modelMeta.seasons})
                 </span>
@@ -756,7 +756,7 @@ export function QuinielaSection({ data, nowMs, loading = false, onOpenHowItWorks
               type="button"
               onClick={handleAddQuestion}
               disabled={games.length === 0}
-              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full bg-[#C8F135] px-4 py-2 text-xs font-bold text-[#090A0D] transition-opacity hover:opacity-90 disabled:opacity-50"
+              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full bg-[#C8F135] px-4 py-2 text-small font-bold text-[#090A0D] transition-opacity hover:opacity-90 disabled:opacity-50"
             >
               <Plus className="h-4 w-4" aria-hidden="true" />
               <span>Agregar pregunta</span>
@@ -766,7 +766,7 @@ export function QuinielaSection({ data, nowMs, loading = false, onOpenHowItWorks
               type="button"
               onClick={handleCopySummary}
               disabled={resolvedRows.length === 0}
-              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-teal-400/45 bg-teal-500/14 px-3.5 py-2 text-xs font-semibold text-teal-200 transition-colors hover:border-teal-400/75 disabled:opacity-50"
+              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-teal-400/45 bg-teal-500/14 px-3.5 py-2 text-small font-semibold text-teal-200 transition-colors hover:border-teal-400/75 disabled:opacity-50"
             >
               {copied ? (
                 <>
@@ -785,7 +785,7 @@ export function QuinielaSection({ data, nowMs, loading = false, onOpenHowItWorks
               type="button"
               onClick={handleResetWeek}
               disabled={games.length === 0}
-              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-white/[0.14] bg-white/[0.04] px-3.5 py-2 text-xs font-medium text-[#D1D5DB] transition-colors hover:border-white/30 hover:text-[#F3F4F6] disabled:opacity-50"
+              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-white/[0.14] bg-white/[0.04] px-3.5 py-2 text-small font-medium text-[#D1D5DB] transition-colors hover:border-white/30 hover:text-[#F3F4F6] disabled:opacity-50"
             >
               <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
               <span>Restaurar semana</span>
@@ -796,7 +796,7 @@ export function QuinielaSection({ data, nowMs, loading = false, onOpenHowItWorks
         {/* Compact Quick-Entry Summary Strip */}
         {resolvedRows.length > 0 && (
           <div className="mt-4 border-t border-white/[0.08] pt-3.5">
-            <p className="mb-2 text-xs font-semibold text-[#D1D5DB]">
+            <p className="mb-2 text-small font-semibold text-[#D1D5DB]">
               Resumen rápido de mejores opciones ({resolvedRows.length})
             </p>
             <ol className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
@@ -806,14 +806,14 @@ export function QuinielaSection({ data, nowMs, loading = false, onOpenHowItWorks
                 return (
                   <li
                     key={`sum-${row.item.id}`}
-                    className="flex items-center justify-between gap-2 rounded-xl border border-white/[0.08] bg-[#090A0D]/60 px-3 py-2 text-xs"
+                    className="flex items-center justify-between gap-2 rounded-xl border border-white/[0.08] bg-[#090A0D]/60 px-3 py-2 text-small"
                   >
                     <div className="min-w-0">
                       <span className="mono-nums font-bold text-[#C8F135]">#{idx + 1}</span>{' '}
                       <span className="font-medium text-[#D1D5DB]">
                         {away} @ {home}
                       </span>
-                      <span className="block truncate text-[11px] text-[#9CA3AF]">
+                      <span className="block truncate text-caption text-[#9CA3AF]">
                         {row.template.shortTitle}
                       </span>
                     </div>
@@ -830,12 +830,12 @@ export function QuinielaSection({ data, nowMs, loading = false, onOpenHowItWorks
         {/* Collapsible Out-of-Sample Walk-Forward Calibration Audit */}
         {validationRows.length > 0 && (
           <details className="clv-guide-details mt-4 rounded-xl border border-white/[0.08] bg-[#090A0D]/55 px-3.5 py-1">
-            <summary className="min-h-[44px] text-xs font-semibold text-[#D1D5DB] select-none hover:text-[#C8F135]">
+            <summary className="min-h-[44px] text-small font-semibold text-[#D1D5DB] select-none hover:text-[#C8F135]">
               Validación fuera de muestra por pregunta ({modelMeta?.oos_seasons ?? '2021–2025'} · n=
               {modelMeta?.oos_games?.toLocaleString('es-MX') ?? '1,424'} partidos NFL)
             </summary>
             <div className="mt-2 overflow-x-auto border-t border-white/[0.08] pt-3 pb-2.5">
-              <table className="w-full min-w-[540px] border-collapse text-left text-xs">
+              <table className="w-full min-w-[540px] border-collapse text-left text-small">
                 <thead>
                   <tr className="border-b border-white/[0.08] text-[#9CA3AF]">
                     <th scope="col" className="py-1.5 pr-3 font-semibold">Pregunta</th>
@@ -867,7 +867,7 @@ export function QuinielaSection({ data, nowMs, loading = false, onOpenHowItWorks
                   ))}
                 </tbody>
               </table>
-              <p className="mt-2 text-[11px] leading-relaxed text-[#9CA3AF]">
+              <p className="mt-2 text-caption leading-relaxed text-[#9CA3AF]">
                 Evaluación walk-forward cronológica estricta (entrenando solo en temporadas previas). Log-Loss y Brier menores indican probabilidades mejor calibradas; los números clave NFL aprendidos en 1,960 partidos (|3| = 2.42×, |7| = 1.58×, |14| = 1.29×) reducen el sesgo de distribuciones continuas.
               </p>
             </div>

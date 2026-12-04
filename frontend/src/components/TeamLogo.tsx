@@ -60,7 +60,7 @@ export function TeamLogo({
           borderColor: `${branding.color}80`,
           backgroundColor: `${branding.color}26`,
         }}
-        className={`mono-nums inline-flex shrink-0 items-center justify-center rounded-full border text-[10px] font-bold text-[#F3F4F6] ${className}`}
+        className={`mono-nums inline-flex shrink-0 items-center justify-center rounded-full border text-caption font-bold text-[#F3F4F6] ${className}`}
       >
         {branding.abbr.slice(0, 3)}
       </span>
@@ -118,7 +118,7 @@ export function MatchupLogos({
   return (
     <span aria-hidden="true" className="inline-flex shrink-0 items-center gap-1.5">
       <TeamLogo sport={sport} team={awayTeam} size={size} priority={priority} />
-      <span className="text-[10px] font-semibold text-[#6B7280]">@</span>
+      <span className="text-caption font-semibold text-[#6B7280]">@</span>
       <TeamLogo sport={sport} team={homeTeam} size={size} priority={priority} />
     </span>
   );

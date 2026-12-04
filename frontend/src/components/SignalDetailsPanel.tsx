@@ -695,7 +695,7 @@ export function SignalDetailsPanel({
               tabIndex={selected ? 0 : -1}
               onClick={() => selectTab(tab.id)}
               onKeyDown={(e) => handleTabKeyDown(e, idx)}
-              className="details-tab inline-flex min-h-[44px] items-center px-3.5 text-xs font-semibold text-[#9CA3AF] transition-colors hover:text-[#F3F4F6]"
+              className="details-tab inline-flex min-h-[44px] items-center px-3.5 text-small font-semibold text-[#9CA3AF] transition-colors hover:text-[#F3F4F6]"
             >
               {tab.label}
             </button>
@@ -715,7 +715,7 @@ export function SignalDetailsPanel({
             <button
               type="button"
               onClick={() => selectTab('bajas')}
-              className="inline-flex min-h-[44px] flex-wrap items-center gap-x-2 gap-y-0.5 rounded-xl border border-white/[0.10] bg-white/[0.03] px-3 py-1.5 text-left text-xs text-[#D1D5DB] transition-colors hover:border-white/25 hover:text-[#F3F4F6]"
+              className="inline-flex min-h-[44px] flex-wrap items-center gap-x-2 gap-y-0.5 rounded-xl border border-white/[0.10] bg-white/[0.03] px-3 py-1.5 text-left text-small text-[#D1D5DB] transition-colors hover:border-white/25 hover:text-[#F3F4F6]"
             >
               <CloudSun className="h-3.5 w-3.5 shrink-0 text-[#9CA3AF]" aria-hidden="true" />
               <span>{venueLabel}</span>
@@ -744,7 +744,7 @@ export function SignalDetailsPanel({
               <button
                 type="button"
                 onClick={() => selectTab('mercado')}
-                className="mono-nums inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-teal-400/35 bg-teal-500/10 px-3 py-1.5 text-xs text-teal-200 transition-colors hover:border-teal-400/60"
+                className="mono-nums inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-teal-400/35 bg-teal-500/10 px-3 py-1.5 text-small text-teal-200 transition-colors hover:border-teal-400/60"
               >
                 <Award className="h-3.5 w-3.5 shrink-0 text-teal-300" aria-hidden="true" />
                 <span className="text-[#D1D5DB]">{isMoneyline ? 'Mejor momio:' : 'Mejor línea:'}</span>
@@ -793,7 +793,7 @@ export function SignalDetailsPanel({
                   : 'border-t border-white/[0.08] pt-3 lg:border-t-0 lg:border-l lg:border-white/[0.08] lg:pt-0 lg:pl-4'
               }`}
             >
-              <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-small">
                 <span className="font-semibold text-[#D1D5DB]">
                   {isMoneyline
                     ? 'EV del moneyline (el que decide)'
@@ -810,15 +810,15 @@ export function SignalDetailsPanel({
                 <span className="text-[#9CA3AF]">estimado por el modelo</span>
               </div>
               <div className="flex flex-wrap items-baseline justify-between gap-3">
-                <p className="mono-nums text-sm font-semibold text-[#F3F4F6]">
+                <p className="mono-nums text-body font-semibold text-[#F3F4F6]">
                   Prob. {signal.cover_prob_pct.toFixed(1)}%{' '}
-                  <span className="text-xs font-normal text-[#9CA3AF]">
+                  <span className="text-small font-normal text-[#9CA3AF]">
                     (impl. {signal.implied_prob_pct.toFixed(1)}%
                     {signal.push_prob_pct > 0 ? ` · empate ${signal.push_prob_pct.toFixed(1)}%` : ''})
                   </span>
                 </p>
                 <p
-                  className={`mono-nums text-sm font-semibold ${
+                  className={`mono-nums text-body font-semibold ${
                     isSkip
                       ? 'text-[#9CA3AF]'
                       : signal.ev_pct > 0
@@ -829,7 +829,7 @@ export function SignalDetailsPanel({
                   }`}
                 >
                   EV <AnimatedNumber value={signal.ev_pct} format={formatEvSigned} durationMs={220} />{' '}
-                  <span className="text-xs font-normal text-[#9CA3AF]">
+                  <span className="text-small font-normal text-[#9CA3AF]">
                     ({formatOdds(signal.side_odds)})
                   </span>
                 </p>
@@ -844,7 +844,7 @@ export function SignalDetailsPanel({
                 consensusNoVigProbPct={getConsensusNoVigProbPct(signal)}
                 isSkip={isSkip}
               />
-              <p className="text-xs text-[#9CA3AF]">
+              <p className="text-small text-[#9CA3AF]">
                 {cleanedVerdictReason}
               </p>
             </div>
@@ -909,11 +909,11 @@ export function SignalDetailsPanel({
                   <li key={item.num} className="flex items-start gap-2.5 py-2.5">
                     <span
                       aria-hidden="true"
-                      className={`mono-nums mt-0.5 inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-md border text-xs font-bold ${item.numCls}`}
+                      className={`mono-nums mt-0.5 inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-md border text-small font-bold ${item.numCls}`}
                     >
                       {item.num}
                     </span>
-                    <div className="min-w-0 text-xs leading-relaxed">
+                    <div className="min-w-0 text-small leading-relaxed">
                       <p className={`font-semibold ${item.titleCls}`}>{item.title}</p>
                       <p className="mt-0.5 text-[#D1D5DB]">{item.body}</p>
                     </div>
@@ -927,7 +927,7 @@ export function SignalDetailsPanel({
           <div className="space-y-2.5 border-t border-white/[0.08] pt-3.5">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-1.5">
-                <span className="text-xs font-semibold text-[#D1D5DB]">
+                <span className="text-small font-semibold text-[#D1D5DB]">
                   Comparativa de 3 señales (ambos lados)
                 </span>
                 <button
@@ -941,7 +941,7 @@ export function SignalDetailsPanel({
                   <Info className="h-3 w-3" aria-hidden="true" />
                 </button>
               </div>
-              <span className="mono-nums text-xs text-[#9CA3AF]">
+              <span className="mono-nums text-small text-[#9CA3AF]">
                 {signal.confluence_score}/3 señales
               </span>
             </div>
@@ -949,7 +949,7 @@ export function SignalDetailsPanel({
             {showPillarInfo && (
               <ul
                 id={pillarInfoId}
-                className="space-y-1 border-l-2 border-white/[0.15] pl-3 text-xs leading-snug text-[#D1D5DB]"
+                className="space-y-1 border-l-2 border-white/[0.15] pl-3 text-small leading-snug text-[#D1D5DB]"
               >
                 <li>
                   <strong className="text-teal-300">Edge (pts):</strong> ventaja en puntos del modelo sobre el momio actual (✓ supera mínimo, ~ leve, ✗ en contra).
@@ -1008,30 +1008,30 @@ export function SignalDetailsPanel({
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex items-center gap-2">
                         {!isTotals && <TeamLogo sport={signal.sport} team={side.team} size={22} priority="low" />}
-                        <span className="text-xs font-bold text-[#F3F4F6]">
+                        <span className="text-small font-bold text-[#F3F4F6]">
                           {isMoneyline
                             ? `${shortName} ${formatOdds(side.odds)}`
                             : `${shortName} ${formatLine(side.market_line)}`}
                         </span>
-                        <span className="mono-nums text-xs text-[#9CA3AF]">
+                        <span className="mono-nums text-small text-[#9CA3AF]">
                           {edgeUnit === 'prob_pct'
                             ? `modelo ${(side.fair_prob ?? side.cover_prob_pct).toFixed(1)}%`
                             : `modelo ${formatLine(side.fair_line)}`}
                         </span>
                       </div>
-                      <span className="mono-nums text-xs font-bold text-[#E5E7EB]">
+                      <span className="mono-nums text-small font-bold text-[#E5E7EB]">
                         {side.score}/3
                       </span>
                     </div>
 
                     <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2">
                       <div className="flex flex-wrap items-center gap-1.5">
-                        <span className={`mono-nums inline-flex items-center gap-1 rounded border px-2 py-0.5 text-xs font-medium ${fairBadge.cls}`}>
+                        <span className={`mono-nums inline-flex items-center gap-1 rounded border px-2 py-0.5 text-small font-medium ${fairBadge.cls}`}>
                           <span aria-hidden="true">{fairBadge.icon}</span>
                           {fairBadge.label}
                         </span>
                         <span
-                          className={`mono-nums inline-flex items-center gap-1 rounded border px-2 py-0.5 text-xs font-medium ${
+                          className={`mono-nums inline-flex items-center gap-1 rounded border px-2 py-0.5 text-small font-medium ${
                             side.pillars.sharp_money
                               ? 'border-[#8B5CF6]/50 bg-[#8B5CF6]/20 text-[#C4B5FD]'
                               : 'border-white/10 text-[#9CA3AF]'
@@ -1041,7 +1041,7 @@ export function SignalDetailsPanel({
                           Sharp
                         </span>
                         <span
-                          className={`mono-nums inline-flex items-center gap-1 rounded border px-2 py-0.5 text-xs font-medium ${
+                          className={`mono-nums inline-flex items-center gap-1 rounded border px-2 py-0.5 text-small font-medium ${
                             side.pillars.rlm
                               ? 'border-teal-400/45 bg-teal-500/15 text-teal-300'
                               : 'border-white/10 text-[#9CA3AF]'
@@ -1053,7 +1053,7 @@ export function SignalDetailsPanel({
                       </div>
 
                       {side.bets_pct !== null && ((signal.home_bets_pct ?? 0) + (signal.away_bets_pct ?? 0) > 0) && (
-                        <span className="mono-nums text-xs text-[#9CA3AF]">
+                        <span className="mono-nums text-small text-[#9CA3AF]">
                           {side.bets_pct.toFixed(0)}% tkts ·{' '}
                           <strong className={side.pillars.sharp_money ? 'text-[#C4B5FD]' : 'text-[#F3F4F6]'}>
                             {(side.money_pct ?? side.bets_pct).toFixed(0)}% $
@@ -1079,10 +1079,10 @@ export function SignalDetailsPanel({
           {/* Deterministic 2-line plain-Spanish market narrative */}
           <div className="rounded-xl border border-white/[0.08] bg-white/[0.03] px-3.5 py-3">
             <div className="flex flex-wrap items-center gap-2">
-              <span className={`rounded-full border px-2.5 py-0.5 text-xs font-semibold ${marketBadgeClass}`}>
+              <span className={`rounded-full border px-2.5 py-0.5 text-small font-semibold ${marketBadgeClass}`}>
                 {marketRead.badge}
               </span>
-              <span className="mono-nums text-xs text-[#9CA3AF]">
+              <span className="mono-nums text-small text-[#9CA3AF]">
                 {(() => {
                   const openOdds = signal.side_opening_odds ?? null;
                   const hasJuiceShift =
@@ -1124,7 +1124,7 @@ export function SignalDetailsPanel({
                 })()}
               </span>
             </div>
-            <p className="mt-1.5 text-xs leading-relaxed text-[#E5E7EB]">
+            <p className="mt-1.5 text-small leading-relaxed text-[#E5E7EB]">
               {marketRead.text}
             </p>
           </div>
@@ -1150,7 +1150,7 @@ export function SignalDetailsPanel({
             {/* Informative Moneyline with distinct sky-blue vs coral-orange probability bar */}
             {signal.moneyline && (
               <div className="border-t border-white/[0.08] pt-3 lg:border-t-0 lg:border-l lg:pt-0 lg:pl-4">
-                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-small">
                   <span className="font-medium text-[#9CA3AF]">
                     {isFirstHalf
                       ? 'EV del moneyline 1H (informativo) · Simulado 10,000 veces'
@@ -1164,19 +1164,19 @@ export function SignalDetailsPanel({
                   </span>
                 </div>
 
-                <div className="mt-2 grid grid-cols-2 gap-3 text-xs">
+                <div className="mt-2 grid grid-cols-2 gap-3 text-small">
                   <div className="min-w-0">
                     <div className="flex items-center gap-1.5">
                       <TeamLogo sport={signal.sport} team={signal.away_team} size={22} priority="low" />
                       <span className="truncate font-medium text-[#D1D5DB]">
                         {signal.away_team.split(' ').slice(-1)[0]}
                       </span>
-                      <span className="mono-nums shrink-0 font-bold text-[#38BDF8]">
+                      <span className="num shrink-0 font-bold text-[#38BDF8]">
                         {signal.moneyline.away_win_prob_pct.toFixed(0)}%
                       </span>
                     </div>
                     {signal.moneyline.away_market_odds !== null && (
-                      <p className="mono-nums mt-0.5 flex flex-wrap items-center gap-x-1.5 text-xs text-[#9CA3AF]">
+                      <p className="mono-nums mt-0.5 flex flex-wrap items-center gap-x-1.5 text-small text-[#9CA3AF]">
                         <span>ML {formatOdds(signal.moneyline.away_market_odds)}</span>
                         {signal.moneyline.away_ev_pct !== null && signal.moneyline.away_ev_pct > 2 ? (
                           <span className={isSkip ? 'text-[#9CA3AF]' : 'font-medium text-[#D1D5DB]'}>
@@ -1189,7 +1189,7 @@ export function SignalDetailsPanel({
 
                   <div className="min-w-0 text-right">
                     <div className="flex items-center justify-end gap-1.5">
-                      <span className="mono-nums shrink-0 font-bold text-[#FB923C]">
+                      <span className="num shrink-0 font-bold text-[#FB923C]">
                         {signal.moneyline.home_win_prob_pct.toFixed(0)}%
                       </span>
                       <span className="truncate font-medium text-[#D1D5DB]">
@@ -1198,7 +1198,7 @@ export function SignalDetailsPanel({
                       <TeamLogo sport={signal.sport} team={signal.home_team} size={22} priority="low" />
                     </div>
                     {signal.moneyline.home_market_odds !== null && (
-                      <p className="mono-nums mt-0.5 flex flex-wrap items-center justify-end gap-x-1.5 text-xs text-[#9CA3AF]">
+                      <p className="mono-nums mt-0.5 flex flex-wrap items-center justify-end gap-x-1.5 text-small text-[#9CA3AF]">
                         {signal.moneyline.home_ev_pct !== null && signal.moneyline.home_ev_pct > 2 ? (
                           <span className={isSkip ? 'text-[#9CA3AF]' : 'font-medium text-[#D1D5DB]'}>
                             +{signal.moneyline.home_ev_pct.toFixed(1)}% EV
@@ -1239,7 +1239,7 @@ export function SignalDetailsPanel({
           {/* Multi-bookmaker lines on recommended side, highlighting best available line */}
           {!loadingHistory && bookQuotes.length > 0 && (
             <div className="border-t border-white/[0.08] pt-3.5">
-              <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-small">
                 <p className="font-semibold text-[#D1D5DB]">
                   Comparativa por casa ({signal.recommended_side.split(' ')[0]})
                 </p>
@@ -1258,7 +1258,7 @@ export function SignalDetailsPanel({
                   return (
                     <span
                       key={q.book}
-                      className={`mono-nums inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs ${
+                      className={`mono-nums inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-small ${
                         isBest
                           ? 'border-teal-400/45 bg-teal-500/14 text-teal-200'
                           : 'border-white/[0.10] bg-white/[0.03] text-[#E5E7EB]'
@@ -1288,7 +1288,7 @@ export function SignalDetailsPanel({
         <div className="space-y-4 pt-3.5">
           {totalInjuries > 0 ? (
             <div>
-              <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2 text-small">
                 <span className="inline-flex items-center gap-1.5 font-semibold text-[#E5E7EB]">
                   <Stethoscope className="h-3.5 w-3.5 text-rose-300" aria-hidden="true" />
                   Bajas por equipo · <span className="font-normal text-[#9CA3AF]">{verifiedLabel}</span>
@@ -1299,7 +1299,7 @@ export function SignalDetailsPanel({
               </div>
 
               {signal.sport === 'NHL' && signal.nhl_context && (signal.nhl_context.away_goalie || signal.nhl_context.home_goalie) && (
-                <div className="mb-3 grid grid-cols-1 gap-2 rounded-xl border border-white/[0.08] bg-white/[0.03] px-3 py-2 text-xs sm:grid-cols-2">
+                <div className="mb-3 grid grid-cols-1 gap-2 rounded-xl border border-white/[0.08] bg-white/[0.03] px-3 py-2 text-small sm:grid-cols-2">
                   {[
                     {
                       team: signal.away_team,
@@ -1319,7 +1319,7 @@ export function SignalDetailsPanel({
                         <TeamLogo sport="NHL" team={g.team} size={18} lazy />
                         <strong className="text-[#F3F4F6]">{g.goalie ?? 'Por confirmar'}</strong>
                         <span
-                          className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${
+                          className={`rounded px-1.5 py-0.5 text-caption font-semibold ${
                             g.confirmed
                               ? 'bg-teal-500/15 text-teal-300'
                               : 'bg-white/[0.06] text-[#9CA3AF]'
@@ -1344,20 +1344,20 @@ export function SignalDetailsPanel({
                   { abbr: homeAbbr, label: signal.home_team, items: signal.home_injuries, imp: signal.home_injury_impact },
                 ].map((side) => (
                   <div key={side.label} className="space-y-1.5">
-                    <div className="flex items-center justify-between text-xs">
+                    <div className="flex items-center justify-between text-small">
                       <span className="inline-flex items-center gap-1.5 font-semibold text-[#F3F4F6]">
                         <TeamLogo sport={signal.sport} team={side.label} size={20} lazy />
                         <span className="mono-nums text-[#9CA3AF]">{side.abbr}</span>
                         <span>{side.label}</span>
                       </span>
-                      <span className="mono-nums text-[#9CA3AF]">-{side.imp.toFixed(1)} pts</span>
+                      <span className="num text-[#9CA3AF]">-{side.imp.toFixed(1)} pts</span>
                     </div>
                     {side.items.length > 0 ? (
                       <ul className="space-y-1">
                         {side.items.slice(0, 6).map((inj) => (
                           <li
                             key={`${side.label}-${inj.player_name}`}
-                            className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 text-xs text-[#D1D5DB]"
+                            className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 text-small text-[#D1D5DB]"
                           >
                             <span>
                               <strong className="font-medium text-[#F3F4F6]">{inj.player_name}</strong>
@@ -1370,21 +1370,21 @@ export function SignalDetailsPanel({
                         ))}
                       </ul>
                     ) : (
-                      <p className="text-xs text-[#9CA3AF]">Sin bajas relevantes reportadas</p>
+                      <p className="text-small text-[#9CA3AF]">Sin bajas relevantes reportadas</p>
                     )}
                   </div>
                 ))}
               </div>
             </div>
           ) : (
-            <p className="text-xs text-[#9CA3AF]">
+            <p className="text-small text-[#9CA3AF]">
               Sin bajas relevantes reportadas para este partido ({verifiedLabel}).
             </p>
           )}
 
           {hasDefensiveContext && (
             <div className="border-t border-white/[0.08] pt-3.5">
-              <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2 text-small">
                 <span className="inline-flex items-center gap-1.5 font-semibold text-[#E5E7EB]">
                   <Shield className="h-3.5 w-3.5 text-[#A78BFA]" aria-hidden="true" />
                   {signal.sport === 'NFL'
@@ -1402,7 +1402,7 @@ export function SignalDetailsPanel({
                   { label: signal.home_team, items: signal.home_defensive_context ?? [] },
                 ].map((side) => (
                   <div key={side.label} className="space-y-1.5">
-                    <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#F3F4F6]">
+                    <span className="inline-flex items-center gap-1.5 text-small font-semibold text-[#F3F4F6]">
                       <TeamLogo sport={signal.sport} team={side.label} size={20} lazy />
                       <span>{side.label}</span>
                     </span>
@@ -1411,7 +1411,7 @@ export function SignalDetailsPanel({
                         {side.items.map((ctx) => (
                           <li
                             key={`${side.label}-${ctx.metric_key}`}
-                            className="flex items-start justify-between gap-2 text-xs text-[#D1D5DB]"
+                            className="flex items-start justify-between gap-2 text-small text-[#D1D5DB]"
                           >
                             <span className="leading-snug">{ctx.label_es}</span>
                             <span
@@ -1425,7 +1425,7 @@ export function SignalDetailsPanel({
                         ))}
                       </ul>
                     ) : (
-                      <p className="text-xs text-[#9CA3AF]">Sin tendencias extremas en el top 8</p>
+                      <p className="text-small text-[#9CA3AF]">Sin tendencias extremas en el top 8</p>
                     )}
                   </div>
                 ))}
@@ -1601,7 +1601,7 @@ export function SignalDetailsPanel({
             >
               {/* Header + Side Toggle */}
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <p id={calcHeadingId} className="text-xs font-semibold text-[#D1D5DB]">
+                <p id={calcHeadingId} className="text-small font-semibold text-[#D1D5DB]">
                   {isFirstHalf
                     ? 'Referencia rápida de EV+ 1H para casas MX'
                     : 'Referencia rápida de EV+ para casas MX'}
@@ -1613,7 +1613,7 @@ export function SignalDetailsPanel({
                         key={s.key}
                         type="button"
                         onClick={() => handleSelectCalcSide(idx)}
-                        className={`mono-nums inline-flex min-h-[44px] items-center rounded-md px-3 text-xs font-semibold transition-colors ${
+                        className={`mono-nums inline-flex min-h-[44px] items-center rounded-md px-3 text-small font-semibold transition-colors ${
                           calcSideIdx === idx
                             ? 'bg-[#C8F135] text-[#090A0D]'
                             : 'text-[#D1D5DB] hover:text-[#F3F4F6]'
@@ -1628,7 +1628,7 @@ export function SignalDetailsPanel({
 
               {/* Price Limit Banner (instant 1-second Novibet / Playdoit / Draftea decision) */}
               <div
-                className={`rounded-xl border px-3.5 py-2.5 text-xs ${
+                className={`rounded-xl border px-3.5 py-2.5 text-small ${
                   currentEval.evPct > 0
                     ? 'border-teal-400/35 bg-teal-500/10'
                     : 'border-white/[0.10] bg-[#090A0D]/70'
@@ -1706,7 +1706,7 @@ export function SignalDetailsPanel({
                 aria-labelledby={`${idPrefix}-mx-matrix-caption`}
                 className="overflow-x-auto rounded-xl border border-white/[0.10] bg-[#090A0D]/60"
               >
-                <table className="w-full border-separate border-spacing-0 text-xs">
+                <table className="w-full border-separate border-spacing-0 text-small">
                   <caption id={`${idPrefix}-mx-matrix-caption`} className="visually-hidden">
                     Matriz rápida de EV estimado para {calcTeamShort} según línea y momio en casas de México
                   </caption>
@@ -1717,8 +1717,8 @@ export function SignalDetailsPanel({
                       </th>
                       {activeOddsPresets.map((preset) => (
                         <th key={preset.am} scope="col" className="mono-nums border-b border-white/[0.08] px-0.5 py-2 text-center font-medium sm:px-1.5">
-                          <span className="block text-[11px] font-semibold text-[#D1D5DB] sm:text-xs">{formatOdds(preset.am)}</span>
-                          <span className="text-[10px] font-normal text-[#9CA3AF] sm:text-[11px]">{preset.dec}</span>
+                          <span className="block text-caption font-semibold text-[#D1D5DB] sm:text-small">{formatOdds(preset.am)}</span>
+                          <span className="text-caption font-normal text-[#9CA3AF]">{preset.dec}</span>
                         </th>
                       ))}
                     </tr>
@@ -1735,11 +1735,11 @@ export function SignalDetailsPanel({
                         >
                           <th
                             scope="row"
-                            className={`mono-nums whitespace-nowrap px-1.5 py-1.5 text-left text-[11px] font-semibold text-[#F3F4F6] sm:px-2.5 sm:text-xs ${rowBorderCls}`}
+                            className={`mono-nums whitespace-nowrap px-1.5 py-1.5 text-left text-caption font-semibold text-[#F3F4F6] sm:px-2.5 sm:text-small ${rowBorderCls}`}
                           >
                             <span>{rowLineStr}</span>
                             {isCurrentRow && (
-                              <span className="mt-0.5 block w-fit rounded bg-[#C8F135]/15 px-1 py-0.5 text-[9px] leading-none font-bold text-[#C8F135] sm:mt-0 sm:ml-1.5 sm:inline-block sm:px-1.5 sm:text-[10px]">
+                              <span className="mt-0.5 block w-fit rounded bg-[#C8F135]/15 px-1 py-0.5 text-caption leading-none font-bold text-[#C8F135] sm:mt-0 sm:ml-1.5 sm:inline-block sm:px-1.5">
                                 Actual
                               </span>
                             )}
@@ -1785,7 +1785,7 @@ export function SignalDetailsPanel({
                                   }}
                                   aria-label={`${rowLineStr} con momio ${formatOdds(preset.am)} (${preset.dec}): EV ${evStr}`}
                                   aria-pressed={isSelected}
-                                  className={`mono-nums inline-flex min-h-[44px] w-full items-center justify-center rounded-lg border px-0.5 text-[11px] transition-colors hover:border-[#C8F135]/50 sm:px-1.5 sm:text-xs ${toneCls} ${
+                                  className={`mono-nums inline-flex min-h-[44px] w-full items-center justify-center rounded-lg border px-0.5 text-caption transition-colors hover:border-[#C8F135]/50 sm:px-1.5 sm:text-small ${toneCls} ${
                                     isSelected ? 'ring-1 ring-[#C8F135]' : ''
                                   }`}
                                 >
@@ -1803,12 +1803,12 @@ export function SignalDetailsPanel({
 
               {/* Manual Custom Override (for any unusual line or odds outside the quick matrix) */}
               <div className="border-t border-white/[0.08] pt-3">
-                <p className="text-xs font-medium text-[#9CA3AF]">
+                <p className="text-small font-medium text-[#9CA3AF]">
                   ¿Otro momio o línea exacta? Ajústalo aquí:
                 </p>
                 <div className={`mt-2 grid grid-cols-1 gap-2.5 ${isMoneyline ? 'sm:grid-cols-2' : 'sm:grid-cols-3'}`}>
                   <div>
-                    <label htmlFor={bookSelectId} className="block text-xs text-[#9CA3AF]">
+                    <label htmlFor={bookSelectId} className="block text-small text-[#9CA3AF]">
                       Casa
                     </label>
                     <select
@@ -1816,7 +1816,7 @@ export function SignalDetailsPanel({
                       name="bookmaker"
                       value={myBook}
                       onChange={(e) => setMyBook(e.target.value as 'Novibet' | 'Playdoit' | 'Draftea')}
-                      className="mono-nums mt-1 min-h-[44px] w-full rounded-lg border border-white/[0.14] bg-[#090A0D]/80 px-2.5 py-2 text-base text-[#F3F4F6] sm:text-xs"
+                      className="mono-nums mt-1 min-h-[44px] w-full rounded-lg border border-white/[0.14] bg-[#090A0D]/80 px-2.5 py-2 text-body text-[#F3F4F6] sm:text-small"
                     >
                       <option value="Novibet">Novibet</option>
                       <option value="Playdoit">Playdoit</option>
@@ -1825,7 +1825,7 @@ export function SignalDetailsPanel({
                   </div>
                   {!isMoneyline && (
                     <div>
-                      <label htmlFor={lineInputId} className="block text-xs text-[#9CA3AF]">
+                      <label htmlFor={lineInputId} className="block text-small text-[#9CA3AF]">
                         {isTotals ? `Total (${calcTeamShort})` : `Spread (${calcTeamShort})`}
                       </label>
                       <div className="mt-1 flex items-center gap-1.5">
@@ -1841,14 +1841,14 @@ export function SignalDetailsPanel({
                           value={myLineInput}
                           onChange={(e) => setMyLineInput(e.target.value)}
                           placeholder={isTotals ? (signal.sport === 'NHL' ? '6.5' : '48.5') : '+1.5 o -3.5'}
-                          className="mono-nums min-h-[44px] min-w-0 flex-1 rounded-lg border border-white/[0.14] bg-[#090A0D]/80 px-2.5 py-2 text-base text-[#F3F4F6] sm:text-xs"
+                          className="mono-nums min-h-[44px] min-w-0 flex-1 rounded-lg border border-white/[0.14] bg-[#090A0D]/80 px-2.5 py-2 text-body text-[#F3F4F6] sm:text-small"
                         />
                         {!isTotals && (
                           <button
                             type="button"
                             onClick={() => setMyLineInput((v) => toggleNumericSign(v))}
                             aria-label="Cambiar signo del spread"
-                            className="mono-nums inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-lg border border-white/[0.14] bg-[#090A0D]/80 text-xs font-bold text-[#D1D5DB] hover:border-[#C8F135]/50 hover:text-[#C8F135]"
+                            className="mono-nums inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-lg border border-white/[0.14] bg-[#090A0D]/80 text-small font-bold text-[#D1D5DB] hover:border-[#C8F135]/50 hover:text-[#C8F135]"
                           >
                             ±
                           </button>
@@ -1857,7 +1857,7 @@ export function SignalDetailsPanel({
                     </div>
                   )}
                   <div>
-                    <label htmlFor={oddsInputId} className="block text-xs text-[#9CA3AF]">
+                    <label htmlFor={oddsInputId} className="block text-small text-[#9CA3AF]">
                       Momio ({myBook})
                     </label>
                     <div className="mt-1 flex items-center gap-1.5">
@@ -1873,25 +1873,25 @@ export function SignalDetailsPanel({
                         value={myOddsInput}
                         onChange={(e) => setMyOddsInput(e.target.value)}
                         placeholder="-110 o 1.91"
-                        className="mono-nums min-h-[44px] min-w-0 flex-1 rounded-lg border border-white/[0.14] bg-[#090A0D]/80 px-2.5 py-2 text-base text-[#F3F4F6] sm:text-xs"
+                        className="mono-nums min-h-[44px] min-w-0 flex-1 rounded-lg border border-white/[0.14] bg-[#090A0D]/80 px-2.5 py-2 text-body text-[#F3F4F6] sm:text-small"
                       />
                       <button
                         type="button"
                         onClick={() => setMyOddsInput((v) => toggleNumericSign(v))}
                         aria-label="Cambiar signo del momio"
-                        className="mono-nums inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-lg border border-white/[0.14] bg-[#090A0D]/80 text-xs font-bold text-[#D1D5DB] hover:border-[#C8F135]/50 hover:text-[#C8F135]"
+                        className="mono-nums inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-lg border border-white/[0.14] bg-[#090A0D]/80 text-small font-bold text-[#D1D5DB] hover:border-[#C8F135]/50 hover:text-[#C8F135]"
                       >
                         ±
                       </button>
                     </div>
-                    <p id={oddsHelpId} className="mt-1 text-xs text-[#9CA3AF]">
+                    <p id={oddsHelpId} className="mt-1 text-small text-[#9CA3AF]">
                       Americano (-110, +105) o decimal (1.91)
                     </p>
                   </div>
                 </div>
 
                 {Number.isNaN(parsedLine) || !oddsInfo ? (
-                  <p className="mt-2 text-xs text-[#9CA3AF]">
+                  <p className="mt-2 text-small text-[#9CA3AF]">
                     Ingresa una línea válida y un momio americano (ej. -110, +105) o decimal (ej. 1.91).
                   </p>
                 ) : (() => {
@@ -2013,7 +2013,7 @@ export function SignalDetailsPanel({
                       : null;
 
                   return (
-                    <div className="mt-3 grid grid-cols-2 gap-2.5 border-t border-white/[0.08] pt-2.5 text-xs sm:grid-cols-3">
+                    <div className="mt-3 grid grid-cols-2 gap-2.5 border-t border-white/[0.08] pt-2.5 text-small sm:grid-cols-3">
                       <div>
                         <p className="text-[#9CA3AF]">Prob. vs impl.</p>
                         <p className="mono-nums font-semibold text-[#F3F4F6]">
@@ -2054,7 +2054,7 @@ export function SignalDetailsPanel({
                         </p>
                       </div>
                       {skipReason && (
-                        <p className="col-span-2 text-[11px] text-[#9CA3AF] sm:col-span-3">
+                        <p className="col-span-2 text-caption text-[#9CA3AF] sm:col-span-3">
                           {skipReason}
                         </p>
                       )}

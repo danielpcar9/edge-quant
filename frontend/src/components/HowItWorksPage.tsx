@@ -49,16 +49,16 @@ export function HowItWorksPage({
     >
       {/* Hero intro */}
       <header className="elevated-card rounded-2xl p-4 sm:rounded-3xl sm:p-6">
-        <p className="mono-nums text-[11px] font-semibold tracking-[0.14em] text-[#C8F135] uppercase">
+        <p className="mono-nums text-caption font-semibold tracking-[0.14em] text-[#C8F135] uppercase">
           Metodología ODDSLOCK 利確
         </p>
         <h2
           id="how-it-works-heading"
-          className="font-display-condensed mt-1 text-3xl font-extrabold text-[#F8FAFC] sm:text-4xl"
+          className="font-display-condensed mt-1 text-display font-extrabold text-[#F8FAFC]"
         >
           CÓMO FUNCIONA EL MODELO
         </h2>
-        <p className="mt-2 max-w-3xl text-sm leading-relaxed text-[#CBD5E1]">
+        <p className="mt-2 max-w-3xl text-body leading-relaxed text-[#CBD5E1]">
           Primero calculamos el número justo del partido; después medimos cuánto paga el mercado por ese mismo
           resultado. Solo apostamos cuando la diferencia de probabilidad supera el costo real del momio.
         </p>
@@ -66,7 +66,7 @@ export function HowItWorksPage({
           <button
             type="button"
             onClick={onOpenSignals}
-            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full bg-[#C8F135] px-4 py-2 text-xs font-bold text-[#080C18] transition-opacity hover:opacity-90"
+            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full bg-[#C8F135] px-4 py-2 text-small font-bold text-[#080C18] transition-opacity hover:opacity-90"
           >
             <span>Ver tablero de hoy</span>
             <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
@@ -74,7 +74,7 @@ export function HowItWorksPage({
           <button
             type="button"
             onClick={onOpenAudit}
-            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-white/[0.16] bg-white/[0.04] px-4 py-2 text-xs font-semibold text-[#F8FAFC] transition-colors hover:border-[#C8F135]/50 hover:text-[#C8F135]"
+            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-white/[0.16] bg-white/[0.04] px-4 py-2 text-small font-semibold text-[#F8FAFC] transition-colors hover:border-[#C8F135]/50 hover:text-[#C8F135]"
           >
             <BarChart3 className="h-3.5 w-3.5" aria-hidden="true" />
             <span>Ir a auditoría CLV</span>
@@ -87,12 +87,12 @@ export function HowItWorksPage({
         {STEPS.map((step) => (
           <article key={step.num} className="elevated-card rounded-2xl p-4 sm:p-5">
             <div className="flex items-baseline gap-2.5">
-              <span className="font-display-condensed text-2xl font-extrabold text-[#C8F135]">
+              <span className="font-display-condensed text-display font-extrabold text-[#C8F135]">
                 {step.num}
               </span>
-              <h3 className="text-base font-bold text-[#F8FAFC]">{step.title}</h3>
+              <h3 className="text-body font-bold text-[#F8FAFC]">{step.title}</h3>
             </div>
-            <p className="mt-2 text-xs leading-relaxed text-[#CBD5E1] sm:text-[13px]">
+            <p className="mt-2 text-small leading-relaxed text-[#CBD5E1]">
               {step.body}
             </p>
           </article>
@@ -106,17 +106,17 @@ export function HowItWorksPage({
       >
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.08] pb-3.5">
           <div>
-            <p className="mono-nums text-[11px] font-semibold tracking-[0.12em] text-[#8B9BB8] uppercase">
+            <p className="mono-nums text-caption font-semibold tracking-[0.12em] text-[#8B9BB8] uppercase">
               Ejemplo numérico real (NBA Spread)
             </p>
             <h3
               id="worked-example-heading"
-              className="font-display-condensed mt-0.5 text-2xl font-extrabold text-[#F8FAFC] sm:text-3xl"
+              className="font-display-condensed mt-0.5 text-display font-extrabold text-[#F8FAFC]"
             >
               MISMO PARTIDO, DISTINTO PRECIO: POR QUÉ IMPORTA EL MOMIO
             </h3>
           </div>
-          <span className="mono-nums rounded-full border border-[#C8F135]/45 bg-[#C8F135]/14 px-2.5 py-1 text-[11px] font-bold text-[#C8F135]">
+          <span className="mono-nums rounded-full border border-[#C8F135]/45 bg-[#C8F135]/14 px-2.5 py-1 text-caption font-bold text-[#C8F135]">
             Banca ejemplo: $1,000 MXN
           </span>
         </div>
@@ -124,37 +124,37 @@ export function HowItWorksPage({
         {/* Step-by-step numbers verified against engine/probability.py */}
         <div className="mt-4 grid grid-cols-1 gap-3 md:grid-cols-3">
           <div className="navy-inset rounded-xl p-3">
-            <p className="mono-nums text-[10px] font-semibold text-[#8B9BB8] uppercase">
+            <p className="mono-nums text-caption font-semibold text-[#8B9BB8] uppercase">
               1 · Línea justa vs mercado
             </p>
-            <p className="mono-nums mt-1 text-base font-bold text-[#F8FAFC]">
+            <p className="mono-nums mt-1 text-body font-bold text-[#F8FAFC]">
               Modelo −9.5 vs −4.5
             </p>
-            <p className="mt-1 text-xs leading-snug text-[#CBD5E1]">
+            <p className="mt-1 text-small leading-snug text-[#CBD5E1]">
               El modelo detecta una diferencia bruta de <strong>+5.0 puntos</strong> respecto al hándicap actual.
             </p>
           </div>
 
           <div className="navy-inset rounded-xl p-3">
-            <p className="mono-nums text-[10px] font-semibold text-[#8B9BB8] uppercase">
+            <p className="mono-nums text-caption font-semibold text-[#8B9BB8] uppercase">
               2 · Prior bayesiano (0.65)
             </p>
-            <p className="mono-nums mt-1 text-base font-bold text-[#F8FAFC]">
+            <p className="mono-nums mt-1 text-body font-bold text-[#F8FAFC]">
               Media anclada −6.25
             </p>
-            <p className="mt-1 text-xs leading-snug text-[#CBD5E1]">
-              <code>0.65×(−4.5) + 0.35×(−9.5)</code> = <strong>+1.75 pts</strong> reales sobre −4.5 para evitar sobreconfianza.
+            <p className="mt-1 text-small leading-snug text-[#CBD5E1]">
+              <code className="mono-nums">0.65×(−4.5) + 0.35×(−9.5)</code> = <strong>+1.75 pts</strong> reales sobre −4.5 para evitar sobreconfianza.
             </p>
           </div>
 
           <div className="navy-inset rounded-xl p-3">
-            <p className="mono-nums text-[10px] font-semibold text-[#8B9BB8] uppercase">
+            <p className="mono-nums text-caption font-semibold text-[#8B9BB8] uppercase">
               3 · Student-t exacto (df=12)
             </p>
-            <p className="mono-nums mt-1 text-base font-bold text-[#C8F135]">
+            <p className="mono-nums mt-1 text-body font-bold text-[#C8F135]">
               55.4% prob. real
             </p>
-            <p className="mt-1 text-xs leading-snug text-[#CBD5E1]">
+            <p className="mt-1 text-small leading-snug text-[#CBD5E1]">
               Con desviación σ=13.8 pts en NBA, el equipo cubre −4.5 en <strong>55.4%</strong> de las simulaciones.
             </p>
           </div>
@@ -164,14 +164,14 @@ export function HowItWorksPage({
         <div className="mt-4 grid grid-cols-1 gap-3 md:grid-cols-2">
           <div className="rounded-2xl border border-[#C8F135]/40 bg-[#C8F135]/[0.07] p-4">
             <div className="flex items-center justify-between gap-2">
-              <span className="mono-nums text-xs font-bold text-[#F8FAFC]">
+              <span className="mono-nums text-small font-bold text-[#F8FAFC]">
                 Caso A · Momio −110 (1.91)
               </span>
-              <span className="shrink-0 whitespace-nowrap rounded-full bg-[#C8F135] px-2 py-0.5 text-[10px] font-bold text-[#080C18]">
+              <span className="shrink-0 whitespace-nowrap rounded-full bg-[#C8F135] px-2 py-0.5 text-caption font-bold text-[#080C18]">
                 PICK · Apostar
               </span>
             </div>
-            <dl className="mono-nums mt-3 grid grid-cols-2 gap-2 text-xs">
+            <dl className="mono-nums mt-3 grid grid-cols-2 gap-2 text-small">
               <div>
                 <dt className="text-[#8B9BB8]">Equilibrio exigido</dt>
                 <dd className="font-bold text-[#F8FAFC]">52.4%</dd>
@@ -193,14 +193,14 @@ export function HowItWorksPage({
 
           <div className="rounded-2xl border border-rose-400/35 bg-rose-500/[0.07] p-4">
             <div className="flex items-center justify-between gap-2">
-              <span className="mono-nums text-xs font-bold text-[#F8FAFC]">
+              <span className="mono-nums text-small font-bold text-[#F8FAFC]">
                 Caso B · Momio −125 (1.80)
               </span>
-              <span className="shrink-0 whitespace-nowrap rounded-full border border-rose-400/45 bg-rose-500/15 px-2 py-0.5 text-[10px] font-bold text-rose-200">
+              <span className="shrink-0 whitespace-nowrap rounded-full border border-rose-400/45 bg-rose-500/15 px-2 py-0.5 text-caption font-bold text-rose-200">
                 SKIP · Pasar
               </span>
             </div>
-            <dl className="mono-nums mt-3 grid grid-cols-2 gap-2 text-xs">
+            <dl className="mono-nums mt-3 grid grid-cols-2 gap-2 text-small">
               <div>
                 <dt className="text-[#8B9BB8]">Equilibrio exigido</dt>
                 <dd className="font-bold text-[#F8FAFC]">55.6%</dd>
@@ -238,10 +238,10 @@ export function HowItWorksPage({
       {/* Live Audit Summary */}
       <div className="elevated-card flex flex-wrap items-center justify-between gap-4 rounded-2xl p-4 sm:p-5">
         <div className="space-y-1">
-          <h3 className="text-sm font-bold text-[#F8FAFC]">
+          <h3 className="text-body font-bold text-[#F8FAFC]">
             Auditoría pública al cierre (CLV)
           </h3>
-          <p className="text-xs leading-relaxed text-[#CBD5E1]">
+          <p className="text-small leading-relaxed text-[#CBD5E1]">
             {overall && overall.count > 0 ? (
               <>
                 Registro actual de señales cerradas:{' '}
@@ -249,7 +249,7 @@ export function HowItWorksPage({
                   {overall.positive_clv_pct.toFixed(1)}% CLV+
                 </strong>{' '}
                 · Acierto{' '}
-                <strong className="mono-nums text-[#F8FAFC]">
+                <strong className="num text-[#F8FAFC]">
                   {overall.win_rate_pct.toFixed(1)}%
                 </strong>{' '}
                 · Muestra <strong className="mono-nums text-[#F8FAFC]">n={overall.count}</strong>.
@@ -265,7 +265,7 @@ export function HowItWorksPage({
         <button
           type="button"
           onClick={onOpenAudit}
-          className="inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-full border border-white/[0.16] bg-white/[0.04] px-4 py-2 text-xs font-semibold text-[#C8F135] transition-colors hover:border-[#C8F135]/50"
+          className="inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-full border border-white/[0.16] bg-white/[0.04] px-4 py-2 text-small font-semibold text-[#C8F135] transition-colors hover:border-[#C8F135]/50"
         >
           <span>Explorar auditoría completa</span>
           <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
@@ -280,8 +280,8 @@ export function HowItWorksPage({
       >
         <div className="flex items-start gap-3">
           <ShieldAlert className="mt-0.5 h-5 w-5 shrink-0 text-amber-200" aria-hidden="true" />
-          <div className="space-y-1.5 text-xs leading-relaxed text-[#CBD5E1]">
-            <h3 className="text-sm font-bold text-[#F8FAFC]">
+          <div className="space-y-1.5 text-small leading-relaxed text-[#CBD5E1]">
+            <h3 className="text-body font-bold text-[#F8FAFC]">
               Descargo de no garantía y juego responsable (+18)
             </h3>
             <p>

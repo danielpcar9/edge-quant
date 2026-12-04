@@ -28,7 +28,7 @@ function TeaserGhostPreview({
         aria-hidden="true"
         className="dashed-teaser-ghost mx-auto mb-3.5 max-w-md space-y-1.5 rounded-xl p-2.5 text-left"
       >
-        <div className="mono-nums grid grid-cols-4 gap-2 text-[9px] font-semibold tracking-wider uppercase opacity-70">
+        <div className="mono-nums grid grid-cols-4 gap-2 text-caption font-semibold tracking-wider uppercase opacity-70">
           <span>Partido</span>
           <span className="text-right">Mod.</span>
           <span className="text-right">Mkt.</span>
@@ -73,7 +73,7 @@ function TeaserGhostPreview({
     return (
       <div
         aria-hidden="true"
-        className="dashed-teaser-ghost mb-3 grid grid-cols-3 gap-2 rounded-xl p-2.5 text-[10px]"
+        className="dashed-teaser-ghost mb-3 grid grid-cols-3 gap-2 rounded-xl p-2.5 text-caption"
       >
         <div className="space-y-1">
           <span className="block opacity-70">Partido</span>
@@ -101,7 +101,7 @@ function TeaserGhostPreview({
           (tag) => (
             <span
               key={tag}
-              className="mono-nums rounded-full border border-dashed border-current/25 px-2 py-0.5 text-[10px] opacity-75"
+              className="mono-nums rounded-full border border-dashed border-current/25 px-2 py-0.5 text-caption opacity-75"
             >
               {tag}
             </span>
@@ -115,7 +115,7 @@ function TeaserGhostPreview({
     return (
       <div
         aria-hidden="true"
-        className="dashed-teaser-ghost mx-auto mb-3 flex max-w-sm items-center justify-between gap-2 rounded-xl px-3 py-2 text-[10px]"
+        className="dashed-teaser-ghost mx-auto mb-3 flex max-w-sm items-center justify-between gap-2 rounded-xl px-3 py-2 text-caption"
       >
         <span className="mono-nums opacity-75">Tomada</span>
         <span className="h-px flex-1 border-t border-dashed border-current/30" />
@@ -152,12 +152,12 @@ export function DashedTeaserCard({
       {previewVariant && <TeaserGhostPreview variant={previewVariant} />}
 
       {eyebrow && (
-        <p className="mono-nums text-[10px] font-semibold tracking-[0.14em] text-[#8B9BB8] uppercase">
+        <p className="mono-nums text-caption font-semibold tracking-[0.14em] text-[#8B9BB8] uppercase">
           {eyebrow}
         </p>
       )}
-      <h3 className="mt-1 text-sm font-bold text-[#F8FAFC] sm:text-base">{title}</h3>
-      <p className="mt-1 max-w-2xl text-xs leading-relaxed text-[#CBD5E1]">{description}</p>
+      <h3 className="mt-1 text-body font-bold text-[#F8FAFC]">{title}</h3>
+      <p className="mt-1 max-w-2xl text-small leading-relaxed text-[#CBD5E1]">{description}</p>
 
       {(primaryAction || secondaryAction) && (
         <div className="mt-3.5 flex flex-wrap items-center gap-2">
@@ -165,7 +165,7 @@ export function DashedTeaserCard({
             <button
               type="button"
               onClick={primaryAction.onClick}
-              className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-full px-4 py-2 text-xs font-bold transition-opacity hover:opacity-90 ${
+              className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-full px-4 py-2 text-small font-bold transition-opacity hover:opacity-90 ${
                 primaryAction.variant === 'secondary'
                   ? 'border border-white/[0.16] bg-white/[0.04] text-[#F8FAFC] hover:border-[#C8F135]/50'
                   : 'bg-[#C8F135] text-[#080C18]'
@@ -180,7 +180,7 @@ export function DashedTeaserCard({
             <button
               type="button"
               onClick={secondaryAction.onClick}
-              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-white/[0.16] bg-white/[0.04] px-4 py-2 text-xs font-semibold text-[#CBD5E1] transition-colors hover:border-[#C8F135]/50 hover:text-[#F8FAFC]"
+              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-white/[0.16] bg-white/[0.04] px-4 py-2 text-small font-semibold text-[#CBD5E1] transition-colors hover:border-[#C8F135]/50 hover:text-[#F8FAFC]"
             >
               <span>{secondaryAction.label}</span>
             </button>

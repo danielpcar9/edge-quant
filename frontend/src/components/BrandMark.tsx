@@ -49,7 +49,7 @@ export function BrandLockup() {
         <span
           lang="ja"
           aria-hidden="true"
-          className="mono-nums border-l border-[#C8F135]/40 pl-1.5 text-[9px] leading-[1.05] font-bold text-[#C8F135] select-none sm:text-[10px]"
+          className="border-l border-[#C8F135]/40 pl-1.5 text-small leading-[1.05] font-bold text-[#C8F135] select-none"
           style={{ writingMode: 'vertical-rl', textOrientation: 'upright' }}
         >
           利確

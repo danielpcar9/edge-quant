@@ -205,7 +205,7 @@ export function LandingPage({
             <button
               type="button"
               onClick={onOpenLogin}
-              className="inline-flex min-h-[42px] shrink-0 items-center justify-center rounded-xl border border-white/[0.16] bg-white/[0.04] px-2.5 text-xs font-bold whitespace-nowrap text-[#F8FAFC] transition-colors hover:border-[#C8F135]/55 hover:text-[#C8F135] sm:px-4"
+              className="inline-flex min-h-[44px] shrink-0 items-center justify-center rounded-xl border border-white/[0.16] bg-white/[0.04] px-2.5 text-small font-bold whitespace-nowrap text-[#F8FAFC] transition-colors hover:border-[#C8F135]/55 hover:text-[#C8F135] sm:px-4"
             >
               <span className="sm:hidden">Entrar</span>
               <span className="hidden sm:inline">Iniciar sesión</span>
@@ -213,7 +213,7 @@ export function LandingPage({
             <button
               type="button"
               onClick={onOpenSignUp}
-              className="btn-overshoot cta-close-shadow inline-flex min-h-[42px] shrink-0 items-center justify-center rounded-xl bg-[#C8F135] px-2.5 text-xs font-extrabold tracking-wide whitespace-nowrap text-[#080C18] uppercase transition-opacity hover:opacity-90 sm:px-4"
+              className="btn-overshoot cta-close-shadow inline-flex min-h-[44px] shrink-0 items-center justify-center rounded-xl bg-[#C8F135] px-2.5 text-small font-extrabold tracking-wide whitespace-nowrap text-[#080C18] uppercase transition-opacity hover:opacity-90 sm:px-4"
             >
               <span className="sm:hidden">Empezar</span>
               <span className="hidden sm:inline">Crear cuenta gratis</span>
@@ -238,14 +238,14 @@ export function LandingPage({
                   ? { duration: 0 }
                   : { duration: 0.24, ease: [0.16, 1, 0.3, 1] }
               }
-              className="mono-nums inline-flex items-center gap-2 rounded-full border border-[#C8F135]/35 bg-[#C8F135]/10 px-3 py-1 text-[11px] font-bold text-[#C8F135]"
+              className="mono-nums inline-flex items-center gap-2 rounded-full border border-[#C8F135]/35 bg-[#C8F135]/10 px-3 py-1 text-caption font-bold text-[#C8F135]"
             >
               <span className="h-2 w-2 rounded-full bg-[#C8F135]" aria-hidden="true" />
               <span>NFL · NBA · NHL · Auditoría CLV pública</span>
             </motion.div>
 
             {/* TextStagger-inspired stacked headline */}
-            <h1 className="font-display-condensed text-[46px] leading-[0.92] font-extrabold tracking-tight text-[#F8FAFC] sm:text-[64px] lg:text-[72px]">
+            <h1 className="font-display-condensed text-display leading-[0.92] font-extrabold tracking-tight text-[#F8FAFC]">
               <motion.span
                 className="block"
                 initial={prefersReducedMotion ? false : { opacity: 0, y: 14 }}
@@ -280,7 +280,7 @@ export function LandingPage({
                   ? { duration: 0 }
                   : { duration: 0.26, delay: 0.14, ease: [0.16, 1, 0.3, 1] }
               }
-              className="max-w-[54ch] text-sm leading-relaxed text-[#CBD5E1] sm:text-base"
+              className="max-w-[54ch] text-body leading-relaxed text-[#CBD5E1]"
             >
               <strong className="text-[#F8FAFC]">Modelo bayesiano, bajas confirmadas y dinero sharp</strong>{' '}
               en un solo tablero. Calcula tu momio en casas de México, controla tu bankroll en la nube y
@@ -301,7 +301,7 @@ export function LandingPage({
               <button
                 type="button"
                 onClick={onOpenSignUp}
-                className="btn-overshoot cta-close-shadow inline-flex min-h-[48px] items-center justify-center gap-2 rounded-xl bg-[#C8F135] px-6 text-sm font-extrabold tracking-wide text-[#080C18] uppercase transition-opacity hover:opacity-90"
+                className="btn-overshoot cta-close-shadow inline-flex min-h-[48px] items-center justify-center gap-2 rounded-xl bg-[#C8F135] px-6 text-body font-extrabold tracking-wide text-[#080C18] uppercase transition-opacity hover:opacity-90"
               >
                 <span>Crear cuenta gratis</span>
                 <ArrowRight className="h-4 w-4" aria-hidden="true" />
@@ -310,29 +310,29 @@ export function LandingPage({
               <button
                 type="button"
                 onClick={onOpenLogin}
-                className="inline-flex min-h-[48px] items-center justify-center rounded-xl border border-white/[0.16] bg-white/[0.04] px-5 text-sm font-bold text-[#F8FAFC] transition-colors hover:border-[#C8F135]/50 hover:text-[#C8F135]"
+                className="inline-flex min-h-[48px] items-center justify-center rounded-xl border border-white/[0.16] bg-white/[0.04] px-5 text-body font-bold text-[#F8FAFC] transition-colors hover:border-[#C8F135]/50 hover:text-[#C8F135]"
               >
                 Iniciar sesión
               </button>
             </motion.div>
 
             {/* Discrete Guest Link + Free Tier Assurance */}
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs">
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-small">
               <button
                 type="button"
                 onClick={onExploreGuest}
-                className="inline-flex min-h-[36px] items-center gap-1 font-semibold text-[#8B9BB8] underline-offset-4 transition-colors hover:text-[#C8F135] hover:underline"
+                className="inline-flex min-h-[44px] items-center gap-1 font-semibold text-[#8B9BB8] underline-offset-4 transition-colors hover:text-[#C8F135] hover:underline"
               >
                 <span>Explorar sin cuenta</span>
                 <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
               </button>
-              <span className="mono-nums text-[11px] text-[#8B9BB8]">
+              <span className="mono-nums text-caption text-[#8B9BB8]">
                 Gratis · Sin tarjeta · Sync en la nube (Plan Spark $0/mes)
               </span>
             </div>
 
             {/* Verified OOS Trust Bar */}
-            <div className="navy-inset mono-nums flex flex-wrap items-center gap-x-4 gap-y-1.5 rounded-2xl px-4 py-3 text-xs">
+            <div className="navy-inset mono-nums flex flex-wrap items-center gap-x-4 gap-y-1.5 rounded-2xl px-4 py-3 text-small">
               <span className="inline-flex items-center gap-1.5 font-bold text-teal-300">
                 <Hourglass className="h-4 w-4 shrink-0" aria-hidden="true" />
                 <span>{sampleComplete ? 'Auditoría OOS' : 'En auditoría'}</span>
@@ -344,17 +344,17 @@ export function LandingPage({
               </span>
               <span className="inline-flex items-center gap-x-3 whitespace-nowrap">
                 <span>
-                  <strong className="text-[#F8FAFC]">{winRate.toFixed(1)}%</strong>{' '}
+                  <strong className="num text-[#F8FAFC]">{winRate.toFixed(1)}%</strong>{' '}
                   <span className="text-[#8B9BB8]">Acierto</span>
                 </span>
                 <span className="text-white/20" aria-hidden="true">·</span>
                 <span>
-                  <strong className="text-[#C8F135]">+{roi.toFixed(1)}%</strong>{' '}
+                  <strong className="num text-[#C8F135]">+{roi.toFixed(1)}%</strong>{' '}
                   <span className="text-[#8B9BB8]">ROI</span>
                 </span>
                 <span className="text-white/20" aria-hidden="true">·</span>
                 <span>
-                  <strong className="text-teal-300">{posClv.toFixed(1)}%</strong>{' '}
+                  <strong className="num text-teal-300">{posClv.toFixed(1)}%</strong>{' '}
                   <span className="text-[#8B9BB8]">CLV+</span>
                 </span>
               </span>
@@ -403,11 +403,11 @@ export function LandingPage({
 
               {/* Floating Front Badge 1 (translateZ(36px)) */}
               <div className="landing-3d-layer-front relative z-20 mb-3 flex flex-wrap items-center justify-between gap-2">
-                <span className="landing-obsidian-chip landing-ink-lime mono-nums inline-flex items-center gap-1.5 rounded-full border border-[#C8F135]/45 bg-[#060A14]/85 px-3 py-1 text-[10.5px] font-bold text-[#C8F135] shadow-lg backdrop-blur-md">
+                <span className="landing-obsidian-chip landing-ink-lime mono-nums inline-flex items-center gap-1.5 rounded-full border border-[#C8F135]/45 bg-[#060A14]/85 px-3 py-1 text-caption font-bold text-[#C8F135] shadow-lg backdrop-blur-md">
                   <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
                   <span>PIZARRA EN VIVO · MODELO VS MERCADO</span>
                 </span>
-                <span className="landing-obsidian-chip landing-ink-teal mono-nums inline-flex items-center gap-1 rounded-full border border-teal-400/40 bg-[#060A14]/85 px-2.5 py-1 text-[10.5px] font-bold text-teal-300 shadow-lg backdrop-blur-md">
+                <span className="landing-obsidian-chip landing-ink-teal mono-nums inline-flex items-center gap-1 rounded-full border border-teal-400/40 bg-[#060A14]/85 px-2.5 py-1 text-caption font-bold text-teal-300 shadow-lg backdrop-blur-md">
                   <Cloud className="h-3 w-3" aria-hidden="true" />
                   <span>Sync Nube</span>
                 </span>
@@ -416,10 +416,10 @@ export function LandingPage({
               {/* Mid-Plane Interactive Heat Matrix Card (translateZ(20px)) */}
               <div className="landing-3d-layer-mid landing-obsidian-panel relative z-10 overflow-hidden rounded-2xl border border-white/[0.12] bg-[#0B1224]/92 shadow-xl backdrop-blur-md">
                 <div className="flex items-center justify-between border-b border-white/[0.10] px-3.5 py-2.5">
-                  <span className="landing-ink-muted mono-nums text-[10.5px] font-bold tracking-wider text-[#8B9BB8] uppercase">
+                  <span className="landing-ink-muted mono-nums text-caption font-bold tracking-wider text-[#8B9BB8] uppercase">
                     Ventaja detectada hoy
                   </span>
-                  <span className="landing-ink-teal mono-nums text-[10px] font-semibold text-teal-300">
+                  <span className="landing-ink-teal mono-nums text-caption font-semibold text-teal-300">
                     EV+ · Confluencia
                   </span>
                 </div>
@@ -443,10 +443,10 @@ export function LandingPage({
                             size={20}
                           />
                           <div className="min-w-0">
-                            <p className="landing-ink-primary truncate text-xs font-bold text-[#F8FAFC]">
+                            <p className="landing-ink-primary truncate text-small font-bold text-[#F8FAFC]">
                               {sig.recommended_side}
                             </p>
-                            <p className="landing-ink-muted mono-nums truncate text-[10px] text-[#8B9BB8]">
+                            <p className="landing-ink-muted mono-nums truncate text-caption text-[#8B9BB8]">
                               {sig.sport} · {getShortTeamMascot(sig.away_team)} @{' '}
                               {getShortTeamMascot(sig.home_team)}
                             </p>
@@ -455,7 +455,7 @@ export function LandingPage({
 
                         <div className="mono-nums flex shrink-0 items-center gap-2">
                           <span
-                            className={`rounded-lg px-2 py-1 text-[11px] font-extrabold ${
+                            className={`rounded-lg px-2 py-1 text-caption font-extrabold ${
                               isPick || i === 0
                                 ? 'landing-ink-lime bg-[#C8F135]/20 text-[#C8F135] ring-1 ring-[#C8F135]/40'
                                 : 'landing-ink-teal bg-teal-500/16 text-teal-300 ring-1 ring-teal-400/35'
@@ -463,7 +463,7 @@ export function LandingPage({
                           >
                             {formatEdgeValue(sig.stat_edge, unit)}
                           </span>
-                          <span className="landing-ink-secondary hidden text-[11px] font-bold text-[#CBD5E1] sm:inline">
+                          <span className="landing-ink-secondary hidden text-caption font-bold text-[#CBD5E1] sm:inline">
                             {sig.ev_pct >= 0 ? `+${sig.ev_pct.toFixed(1)}%` : `${sig.ev_pct.toFixed(1)}%`}
                           </span>
                         </div>
@@ -472,14 +472,14 @@ export function LandingPage({
                   })}
 
                   {showcaseSignals.length === 0 && (
-                    <div className="landing-ink-muted px-4 py-6 text-center text-xs text-[#8B9BB8]">
+                    <div className="landing-ink-muted px-4 py-6 text-center text-small text-[#8B9BB8]">
                       Cargando señales en vivo del modelo...
                     </div>
                   )}
                 </div>
 
                 {/* Bottom Heat Legend */}
-                <div className="landing-obsidian-footer landing-ink-muted mono-nums flex items-center justify-between border-t border-white/[0.08] bg-[#060A14]/65 px-3.5 py-2 text-[10px] text-[#8B9BB8]">
+                <div className="landing-obsidian-footer landing-ink-muted mono-nums flex items-center justify-between border-t border-white/[0.08] bg-[#060A14]/65 px-3.5 py-2 text-caption text-[#8B9BB8]">
                   <span>Edge alto = mayor desviación vs mercado</span>
                   <span className="landing-ink-lime font-bold text-[#C8F135]">¼ Kelly listo</span>
                 </div>
@@ -495,13 +495,13 @@ export function LandingPage({
             className="mt-4 space-y-5 border-t border-white/[0.08] pt-12 sm:mt-8 sm:pt-16"
           >
             <div className="max-w-2xl">
-              <p className="mono-nums text-xs font-bold tracking-[0.14em] text-[#C8F135] uppercase">
+              <p className="mono-nums text-small font-bold tracking-[0.14em] text-[#C8F135] uppercase">
                 Demo en vivo con datos reales
               </p>
-              <h2 className="font-display-condensed mt-1.5 text-3xl font-extrabold text-[#F8FAFC] sm:text-5xl">
+              <h2 className="font-display-condensed mt-1.5 text-display font-extrabold text-[#F8FAFC]">
                 PRUÉBALO EN LOS PARTIDOS ACTIVOS
               </h2>
-              <p className="mt-2 text-sm text-[#8B9BB8]">
+              <p className="mt-2 text-body text-[#8B9BB8]">
                 Toca cualquier jugada real de la lista para ver su eje de línea, tendencia L10 y señal de
                 confluencia antes de crear tu cuenta.
               </p>
@@ -527,21 +527,21 @@ export function LandingPage({
                       }`}
                     >
                       <div className="min-w-0">
-                        <p className="truncate text-sm font-bold text-[#F8FAFC]">
+                        <p className="truncate text-body font-bold text-[#F8FAFC]">
                           {sig.away_team} @ {sig.home_team}
                         </p>
-                        <p className="mono-nums mt-0.5 truncate text-xs font-bold text-[#C8F135]">
+                        <p className="mono-nums mt-0.5 truncate text-small font-bold text-[#C8F135]">
                           {sig.recommended_side}
                         </p>
-                        <p className="mono-nums mt-0.5 text-[10.5px] text-[#8B9BB8]">
+                        <p className="mono-nums mt-0.5 text-caption text-[#8B9BB8]">
                           {sig.sport} · {sched.fullLabel}
                         </p>
                       </div>
                       <div className="mono-nums shrink-0 text-right">
-                        <span className="block text-sm font-extrabold text-[#F8FAFC]">
+                        <span className="block text-body font-extrabold text-[#F8FAFC]">
                           {sig.cover_prob_pct.toFixed(1)}%
                         </span>
-                        <span className="block text-[10px] text-teal-300">
+                        <span className="block text-caption text-teal-300">
                           EV {sig.ev_pct >= 0 ? `+${sig.ev_pct.toFixed(1)}%` : `${sig.ev_pct.toFixed(1)}%`}
                         </span>
                       </div>
@@ -570,11 +570,11 @@ export function LandingPage({
                               size={42}
                             />
                             <div>
-                              <p className="mono-nums text-xs text-[#8B9BB8]">
+                              <p className="mono-nums text-small text-[#8B9BB8]">
                                 {activeDemoSignal.away_team} @ {activeDemoSignal.home_team} ·{' '}
                                 {sched.fullLabel}
                               </p>
-                              <h3 className="font-display-condensed mt-0.5 text-3xl font-extrabold sm:text-4xl">
+                              <h3 className="font-display-condensed mt-0.5 text-display font-extrabold">
                                 <span className={isPick ? 'text-[#C8F135]' : 'text-teal-300'}>
                                   {headline.accent}
                                 </span>{' '}
@@ -612,7 +612,7 @@ export function LandingPage({
 
                       {/* Member Unlock Teaser Box (Mikey Metrics pattern) */}
                       <div className="flex flex-col gap-3 rounded-2xl border border-dashed border-[#C8F135]/35 bg-[#C8F135]/[0.05] p-4 sm:flex-row sm:items-center sm:justify-between">
-                        <div className="flex items-start gap-2.5 text-xs leading-relaxed text-[#CBD5E1]">
+                        <div className="flex items-start gap-2.5 text-small leading-relaxed text-[#CBD5E1]">
                           <Lock className="mt-0.5 h-4 w-4 shrink-0 text-[#C8F135]" aria-hidden="true" />
                           <p>
                             <strong className="text-[#F8FAFC]">Con tu cuenta gratis desbloqueas:</strong>{' '}
@@ -623,7 +623,7 @@ export function LandingPage({
                         <button
                           type="button"
                           onClick={onOpenSignUp}
-                          className="btn-overshoot cta-close-shadow inline-flex min-h-[44px] shrink-0 items-center justify-center gap-1.5 rounded-xl bg-[#C8F135] px-4 text-xs font-extrabold tracking-wide text-[#080C18] uppercase"
+                          className="btn-overshoot cta-close-shadow inline-flex min-h-[44px] shrink-0 items-center justify-center gap-1.5 rounded-xl bg-[#C8F135] px-4 text-small font-extrabold tracking-wide text-[#080C18] uppercase"
                         >
                           <span>Crear cuenta gratis</span>
                           <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
@@ -643,11 +643,11 @@ export function LandingPage({
           className="mt-14 space-y-6 border-t border-white/[0.08] pt-12 sm:mt-20 sm:pt-16"
         >
           <div className="max-w-2xl">
-            <h2 className="font-display-condensed text-3xl font-extrabold text-[#F8FAFC] sm:text-5xl">
+            <h2 className="font-display-condensed text-display font-extrabold text-[#F8FAFC]">
               ENCUÉNTRALO. VALÍDALO.{' '}
               <span className="text-[#C8F135]">CALCÚLALO. RASTRÉALO.</span>
             </h2>
-            <p className="mt-2 text-sm text-[#8B9BB8]">
+            <p className="mt-2 text-body text-[#8B9BB8]">
               Todo lo que pasa entre «¿qué partidos hay hoy?» y «ese ticket se cobró», en un solo lugar.
             </p>
           </div>
@@ -661,7 +661,7 @@ export function LandingPage({
                   className="elevated-card elevated-card-lift relative flex flex-col rounded-2xl p-5"
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <h3 className="font-display-condensed text-2xl font-extrabold text-[#C8F135]">
+                    <h3 className="font-display-condensed text-display font-extrabold text-[#C8F135]">
                       {pillar.tag}
                     </h3>
                     <span className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-[#C8F135]/30 bg-[#C8F135]/10 text-[#C8F135]">
@@ -672,8 +672,8 @@ export function LandingPage({
                   <ul className="mt-4 space-y-3.5">
                     {pillar.items.map((item) => (
                       <li key={item.title} className="space-y-0.5">
-                        <p className="text-xs font-bold text-[#F8FAFC]">{item.title}</p>
-                        <p className="text-xs leading-relaxed text-[#8B9BB8]">{item.desc}</p>
+                        <p className="text-small font-bold text-[#F8FAFC]">{item.title}</p>
+                        <p className="text-small leading-relaxed text-[#8B9BB8]">{item.desc}</p>
                       </li>
                     ))}
                   </ul>
@@ -690,15 +690,15 @@ export function LandingPage({
         >
           <div className="relative z-10 flex flex-col items-start justify-between gap-6 lg:flex-row lg:items-center">
             <div className="max-w-xl space-y-2">
-              <div className="mono-nums inline-flex items-center gap-1.5 text-xs font-bold text-teal-300">
+              <div className="mono-nums inline-flex items-center gap-1.5 text-small font-bold text-teal-300">
                 <TrendingUp className="h-4 w-4" aria-hidden="true" />
                 <span>TU PROGRESO SIEMPRE CONTIGO</span>
               </div>
-              <h2 className="font-display-condensed text-3xl font-extrabold text-[#F8FAFC] sm:text-5xl">
+              <h2 className="font-display-condensed text-display font-extrabold text-[#F8FAFC]">
                 GUARDA TU BANKROLL Y PICKS EN LA NUBE.{' '}
                 <span className="text-[#C8F135]">100% GRATIS.</span>
               </h2>
-              <p className="text-sm text-[#CBD5E1]">
+              <p className="text-body text-[#CBD5E1]">
                 Inicia sesión con Google o correo en 10 segundos. Si ya tenías picks guardados en este
                 navegador, se migran automáticamente a tu cuenta sin perder un solo registro.
               </p>
@@ -708,7 +708,7 @@ export function LandingPage({
               <button
                 type="button"
                 onClick={onOpenSignUp}
-                className="btn-overshoot cta-close-shadow inline-flex min-h-[48px] items-center justify-center gap-2 rounded-xl bg-[#C8F135] px-6 text-sm font-extrabold tracking-wide text-[#080C18] uppercase"
+                className="btn-overshoot cta-close-shadow inline-flex min-h-[48px] items-center justify-center gap-2 rounded-xl bg-[#C8F135] px-6 text-body font-extrabold tracking-wide text-[#080C18] uppercase"
               >
                 <BookmarkCheck className="h-4 w-4" aria-hidden="true" />
                 <span>Crear cuenta gratis</span>
@@ -716,7 +716,7 @@ export function LandingPage({
               <button
                 type="button"
                 onClick={onExploreGuest}
-                className="inline-flex min-h-[48px] items-center justify-center rounded-xl border border-white/[0.16] bg-white/[0.04] px-5 text-sm font-semibold text-[#CBD5E1] transition-colors hover:border-[#C8F135]/50 hover:text-[#C8F135]"
+                className="inline-flex min-h-[48px] items-center justify-center rounded-xl border border-white/[0.16] bg-white/[0.04] px-5 text-body font-semibold text-[#CBD5E1] transition-colors hover:border-[#C8F135]/50 hover:text-[#C8F135]"
               >
                 Explorar sin cuenta →
               </button>
@@ -725,7 +725,7 @@ export function LandingPage({
         </section>
       </main>
 
-      <footer className="border-t border-white/[0.08] py-6 text-center text-xs text-[#8B9BB8]">
+      <footer className="border-t border-white/[0.08] py-6 text-center text-small text-[#8B9BB8]">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 sm:px-8">
           <p className="mono-nums">
             ODDSLOCK 利確 · Análisis cuantitativo NFL, NBA y NHL con auditoría CLV

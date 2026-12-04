@@ -95,7 +95,7 @@ export function HeroMetrics({
     <section aria-label="Resumen del día" className="space-y-3 pt-2.5 pb-1 sm:space-y-4 sm:pt-4 sm:pb-2">
       {/* Single balanced hero row on desktop: bold headline left + compact verified OOS strip right */}
       <div className="flex flex-col gap-2.5 lg:flex-row lg:items-center lg:justify-between lg:gap-4">
-        <h1 className="font-display-condensed hidden text-3xl leading-[0.95] font-extrabold tracking-tight text-[#F8FAFC] sm:block lg:text-4xl">
+        <h1 className="font-display-condensed hidden text-display leading-[0.95] font-extrabold tracking-tight text-[#F8FAFC] sm:block">
           LÍNEAS CON VENTAJA{' '}
           <span className="text-[#C8F135]">ANTES DEL CIERRE.</span>
         </h1>
@@ -105,7 +105,7 @@ export function HeroMetrics({
         </h1>
 
         <div className="trust-pill-shell overflow-hidden rounded-xl border border-teal-400/30 bg-teal-500/[0.07] sm:rounded-full lg:shrink-0">
-          <div className="mono-nums flex items-center gap-2 px-3 py-2 text-[11px] sm:px-4 sm:text-xs">
+          <div className="mono-nums flex items-center gap-2 px-3 py-2 text-caption sm:px-4 sm:text-small">
             <span
               aria-hidden="true"
               className={`live-halo-dot shrink-0 ${!motionPaused ? 'live-halo-dot-active' : ''}`}
@@ -113,7 +113,7 @@ export function HeroMetrics({
 
             {sampleCount === 0 && marketBadge ? (
               <span className="flex min-w-0 items-center gap-1.5 truncate text-[#CBD5E1]">
-                <span className="shrink-0 rounded-full border border-sky-400/45 bg-sky-500/14 px-1.5 py-0.5 text-[10px] font-bold text-sky-300">
+                <span className="shrink-0 rounded-full border border-sky-400/45 bg-sky-500/14 px-1.5 py-0.5 text-caption font-bold text-sky-300">
                   {marketBadge}
                 </span>
                 <span className="truncate">{marketEmptyText}</span>
@@ -133,12 +133,12 @@ export function HeroMetrics({
                   ·
                 </span>
                 {marketBadge && (
-                  <span className="shrink-0 rounded-full border border-sky-400/45 bg-sky-500/14 px-1.5 py-0.5 text-[10px] font-bold text-sky-300">
+                  <span className="shrink-0 rounded-full border border-sky-400/45 bg-sky-500/14 px-1.5 py-0.5 text-caption font-bold text-sky-300">
                     {marketBadge}
                   </span>
                 )}
                 <span className="whitespace-nowrap">
-                  <strong className={winRate > 52.4 ? 'text-teal-300' : 'text-[#F8FAFC]'}>
+                  <strong className={`num ${winRate > 52.4 ? 'text-teal-300' : 'text-[#F8FAFC]'}`}>
                     {winRate.toFixed(1)}%
                   </strong>{' '}
                   <span className="text-[#8B9BB8]">Acierto</span>
@@ -148,9 +148,9 @@ export function HeroMetrics({
                 </span>
                 <span className="whitespace-nowrap">
                   <strong
-                    className={
+                    className={`num ${
                       roi > 0 ? 'text-[#C8F135]' : roi < 0 ? 'text-rose-400' : 'text-[#F8FAFC]'
-                    }
+                    }`}
                   >
                     <AnimatedNumber
                       value={roi}
@@ -164,7 +164,7 @@ export function HeroMetrics({
                   ·
                 </span>
                 <span className="hidden whitespace-nowrap sm:inline">
-                  <strong className={posClvPct >= 55 ? 'text-teal-300' : 'text-[#F8FAFC]'}>
+                  <strong className={`num ${posClvPct >= 55 ? 'text-teal-300' : 'text-[#F8FAFC]'}`}>
                     {posClvPct.toFixed(1)}%
                   </strong>{' '}
                   <span className="text-[#8B9BB8]">CLV+</span>

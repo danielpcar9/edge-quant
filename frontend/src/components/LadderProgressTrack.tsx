@@ -129,12 +129,12 @@ export function LadderProgressTrack({
     <div className="navy-inset rounded-2xl p-3 sm:p-4">
       <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2">
-          <span className="mono-nums text-[10px] font-semibold tracking-[0.14em] text-[#8B9BB8] uppercase">
+          <span className="mono-nums text-caption font-semibold tracking-[0.14em] text-[#8B9BB8] uppercase">
             Ruta visual · {nodes.length} {nodes.length === 1 ? 'escalón' : 'escalones'} hasta{' '}
             {formatMxn(targetMxn)}
           </span>
           {mode === 'vault' && (
-            <span className="mono-nums inline-flex items-center gap-1 rounded-full border border-teal-400/40 bg-teal-500/14 px-2 py-0.5 text-[10px] font-bold text-teal-300">
+            <span className="mono-nums inline-flex items-center gap-1 rounded-full border border-teal-400/40 bg-teal-500/14 px-2 py-0.5 text-caption font-bold text-teal-300">
               <Lock className="h-3 w-3 shrink-0" aria-hidden="true" />
               <span>
                 Guardado {vaultPct}%
@@ -143,7 +143,7 @@ export function LadderProgressTrack({
             </span>
           )}
         </div>
-        <span className="mono-nums text-[11px] text-[#8B9BB8]">
+        <span className="mono-nums text-caption text-[#8B9BB8]">
           Prob. de llegar{' '}
           <strong className="text-[#C8F135]">{overallSurvivalPct.toFixed(1)}%</strong>
         </span>
@@ -168,7 +168,7 @@ export function LadderProgressTrack({
               {showOmittedBefore && (
                 <div
                   aria-hidden="true"
-                  className="hidden items-center justify-center rounded-xl border border-dashed border-white/[0.14] px-2 text-[10px] font-bold text-[#8B9BB8] lg:flex"
+                  className="hidden items-center justify-center rounded-xl border border-dashed border-white/[0.14] px-2 text-caption font-bold text-[#8B9BB8] lg:flex"
                 >
                   +{omittedCount}
                 </div>
@@ -186,7 +186,7 @@ export function LadderProgressTrack({
               >
                 <div className="flex items-center justify-between gap-1">
                   <span
-                    className={`mono-nums inline-flex items-center gap-1 text-[10.5px] font-bold ${
+                    className={`mono-nums inline-flex items-center gap-1 text-caption font-bold ${
                       isCurrent
                         ? 'text-[#C8F135]'
                         : isWon
@@ -202,16 +202,16 @@ export function LadderProgressTrack({
                     <span>{node.badge}</span>
                   </span>
                   {node.isCapped && (
-                    <span className="mono-nums rounded-full border border-teal-400/45 bg-teal-500/14 px-1.5 py-0.5 text-[9px] font-bold text-teal-300">
+                    <span className="mono-nums rounded-full border border-teal-400/45 bg-teal-500/14 px-1.5 py-0.5 text-caption font-bold text-teal-300">
                       Tope
                     </span>
                   )}
                 </div>
 
-                <p className="mono-nums mt-1.5 truncate text-xs font-bold text-[#F8FAFC]">
+                <p className="mono-nums mt-1.5 truncate text-small font-bold text-[#F8FAFC]">
                   {node.amountLabel}
                 </p>
-                <p className="mono-nums mt-0.5 truncate text-[10px] text-[#8B9BB8]">
+                <p className="mono-nums mt-0.5 truncate text-caption text-[#8B9BB8]">
                   {node.subLabel}
                 </p>
               </div>

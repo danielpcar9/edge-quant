@@ -1,6 +1,10 @@
-import { useId, useRef, useState } from 'react';
+import { useCallback, useId, useRef, useState } from 'react';
 import { CheckCircle2, MinusCircle, XCircle } from 'lucide-react';
 import type { AuditedSignalRow } from '../types';
+import { useSvgPxScale } from '../hooks/useSvgPxScale';
+
+/** viewBox width; labels are rescaled so they render at a true 11px. */
+const CHART_WIDTH = 480;
 
 interface CumulativeClvChartProps {
   rows: AuditedSignalRow[];
@@ -35,6 +39,14 @@ export function CumulativeClvChart({ rows, unit = 'pts' }: CumulativeClvChartPro
   const titleId = useId();
   const descId = useId();
   const svgRef = useRef<SVGSVGElement>(null);
+  const [pxScale, measureSvg] = useSvgPxScale(CHART_WIDTH);
+  const attachSvg = useCallback(
+    (el: SVGSVGElement | null) => {
+      svgRef.current = el;
+      measureSvg(el);
+    },
+    [measureSvg]
+  );
   const [activeIdx, setActiveIdx] = useState<number | null>(null);
 
   if (rows.length === 0) {
@@ -61,7 +73,7 @@ export function CumulativeClvChart({ rows, unit = 'pts' }: CumulativeClvChartPro
   }
   const finalCumulative = series[series.length - 1];
 
-  const width = 480;
+  const width = CHART_WIDTH;
   const height = 152;
   const padLeft = 36;
   const padRight = 14;
@@ -143,7 +155,7 @@ export function CumulativeClvChart({ rows, unit = 'pts' }: CumulativeClvChartPro
   return (
     <div className="mt-4 grid grid-cols-1 gap-4 border-t border-white/[0.08] pt-4 lg:grid-cols-12 lg:items-center">
       <div className="lg:col-span-8">
-        <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-xs text-[#9CA3AF]">
+        <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-small text-[#9CA3AF]">
           <span className="font-medium text-[#D1D5DB]">
             CLV acumulado ({unit}) · n={rows.length}
             <span className="ml-1.5 hidden font-normal text-[#9CA3AF] sm:inline">
@@ -159,7 +171,7 @@ export function CumulativeClvChart({ rows, unit = 'pts' }: CumulativeClvChartPro
         <div
           role="status"
           aria-live="polite"
-          className="mb-2 flex min-h-[42px] flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-xl border border-white/[0.08] bg-[#090A0D]/70 px-3 py-1.5 text-xs"
+          className="mb-2 flex min-h-[44px] flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-xl border border-white/[0.08] bg-[#090A0D]/70 px-3 py-1.5 text-small"
         >
           {activeRow && activeCumVal !== null && safeIdx !== null ? (
             <>
@@ -214,7 +226,7 @@ export function CumulativeClvChart({ rows, unit = 'pts' }: CumulativeClvChartPro
         </div>
 
         <svg
-          ref={svgRef}
+          ref={attachSvg}
           viewBox={`0 0 ${width} ${height}`}
           role="img"
           tabIndex={0}
@@ -259,8 +271,8 @@ export function CumulativeClvChart({ rows, unit = 'pts' }: CumulativeClvChartPro
             y={padTop + 4}
             textAnchor="end"
             fill="var(--chart-label)"
-            fontSize="10"
-            fontFamily="var(--font-mono)"
+            fontSize={11 * pxScale}
+            fontFamily="var(--font-display)"
           >
             {maxY >= 0 ? `+${maxY.toFixed(0)}` : maxY.toFixed(0)}
           </text>
@@ -269,8 +281,8 @@ export function CumulativeClvChart({ rows, unit = 'pts' }: CumulativeClvChartPro
             y={zeroY + 3}
             textAnchor="end"
             fill="var(--chart-label)"
-            fontSize="10"
-            fontFamily="var(--font-mono)"
+            fontSize={11 * pxScale}
+            fontFamily="var(--font-display)"
           >
             0
           </text>
@@ -329,8 +341,8 @@ export function CumulativeClvChart({ rows, unit = 'pts' }: CumulativeClvChartPro
             y={height - 4}
             textAnchor="start"
             fill="var(--chart-label)"
-            fontSize="10"
-            fontFamily="var(--font-mono)"
+            fontSize={11 * pxScale}
+            fontFamily="var(--font-display)"
           >
             Pick #1
           </text>
@@ -339,8 +351,8 @@ export function CumulativeClvChart({ rows, unit = 'pts' }: CumulativeClvChartPro
             y={height - 4}
             textAnchor="end"
             fill="var(--chart-label)"
-            fontSize="10"
-            fontFamily="var(--font-mono)"
+            fontSize={11 * pxScale}
+            fontFamily="var(--font-display)"
           >
             Pick #{rows.length}
           </text>
@@ -350,9 +362,9 @@ export function CumulativeClvChart({ rows, unit = 'pts' }: CumulativeClvChartPro
       {/* Side stats: Median + % Positive CLV */}
       <div className="grid grid-cols-2 gap-3 lg:col-span-4 lg:grid-cols-1">
         <div className="border-l-2 border-white/[0.14] pl-3">
-          <p className="text-xs text-[#9CA3AF]">Mediana por pick · n={rows.length}</p>
+          <p className="text-small text-[#9CA3AF]">Mediana por pick · n={rows.length}</p>
           <p
-            className={`mono-nums mt-0.5 text-xl font-bold ${
+            className={`mono-nums mt-0.5 text-title font-bold ${
               medianClv > 0 ? 'text-teal-300' : medianClv < 0 ? 'text-rose-400' : 'text-[#F3F4F6]'
             }`}
           >
@@ -361,14 +373,14 @@ export function CumulativeClvChart({ rows, unit = 'pts' }: CumulativeClvChartPro
         </div>
 
         <div className="border-l-2 border-white/[0.14] pl-3">
-          <p className="text-xs text-[#9CA3AF]">Picks con CLV positivo</p>
+          <p className="text-small text-[#9CA3AF]">Picks con CLV positivo</p>
           <p
-            className={`mono-nums mt-0.5 text-xl font-bold ${
+            className={`mono-nums mt-0.5 text-title font-bold ${
               positivePct >= 55 ? 'text-teal-300' : 'text-[#F3F4F6]'
             }`}
           >
             {positivePct.toFixed(1)}%{' '}
-            <span className="text-xs font-normal text-[#9CA3AF]">
+            <span className="text-small font-normal text-[#9CA3AF]">
               ({positiveCount} de {rows.length})
             </span>
           </p>

@@ -47,7 +47,7 @@ export function MoneySplitBar({
 
   if (betsPct === null && moneyPct === null) {
     return (
-      <p className="text-xs text-[#9CA3AF]">
+      <p className="text-small text-[#9CA3AF]">
         Splits públicos aún no disponibles para este partido.
       </p>
     );
@@ -74,36 +74,36 @@ export function MoneySplitBar({
   return (
     <div className="space-y-2.5">
       {/* Header + Sharp/RLM indicator */}
-      <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+      <div className="flex flex-wrap items-center justify-between gap-2 text-small">
         <span className="font-semibold text-[#D1D5DB]">Consenso público vs dinero</span>
         {sharpOnThisSide ? (
-          <span className="mono-nums inline-flex items-center gap-1 rounded-md bg-[#8B5CF6]/20 px-2 py-0.5 text-xs font-semibold text-[#C4B5FD] ring-1 ring-[#8B5CF6]/50">
+          <span className="mono-nums inline-flex items-center gap-1 rounded-md bg-[#8B5CF6]/20 px-2 py-0.5 text-small font-semibold text-[#C4B5FD] ring-1 ring-[#8B5CF6]/50">
             <Banknote className="h-3.5 w-3.5 text-[#A78BFA]" aria-hidden="true" />
             <span>
               Sharp en {sideShort} ({formatDiff(sideDiff)})
             </span>
           </span>
         ) : sharpOnOpponent ? (
-          <span className="mono-nums inline-flex items-center gap-1 rounded-md border border-rose-400/35 bg-rose-500/12 px-2 py-0.5 text-xs font-semibold text-rose-200">
+          <span className="mono-nums inline-flex items-center gap-1 rounded-md border border-rose-400/35 bg-rose-500/12 px-2 py-0.5 text-small font-semibold text-rose-200">
             <AlertTriangle className="h-3.5 w-3.5 text-rose-300" aria-hidden="true" />
             <span>
               Sharp en {oppShort} ({formatDiff(oppDiff)})
             </span>
           </span>
         ) : rlmOnOpponent ? (
-          <span className="mono-nums inline-flex items-center gap-1 rounded-md border border-rose-400/35 bg-rose-500/12 px-2 py-0.5 text-xs font-semibold text-rose-200">
+          <span className="mono-nums inline-flex items-center gap-1 rounded-md border border-rose-400/35 bg-rose-500/12 px-2 py-0.5 text-small font-semibold text-rose-200">
             <TrendingDown className="h-3.5 w-3.5 text-rose-300" aria-hidden="true" />
             <span>RLM en {oppShort}</span>
           </span>
         ) : (
-          <span className="mono-nums text-xs text-[#9CA3AF]">
+          <span className="mono-nums text-small text-[#9CA3AF]">
             {sideShort} {formatDiff(sideDiff)} · {oppShort} {formatDiff(oppDiff)}
           </span>
         )}
       </div>
 
       {/* Head-to-head team/side legend (left = recommended side, right = opponent) */}
-      <div className="grid grid-cols-2 items-center gap-2 text-xs">
+      <div className="grid grid-cols-2 items-center gap-2 text-small">
         <div className="flex min-w-0 items-center gap-1.5">
           {!isTotals && <TeamLogo sport={sport} team={sideTeam} size={18} priority="low" />}
           <span
@@ -128,13 +128,13 @@ export function MoneySplitBar({
 
       {/* Bar 1: % Tickets (head-to-head 100%) */}
       <div className="space-y-1">
-        <div className="grid grid-cols-[auto_1fr_auto] items-center gap-2 text-xs">
-          <span className="mono-nums font-bold text-[#38BDF8]">{safeSideBets.toFixed(0)}%</span>
+        <div className="grid grid-cols-[auto_1fr_auto] items-center gap-2 text-small">
+          <span className="num font-bold text-[#38BDF8]">{safeSideBets.toFixed(0)}%</span>
           <span className="inline-flex items-center justify-center gap-1 text-[#9CA3AF]">
             <Users className="h-3.5 w-3.5 shrink-0 text-[#9CA3AF]" aria-hidden="true" />
             <span>Tickets (público)</span>
           </span>
-          <span className="mono-nums font-bold text-[#FB923C]">{safeOppBets.toFixed(0)}%</span>
+          <span className="num font-bold text-[#FB923C]">{safeOppBets.toFixed(0)}%</span>
         </div>
         <div
           role="img"
@@ -162,9 +162,9 @@ export function MoneySplitBar({
 
       {/* Bar 2: % Dinero / Handle (head-to-head 100%) */}
       <div className="space-y-1">
-        <div className="grid grid-cols-[auto_1fr_auto] items-center gap-2 text-xs">
+        <div className="grid grid-cols-[auto_1fr_auto] items-center gap-2 text-small">
           <span
-            className={`mono-nums font-bold ${
+            className={`num font-bold ${
               sharpOnThisSide ? 'text-[#C4B5FD]' : 'text-[#38BDF8]'
             }`}
           >
@@ -184,7 +184,7 @@ export function MoneySplitBar({
             <span>Dinero (handle)</span>
           </span>
           <span
-            className={`mono-nums font-bold ${
+            className={`num font-bold ${
               sharpOnOpponent ? 'text-rose-300' : 'text-[#FB923C]'
             }`}
           >
@@ -224,7 +224,7 @@ export function MoneySplitBar({
       </div>
 
       {/* Brecha dinero vs tickets para ambos equipos */}
-      <p className="mono-nums flex flex-wrap items-center justify-between gap-2 border-t border-white/[0.08] pt-2 text-[11px] text-[#9CA3AF]">
+      <p className="mono-nums flex flex-wrap items-center justify-between gap-2 border-t border-white/[0.08] pt-2 text-caption text-[#9CA3AF]">
         <span>
           {sideShort}:{' '}
           <strong className={sharpOnThisSide ? 'text-[#C4B5FD]' : 'text-[#D1D5DB]'}>

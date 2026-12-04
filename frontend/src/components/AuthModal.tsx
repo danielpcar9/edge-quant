@@ -204,7 +204,7 @@ export function AuthModal({
                 <BrandLockup />
                 <h2
                   id={`${idBase}-title`}
-                  className="font-display-condensed mt-3 text-2xl font-extrabold text-[#F8FAFC] sm:text-3xl"
+                  className="font-display-condensed mt-3 text-display font-extrabold text-[#F8FAFC]"
                 >
                   {mode === 'signup'
                     ? 'CREA TU CUENTA GRATIS'
@@ -212,7 +212,7 @@ export function AuthModal({
                       ? 'INICIA SESIÓN'
                       : 'RECUPERAR CONTRASEÑA'}
                 </h2>
-                <p className="mt-1 text-xs text-[#8B9BB8]">
+                <p className="mt-1 text-small text-[#8B9BB8]">
                   {mode === 'signup'
                     ? 'Sincroniza tus picks, bankroll y Reto Escalera en la nube ($0/mes).'
                     : mode === 'login'
@@ -233,7 +233,7 @@ export function AuthModal({
 
             {/* Zero-data-loss migration reassurance banner */}
             {mode !== 'reset' && (
-              <div className="mt-3.5 flex items-start gap-2 rounded-xl border border-teal-400/35 bg-teal-500/10 px-3 py-2 text-[11px] leading-snug text-teal-200">
+              <div className="mt-3.5 flex items-start gap-2 rounded-xl border border-teal-400/35 bg-teal-500/10 px-3 py-2 text-caption leading-snug text-teal-200">
                 <CloudUpload className="mt-0.5 h-3.5 w-3.5 shrink-0 text-teal-300" aria-hidden="true" />
                 <span>
                   {hasLocalData ? (
@@ -255,10 +255,10 @@ export function AuthModal({
             {!isFirebaseConfigured && (
               <div
                 role="status"
-                className="mt-3.5 rounded-xl border border-amber-300/40 bg-amber-400/12 p-3 text-xs leading-relaxed text-amber-200"
+                className="mt-3.5 rounded-xl border border-amber-300/40 bg-amber-400/12 p-3 text-small leading-relaxed text-amber-200"
               >
                 <p className="font-bold">Configuración de Firebase pendiente en este entorno</p>
-                <p className="mt-1 text-[11px] text-amber-100/90">
+                <p className="mt-1 text-caption text-amber-100/90">
                   Agrega las variables <code className="mono-nums">VITE_FIREBASE_*</code> en{' '}
                   <code className="mono-nums">frontend/.env</code> (o Cloudflare Workers) para activar
                   Google 1-clic y sync en Firestore.
@@ -270,7 +270,7 @@ export function AuthModal({
                       onClose();
                       onContinueGuest();
                     }}
-                    className="mt-2 inline-flex min-h-[36px] items-center rounded-full bg-[#C8F135] px-3.5 text-[11px] font-bold text-[#080C18]"
+                    className="mt-2 inline-flex min-h-[44px] items-center rounded-full bg-[#C8F135] px-3.5 text-caption font-bold text-[#080C18]"
                   >
                     Explorar tablero sin cuenta →
                   </button>
@@ -285,7 +285,7 @@ export function AuthModal({
                   type="button"
                   onClick={handleGoogle}
                   disabled={!isFirebaseConfigured || googleLoading || submitting}
-                  className="btn-overshoot flex min-h-[46px] w-full items-center justify-center gap-2.5 rounded-xl border border-white/[0.18] bg-white/[0.06] px-4 py-2.5 text-sm font-bold text-[#F8FAFC] transition-colors hover:border-[#C8F135]/55 hover:bg-white/[0.10] disabled:cursor-not-allowed disabled:opacity-50"
+                  className="btn-overshoot flex min-h-[46px] w-full items-center justify-center gap-2.5 rounded-xl border border-white/[0.18] bg-white/[0.06] px-4 py-2.5 text-body font-bold text-[#F8FAFC] transition-colors hover:border-[#C8F135]/55 hover:bg-white/[0.10] disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   {googleLoading ? (
                     <Loader2 className="h-4 w-4 animate-spin text-[#C8F135]" aria-hidden="true" />
@@ -312,7 +312,7 @@ export function AuthModal({
                   <span>Continuar con Google</span>
                 </button>
 
-                <div className="flex items-center gap-3 text-[11px] text-[#8B9BB8]">
+                <div className="flex items-center gap-3 text-caption text-[#8B9BB8]">
                   <span className="h-px flex-1 bg-white/[0.10]" aria-hidden="true" />
                   <span>o con correo</span>
                   <span className="h-px flex-1 bg-white/[0.10]" aria-hidden="true" />
@@ -324,7 +324,7 @@ export function AuthModal({
             <form onSubmit={handleSubmit} className="mt-3.5 space-y-3" noValidate>
               {mode === 'signup' && (
                 <div>
-                  <label htmlFor={nameId} className="block text-xs font-medium text-[#CBD5E1]">
+                  <label htmlFor={nameId} className="block text-small font-medium text-[#CBD5E1]">
                     Nombre (opcional)
                   </label>
                   <input
@@ -335,13 +335,13 @@ export function AuthModal({
                     placeholder="Ej. Daniel"
                     value={displayName}
                     onChange={(e) => setDisplayName(e.target.value)}
-                    className="navy-inset mt-1 w-full rounded-xl px-3.5 py-2.5 text-base text-[#F8FAFC] placeholder:text-[#64748B] sm:text-sm"
+                    className="navy-inset mt-1 w-full rounded-xl px-3.5 py-2.5 text-body text-[#F8FAFC] placeholder:text-[#64748B]"
                   />
                 </div>
               )}
 
               <div>
-                <label htmlFor={emailId} className="block text-xs font-medium text-[#CBD5E1]">
+                <label htmlFor={emailId} className="block text-small font-medium text-[#CBD5E1]">
                   Correo electrónico
                 </label>
                 <div className="relative mt-1">
@@ -359,7 +359,7 @@ export function AuthModal({
                     onBlur={() => setTouchedEmail(true)}
                     onChange={(e) => setEmail(e.target.value)}
                     aria-invalid={touchedEmail && !emailValid}
-                    className="navy-inset w-full rounded-xl py-2.5 pr-3.5 pl-9 text-base text-[#F8FAFC] placeholder:text-[#64748B] sm:text-sm"
+                    className="navy-inset w-full rounded-xl py-2.5 pr-3.5 pl-9 text-body text-[#F8FAFC] placeholder:text-[#64748B]"
                   />
                 </div>
               </div>
@@ -367,7 +367,7 @@ export function AuthModal({
               {mode !== 'reset' && (
                 <div>
                   <div className="flex items-center justify-between gap-2">
-                    <label htmlFor={passId} className="block text-xs font-medium text-[#CBD5E1]">
+                    <label htmlFor={passId} className="block text-small font-medium text-[#CBD5E1]">
                       Contraseña
                     </label>
                     {mode === 'login' && (
@@ -378,7 +378,7 @@ export function AuthModal({
                           setErrorMsg(null);
                           setResetSent(false);
                         }}
-                        className="text-[11px] font-semibold text-[#C8F135] underline-offset-2 hover:underline"
+                        className="text-caption font-semibold text-[#C8F135] underline-offset-2 hover:underline"
                       >
                         ¿Olvidaste tu contraseña?
                       </button>
@@ -398,13 +398,13 @@ export function AuthModal({
                       placeholder="Mínimo 6 caracteres"
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
-                      className="navy-inset w-full rounded-xl py-2.5 pr-3.5 pl-9 text-base text-[#F8FAFC] placeholder:text-[#64748B] sm:text-sm"
+                      className="navy-inset w-full rounded-xl py-2.5 pr-3.5 pl-9 text-body text-[#F8FAFC] placeholder:text-[#64748B]"
                     />
                   </div>
 
                   {/* Inline validation checklist for signup (ui-principles #13) */}
                   {mode === 'signup' && (
-                    <div className="mono-nums mt-1.5 flex flex-wrap items-center gap-3 text-[11px]">
+                    <div className="mono-nums mt-1.5 flex flex-wrap items-center gap-3 text-caption">
                       <span
                         className={`inline-flex items-center gap-1 ${
                           passLenOk ? 'text-teal-300' : 'text-[#8B9BB8]'
@@ -429,7 +429,7 @@ export function AuthModal({
               {errorMsg && (
                 <div
                   role="alert"
-                  className="flex items-start gap-2 rounded-xl border border-rose-400/45 bg-rose-500/14 px-3 py-2 text-xs text-rose-200"
+                  className="flex items-start gap-2 rounded-xl border border-rose-400/45 bg-rose-500/14 px-3 py-2 text-small text-rose-200"
                 >
                   <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                   <span>{errorMsg}</span>
@@ -439,7 +439,7 @@ export function AuthModal({
               {resetSent && (
                 <div
                   role="status"
-                  className="flex items-start gap-2 rounded-xl border border-teal-400/45 bg-teal-500/14 px-3 py-2 text-xs text-teal-200"
+                  className="flex items-start gap-2 rounded-xl border border-teal-400/45 bg-teal-500/14 px-3 py-2 text-small text-teal-200"
                 >
                   <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-teal-300" aria-hidden="true" />
                   <span>
@@ -452,7 +452,7 @@ export function AuthModal({
               <button
                 type="submit"
                 disabled={!isFirebaseConfigured || submitting || googleLoading}
-                className="btn-overshoot cta-close-shadow inline-flex min-h-[46px] w-full items-center justify-center gap-2 rounded-xl bg-[#C8F135] px-4 py-2.5 text-sm font-bold text-[#080C18] transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
+                className="btn-overshoot cta-close-shadow inline-flex min-h-[46px] w-full items-center justify-center gap-2 rounded-xl bg-[#C8F135] px-4 py-2.5 text-body font-bold text-[#080C18] transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
               >
                 {submitting && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
                 <span>
@@ -466,7 +466,7 @@ export function AuthModal({
             </form>
 
             {/* Footer mode switch + discrete guest link */}
-            <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-white/[0.08] pt-3.5 text-xs text-[#8B9BB8]">
+            <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-white/[0.08] pt-3.5 text-small text-[#8B9BB8]">
               {mode === 'signup' ? (
                 <button
                   type="button"
@@ -499,7 +499,7 @@ export function AuthModal({
                     onClose();
                     onContinueGuest();
                   }}
-                  className="text-[11px] font-medium text-[#8B9BB8] underline-offset-2 hover:text-[#CBD5E1] hover:underline"
+                  className="text-caption font-medium text-[#8B9BB8] underline-offset-2 hover:text-[#CBD5E1] hover:underline"
                 >
                   Explorar sin cuenta →
                 </button>

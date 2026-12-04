@@ -171,7 +171,7 @@ export function ShareSignalButton({
 
   const popoverBody = (
     <>
-      <p className="share-popover-caption px-2.5 pt-1.5 pb-1 font-mono text-[10px] font-semibold tracking-wider uppercase">
+      <p className="share-popover-caption px-2.5 pt-1.5 pb-1 text-caption font-semibold tracking-wider uppercase">
         Compartir como PNG
       </p>
       <div className="space-y-1">
@@ -184,8 +184,8 @@ export function ShareSignalButton({
             <LayoutTemplate className="h-4 w-4" aria-hidden="true" />
           </span>
           <span className="min-w-0">
-            <span className="block text-xs font-bold">Compartir tarjeta</span>
-            <span className="share-popover-sub block text-[11px] leading-tight">
+            <span className="block text-small font-bold">Compartir tarjeta</span>
+            <span className="share-popover-sub block text-caption leading-tight">
               Cuadro compacto estilo Top 5
             </span>
           </span>
@@ -200,8 +200,8 @@ export function ShareSignalButton({
             <FileText className="h-4 w-4" aria-hidden="true" />
           </span>
           <span className="min-w-0">
-            <span className="block text-xs font-bold">Compartir completo</span>
-            <span className="share-popover-sub block text-[11px] leading-tight">
+            <span className="block text-small font-bold">Compartir completo</span>
+            <span className="share-popover-sub block text-caption leading-tight">
               Eje, 3 razones y comparativa
             </span>
           </span>
@@ -228,7 +228,7 @@ export function ShareSignalButton({
         aria-controls={popoverId}
         aria-label={`Opciones para compartir ${signal.recommended_side}`}
         style={{ anchorName } as AnchorCSSProperties}
-        className={`inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1.5 rounded-full border text-xs font-medium transition-colors disabled:cursor-wait disabled:opacity-70 ${
+        className={`inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1.5 rounded-full border text-small font-medium transition-colors disabled:cursor-wait disabled:opacity-70 ${
           compact ? 'px-3 py-2' : 'px-3.5 py-2'
         } ${
           isSuccess
