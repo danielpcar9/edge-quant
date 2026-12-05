@@ -233,7 +233,41 @@ CREATE TABLE IF NOT EXISTS model_predictions_log (
     FOREIGN KEY (game_id) REFERENCES games(game_id) ON DELETE CASCADE
 );
 
+CREATE TABLE IF NOT EXISTS nba_injury_snapshots (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    snapshot_date_et TEXT NOT NULL,
+    captured_at TEXT NOT NULL,
+    team TEXT NOT NULL,
+    player_name TEXT NOT NULL,
+    espn_athlete_id TEXT,
+    position TEXT,
+    status TEXT NOT NULL,
+    short_comment TEXT,
+    reported_at TEXT,
+    report_age_days REAL,
+    game_id TEXT,
+    commence_time TEXT,
+    min REAL,
+    pts REAL,
+    gmsc REAL,
+    player_gp REAL,
+    team_gp REAL,
+    league_gp REAL,
+    l10_played INTEGER,
+    l10_games INTEGER,
+    l10_source TEXT,
+    explicit_out INTEGER NOT NULL DEFAULT 0 CHECK (explicit_out IN (0, 1)),
+    explicit_questionable INTEGER NOT NULL DEFAULT 0 CHECK (explicit_questionable IN (0, 1)),
+    is_ongoing_absence INTEGER NOT NULL DEFAULT 0 CHECK (is_ongoing_absence IN (0, 1)),
+    in_usage INTEGER NOT NULL DEFAULT 0 CHECK (in_usage IN (0, 1)),
+    impact_points REAL NOT NULL DEFAULT 0.0,
+    model_version TEXT NOT NULL,
+    UNIQUE(snapshot_date_et, team, player_name)
+);
+
 -- Indexes for fast time-series and signal lookups
+CREATE INDEX IF NOT EXISTS idx_nba_injury_snapshots_date_team
+    ON nba_injury_snapshots (snapshot_date_et, team);
 CREATE INDEX IF NOT EXISTS idx_model_preds_sport_market
     ON model_predictions_log (sport, market, verdict);
 CREATE INDEX IF NOT EXISTS idx_model_preds_outcome
@@ -618,6 +652,39 @@ def init_db(db_path: Path | None = None) -> dict[str, object]:
         pred_cols = {row[1] for row in conn.execute("PRAGMA table_info(model_predictions_log);").fetchall()}
         if "raw_inputs_json" not in pred_cols:
             conn.execute("ALTER TABLE model_predictions_log ADD COLUMN raw_inputs_json TEXT;")
+        snap_cols = {row[1] for row in conn.execute("PRAGMA table_info(nba_injury_snapshots);").fetchall()}
+        for col_name, col_def in (
+            ("espn_athlete_id", "TEXT"),
+            ("position", "TEXT"),
+            ("short_comment", "TEXT"),
+            ("reported_at", "TEXT"),
+            ("report_age_days", "REAL"),
+            ("game_id", "TEXT"),
+            ("commence_time", "TEXT"),
+            ("min", "REAL"),
+            ("pts", "REAL"),
+            ("gmsc", "REAL"),
+            ("player_gp", "REAL"),
+            ("team_gp", "REAL"),
+            ("league_gp", "REAL"),
+            ("l10_played", "INTEGER"),
+            ("l10_games", "INTEGER"),
+            ("l10_source", "TEXT"),
+            ("explicit_out", "INTEGER NOT NULL DEFAULT 0 CHECK (explicit_out IN (0, 1))"),
+            ("explicit_questionable", "INTEGER NOT NULL DEFAULT 0 CHECK (explicit_questionable IN (0, 1))"),
+            ("is_ongoing_absence", "INTEGER NOT NULL DEFAULT 0 CHECK (is_ongoing_absence IN (0, 1))"),
+            ("in_usage", "INTEGER NOT NULL DEFAULT 0 CHECK (in_usage IN (0, 1))"),
+            ("impact_points", "REAL NOT NULL DEFAULT 0.0"),
+            ("model_version", "TEXT NOT NULL DEFAULT ''"),
+        ):
+            if col_name not in snap_cols:
+                conn.execute(f"ALTER TABLE nba_injury_snapshots ADD COLUMN {col_name} {col_def};")
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_nba_injury_snapshots_date_team ON nba_injury_snapshots (snapshot_date_et, team);"
+        )
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_nba_injury_snapshots_game ON nba_injury_snapshots (game_id);"
+        )
         conn.execute(
             "CREATE INDEX IF NOT EXISTS idx_splits_game_market_ts ON public_splits (game_id, market, timestamp DESC);"
         )

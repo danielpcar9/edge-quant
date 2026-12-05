@@ -42,6 +42,7 @@ def test_step1_sqlite_wal_schema(tmp_path: Path) -> None:
         "games",
         "model_predictions_log",
         "moneyline_odds",
+        "nba_injury_snapshots",
         "nhl_game_goalies",
         "nhl_team_goalies",
         "odds_snapshots",
@@ -5816,3 +5817,415 @@ def test_nba_gamelog_l10_presence_prefetch_and_ingest_wiring(tmp_path: Path, mon
     assert stored["Jerami Grant"] == fallback["Jerami Grant"]  # gamelog failure -> legacy exposure
     assert stored["Cameron Boozer"] == pytest.approx(0.93, abs=0.02)
     assert stored["Iron Man"] == pytest.approx(round((30.0 / 36.0) * 0.14 * 12.0 * 0.42, 2), abs=0.01)
+
+
+def test_nba_injury_snapshots_capture_all_zero_impact_and_l10_sources(tmp_path: Path, monkeypatch) -> None:
+    """
+    nba_injury_snapshots stores ALL active ESPN NBA injuries (including impact_points == 0.0: gp_ratio < 0.25,
+    probable, min < 14, report_age_days >= 45, absent from usage), untruncated short_comment, exact l10_source
+    ('gamelog' | 'played_all' | 'fallback' | None), and never changes team_injuries output.
+    """
+    import pytest
+    import ingestors.injuries as inj_mod
+
+    ref_now = datetime(2026, 12, 5, 18, 0, tzinfo=timezone.utc)  # 13:00 ET
+    long_comment = (
+        "Long note exceeding 240 characters: " + ("rehab update for knee soreness and workload management; " * 6)
+    ).strip()
+    assert len(long_comment) > 240
+
+    # Populate >= 50 league rows so league_gp (p90) == 22.0, MEM team_gp == 23.0
+    usage: dict[str, dict[str, object]] = {
+        f"filler{i}": {"min": 22.0, "pts": 10.0, "gp": 22.0, "gmsc": 8.0, "team": "Boston Celtics"}
+        for i in range(55)
+    }
+    usage.update(
+        {
+            "gamelogstar": {"min": 31.0, "pts": 17.0, "gp": 16.0, "gmsc": 14.2, "team": "Memphis Grizzlies", "espn_id": "101"},
+            "fallbackwing": {"min": 24.0, "pts": 11.0, "gp": 15.0, "gmsc": 7.6, "team": "Memphis Grizzlies", "espn_id": "102"},
+            "ironmanguard": {"min": 30.0, "pts": 15.0, "gp": 23.0, "gmsc": 11.5, "team": "Memphis Grizzlies", "espn_id": "103"},
+            "lowgpguard": {"min": 18.0, "pts": 7.0, "gp": 4.0, "gmsc": 4.5, "team": "Memphis Grizzlies", "espn_id": "104"},
+            "probablefwd": {"min": 28.0, "pts": 14.0, "gp": 20.0, "gmsc": 10.0, "team": "Memphis Grizzlies", "espn_id": "105"},
+            "deepbench": {"min": 9.5, "pts": 3.2, "gp": 18.0, "gmsc": 2.4, "team": "Memphis Grizzlies", "espn_id": "106"},
+            "stale45d": {"min": 26.0, "pts": 13.0, "gp": 14.0, "gmsc": 9.2, "team": "Memphis Grizzlies", "espn_id": "107"},
+        }
+    )
+
+    payload = {
+        "injuries": [
+            {
+                "displayName": "Memphis Grizzlies",
+                "injuries": [
+                    {
+                        "status": "Out",
+                        "date": "2026-11-23T19:00Z",
+                        "shortComment": "Gamelog Star (ankle) will be re-evaluated in four weeks.",
+                        "details": {"type": "Ankle"},
+                        "athlete": {"id": "101", "displayName": "Gamelog Star", "position": {"abbreviation": "F"}},
+                    },
+                    {
+                        "status": "Out",
+                        "date": "2026-11-23T19:00Z",
+                        "shortComment": long_comment,
+                        "details": {"type": "Calf"},
+                        "athlete": {"id": "102", "displayName": "Fallback Wing", "position": {"abbreviation": "F"}},
+                    },
+                    {
+                        "status": "Day-To-Day",
+                        "date": "2026-12-05T15:00Z",
+                        "shortComment": "Ironman Guard is questionable for Saturday's game.",
+                        "details": {"type": "Shoulder"},
+                        "athlete": {"id": "103", "displayName": "Ironman Guard", "position": {"abbreviation": "G"}},
+                    },
+                    {
+                        "status": "Out",
+                        "date": "2026-11-17T19:00Z",
+                        "shortComment": "Lowgp Guard (back) is out indefinitely.",
+                        "details": {"type": "Back"},
+                        "athlete": {"id": "104", "displayName": "Lowgp Guard", "position": {"abbreviation": "G"}},
+                    },
+                    {
+                        "status": "Day-To-Day",
+                        "date": "2026-12-05T15:00Z",
+                        "shortComment": "Probable Fwd (ankle) is listed as probable for Saturday.",
+                        "details": {"type": "Ankle"},
+                        "athlete": {"id": "105", "displayName": "Probable Fwd", "position": {"abbreviation": "F"}},
+                    },
+                    {
+                        "status": "Out",
+                        "date": "2026-12-05T15:00Z",
+                        "shortComment": "Deep Bench (ankle) is out for Saturday's game.",
+                        "details": {"type": "Ankle"},
+                        "athlete": {"id": "106", "displayName": "Deep Bench", "position": {"abbreviation": "C"}},
+                    },
+                    {
+                        "status": "Out",
+                        "date": "2026-10-15T15:00Z",
+                        "shortComment": "Stale 45d (knee) remains out.",
+                        "details": {"type": "Knee"},
+                        "athlete": {"id": "107", "displayName": "Stale 45d", "position": {"abbreviation": "F"}},
+                    },
+                    {
+                        "status": "Out",
+                        "date": "2026-11-01T15:00Z",
+                        "shortComment": "Missing Usage (knee) is out for the season.",
+                        "details": {"type": "Knee"},
+                        "athlete": {"id": "999", "displayName": "Missing Usage", "position": {"abbreviation": "G"}},
+                    },
+                ],
+            }
+        ]
+    }
+
+    presence = {"Memphis Grizzlies|gamelogstar": (3, 10)}
+    sink: list[dict[str, object]] = []
+    recs_with_sink, sum_with_sink = parse_espn_injuries(
+        "NBA", payload, usage_lookup=usage, now=ref_now, nba_l10_presence=presence, snapshot_sink=sink
+    )
+    recs_no_sink, sum_no_sink = parse_espn_injuries(
+        "NBA", payload, usage_lookup=usage, now=ref_now, nba_l10_presence=presence
+    )
+    # Adding snapshot_sink never alters team_injuries records or team_summary
+    assert recs_with_sink == recs_no_sink
+    assert sum_with_sink == sum_no_sink
+
+    # team_injuries excludes 0.0-impact players, whereas snapshot_sink keeps ALL 8 active entries
+    assert len(recs_with_sink) == 5
+    assert len(sink) == 8
+    by_name = {str(r["player_name"]): r for r in sink}
+
+    # Exact l10_source coverage across all 4 states
+    assert by_name["Gamelog Star"]["l10_source"] == "gamelog"
+    assert (by_name["Gamelog Star"]["l10_played"], by_name["Gamelog Star"]["l10_games"]) == (3, 10)
+    assert by_name["Gamelog Star"]["is_ongoing_absence"] == 1
+    assert by_name["Gamelog Star"]["team_gp"] == 23.0
+    assert by_name["Gamelog Star"]["league_gp"] == 22.0
+    assert by_name["Gamelog Star"]["model_version"] == inj_mod.NBA_INJURY_MODEL_VERSION
+
+    assert by_name["Ironman Guard"]["l10_source"] == "played_all"
+    assert by_name["Ironman Guard"]["explicit_questionable"] == 1
+    assert by_name["Ironman Guard"]["explicit_out"] == 0
+
+    assert by_name["Fallback Wing"]["l10_source"] == "fallback"
+    # Full untruncated comment preserved in snapshot (while team_injuries keeps [:240])
+    assert by_name["Fallback Wing"]["short_comment"] == long_comment
+    assert len(next(r for r in recs_with_sink if r["player_name"] == "Fallback Wing")["short_comment"]) == 240
+
+    # Zero-impact and short-circuited entries captured with full raw inputs
+    assert by_name["Lowgp Guard"]["impact_points"] == 0.0
+    assert by_name["Lowgp Guard"]["l10_source"] is None
+    assert by_name["Lowgp Guard"]["in_usage"] == 1
+
+    assert by_name["Probable Fwd"]["impact_points"] == pytest.approx(0.1, abs=1e-6)
+    assert by_name["Probable Fwd"]["l10_source"] is None
+
+    assert by_name["Deep Bench"]["impact_points"] > 0.0
+    assert by_name["Deep Bench"]["min"] == 9.5
+    assert by_name["Deep Bench"]["explicit_out"] == 1
+
+    assert by_name["Stale 45d"]["impact_points"] == 0.0
+    assert by_name["Stale 45d"]["l10_source"] is None
+    assert float(by_name["Stale 45d"]["report_age_days"]) >= 45.0
+
+    assert by_name["Missing Usage"]["impact_points"] == 0.0
+    assert by_name["Missing Usage"]["in_usage"] == 0
+    assert by_name["Missing Usage"]["espn_athlete_id"] == "999"
+    assert by_name["Missing Usage"]["min"] is None
+    assert by_name["Missing Usage"]["l10_source"] is None
+
+
+def test_nba_injury_snapshots_upsert_pretipoff_freeze_posttipoff_fault_isolation_and_migration(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """
+    Verify end-to-end persistence in ingest_injuries:
+      1. Pre-tipoff UPSERT updates rows in place (with game_id & commence_time) without duplicates.
+      2. Post-tipoff sync freezes rows for teams whose game already started (no overwrite, no post-game leak),
+         while off-day teams (game_id IS NULL) continue updating normally.
+      3. Snapshot persistence failure never breaks team_injuries or team_stats.injury_flag (SAVEPOINT rollback).
+      4. init_db migrates an old DB lacking nba_injury_snapshots (and missing columns) cleanly.
+    """
+    import sqlite3
+    import ingestors.injuries as inj_mod
+
+    # 1. Migration on an old DB (missing nba_injury_snapshots table completely, and partial table missing columns)
+    old_db = tmp_path / "old_schema.db"
+    conn_old = sqlite3.connect(str(old_db))
+    conn_old.execute(
+        """
+        CREATE TABLE games (
+            game_id TEXT PRIMARY KEY,
+            sport TEXT NOT NULL,
+            home_team TEXT NOT NULL,
+            away_team TEXT NOT NULL,
+            commence_time TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'scheduled'
+        )
+        """
+    )
+    conn_old.execute(
+        "INSERT INTO games VALUES ('g_old', 'NBA', 'Portland Trail Blazers', 'Memphis Grizzlies', '2026-12-06T03:00:00+00:00', 'scheduled')"
+    )
+    conn_old.commit()
+    conn_old.close()
+
+    info = init_db(db_path=old_db)
+    assert "nba_injury_snapshots" in info["tables"]
+    with db_session(db_path=old_db, read_only=True) as conn:
+        cols = {r[1] for r in conn.execute("PRAGMA table_info(nba_injury_snapshots)").fetchall()}
+        assert {"snapshot_date_et", "team", "player_name", "espn_athlete_id", "l10_source", "model_version", "in_usage"} <= cols
+        assert conn.execute("SELECT COUNT(*) FROM games WHERE game_id = 'g_old'").fetchone()[0] == 1
+
+    # Partial table missing newer columns also migrates cleanly
+    partial_db = tmp_path / "partial_snap.db"
+    init_db(db_path=partial_db)
+    with db_session(db_path=partial_db) as conn:
+        conn.execute("DROP TABLE nba_injury_snapshots")
+        conn.execute(
+            """
+            CREATE TABLE nba_injury_snapshots (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                snapshot_date_et TEXT NOT NULL,
+                captured_at TEXT NOT NULL,
+                team TEXT NOT NULL,
+                player_name TEXT NOT NULL,
+                status TEXT NOT NULL,
+                UNIQUE(snapshot_date_et, team, player_name)
+            )
+            """
+        )
+    init_db(db_path=partial_db)
+    with db_session(db_path=partial_db, read_only=True) as conn:
+        pcols = {r[1] for r in conn.execute("PRAGMA table_info(nba_injury_snapshots)").fetchall()}
+        assert {"l10_source", "explicit_out", "explicit_questionable", "is_ongoing_absence", "in_usage", "impact_points", "model_version"} <= pcols
+
+    # 2. Pre-tipoff UPSERT + post-tipoff FREEZE + off-day update
+    db_file = tmp_path / "snap_flow.db"
+    init_db(db_path=db_file)
+    # 2026-12-05 ET game: MEM @ POR tips off at 2026-12-06T03:00:00+00:00 (22:00 ET on Dec 5)
+    # Boston Celtics have NO game on 2026-12-05 ET
+    with db_session(db_path=db_file) as conn:
+        conn.execute(
+            """
+            INSERT INTO games (game_id, sport, home_team, away_team, commence_time, status)
+            VALUES ('nba_an_309989', 'NBA', 'Portland Trail Blazers', 'Memphis Grizzlies', '2026-12-06T03:00:00+00:00', 'scheduled')
+            """
+        )
+        conn.executemany(
+            """
+            INSERT INTO team_stats (sport, team, updated_at, off_metric, def_metric, net_metric, pace_or_tempo, rest_days, injury_flag)
+            VALUES ('NBA', ?, '2026-12-05T12:00:00+00:00', 114.0, 110.0, 4.0, 100.0, 1, 0)
+            """,
+            [("Memphis Grizzlies",), ("Boston Celtics",)],
+        )
+
+    usage = {
+        "cameronboozer": {"min": 30.9, "pts": 16.6, "gp": 16.0, "gmsc": 14.21, "team": "Memphis Grizzlies", "espn_id": "5041935"},
+        "jaylenbrown": {"min": 34.0, "pts": 23.0, "gp": 20.0, "gmsc": 16.5, "team": "Boston Celtics", "espn_id": "3917376"},
+        "memiron": {"min": 25.0, "pts": 10.0, "gp": 23.0, "gmsc": 8.0, "team": "Memphis Grizzlies"},
+        "bosiron": {"min": 25.0, "pts": 10.0, "gp": 22.0, "gmsc": 8.0, "team": "Boston Celtics"},
+    }
+
+    current_payload: dict[str, object] = {}
+
+    class _FakeResp:
+        def raise_for_status(self) -> None:
+            return None
+
+        def json(self) -> dict[str, object]:
+            return current_payload
+
+    monkeypatch.setattr(inj_mod.cffi_requests, "get", lambda *a, **kw: _FakeResp())
+    monkeypatch.setattr(inj_mod, "_fetch_nba_player_usage", lambda: usage)
+    monkeypatch.setattr(inj_mod, "_prefetch_nba_l10_presence", lambda *a, **kw: {"Memphis Grizzlies|cameronboozer": (3, 10)})
+
+    # Sync 1 (18:00 UTC = 13:00 ET, 9h BEFORE tipoff): initial insert
+    t1 = datetime(2026, 12, 5, 18, 0, tzinfo=timezone.utc)
+    current_payload = {
+        "injuries": [
+            {
+                "displayName": "Memphis Grizzlies",
+                "injuries": [
+                    {
+                        "status": "Day-To-Day",
+                        "date": "2026-12-05T14:00Z",
+                        "shortComment": "Boozer (ankle) is questionable for Saturday's game.",
+                        "details": {"type": "Ankle"},
+                        "athlete": {"id": "5041935", "displayName": "Cameron Boozer", "position": {"abbreviation": "F"}},
+                    }
+                ],
+            },
+            {
+                "displayName": "Boston Celtics",
+                "injuries": [
+                    {
+                        "status": "Day-To-Day",
+                        "date": "2026-12-05T14:00Z",
+                        "shortComment": "Brown (hamstring) is questionable.",
+                        "details": {"type": "Hamstring"},
+                        "athlete": {"id": "3917376", "displayName": "Jaylen Brown", "position": {"abbreviation": "G"}},
+                    }
+                ],
+            },
+        ]
+    }
+    assert inj_mod.ingest_injuries(sport="NBA", db_path=db_file, now=t1) == {"NBA": 2}
+    with db_session(db_path=db_file, read_only=True) as conn:
+        rows1 = {
+            r["player_name"]: dict(r)
+            for r in conn.execute("SELECT * FROM nba_injury_snapshots WHERE snapshot_date_et = '2026-12-05'").fetchall()
+        }
+    assert rows1["Cameron Boozer"]["game_id"] == "nba_an_309989"
+    assert rows1["Cameron Boozer"]["commence_time"] == "2026-12-06T03:00:00+00:00"
+    assert rows1["Cameron Boozer"]["status"] == "Day-To-Day"
+    assert rows1["Jaylen Brown"]["game_id"] is None
+    assert rows1["Jaylen Brown"]["commence_time"] is None
+
+    # Sync 2 (02:00 UTC Dec 6 = 21:00 ET Dec 5, STILL 1h BEFORE tipoff): UPSERT updates both in place
+    t2 = datetime(2026, 12, 6, 2, 0, tzinfo=timezone.utc)
+    current_payload = {
+        "injuries": [
+            {
+                "displayName": "Memphis Grizzlies",
+                "injuries": [
+                    {
+                        "status": "Out",
+                        "date": "2026-12-06T01:30Z",
+                        "shortComment": "Boozer (ankle) has been ruled out for Saturday's game.",
+                        "details": {"type": "Ankle"},
+                        "athlete": {"id": "5041935", "displayName": "Cameron Boozer", "position": {"abbreviation": "F"}},
+                    }
+                ],
+            },
+            {
+                "displayName": "Boston Celtics",
+                "injuries": [
+                    {
+                        "status": "Out",
+                        "date": "2026-12-06T01:30Z",
+                        "shortComment": "Brown (hamstring) won't play.",
+                        "details": {"type": "Hamstring"},
+                        "athlete": {"id": "3917376", "displayName": "Jaylen Brown", "position": {"abbreviation": "G"}},
+                    }
+                ],
+            },
+        ]
+    }
+    assert inj_mod.ingest_injuries(sport="NBA", db_path=db_file, now=t2) == {"NBA": 2}
+    with db_session(db_path=db_file, read_only=True) as conn:
+        cnt2 = conn.execute("SELECT COUNT(*) FROM nba_injury_snapshots WHERE snapshot_date_et = '2026-12-05'").fetchone()[0]
+        rows2 = {
+            r["player_name"]: dict(r)
+            for r in conn.execute("SELECT * FROM nba_injury_snapshots WHERE snapshot_date_et = '2026-12-05'").fetchall()
+        }
+    assert cnt2 == 2  # Updated in place, no duplicate rows
+    assert rows2["Cameron Boozer"]["status"] == "Out"
+    assert rows2["Cameron Boozer"]["captured_at"] == t2.isoformat()
+    assert rows2["Cameron Boozer"]["impact_points"] > rows1["Cameron Boozer"]["impact_points"]
+    assert rows2["Jaylen Brown"]["status"] == "Out"
+
+    # Sync 3 (03:30 UTC Dec 6 = 22:30 ET Dec 5, 30 min AFTER tipoff):
+    # MEM row MUST remain frozen at t2 (no overwrite AND new post-tipoff player not leaked),
+    # while off-day BOS row STILL updates normally!
+    t3 = datetime(2026, 12, 6, 3, 30, tzinfo=timezone.utc)
+    current_payload = {
+        "injuries": [
+            {
+                "displayName": "Memphis Grizzlies",
+                "injuries": [
+                    {
+                        "status": "Day-To-Day",
+                        "date": "2026-12-06T03:20Z",
+                        "shortComment": "Boozer post-tipoff overwrite attempt.",
+                        "details": {"type": "Ankle"},
+                        "athlete": {"id": "5041935", "displayName": "Cameron Boozer", "position": {"abbreviation": "F"}},
+                    },
+                    {
+                        "status": "Out",
+                        "date": "2026-12-06T03:25Z",
+                        "shortComment": "Postgame Twist (ankle) injured in Q1.",
+                        "details": {"type": "Ankle"},
+                        "athlete": {"id": "777", "displayName": "Postgame Twist", "position": {"abbreviation": "G"}},
+                    },
+                ],
+            },
+            {
+                "displayName": "Boston Celtics",
+                "injuries": [
+                    {
+                        "status": "Day-To-Day",
+                        "date": "2026-12-06T03:20Z",
+                        "shortComment": "Brown upgraded to questionable for tomorrow.",
+                        "details": {"type": "Hamstring"},
+                        "athlete": {"id": "3917376", "displayName": "Jaylen Brown", "position": {"abbreviation": "G"}},
+                    }
+                ],
+            },
+        ]
+    }
+    inj_mod.ingest_injuries(sport="NBA", db_path=db_file, now=t3)
+    with db_session(db_path=db_file, read_only=True) as conn:
+        rows3 = {
+            r["player_name"]: dict(r)
+            for r in conn.execute("SELECT * FROM nba_injury_snapshots WHERE snapshot_date_et = '2026-12-05'").fetchall()
+        }
+    assert set(rows3.keys()) == {"Cameron Boozer", "Jaylen Brown"}  # Postgame Twist was NOT leaked
+    assert rows3["Cameron Boozer"] == rows2["Cameron Boozer"]  # Frozen identically at pre-tipoff t2
+    assert rows3["Jaylen Brown"]["status"] == "Day-To-Day"  # Off-day team updated normally
+    assert rows3["Jaylen Brown"]["captured_at"] == t3.isoformat()
+
+    # 3. Fault isolation: snapshot write failure must NOT break team_injuries or team_stats.injury_flag
+    def _boom(*args, **kwargs):
+        raise RuntimeError("simulated snapshot write failure")
+
+    monkeypatch.setattr(inj_mod, "_upsert_nba_injury_snapshots", _boom)
+    assert inj_mod.ingest_injuries(sport="NBA", db_path=db_file, now=t2) == {"NBA": 2}
+    with db_session(db_path=db_file, read_only=True) as conn:
+        ti_cnt = conn.execute("SELECT COUNT(*) FROM team_injuries WHERE sport = 'NBA'").fetchone()[0]
+        assert ti_cnt == 2
+        snap_after_err = {
+            r["player_name"]: dict(r)
+            for r in conn.execute("SELECT * FROM nba_injury_snapshots WHERE snapshot_date_et = '2026-12-05'").fetchall()
+        }
+    assert snap_after_err["Cameron Boozer"] == rows2["Cameron Boozer"]
+
