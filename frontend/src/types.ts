@@ -369,6 +369,12 @@ export interface QuinielaQuestionValidation {
   hit_rate_v1_pct: number;
   hit_rate_v2_pct: number;
   winner_features: string;
+  /** Nested walk-forward fields (absent in older reports) */
+  evaluation?: 'nested_walk_forward';
+  logloss_v2_pooled_selection?: number;
+  logloss_delta_vs_market?: number;
+  logloss_ci95_vs_market?: [number, number];
+  beats_market_significant?: boolean;
 }
 
 export interface QuinielaModelMeta {
@@ -380,8 +386,10 @@ export interface QuinielaModelMeta {
   oos_seasons?: string;
   joint_summary?: {
     core6_logloss_v1?: number;
+    core6_logloss_market?: number;
     core6_logloss_v2?: number;
     joint_likelihood_gain_x?: number;
+    joint_likelihood_gain_vs_market_x?: number;
   };
   validation_report?: Record<string, QuinielaQuestionValidation>;
 }

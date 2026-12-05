@@ -9,7 +9,7 @@ import {
   Trash2,
   Trophy,
 } from 'lucide-react';
-import type { QuinielaGame, QuinielaResponse } from '../types';
+import type { QuinielaGame, QuinielaQuestionValidation, QuinielaResponse } from '../types';
 import {
   buildDefaultBallot,
   DEFAULT_FG_BOUNDS,
@@ -625,6 +625,15 @@ function QuinielaCard({
   );
 }
 
+/** Honest comparison vs. using only market odds (paired bootstrap 95% CI from the nested walk-forward). */
+function marketVerdict(row: QuinielaQuestionValidation): { label: string; className: string } | null {
+  const ci = row.logloss_ci95_vs_market;
+  if (!ci || ci.length !== 2) return null;
+  if (ci[1] < 0) return { label: 'Mejor', className: 'text-teal-300' };
+  if (ci[0] > 0) return { label: 'Peor', className: 'text-rose-300' };
+  return { label: 'Igual', className: 'text-[#9CA3AF]' };
+}
+
 const FEATURE_SET_LABELS: Record<string, string> = {
   market_full_dvoa_proxy: 'Momios + eficiencia ofensiva + jugadas explosivas + márgenes comunes',
   market_epa_sr: 'Momios + eficiencia ofensiva + márgenes comunes',
@@ -842,11 +851,14 @@ export function QuinielaSection({ data, nowMs, loading = false, onOpenHowItWorks
                     <th scope="col" className="px-2 py-1.5 font-semibold">Qué usa el modelo</th>
                     <th scope="col" className="px-2 py-1.5 text-right font-semibold">Error (menor es mejor)</th>
                     <th scope="col" className="px-2 py-1.5 text-right font-semibold">Error de probabilidad</th>
-                    <th scope="col" className="py-1.5 pl-2 text-right font-semibold">Acierto</th>
+                    <th scope="col" className="px-2 py-1.5 text-right font-semibold">Acierto</th>
+                    <th scope="col" className="py-1.5 pl-2 text-right font-semibold">Frente a solo momios</th>
                   </tr>
                 </thead>
                 <tbody className="mono-nums divide-y divide-white/[0.06]">
-                  {validationRows.map((row) => (
+                  {validationRows.map((row) => {
+                    const verdict = marketVerdict(row);
+                    return (
                     <tr key={row.question_key} className="text-[#D1D5DB]">
                       <td className="py-2 pr-3 font-sans font-semibold text-[#F3F4F6]">
                         {row.label_es}
@@ -860,15 +872,23 @@ export function QuinielaSection({ data, nowMs, loading = false, onOpenHowItWorks
                       <td className="px-2 py-2 text-right whitespace-nowrap">
                         <strong className="text-[#F3F4F6]">{row.brier_v2.toFixed(3)}</strong>
                       </td>
-                      <td className="py-2 pl-2 text-right whitespace-nowrap">
+                      <td className="px-2 py-2 text-right whitespace-nowrap">
                         <strong className="text-teal-300">{row.hit_rate_v2_pct.toFixed(1)}%</strong>
                       </td>
+                      <td className="py-2 pl-2 text-right font-sans whitespace-nowrap">
+                        {verdict ? (
+                          <strong className={verdict.className}>{verdict.label}</strong>
+                        ) : (
+                          <span className="text-[#9CA3AF]">—</span>
+                        )}
+                      </td>
                     </tr>
-                  ))}
+                    );
+                  })}
                 </tbody>
               </table>
               <p className="mt-2 text-caption leading-relaxed text-[#9CA3AF]">
-                Cada temporada se evaluó solo con lo aprendido en las temporadas anteriores, como si fuera en vivo. En las dos columnas de error, menos es mejor. El modelo sabe que en la NFL los márgenes de 3, 7 y 14 puntos se repiten mucho más que los demás.
+                Cada temporada se evaluó solo con lo aprendido en las temporadas anteriores, como si fuera en vivo, incluida la elección de qué datos usa el modelo. En las dos columnas de error, menos es mejor. «Frente a solo momios» compara con un modelo que usa únicamente los momios: «Mejor» solo cuando la ventaja es clara (95 % de confianza); «Igual» significa que la diferencia podría ser suerte. El modelo sabe que en la NFL los márgenes de 3, 7 y 14 puntos se repiten mucho más que los demás.
               </p>
             </div>
           </details>
