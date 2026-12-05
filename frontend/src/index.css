@@ -1293,8 +1293,12 @@
   }
 
   /* Mini L10 crisp vector bars & portal tooltip */
+  /* Bar slots are sized by the L10 grid columns (~22px at 360px), so the global 44px
+     min-inline-size would make them overlap and spill past the card. The full-height
+     column remains the hit area. */
   .l10-bar-btn {
     min-block-size: 0 !important;
+    min-inline-size: 0 !important;
   }
 
   .l10-bar-btn:active {
