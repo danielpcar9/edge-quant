@@ -38,6 +38,7 @@ const ALLOWED_DATA_FILES = new Set([
   'clv.json',
   'clv_1h.json',
   'quiniela.json',
+  'results.json',
   'history.json',
   'meta.json',
 ]);

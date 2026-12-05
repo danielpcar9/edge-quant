@@ -2,6 +2,8 @@ import type {
   ActiveSignal,
   ActiveSignalsResponse,
   ClvValidationResponse,
+  FinishedGameResult,
+  GameResultsResponse,
   MarketFilter,
   OddsHistoryResponse,
   QuinielaResponse,
@@ -87,14 +89,16 @@ export async function fetchStaticDashboard(
   clv: ClvValidationResponse;
   clv1h: ClvValidationResponse | null;
   quiniela: QuinielaResponse | null;
+  results: FinishedGameResult[];
   exportedAt: string | null;
 }> {
   const qs = bustCache ? `?t=${Date.now()}` : '';
-  const [sigResp, clvResp, clv1hResp, quinielaResp, metaResp] = await Promise.all([
+  const [sigResp, clvResp, clv1hResp, quinielaResp, resultsResp, metaResp] = await Promise.all([
     fetch(`/data/${market}.json${qs}`).catch(() => null),
     fetch(`/data/clv.json${qs}`).catch(() => null),
     fetch(`/data/clv_1h.json${qs}`).catch(() => null),
     fetch(`/data/quiniela.json${qs}`).catch(() => null),
+    fetch(`/data/results.json${qs}`).catch(() => null),
     fetch(`/data/meta.json${qs}`).catch(() => null),
   ]);
 
@@ -107,16 +111,18 @@ export async function fetchStaticDashboard(
     throw new Error(`No se encontró el snapshot estático (/data/${market}.json)`);
   }
 
-  const [rawSig, clvJson, clv1hJson, quinielaJson]: [
+  const [rawSig, clvJson, clv1hJson, quinielaJson, resultsJson]: [
     ActiveSignalsResponse,
     ClvValidationResponse,
     ClvValidationResponse | null,
     QuinielaResponse | null,
+    GameResultsResponse | null,
   ] = await Promise.all([
     isJsonResponse(sigResp) ? sigResp.json() : Promise.resolve(emptySignalsResponse(market)),
     clvResp.json(),
     isJsonResponse(clv1hResp) ? clv1hResp.json() : Promise.resolve(null),
     isJsonResponse(quinielaResp) ? quinielaResp.json() : Promise.resolve(null),
+    isJsonResponse(resultsResp) ? resultsResp.json() : Promise.resolve(null),
   ]);
 
   let exportedAt: string | null = null;
@@ -134,6 +140,7 @@ export async function fetchStaticDashboard(
     clv: clvJson,
     clv1h: clv1hJson,
     quiniela: quinielaJson,
+    results: Array.isArray(resultsJson?.games) ? resultsJson.games : [],
     exportedAt,
   };
 }

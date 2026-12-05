@@ -6,6 +6,7 @@ import type {
   PeriodFilter,
   SportFilter,
 } from '../types';
+import type { BankrollConfig, TrackedPick } from '../utils/trackedPicks';
 import { AnimatedNumber } from './AnimatedNumber';
 import { TopFiveCarousel } from './TopFiveCarousel';
 
@@ -24,8 +25,12 @@ interface HeroMetricsProps {
   apiBaseUrl: string;
   staticMode?: boolean;
   trackedIds: Set<string>;
+  trackedPicksById?: Map<string, TrackedPick>;
+  bankroll: BankrollConfig;
+  currentBankrollMxn?: number;
   oneUnitMxn?: number;
-  onToggleTrack: (signal: ActiveSignal) => void;
+  onToggleTrack: (signal: ActiveSignal, chosenUnits?: number) => void;
+  onUpdateTrackedUnits?: (signal: ActiveSignal, units: number) => void;
   hasActiveFilters?: boolean;
   onResetFilters?: () => void;
   motionPaused?: boolean;
@@ -46,8 +51,12 @@ export function HeroMetrics({
   apiBaseUrl,
   staticMode,
   trackedIds,
+  trackedPicksById,
+  bankroll,
+  currentBankrollMxn = 0,
   oneUnitMxn = 0,
   onToggleTrack,
+  onUpdateTrackedUnits,
   hasActiveFilters = false,
   onResetFilters,
   motionPaused = false,
@@ -186,8 +195,12 @@ export function HeroMetrics({
         apiBaseUrl={apiBaseUrl}
         staticMode={staticMode}
         trackedIds={trackedIds}
+        trackedPicksById={trackedPicksById}
+        bankroll={bankroll}
+        currentBankrollMxn={currentBankrollMxn}
         oneUnitMxn={oneUnitMxn}
         onToggleTrack={onToggleTrack}
+        onUpdateTrackedUnits={onUpdateTrackedUnits}
         hasActiveFilters={hasActiveFilters}
         onResetFilters={onResetFilters}
       />

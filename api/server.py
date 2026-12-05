@@ -1962,6 +1962,56 @@ def create_app(db_path: Path | None = None) -> FastAPI:
                 }
             return primary
 
+    @app.get("/api/games/results")
+    def get_finished_game_results(
+        sport: str | None = Query(default=None, pattern="^(NFL|NBA|NHL|nfl|nba|nhl)$"),
+        limit: int = Query(default=500, ge=1, le=1000),
+    ) -> dict[str, Any]:
+        """Return finished games with final (and 1H) scores for automatic Mis picks settlement."""
+        _ensure_db_exists()
+        with db_session(db_path=target_db, read_only=True) as conn:
+            where = [
+                "status = 'final'",
+                "home_score IS NOT NULL",
+                "away_score IS NOT NULL",
+            ]
+            params: list[Any] = []
+            if sport:
+                where.append("sport = ?")
+                params.append(sport.upper())
+            params.append(limit)
+            rows = conn.execute(
+                f"""
+                SELECT game_id, sport, home_team, away_team, commence_time, status,
+                       home_score, away_score, home_score_1h, away_score_1h
+                FROM games
+                WHERE {' AND '.join(where)}
+                ORDER BY commence_time DESC
+                LIMIT ?
+                """,
+                tuple(params),
+            ).fetchall()
+
+        games_payload = [
+            {
+                "game_id": str(r["game_id"]),
+                "sport": str(r["sport"]),
+                "home_team": str(r["home_team"]),
+                "away_team": str(r["away_team"]),
+                "commence_time": str(r["commence_time"]),
+                "status": str(r["status"]),
+                "home_score": int(r["home_score"]),
+                "away_score": int(r["away_score"]),
+                "home_score_1h": int(r["home_score_1h"]) if r["home_score_1h"] is not None else None,
+                "away_score_1h": int(r["away_score_1h"]) if r["away_score_1h"] is not None else None,
+            }
+            for r in rows
+        ]
+        return {
+            "count": len(games_payload),
+            "games": games_payload,
+        }
+
     @app.get("/api/validation/calibration")
     def get_calibration_validation(
         sport: str | None = Query(default=None, pattern="^(NFL|NBA|NHL|nfl|nba|nhl)$"),

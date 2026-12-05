@@ -24,7 +24,16 @@ import {
 } from '../utils/signalSummary';
 import { getTeamBranding } from '../utils/teamLogos';
 import { formatGameSchedule } from '../utils/timeFormat';
-import { formatMxn, pickStorageId, roundMoney } from '../utils/trackedPicks';
+import {
+  TOP5_UNIT_PRESETS,
+  formatMxn,
+  getDefaultKellyUnitPreset,
+  pickStorageId,
+  roundMoney,
+  type BankrollConfig,
+  type Top5UnitPreset,
+  type TrackedPick,
+} from '../utils/trackedPicks';
 import { AnimatedNumber } from './AnimatedNumber';
 import { DashedTeaserCard } from './DashedTeaserCard';
 import { LineAxis } from './LineAxis';
@@ -44,14 +53,19 @@ interface TopFiveCarouselProps {
   apiBaseUrl: string;
   staticMode?: boolean;
   trackedIds: Set<string>;
+  trackedPicksById?: Map<string, TrackedPick>;
+  bankroll: BankrollConfig;
+  currentBankrollMxn?: number;
   oneUnitMxn?: number;
-  onToggleTrack: (signal: ActiveSignal) => void;
+  onToggleTrack: (signal: ActiveSignal, chosenUnits?: number) => void;
+  onUpdateTrackedUnits?: (signal: ActiveSignal, units: number) => void;
   hasActiveFilters?: boolean;
   onResetFilters?: () => void;
 }
 
-function formatStakeUnits(units: number): string {
-  return units % 1 === 0 ? `${units.toFixed(1)}u` : `${units}u`;
+function formatUnitPresetLabel(units: number): string {
+  const rounded = Math.round(units * 100) / 100;
+  return `${rounded}u`;
 }
 
 export function TopFiveCarousel({
@@ -64,8 +78,12 @@ export function TopFiveCarousel({
   apiBaseUrl,
   staticMode = false,
   trackedIds,
+  trackedPicksById,
+  bankroll,
+  currentBankrollMxn = 0,
   oneUnitMxn = 0,
   onToggleTrack,
+  onUpdateTrackedUnits,
   hasActiveFilters = false,
   onResetFilters,
 }: TopFiveCarouselProps) {
@@ -88,6 +106,7 @@ export function TopFiveCarousel({
   const [expandedTabNonce, setExpandedTabNonce] = useState(0);
   const [hoverSweepCount, setHoverSweepCount] = useState(0);
   const [poppingFollowId, setPoppingFollowId] = useState<string | null>(null);
+  const [selectedUnitsById, setSelectedUnitsById] = useState<Record<string, Top5UnitPreset>>({});
 
   const leadSignal = signals[0] ?? null;
   const leadId = leadSignal ? pickStorageId(leadSignal) : null;
@@ -268,7 +287,7 @@ export function TopFiveCarousel({
     el.style.setProperty('--mouse-y', `${y.toFixed(1)}%`);
   };
 
-  const handleFollowClick = (signal: ActiveSignal) => {
+  const handleFollowClick = (signal: ActiveSignal, chosenUnits: number) => {
     const id = pickStorageId(signal);
     if (!trackedIds.has(id) && !prefersReducedMotion) {
       if (followPopTimerRef.current !== null) {
@@ -280,7 +299,7 @@ export function TopFiveCarousel({
         followPopTimerRef.current = null;
       }, 260);
     }
-    onToggleTrack(signal);
+    onToggleTrack(signal, chosenUnits);
   };
 
   return (
@@ -362,10 +381,23 @@ export function TopFiveCarousel({
                 signal.market === 'spreads_1h' ||
                 signal.market === 'moneyline';
               const sched = formatGameSchedule(signal.commence_time, nowMs);
-              const stakeUnitsVal = signal.stake_units > 0 ? signal.stake_units : 0.5;
-              const stakeStr = formatStakeUnits(stakeUnitsVal);
+              const kellyDefault = getDefaultKellyUnitPreset(
+                signal,
+                bankroll,
+                currentBankrollMxn,
+                oneUnitMxn
+              );
+              const trackedPick = trackedPicksById?.get(id);
+              const chosenUnits = isTracked && trackedPick
+                ? trackedPick.stake_units
+                : (selectedUnitsById[id] ?? kellyDefault.defaultUnits);
+              const stakeStr = formatUnitPresetLabel(chosenUnits);
               const stakeMxnPreview =
-                oneUnitMxn > 0 ? roundMoney(oneUnitMxn * stakeUnitsVal) : 0;
+                isTracked && trackedPick && typeof trackedPick.risk_mxn === 'number'
+                  ? trackedPick.risk_mxn
+                  : oneUnitMxn > 0
+                    ? roundMoney(oneUnitMxn * chosenUnits)
+                    : 0;
               const ctaStakeLabel =
                 stakeMxnPreview > 0
                   ? `${stakeStr} (${formatMxn(stakeMxnPreview)})`
@@ -629,11 +661,59 @@ export function TopFiveCarousel({
                     </p>
                   )}
 
-                  {/* Primary CTA with live $MXN stake preview + quick Calc. MX & Detalles */}
+                  {/* User-selectable unit presets (Kelly default) + Seguir CTA + Detalles / Calc. MX */}
                   <div className="mt-1.5 space-y-2 sm:mt-2.5">
+                    <div className="space-y-1">
+                      <div className="flex items-center justify-between gap-2 text-caption">
+                        <span className="font-semibold text-[#8B9BB8]">Unidad a jugar</span>
+                        <span className="text-[#CBD5E1]">
+                          Kelly:{' '}
+                          <strong className="num text-[#C8F135]">
+                            {formatUnitPresetLabel(kellyDefault.defaultUnits)}
+                          </strong>
+                        </span>
+                      </div>
+                      <div
+                        role="group"
+                        aria-label={`Elegir unidad para ${signal.recommended_side}`}
+                        className="seg-tray grid grid-cols-4 gap-1 rounded-xl p-1"
+                      >
+                        {TOP5_UNIT_PRESETS.map((preset) => {
+                          const isSelected = Math.abs(chosenUnits - preset) < 0.01;
+                          const isKellyPreset = preset === kellyDefault.defaultUnits;
+                          return (
+                            <button
+                              key={preset}
+                              type="button"
+                              aria-pressed={isSelected}
+                              onClick={() => {
+                                setSelectedUnitsById((prev) => ({ ...prev, [id]: preset }));
+                                if (isTracked && onUpdateTrackedUnits) {
+                                  onUpdateTrackedUnits(signal, preset);
+                                }
+                              }}
+                              className={`num relative inline-flex min-h-[40px] items-center justify-center gap-1 rounded-lg px-1 text-small font-bold transition-colors ${
+                                isSelected
+                                  ? 'seg-pill-active seg-btn-active'
+                                  : 'text-[#CBD5E1] hover:text-[#F8FAFC]'
+                              }`}
+                            >
+                              <span>{formatUnitPresetLabel(preset)}</span>
+                              {isKellyPreset && !isSelected && (
+                                <span
+                                  aria-hidden="true"
+                                  title="Sugerencia de Kelly"
+                                  className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#C8F135]"
+                                />
+                              )}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
                     <button
                       type="button"
-                      onClick={() => handleFollowClick(signal)}
+                      onClick={() => handleFollowClick(signal, chosenUnits)}
                       aria-pressed={isTracked}
                       className={`btn-overshoot mono-nums inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-xl px-3.5 py-2 text-small font-bold transition-colors ${
                         poppingFollowId === id ? 'btn-overshoot-pop' : ''

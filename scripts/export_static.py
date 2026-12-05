@@ -192,6 +192,7 @@ def build_static_bundle(
     clv = client.get("/api/validation/clv?market=spreads").json()
     clv_1h = client.get("/api/validation/clv?market=spreads_1h").json()
     quiniela = client.get("/api/quiniela/nfl").json()
+    results = client.get("/api/games/results?limit=500").json()
 
     history_map: dict[str, Any] = {}
     for market_key, payload in (
@@ -219,6 +220,7 @@ def build_static_bundle(
         "clv_count": clv.get("overall", {}).get("count", 0),
         "clv_1h_count": clv_1h.get("overall", {}).get("count", 0),
         "quiniela_count": quiniela.get("count", 0),
+        "results_count": results.get("count", 0),
     }
 
     files = {
@@ -230,6 +232,7 @@ def build_static_bundle(
         "clv.json": clv,
         "clv_1h.json": clv_1h,
         "quiniela.json": quiniela,
+        "results.json": results,
         "history.json": history_map,
         "meta.json": meta,
     }

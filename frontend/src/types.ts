@@ -230,6 +230,24 @@ export interface ClvBucket {
   mae_vs_closing?: number;
 }
 
+export interface FinishedGameResult {
+  game_id: string;
+  sport: Sport;
+  home_team: string;
+  away_team: string;
+  commence_time: string;
+  status: string;
+  home_score: number;
+  away_score: number;
+  home_score_1h: number | null;
+  away_score_1h: number | null;
+}
+
+export interface GameResultsResponse {
+  count: number;
+  games: FinishedGameResult[];
+}
+
 export interface AuditedSignalRow {
   id: number;
   sport: Sport;

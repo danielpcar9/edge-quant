@@ -2,6 +2,7 @@ import type {
   ActiveSignal,
   AuditedSignalRow,
   ClvValidationResponse,
+  FinishedGameResult,
   MarketFilter,
   Sport,
 } from '../types';
@@ -450,36 +451,114 @@ export function buildOddsReferenceTable(
   });
 }
 
+export const TOP5_UNIT_PRESETS = [0.25, 0.5, 0.75, 1] as const;
+export type Top5UnitPreset = (typeof TOP5_UNIT_PRESETS)[number];
+
+export function snapToTop5UnitPreset(units: number): Top5UnitPreset {
+  if (!Number.isFinite(units) || units <= 0) return 0.5;
+  let best: Top5UnitPreset = TOP5_UNIT_PRESETS[0];
+  let bestDist = Math.abs(units - best);
+  for (const preset of TOP5_UNIT_PRESETS) {
+    const dist = Math.abs(units - preset);
+    if (dist < bestDist) {
+      bestDist = dist;
+      best = preset;
+    }
+  }
+  return best;
+}
+
+/**
+ * Compute the default Top 5 unit preset (0.25u | 0.5u | 0.75u | 1u) from the user's live
+ * Quarter-Kelly suggestion (scaled by their betting level & bankroll).
+ */
+export function getDefaultKellyUnitPreset(
+  signal: Pick<ActiveSignal, 'side_odds' | 'cover_prob_pct' | 'push_prob_pct' | 'verdict' | 'stake_units'>,
+  cfg: BankrollConfig,
+  currentBankrollMxn: number,
+  oneUnitMxn: number
+): {
+  defaultUnits: Top5UnitPreset;
+  kellyRawUnits: number;
+  kellyMxn: number;
+  hasValue: boolean;
+} {
+  const levelMeta = getBettingLevelMeta(getBettingLevel(cfg));
+  if (
+    currentBankrollMxn > 0 &&
+    oneUnitMxn > 0 &&
+    typeof signal.cover_prob_pct === 'number' &&
+    Number.isFinite(signal.cover_prob_pct) &&
+    signal.cover_prob_pct > 0
+  ) {
+    const suggestion = calculateQuarterKellySuggestion(
+      currentBankrollMxn,
+      signal.side_odds || -110,
+      signal.cover_prob_pct,
+      signal.push_prob_pct ?? 0,
+      oneUnitMxn,
+      getKellyBankrollCap(signal.verdict),
+      levelMeta.kellyFactor
+    );
+    if (suggestion.hasValue && suggestion.suggestedUnits > 0) {
+      return {
+        defaultUnits: snapToTop5UnitPreset(suggestion.suggestedUnits),
+        kellyRawUnits: suggestion.suggestedUnits,
+        kellyMxn: suggestion.suggestedMxn,
+        hasValue: true,
+      };
+    }
+  }
+  const fallbackUnits = signal.stake_units > 0 ? signal.stake_units : 0.5;
+  return {
+    defaultUnits: snapToTop5UnitPreset(fallbackUnits),
+    kellyRawUnits: fallbackUnits,
+    kellyMxn: oneUnitMxn > 0 ? roundMoney(oneUnitMxn * fallbackUnits) : 0,
+    hasValue: false,
+  };
+}
+
 export function signalToTrackedPick(
   signal: ActiveSignal,
   cfg?: BankrollConfig,
-  existingPicks?: TrackedPick[]
+  existingPicks?: TrackedPick[],
+  overrideUnits?: number
 ): TrackedPick {
-  const stakeUnits = signal.stake_units > 0 ? signal.stake_units : 0.5;
+  const hasExplicitUnits =
+    typeof overrideUnits === 'number' && Number.isFinite(overrideUnits) && overrideUnits > 0;
+  const stakeUnits = hasExplicitUnits
+    ? roundUnits(overrideUnits)
+    : signal.stake_units > 0
+      ? signal.stake_units
+      : 0.5;
   let riskMxn: number | undefined;
   if (cfg) {
     const summary = computeBankrollSummary(existingPicks ?? [], cfg);
-    const levelMeta = getBettingLevelMeta(getBettingLevel(cfg));
-    if (
-      typeof signal.cover_prob_pct === 'number' &&
-      Number.isFinite(signal.cover_prob_pct) &&
-      signal.cover_prob_pct > 0
-    ) {
-      const suggestion = calculateQuarterKellySuggestion(
-        summary.currentBankrollMxn,
-        signal.side_odds || -110,
-        signal.cover_prob_pct,
-        signal.push_prob_pct ?? 0,
-        summary.oneUnitMxn,
-        getKellyBankrollCap(signal.verdict),
-        levelMeta.kellyFactor
-      );
-      if (suggestion.hasValue && suggestion.suggestedMxn > 0) {
-        riskMxn = suggestion.suggestedMxn;
-      }
-    }
-    if (riskMxn === undefined) {
+    if (hasExplicitUnits) {
       riskMxn = roundMoney(Math.max(0, summary.oneUnitMxn * stakeUnits));
+    } else {
+      const levelMeta = getBettingLevelMeta(getBettingLevel(cfg));
+      if (
+        typeof signal.cover_prob_pct === 'number' &&
+        Number.isFinite(signal.cover_prob_pct) &&
+        signal.cover_prob_pct > 0
+      ) {
+        const suggestion = calculateQuarterKellySuggestion(
+          summary.currentBankrollMxn,
+          signal.side_odds || -110,
+          signal.cover_prob_pct,
+          signal.push_prob_pct ?? 0,
+          summary.oneUnitMxn,
+          getKellyBankrollCap(signal.verdict),
+          levelMeta.kellyFactor
+        );
+        if (suggestion.hasValue && suggestion.suggestedMxn > 0) {
+          riskMxn = suggestion.suggestedMxn;
+        }
+      }
+      if (riskMxn === undefined) {
+        riskMxn = roundMoney(Math.max(0, summary.oneUnitMxn * stakeUnits));
+      }
     }
   }
 
@@ -540,53 +619,221 @@ function collectAuditedRows(
   return rows;
 }
 
+function normalizeTeamToken(name: string): string {
+  return name
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+}
+
+function teamMatchesLabel(teamName: string, label: string): boolean {
+  const t = normalizeTeamToken(teamName);
+  const l = normalizeTeamToken(label);
+  if (!t || !l) return false;
+  if (l.includes(t) || t.includes(l)) return true;
+  const parts = t.split(' ');
+  const mascot = parts[parts.length - 1];
+  return mascot.length >= 3 && l.includes(mascot);
+}
+
+function findMatchingFinishedGame(
+  pick: Pick<TrackedPick, 'game_id' | 'sport' | 'matchup' | 'commence_time'>,
+  finishedGames: FinishedGameResult[]
+): FinishedGameResult | null {
+  if (finishedGames.length === 0) return null;
+  const byId = finishedGames.find((g) => g.game_id === pick.game_id);
+  if (byId) return byId;
+
+  // Fallback match by sport + away/home teams + kickoff within 24h
+  const [awayPart, homePart] = (pick.matchup || '').split(' @ ');
+  if (!awayPart || !homePart) return null;
+  const pickMs = Date.parse(pick.commence_time || '');
+  return (
+    finishedGames.find((g) => {
+      if (g.sport !== pick.sport) return false;
+      if (!teamMatchesLabel(g.away_team, awayPart) || !teamMatchesLabel(g.home_team, homePart)) {
+        return false;
+      }
+      if (Number.isFinite(pickMs)) {
+        const gameMs = Date.parse(g.commence_time);
+        if (Number.isFinite(gameMs) && Math.abs(gameMs - pickMs) > 24 * 3600 * 1000) {
+          return false;
+        }
+      }
+      return true;
+    }) ?? null
+  );
+}
+
 /**
- * Auto-detect finished outcomes for pending picks from the model's CLV audit data.
- * Never overrides a pick that the user manually graded.
+ * Deterministically grade a pick (spreads, totals, moneyline, spreads_1h, totals_1h)
+ * against a finished game's final (or 1H) score.
+ */
+export function gradePickAgainstFinalScore(
+  pick: Pick<TrackedPick, 'market' | 'recommended_side' | 'recommended_team'>,
+  game: FinishedGameResult
+): { result: 'win' | 'loss' | 'push'; final_score: string } | null {
+  if (game.status !== 'final') return null;
+
+  const isFirstHalf = pick.market === 'spreads_1h' || pick.market === 'totals_1h';
+  const awayScore = isFirstHalf ? game.away_score_1h : game.away_score;
+  const homeScore = isFirstHalf ? game.home_score_1h : game.home_score;
+  if (
+    typeof awayScore !== 'number' ||
+    typeof homeScore !== 'number' ||
+    !Number.isFinite(awayScore) ||
+    !Number.isFinite(homeScore)
+  ) {
+    return null;
+  }
+
+  const finalScore = isFirstHalf
+    ? `1H ${awayScore}-${homeScore}`
+    : `${awayScore}-${homeScore}`;
+
+  // Strip parenthesized tags such as "(1H)", "(-110)", "(+180)" before parsing numeric line
+  const cleanedSide = pick.recommended_side.replace(/\([^)]*\)/g, ' ').replace(/\s+/g, ' ').trim();
+  const upperSide = cleanedSide.toUpperCase();
+
+  // 1. Totals (OVER / UNDER)
+  if (pick.market === 'totals' || pick.market === 'totals_1h') {
+    const isOver = upperSide.startsWith('OVER') || upperSide.startsWith('ALTAS');
+    const isUnder = upperSide.startsWith('UNDER') || upperSide.startsWith('BAJAS');
+    if (!isOver && !isUnder) return null;
+    const lineMatch = cleanedSide.match(/(\d+(?:\.\d+)?)/);
+    if (!lineMatch) return null;
+    const line = Number.parseFloat(lineMatch[1]);
+    if (!Number.isFinite(line)) return null;
+    const total = awayScore + homeScore;
+    if (Math.abs(total - line) < 1e-6) {
+      return { result: 'push', final_score: finalScore };
+    }
+    const won = isOver ? total > line : total < line;
+    return { result: won ? 'win' : 'loss', final_score: finalScore };
+  }
+
+  // Determine picked team side (home vs away)
+  const homeMatch =
+    (pick.recommended_team && teamMatchesLabel(game.home_team, pick.recommended_team)) ||
+    teamMatchesLabel(game.home_team, cleanedSide);
+  const awayMatch =
+    (pick.recommended_team && teamMatchesLabel(game.away_team, pick.recommended_team)) ||
+    teamMatchesLabel(game.away_team, cleanedSide);
+  if (homeMatch === awayMatch) return null;
+
+  const teamScore = homeMatch ? homeScore : awayScore;
+  const oppScore = homeMatch ? awayScore : homeScore;
+
+  // 2. Moneyline
+  if (pick.market === 'moneyline') {
+    if (teamScore === oppScore) return { result: 'push', final_score: finalScore };
+    return { result: teamScore > oppScore ? 'win' : 'loss', final_score: finalScore };
+  }
+
+  // 3. Spreads / Puck Line / 1H Spreads
+  let spreadLine: number | null = null;
+  if (/\b(PK|PICK|EVEN)\b/i.test(cleanedSide)) {
+    spreadLine = 0;
+  } else {
+    // Match signed handicap at the end or after team name (e.g. "-3.5", "+6.5", "0")
+    const spreadMatch = cleanedSide.match(/([+-]\s*\d+(?:\.\d+)?|\b0(?:\.0)?)\s*$/);
+    if (spreadMatch) {
+      spreadLine = Number.parseFloat(spreadMatch[1].replace(/\s+/g, ''));
+    }
+  }
+  if (spreadLine === null || !Number.isFinite(spreadLine)) return null;
+
+  const adjustedMargin = teamScore - oppScore + spreadLine;
+  if (Math.abs(adjustedMargin) < 1e-6) {
+    return { result: 'push', final_score: finalScore };
+  }
+  return {
+    result: adjustedMargin > 0 ? 'win' : 'loss',
+    final_score: finalScore,
+  };
+}
+
+/**
+ * Auto-detect finished outcomes for pending picks from finished game scores (all markets)
+ * with fallback to CLV audit rows. Never overrides a pick manually graded by the user.
  */
 export function reconcileTrackedPicksWithAudit(
   picks: TrackedPick[],
   clvData: ClvValidationResponse | null,
-  clv1hData: ClvValidationResponse | null
-): { picks: TrackedPick[]; changed: boolean } {
-  if (picks.length === 0 || (!clvData && !clv1hData)) {
-    return { picks, changed: false };
+  clv1hData: ClvValidationResponse | null,
+  finishedGames: FinishedGameResult[] = []
+): { picks: TrackedPick[]; changed: boolean; newlySettledCount: number } {
+  if (picks.length === 0 || (!clvData && !clv1hData && finishedGames.length === 0)) {
+    return { picks, changed: false, newlySettledCount: 0 };
   }
   const auditedRows = collectAuditedRows(clvData, clv1hData).filter(
     (r) => r.outcome === 'win' || r.outcome === 'loss' || r.outcome === 'push'
   );
-  if (auditedRows.length === 0) {
-    return { picks, changed: false };
-  }
 
   let changed = false;
+  let newlySettledCount = 0;
   const next = picks.map((pick) => {
     if (pick.result_source === 'manual') return pick;
     const currentResult: PickResult = pick.result ?? 'pending';
-    if (currentResult !== 'pending') return pick;
+    if (currentResult !== 'pending') {
+      // Backfill final score on previously auto-settled picks if missing
+      if (pick.result_source === 'auto' && !pick.final_score && finishedGames.length > 0) {
+        const game = findMatchingFinishedGame(pick, finishedGames);
+        const graded = game ? gradePickAgainstFinalScore(pick, game) : null;
+        if (graded) {
+          changed = true;
+          return { ...pick, final_score: graded.final_score };
+        }
+      }
+      return pick;
+    }
 
-    const sideNorm = pick.recommended_side.trim().toLowerCase();
-    const match = auditedRows.find((r) => {
-      if (r.game_id !== pick.game_id) return false;
-      if (r.market && r.market !== pick.market) return false;
-      return r.recommended_side.trim().toLowerCase() === sideNorm;
-    });
-    if (!match || !match.outcome) return pick;
+    // Priority 1: Direct final score from games table (covers every game & market)
+    if (finishedGames.length > 0) {
+      const game = findMatchingFinishedGame(pick, finishedGames);
+      const graded = game ? gradePickAgainstFinalScore(pick, game) : null;
+      if (graded) {
+        changed = true;
+        newlySettledCount += 1;
+        return {
+          ...pick,
+          result: graded.result,
+          result_source: 'auto' as const,
+          final_score: graded.final_score,
+        };
+      }
+    }
 
-    changed = true;
-    const scoreStr =
-      match.away_score != null && match.home_score != null
-        ? `${match.away_score}-${match.home_score}`
-        : null;
-    return {
-      ...pick,
-      result: match.outcome,
-      result_source: 'auto' as const,
-      final_score: scoreStr,
-    };
+    // Priority 2: Fallback to CLV audit rows
+    if (auditedRows.length > 0) {
+      const sideNorm = pick.recommended_side.trim().toLowerCase();
+      const match = auditedRows.find((r) => {
+        if (r.game_id !== pick.game_id) return false;
+        if (r.market && r.market !== pick.market) return false;
+        return r.recommended_side.trim().toLowerCase() === sideNorm;
+      });
+      if (match && match.outcome) {
+        changed = true;
+        newlySettledCount += 1;
+        const scoreStr =
+          match.away_score != null && match.home_score != null
+            ? `${match.away_score}-${match.home_score}`
+            : null;
+        return {
+          ...pick,
+          result: match.outcome,
+          result_source: 'auto' as const,
+          final_score: scoreStr,
+        };
+      }
+    }
+
+    return pick;
   });
 
-  return { picks: changed ? next : picks, changed };
+  return { picks: changed ? next : picks, changed, newlySettledCount };
 }
 
 function normalizeLoadedPick(raw: unknown): TrackedPick | null {
