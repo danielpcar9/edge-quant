@@ -11,7 +11,12 @@ computes strictly pre-game lagging features (zero leakage):
   - 1H EPA/play, Pace, Quarter scoring shares (Q1-Q4), TD/FG scoring mix, First-score rate
 
 Evaluates 4 model families per question under strict chronological walk-forward validation
-(train on seasons < S, test on season S for S in 2021..2025):
+(train on seasons < S, test on season S for S in 2021..2025). Reported v2 metrics use NESTED
+feature selection: the feature set scored on season S is chosen only from walk-forward
+predictions of seasons < S (2020 is a selection-only warm-up fold). Each question is compared
+with a fixed market-only baseline and a class-frequency prior via paired bootstrap 95% CIs, and
+winning_margin also reports a with/without moneyline-anchoring ablation. The production model is
+still chosen by pooled 2021-2025 log-loss, so `--eval-only` leaves live weights unchanged:
   1. v1_old_parametric   (Student-t df=7, 85/15 model-heavy anchor, uncalibrated)
   2. M0_market_novig     (Market no-vig parametric baseline)
   3. M1_discrete_nfl     (Market no-vig + empirical NFL key-number discrete kernel)
@@ -36,6 +41,7 @@ import polars as pl
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_CALIBRATION_OUT = REPO_ROOT / "config" / "quiniela_calibration.json"
+DEFAULT_EVAL_REPORT_OUT = REPO_ROOT / "validation" / "quiniela_walkforward_eval.json"
 DEFAULT_CACHE_DIR = Path("/tmp/edge_quant_nflverse_cache")
 
 GAMES_CSV_URL = "https://raw.githubusercontent.com/nflverse/nfldata/master/data/games.csv"
@@ -43,6 +49,10 @@ PBP_URL_TEMPLATE = "https://github.com/nflverse/nflverse-data/releases/download/
 
 SEASONS = [2019, 2020, 2021, 2022, 2023, 2024, 2025]
 TEST_SEASONS = [2021, 2022, 2023, 2024, 2025]
+# Extra walk-forward fold used ONLY to choose feature sets for the first test season (2021):
+# it is never scored in the reported OOS metrics.
+SELECTION_WARMUP_SEASONS = [2020]
+EVAL_SEASONS = SELECTION_WARMUP_SEASONS + TEST_SEASONS
 
 PBP_COLS = [
     "game_id",
@@ -550,6 +560,114 @@ def bootstrap_logloss_diff_ci(
         float(np.percentile(boot_means, 2.5)),
         float(np.percentile(boot_means, 97.5)),
     )
+
+
+def class_prior(labels: list[int] | np.ndarray, n_classes: int) -> np.ndarray:
+    """Laplace-smoothed empirical class frequencies (no-information baseline)."""
+    counts = np.bincount(np.asarray(labels, dtype=np.int64), minlength=n_classes).astype(np.float64) + 1.0
+    return counts / float(np.sum(counts))
+
+
+def pooled_feature_selection(
+    y: np.ndarray,
+    seasons: np.ndarray,
+    preds_by_set: dict[str, np.ndarray],
+    test_seasons: list[int],
+) -> str:
+    """Legacy rule: pick the set with the lowest log-loss over ALL test seasons pooled.
+    Fine for choosing the production model, but optimistic if its score is reported as OOS."""
+    mask = np.isin(seasons, test_seasons)
+    return min(preds_by_set.keys(), key=lambda k: multiclass_log_loss(y[mask], preds_by_set[k][mask]))
+
+
+def nested_feature_selection(
+    y: np.ndarray,
+    seasons: np.ndarray,
+    preds_by_set: dict[str, np.ndarray],
+    test_seasons: list[int],
+) -> dict[int, str]:
+    """For each test season S, choose the feature set using ONLY walk-forward predictions of
+    seasons < S (each made by a model trained on even earlier seasons). Season S never
+    influences its own model choice."""
+    chosen: dict[int, str] = {}
+    for s in test_seasons:
+        past = seasons < s
+        if not np.any(past):
+            raise ValueError(f"No prior walk-forward season available to select features for {s}")
+        chosen[int(s)] = min(
+            preds_by_set.keys(),
+            key=lambda k: multiclass_log_loss(y[past], preds_by_set[k][past]),
+        )
+    return chosen
+
+
+def apply_selection(
+    seasons: np.ndarray,
+    preds_by_set: dict[str, np.ndarray],
+    chosen: dict[int, str],
+) -> np.ndarray:
+    """Stack the predictions of the per-season chosen set, in row order, for the chosen seasons."""
+    mask = np.isin(seasons, list(chosen.keys()))
+    sample = next(iter(preds_by_set.values()))
+    out = np.zeros_like(sample)
+    for s, name in chosen.items():
+        cur = seasons == s
+        out[cur] = preds_by_set[name][cur]
+    return out[mask]
+
+
+def paired_logloss_comparison(
+    y: np.ndarray,
+    probs_a: np.ndarray,
+    probs_b: np.ndarray,
+    name_a: str,
+    name_b: str,
+) -> dict[str, Any]:
+    """Log-loss of two prediction sets on the same games plus a paired bootstrap 95% CI of (a - b).
+    Negative delta means `a` is better; the gain is significant only if the CI excludes 0."""
+    delta, lo, hi = bootstrap_logloss_diff_ci(y, probs_a, probs_b)
+    return {
+        f"logloss_{name_a}": round(multiclass_log_loss(y, probs_a), 5),
+        f"logloss_{name_b}": round(multiclass_log_loss(y, probs_b), 5),
+        "delta": round(delta, 5),
+        "ci95": [round(lo, 5), round(hi, 5)],
+        "significant": bool(hi < 0.0 or lo > 0.0),
+    }
+
+
+class QuestionEval:
+    """Walk-forward predictions of one question over EVAL_SEASONS, scored on TEST_SEASONS only.
+
+    - `pooled_best`: legacy choice (best pooled OOS log-loss). Still used to pick the PRODUCTION
+      model so live weights are unchanged, but its score is not an honest OOS estimate.
+    - `v2_nested`: per test season, the set chosen using only earlier seasons (honest OOS).
+    """
+
+    def __init__(
+        self,
+        y: list[int],
+        seasons: list[int],
+        v1_preds: list[np.ndarray],
+        market_preds: list[np.ndarray],
+        prior_preds: list[np.ndarray],
+        preds_by_set: dict[str, list[np.ndarray]],
+        test_seasons: list[int] = TEST_SEASONS,
+    ) -> None:
+        self.y_all = np.asarray(y, dtype=np.int64)
+        self.seasons = np.asarray(seasons, dtype=np.int64)
+        self.test_seasons = list(test_seasons)
+        self.mask = np.isin(self.seasons, self.test_seasons)
+        self.y_test = self.y_all[self.mask]
+        self.seasons_test = self.seasons[self.mask]
+        self.v1 = np.vstack(v1_preds)[self.mask]
+        self.market = np.vstack(market_preds)[self.mask]
+        self.prior = np.vstack(prior_preds)[self.mask]
+        self.preds_by_set = {k: np.vstack(v) for k, v in preds_by_set.items()}
+        self.pooled_best = pooled_feature_selection(self.y_all, self.seasons, self.preds_by_set, self.test_seasons)
+        self.v2_pooled = self.preds_by_set[self.pooled_best][self.mask]
+        self.nested_choice = nested_feature_selection(self.y_all, self.seasons, self.preds_by_set, self.test_seasons)
+        self.v2_nested = apply_selection(self.seasons, self.preds_by_set, self.nested_choice)
+        self.extra: dict[str, Any] = {}
 
 
 class MultinomialLogReg:
@@ -1099,16 +1217,21 @@ def run_walk_forward_and_calibrate(dataset: list[dict[str, Any]]) -> dict[str, A
     }
 
     wm_oos_y: list[int] = []
+    wm_seasons: list[int] = []
     wm_preds_v1: list[np.ndarray] = []
     wm_preds_m0: list[np.ndarray] = []
+    wm_preds_prior: list[np.ndarray] = []
     wm_preds_by_set: dict[str, list[np.ndarray]] = {k: [] for k in wm_extra_sets}
+    # Same models WITHOUT the moneyline win-prob anchoring (ablation)
+    wm_preds_by_set_noanchor: dict[str, list[np.ndarray]] = {k: [] for k in wm_extra_sets}
 
-    for s in TEST_SEASONS:
+    for s in EVAL_SEASONS:
         tr = [r for r in dataset if r["season"] < s]
         te = [r for r in dataset if r["season"] == s]
         key_fit = fit_nfl_margin_key_multipliers(tr)
         sigma_tr = key_fit["sigma_margin"]
         mult_tr = key_fit["abs_margin_multipliers"]
+        prior_tr = class_prior([bin_winning_margin(r["margin_ft"]) for r in tr], 6)
 
         anc_tr = np.array([r["mkt_home_margin"] for r in tr], dtype=np.float64)
         y_tr_margin = np.array([r["margin_ft"] for r in tr], dtype=np.float64)
@@ -1119,6 +1242,8 @@ def run_walk_forward_and_calibrate(dataset: list[dict[str, Any]]) -> dict[str, A
 
         for r in te:
             wm_oos_y.append(bin_winning_margin(r["margin_ft"]))
+            wm_seasons.append(s)
+            wm_preds_prior.append(prior_tr)
             mu_v1 = 0.85 * r["features"]["fair_home_margin"] + 0.15 * r["mkt_home_margin"]
             g_v1, p_v1 = predict_margin_pmf(mu_v1, 13.5, [1.0] * 46, resolve_ties=True)
             wm_preds_v1.append(_pmf_to_wm_6(g_v1, p_v1))
@@ -1131,14 +1256,18 @@ def run_walk_forward_and_calibrate(dataset: list[dict[str, Any]]) -> dict[str, A
                 X_ex_te = _extract_X([r], fcols) if fcols else None
                 mu_hat = float(ridge_models[fname].predict(anc_te, X_ex_te)[0])
                 g_k, p_k = predict_margin_pmf(mu_hat, sigma_tr, mult_tr, resolve_ties=True)
+                wm_preds_by_set_noanchor[fname].append(_pmf_to_wm_6(g_k, p_k))
                 p_k = anchor_margin_pmf_to_win_prob(g_k, p_k, r["mkt_home_win_prob"])
                 wm_preds_by_set[fname].append(_pmf_to_wm_6(g_k, p_k))
 
-    wm_y = np.array(wm_oos_y, dtype=np.int64)
-    wm_v1_arr = np.vstack(wm_preds_v1)
-    wm_m0_arr = np.vstack(wm_preds_m0)
-    wm_best_name = min(wm_extra_sets.keys(), key=lambda k: multiclass_log_loss(wm_y, np.vstack(wm_preds_by_set[k])))
-    wm_best_arr = np.vstack(wm_preds_by_set[wm_best_name])
+    wm_eval = QuestionEval(wm_oos_y, wm_seasons, wm_preds_v1, wm_preds_m0, wm_preds_prior, wm_preds_by_set)
+    wm_best_name = wm_eval.pooled_best
+    # Anchoring ablation: identical nested feature choices, with vs. without win-prob anchoring
+    wm_noanchor_by_set = {k: np.vstack(v) for k, v in wm_preds_by_set_noanchor.items()}
+    wm_noanchor_nested = apply_selection(wm_eval.seasons, wm_noanchor_by_set, wm_eval.nested_choice)
+    wm_eval.extra["anchor_ablation"] = paired_logloss_comparison(
+        wm_eval.y_test, wm_eval.v2_nested, wm_noanchor_nested, "anchored", "unanchored"
+    )
 
     final_margin_keys = fit_nfl_margin_key_multipliers(dataset)
     wm_best_cols = wm_extra_sets[wm_best_name]
@@ -1158,13 +1287,16 @@ def run_walk_forward_and_calibrate(dataset: list[dict[str, Any]]) -> dict[str, A
     }
 
     htft_oos_y: list[int] = []
+    htft_seasons: list[int] = []
     htft_preds_v1: list[np.ndarray] = []
+    htft_preds_prior: list[np.ndarray] = []
     htft_preds_by_set: dict[str, list[np.ndarray]] = {k: [] for k in htft_feature_sets}
 
-    for s in TEST_SEASONS:
+    for s in EVAL_SEASONS:
         tr = [r for r in dataset if r["season"] < s]
         te = [r for r in dataset if r["season"] == s]
         y_tr = np.array([bin_ht_ft(r["margin_1h"], r["margin_ft"]) for r in tr], dtype=np.int64)
+        prior_tr = class_prior(y_tr, 5)
         models = {
             fname: MultinomialLogReg(n_classes=5, l2=55.0).fit(_extract_X(tr, fcols), y_tr)
             for fname, fcols in htft_feature_sets.items()
@@ -1172,6 +1304,8 @@ def run_walk_forward_and_calibrate(dataset: list[dict[str, Any]]) -> dict[str, A
         rng_v1 = np.random.default_rng(1000 + s)
         for r in te:
             htft_oos_y.append(bin_ht_ft(r["margin_1h"], r["margin_ft"]))
+            htft_seasons.append(s)
+            htft_preds_prior.append(prior_tr)
             mu_full = 0.85 * r["features"]["fair_home_margin"] + 0.15 * r["mkt_home_margin"]
             mu_1h = mu_full * 0.53
             h1 = np.rint(rng_v1.normal(mu_1h, 9.6, size=4000))
@@ -1187,11 +1321,11 @@ def run_walk_forward_and_calibrate(dataset: list[dict[str, Any]]) -> dict[str, A
             for fname, fcols in htft_feature_sets.items():
                 htft_preds_by_set[fname].append(models[fname].predict_proba(_extract_X([r], fcols))[0])
 
-    htft_y = np.array(htft_oos_y, dtype=np.int64)
-    htft_v1_arr = np.vstack(htft_preds_v1)
-    htft_m0_arr = np.vstack(htft_preds_by_set["market_novig"])
-    htft_best_name = min(htft_feature_sets.keys(), key=lambda k: multiclass_log_loss(htft_y, np.vstack(htft_preds_by_set[k])))
-    htft_best_arr = np.vstack(htft_preds_by_set[htft_best_name])
+    # Market baseline = fixed market-only multinomial (never selected, so it stays an independent yardstick)
+    htft_eval = QuestionEval(
+        htft_oos_y, htft_seasons, htft_preds_v1, htft_preds_by_set["market_novig"], htft_preds_prior, htft_preds_by_set
+    )
+    htft_best_name = htft_eval.pooled_best
 
     final_htft_model = MultinomialLogReg(n_classes=5, l2=55.0).fit(
         _extract_X(dataset, htft_feature_sets[htft_best_name]),
@@ -1208,6 +1342,8 @@ def run_walk_forward_and_calibrate(dataset: list[dict[str, Any]]) -> dict[str, A
     }
 
     td_oos_y: list[int] = []
+    td_seasons: list[int] = []
+    td_preds_prior: list[np.ndarray] = []
     td_preds_v1: list[np.ndarray] = []
     td_preds_m0_pois: list[np.ndarray] = []
     td_preds_by_set: dict[str, list[np.ndarray]] = {k: [] for k in td_extra_sets}
@@ -1235,10 +1371,11 @@ def run_walk_forward_and_calibrate(dataset: list[dict[str, Any]]) -> dict[str, A
             return 200.0
         return float(min(200.0, max(3.0, (mean_mu**2) / excess)))
 
-    for s in TEST_SEASONS:
+    for s in EVAL_SEASONS:
         tr = [r for r in dataset if r["season"] < s]
         te = [r for r in dataset if r["season"] == s]
         y_tr_td = np.array([r["total_tds"] for r in tr], dtype=np.float64)
+        prior_tr = class_prior([bin_total_tds(int(v)) for v in y_tr_td], 6)
         anc_tr_tot = np.array([r["mkt_total"] for r in tr], dtype=np.float64)
         td_ratio_tr = float(np.sum(y_tr_td) / max(1.0, np.sum(anc_tr_tot)))  # ~ 1 / 8.95
 
@@ -1253,6 +1390,8 @@ def run_walk_forward_and_calibrate(dataset: list[dict[str, Any]]) -> dict[str, A
 
         for r in te:
             td_oos_y.append(bin_total_tds(r["total_tds"]))
+            td_seasons.append(s)
+            td_preds_prior.append(prior_tr)
             eff_tot_v1 = 0.85 * r["features"]["fair_total"] + 0.15 * r["mkt_total"]
             lam_v1 = 0.75 * (eff_tot_v1 / 7.85) + 0.25 * r["features"]["sum_td_pg"]
             td_preds_v1.append(td_dist_to_6(negbin_pmf(k_td_grid, lam_v1, 200.0)))
@@ -1266,11 +1405,8 @@ def run_walk_forward_and_calibrate(dataset: list[dict[str, Any]]) -> dict[str, A
                 lam_hat = max(1.8, float(ridge_td[fname].predict(anc_te, X_ex_te)[0]))
                 td_preds_by_set[fname].append(td_dist_to_6(cmp_pmf(k_td_grid, lam_hat, nu_td_by_set[fname])))
 
-    td_y = np.array(td_oos_y, dtype=np.int64)
-    td_v1_arr = np.vstack(td_preds_v1)
-    td_m0_arr = np.vstack(td_preds_m0_pois)
-    td_best_name = min(td_extra_sets.keys(), key=lambda k: multiclass_log_loss(td_y, np.vstack(td_preds_by_set[k])))
-    td_best_arr = np.vstack(td_preds_by_set[td_best_name])
+    td_eval = QuestionEval(td_oos_y, td_seasons, td_preds_v1, td_preds_m0_pois, td_preds_prior, td_preds_by_set)
+    td_best_name = td_eval.pooled_best
 
     y_all_td = np.array([r["total_tds"] for r in dataset], dtype=np.float64)
     anc_all_tot = np.array([r["mkt_total"] for r in dataset], dtype=np.float64)
@@ -1299,19 +1435,24 @@ def run_walk_forward_and_calibrate(dataset: list[dict[str, Any]]) -> dict[str, A
     }
 
     tp_oos_y: list[int] = []
+    tp_seasons: list[int] = []
+    tp_preds_prior: list[np.ndarray] = []
     tp_preds_v1: list[np.ndarray] = []
     tp_preds_m0: list[np.ndarray] = []
     tp_preds_by_set: dict[str, list[np.ndarray]] = {k: [] for k in tot_extra_sets}
 
     tp1h_oos_y: list[int] = []
+    tp1h_preds_prior: list[np.ndarray] = []
     tp1h_preds_v1: list[np.ndarray] = []
     tp1h_preds_m0: list[np.ndarray] = []
     tp1h_preds_by_set: dict[str, list[np.ndarray]] = {k: [] for k in tp1h_extra_sets}
 
-    for s in TEST_SEASONS:
+    for s in EVAL_SEASONS:
         tr = [r for r in dataset if r["season"] < s]
         te = [r for r in dataset if r["season"] == s]
         y_tr_ft = np.array([r["total_ft"] for r in tr], dtype=np.float64)
+        prior_tr_ft = class_prior([bin_total_pts(int(r["total_ft"])) for r in tr], 5)
+        prior_tr_1h = class_prior([bin_total_1h(int(r["total_1h"])) for r in tr], 5)
         anc_tr_tot = np.array([r["mkt_total"] for r in tr], dtype=np.float64)
 
         ft_key_fit = fit_nfl_total_key_multipliers(tr, "total_ft", anchor_scale=1.0, max_pts=90)
@@ -1329,6 +1470,9 @@ def run_walk_forward_and_calibrate(dataset: list[dict[str, Any]]) -> dict[str, A
         for r in te:
             tp_oos_y.append(bin_total_pts(r["total_ft"]))
             tp1h_oos_y.append(bin_total_1h(r["total_1h"]))
+            tp_seasons.append(s)
+            tp_preds_prior.append(prior_tr_ft)
+            tp1h_preds_prior.append(prior_tr_1h)
 
             mu_v1_ft = 0.85 * r["features"]["fair_total"] + 0.15 * r["mkt_total"]
             g_v1, p_v1 = predict_total_pmf(mu_v1_ft, 13.7, None, 90)
@@ -1355,17 +1499,11 @@ def run_walk_forward_and_calibrate(dataset: list[dict[str, Any]]) -> dict[str, A
             gh, ph = predict_total_pmf(mu_1h, sig_1h, mult_1h, 65)
             tp1h_preds_by_set["market_novig_key_totals"].append(_pmf_to_5bands(gh, ph, (17, 21, 25, 29)))
 
-    tp_y = np.array(tp_oos_y, dtype=np.int64)
-    tp_v1_arr = np.vstack(tp_preds_v1)
-    tp_m0_arr = np.vstack(tp_preds_m0)
-    tp_best_name = min(tot_extra_sets.keys(), key=lambda k: multiclass_log_loss(tp_y, np.vstack(tp_preds_by_set[k])))
-    tp_best_arr = np.vstack(tp_preds_by_set[tp_best_name])
+    tp_eval = QuestionEval(tp_oos_y, tp_seasons, tp_preds_v1, tp_preds_m0, tp_preds_prior, tp_preds_by_set)
+    tp_best_name = tp_eval.pooled_best
 
-    tp1h_y = np.array(tp1h_oos_y, dtype=np.int64)
-    tp1h_v1_arr = np.vstack(tp1h_preds_v1)
-    tp1h_m0_arr = np.vstack(tp1h_preds_m0)
+    tp1h_eval = QuestionEval(tp1h_oos_y, tp_seasons, tp1h_preds_v1, tp1h_preds_m0, tp1h_preds_prior, tp1h_preds_by_set)
     tp1h_best_name = "market_novig_key_totals"
-    tp1h_best_arr = np.vstack(tp1h_preds_by_set[tp1h_best_name])
 
     y_all_ft = np.array([r["total_ft"] for r in dataset], dtype=np.float64)
     tp_best_cols = tot_extra_sets[tp_best_name]
@@ -1404,19 +1542,24 @@ def run_walk_forward_and_calibrate(dataset: list[dict[str, Any]]) -> dict[str, A
     }
 
     fs_oos_y: list[int] = []
+    fs_seasons: list[int] = []
+    fs_preds_prior: list[np.ndarray] = []
     fs_preds_v1: list[np.ndarray] = []
     fs_preds_by_set: dict[str, list[np.ndarray]] = {k: [] for k in fs_feature_sets}
 
-    for s in TEST_SEASONS:
+    for s in EVAL_SEASONS:
         tr = [r for r in dataset if r["season"] < s]
         te = [r for r in dataset if r["season"] == s]
         y_tr = np.array([r["first_score_cls"] for r in tr], dtype=np.int64)
+        prior_tr = class_prior(y_tr, 5)
         models = {
             fname: MultinomialLogReg(n_classes=5, l2=180.0).fit(_extract_X(tr, fcols), y_tr)
             for fname, fcols in fs_feature_sets.items()
         }
         for r in te:
             fs_oos_y.append(r["first_score_cls"])
+            fs_seasons.append(s)
+            fs_preds_prior.append(prior_tr)
             f = r["features"]
             # v1 heuristic
             p_win_v1 = 1.0 / (1.0 + math.exp(-(0.85 * f["fair_home_margin"] + 0.15 * f["mkt_home_margin"]) / 5.5))
@@ -1433,11 +1576,10 @@ def run_walk_forward_and_calibrate(dataset: list[dict[str, Any]]) -> dict[str, A
             for fname, fcols in fs_feature_sets.items():
                 fs_preds_by_set[fname].append(models[fname].predict_proba(_extract_X([r], fcols))[0])
 
-    fs_y = np.array(fs_oos_y, dtype=np.int64)
-    fs_v1_arr = np.vstack(fs_preds_v1)
-    fs_m0_arr = np.vstack(fs_preds_by_set["market_only"])
-    fs_best_name = min(fs_feature_sets.keys(), key=lambda k: multiclass_log_loss(fs_y, np.vstack(fs_preds_by_set[k])))
-    fs_best_arr = np.vstack(fs_preds_by_set[fs_best_name])
+    fs_eval = QuestionEval(
+        fs_oos_y, fs_seasons, fs_preds_v1, fs_preds_by_set["market_only"], fs_preds_prior, fs_preds_by_set
+    )
+    fs_best_name = fs_eval.pooled_best
 
     final_fs_model = MultinomialLogReg(n_classes=5, l2=180.0).fit(
         _extract_X(dataset, fs_feature_sets[fs_best_name]),
@@ -1454,13 +1596,16 @@ def run_walk_forward_and_calibrate(dataset: list[dict[str, Any]]) -> dict[str, A
     }
 
     hq_oos_y: list[int] = []
+    hq_seasons: list[int] = []
+    hq_preds_prior: list[np.ndarray] = []
     hq_preds_v1: list[np.ndarray] = []
     hq_preds_by_set: dict[str, list[np.ndarray]] = {k: [] for k in hq_feature_sets}
 
-    for s in TEST_SEASONS:
+    for s in EVAL_SEASONS:
         tr = [r for r in dataset if r["season"] < s]
         te = [r for r in dataset if r["season"] == s]
         y_tr = np.array([r["hq_cls"] for r in tr], dtype=np.int64)
+        prior_tr = class_prior(y_tr, 5)
         models = {
             fname: MultinomialLogReg(n_classes=5, l2=80.0).fit(_extract_X(tr, fcols), y_tr)
             for fname, fcols in hq_feature_sets.items()
@@ -1468,6 +1613,8 @@ def run_walk_forward_and_calibrate(dataset: list[dict[str, Any]]) -> dict[str, A
         rng_hq = np.random.default_rng(2000 + s)
         for r in te:
             hq_oos_y.append(r["hq_cls"])
+            hq_seasons.append(s)
+            hq_preds_prior.append(prior_tr)
             f = r["features"]
             # v1 discrete TD(7)/FG(3) simulation
             qs = [f["q1_share"], f["q2_share"], f["q3_share"], f["q4_share"]]
@@ -1491,11 +1638,11 @@ def run_walk_forward_and_calibrate(dataset: list[dict[str, Any]]) -> dict[str, A
             for fname, fcols in hq_feature_sets.items():
                 hq_preds_by_set[fname].append(models[fname].predict_proba(_extract_X([r], fcols))[0])
 
-    hq_y = np.array(hq_oos_y, dtype=np.int64)
-    hq_v1_arr = np.vstack(hq_preds_v1)
-    hq_m0_arr = np.vstack(hq_preds_by_set["empirical_prior_only"])
-    hq_best_name = min(hq_feature_sets.keys(), key=lambda k: multiclass_log_loss(hq_y, np.vstack(hq_preds_by_set[k])))
-    hq_best_arr = np.vstack(hq_preds_by_set[hq_best_name])
+    # "empirical_prior_only" is in fact market-only (mkt_total + |spread|), the fixed market yardstick
+    hq_eval = QuestionEval(
+        hq_oos_y, hq_seasons, hq_preds_v1, hq_preds_by_set["empirical_prior_only"], hq_preds_prior, hq_preds_by_set
+    )
+    hq_best_name = hq_eval.pooled_best
 
     final_hq_model = MultinomialLogReg(n_classes=5, l2=80.0).fit(
         _extract_X(dataset, hq_feature_sets[hq_best_name]),
@@ -1520,6 +1667,8 @@ def run_walk_forward_and_calibrate(dataset: list[dict[str, Any]]) -> dict[str, A
     }
 
     fg_oos_y: list[int] = []
+    fg_seasons: list[int] = []
+    fg_preds_prior: list[np.ndarray] = []
     fg_preds_v1: list[np.ndarray] = []
     fg_preds_m0: list[np.ndarray] = []
     fg_preds_by_set: dict[str, list[np.ndarray]] = {k: [] for k in fg_extra_sets}
@@ -1539,11 +1688,12 @@ def run_walk_forward_and_calibrate(dataset: list[dict[str, Any]]) -> dict[str, A
         )
         return out / np.sum(out)
 
-    for s in TEST_SEASONS:
+    for s in EVAL_SEASONS:
         # Recent3Y rolling causal window (captures NFL kicker range / FG secular drift)
         tr = [r for r in dataset if (s - 3) <= r["season"] < s]
         te = [r for r in dataset if r["season"] == s]
         y_tr_fg = np.array([r["total_fgs"] for r in tr], dtype=np.float64)
+        prior_tr = class_prior([bin_total_fgs(int(v)) for v in y_tr_fg], 6)
         anc_tr_zero = np.zeros(len(tr), dtype=np.float64)
 
         ridge_fg = {}
@@ -1557,6 +1707,8 @@ def run_walk_forward_and_calibrate(dataset: list[dict[str, Any]]) -> dict[str, A
 
         for r in te:
             fg_oos_y.append(bin_total_fgs(r["total_fgs"]))
+            fg_seasons.append(s)
+            fg_preds_prior.append(prior_tr)
             # Naive scoring-identity Poisson baseline: (total - 6.95*(total/8.98)) / 3
             lam_v1 = max(1.2, (r["mkt_total"] - 6.95 * (r["mkt_total"] / 8.98)) / 3.0)
             fg_preds_v1.append(fg_dist_to_6(negbin_pmf(k_fg_grid, lam_v1, 200.0)))
@@ -1571,11 +1723,8 @@ def run_walk_forward_and_calibrate(dataset: list[dict[str, Any]]) -> dict[str, A
                 lam_hat = max(1.0, float(ridge_fg[fname].predict(anc_te_zero, X_ex_te)[0]))
                 fg_preds_by_set[fname].append(fg_dist_to_6(cmp_pmf(k_fg_grid, lam_hat, nu_fg_by_set[fname])))
 
-    fg_y = np.array(fg_oos_y, dtype=np.int64)
-    fg_v1_arr = np.vstack(fg_preds_v1)
-    fg_m0_arr = np.vstack(fg_preds_m0)
-    fg_best_name = min(fg_extra_sets.keys(), key=lambda k: multiclass_log_loss(fg_y, np.vstack(fg_preds_by_set[k])))
-    fg_best_arr = np.vstack(fg_preds_by_set[fg_best_name])
+    fg_eval = QuestionEval(fg_oos_y, fg_seasons, fg_preds_v1, fg_preds_m0, fg_preds_prior, fg_preds_by_set)
+    fg_best_name = fg_eval.pooled_best
 
     fg_recent_seasons = sorted(SEASONS)[-3:]
     fg_recent_ds = [r for r in dataset if r["season"] in set(fg_recent_seasons)]
@@ -1593,71 +1742,112 @@ def run_walk_forward_and_calibrate(dataset: list[dict[str, Any]]) -> dict[str, A
     final_fg_r = fit_nb_r(y_recent_fg, mu_recent_fg)
 
     # -------------------------------------------------------------------------
-    # Compile Full Walk-Forward Evaluation Report (Log-Loss, Brier, Hit Rate, 95% Bootstrap CI)
+    # Compile Walk-Forward Evaluation Report
+    #   - v2 = NESTED selection (feature set for season S chosen on seasons < S only)
+    #   - market = fixed market-only baseline (never selected), prior = class frequencies
+    #   - paired bootstrap 95% CIs vs market, vs prior and vs v1
     # -------------------------------------------------------------------------
-    def summarize_q(
-        qkey: str,
-        label_es: str,
-        y: np.ndarray,
-        v1_p: np.ndarray,
-        m0_p: np.ndarray,
-        v2_p: np.ndarray,
-        winner_feature_set: str,
-        ablation_map: dict[str, list[np.ndarray]],
-    ) -> dict[str, Any]:
-        ll_v1 = multiclass_log_loss(y, v1_p)
-        ll_m0 = multiclass_log_loss(y, m0_p)
-        ll_v2 = multiclass_log_loss(y, v2_p)
-        br_v1 = multiclass_brier(y, v1_p)
-        br_v2 = multiclass_brier(y, v2_p)
-        acc_v1 = top1_accuracy(y, v1_p) * 100.0
-        acc_v2 = top1_accuracy(y, v2_p) * 100.0
-        delta_v1, ci_lo, ci_hi = bootstrap_logloss_diff_ci(y, v2_p, v1_p)
+    def summarize_q(qkey: str, label_es: str, ev: QuestionEval, production_feature_set: str) -> dict[str, Any]:
+        y = ev.y_test
+        v2 = ev.v2_nested
+        ll_v1 = multiclass_log_loss(y, ev.v1)
+        ll_mkt = multiclass_log_loss(y, ev.market)
+        ll_prior = multiclass_log_loss(y, ev.prior)
+        ll_v2 = multiclass_log_loss(y, v2)
+        ll_v2_pooled = multiclass_log_loss(y, ev.v2_pooled)
+        delta_v1, v1_lo, v1_hi = bootstrap_logloss_diff_ci(y, v2, ev.v1)
+        delta_mkt, mkt_lo, mkt_hi = bootstrap_logloss_diff_ci(y, v2, ev.market)
+        delta_mp, mp_lo, mp_hi = bootstrap_logloss_diff_ci(y, ev.market, ev.prior)
+        # Production model (pooled choice) vs market: its own score is optimistic by selection,
+        # so a non-significant or positive delta here is a strong warning sign.
+        delta_prod, prod_lo, prod_hi = bootstrap_logloss_diff_ci(y, ev.v2_pooled, ev.market)
+        by_season = {}
+        for s in ev.test_seasons:
+            m = ev.seasons_test == s
+            by_season[str(s)] = {
+                "n": int(np.sum(m)),
+                "selected_features": ev.nested_choice[int(s)],
+                "logloss_v2": round(multiclass_log_loss(y[m], v2[m]), 4),
+                "logloss_market": round(multiclass_log_loss(y[m], ev.market[m]), 4),
+            }
         ablation_scores = {
-            k: round(multiclass_log_loss(y, np.vstack(v)), 5)
-            for k, v in ablation_map.items()
+            k: round(multiclass_log_loss(y, arr[ev.mask]), 5) for k, arr in ev.preds_by_set.items()
         }
+        sig = "SIG" if mkt_hi < 0.0 else ("worse" if mkt_lo > 0.0 else "n.s.")
         print(
-            f"  {qkey:16s} | n={len(y):4d} | LogLoss v1={ll_v1:.4f} -> Mkt={ll_m0:.4f} -> v2={ll_v2:.4f} "
-            f"(Δvs_v1={delta_v1:+.4f}, 95% CI [{ci_lo:+.4f}, {ci_hi:+.4f}]) | "
-            f"Brier {br_v1:.4f}->{br_v2:.4f} | Hit {acc_v1:.1f}%->{acc_v2:.1f}% | winner={winner_feature_set}",
+            f"  {qkey:16s} | n={len(y):4d} | prior={ll_prior:.4f} mkt={ll_mkt:.4f} v2_nested={ll_v2:.4f} "
+            f"(pooled-sel {ll_v2_pooled:.4f}) | Δvs_mkt={delta_mkt:+.4f} CI [{mkt_lo:+.4f}, {mkt_hi:+.4f}] {sig} | "
+            f"Δvs_v1={delta_v1:+.4f} | picks={[ev.nested_choice[s] for s in ev.test_seasons]}",
             flush=True,
         )
-        return {
+        out = {
             "question_key": qkey,
             "label_es": label_es,
             "n_oos": int(len(y)),
+            "evaluation": "nested_walk_forward",
+            "logloss_prior": round(ll_prior, 4),
             "logloss_v1": round(ll_v1, 4),
-            "logloss_market": round(ll_m0, 4),
+            "logloss_market": round(ll_mkt, 4),
             "logloss_v2": round(ll_v2, 4),
+            "logloss_v2_pooled_selection": round(ll_v2_pooled, 4),
+            "production_delta_vs_market": round(delta_prod, 4),
+            "production_ci95_vs_market": [round(prod_lo, 4), round(prod_hi, 4)],
+            "logloss_delta_vs_market": round(delta_mkt, 4),
+            "logloss_ci95_vs_market": [round(mkt_lo, 4), round(mkt_hi, 4)],
+            "beats_market_significant": bool(mkt_hi < 0.0),
+            "logloss_delta_market_vs_prior": round(delta_mp, 4),
+            "logloss_ci95_market_vs_prior": [round(mp_lo, 4), round(mp_hi, 4)],
             "logloss_delta_vs_v1": round(delta_v1, 4),
-            "logloss_ci95_vs_v1": [round(ci_lo, 4), round(ci_hi, 4)],
-            "brier_v1": round(br_v1, 4),
-            "brier_v2": round(br_v2, 4),
-            "hit_rate_v1_pct": round(acc_v1, 1),
-            "hit_rate_v2_pct": round(acc_v2, 1),
-            "winner_features": winner_feature_set,
+            "logloss_ci95_vs_v1": [round(v1_lo, 4), round(v1_hi, 4)],
+            "brier_v1": round(multiclass_brier(y, ev.v1), 4),
+            "brier_market": round(multiclass_brier(y, ev.market), 4),
+            "brier_v2": round(multiclass_brier(y, v2), 4),
+            "hit_rate_v1_pct": round(top1_accuracy(y, ev.v1) * 100.0, 1),
+            "hit_rate_market_pct": round(top1_accuracy(y, ev.market) * 100.0, 1),
+            "hit_rate_v2_pct": round(top1_accuracy(y, v2) * 100.0, 1),
+            "winner_features": production_feature_set,
+            "by_season": by_season,
             "ablation_logloss": ablation_scores,
         }
+        out.update(ev.extra)
+        return out
 
-    print("\n=== WALK-FORWARD OUT-OF-SAMPLE RESULTS (NFL 2021-2025) ===", flush=True)
+    print(
+        f"\n=== NESTED WALK-FORWARD OUT-OF-SAMPLE RESULTS (NFL {TEST_SEASONS[0]}-{TEST_SEASONS[-1]}, "
+        f"selection warm-up {SELECTION_WARMUP_SEASONS}) ===",
+        flush=True,
+    )
     report = {
-        "winning_margin": summarize_q("winning_margin", "Ganador y margen", wm_y, wm_v1_arr, wm_m0_arr, wm_best_arr, wm_best_name, wm_preds_by_set),
-        "ht_ft": summarize_q("ht_ft", "Medio tiempo / Final", htft_y, htft_v1_arr, htft_m0_arr, htft_best_arr, htft_best_name, htft_preds_by_set),
-        "total_tds": summarize_q("total_tds", "Total de touchdowns", td_y, td_v1_arr, td_m0_arr, td_best_arr, td_best_name, td_preds_by_set),
-        "total_points": summarize_q("total_points", "Total de puntos", tp_y, tp_v1_arr, tp_m0_arr, tp_best_arr, tp_best_name, tp_preds_by_set),
-        "total_points_1h": summarize_q("total_points_1h", "Puntos en 1H", tp1h_y, tp1h_v1_arr, tp1h_m0_arr, tp1h_best_arr, tp1h_best_name, tp1h_preds_by_set),
-        "first_score": summarize_q("first_score", "Primera anotación", fs_y, fs_v1_arr, fs_m0_arr, fs_best_arr, fs_best_name, fs_preds_by_set),
-        "highest_quarter": summarize_q("highest_quarter", "Cuarto con más puntos", hq_y, hq_v1_arr, hq_m0_arr, hq_best_arr, hq_best_name, hq_preds_by_set),
-        "total_fgs": summarize_q("total_fgs", "Total de goles de campo (FG)", fg_y, fg_v1_arr, fg_m0_arr, fg_best_arr, fg_best_name, fg_preds_by_set),
+        "winning_margin": summarize_q("winning_margin", "Ganador y margen", wm_eval, wm_best_name),
+        "ht_ft": summarize_q("ht_ft", "Medio tiempo / Final", htft_eval, htft_best_name),
+        "total_tds": summarize_q("total_tds", "Total de touchdowns", td_eval, td_best_name),
+        "total_points": summarize_q("total_points", "Total de puntos", tp_eval, tp_best_name),
+        "total_points_1h": summarize_q("total_points_1h", "Puntos en 1H", tp1h_eval, tp1h_best_name),
+        "first_score": summarize_q("first_score", "Primera anotación", fs_eval, fs_best_name),
+        "highest_quarter": summarize_q("highest_quarter", "Cuarto con más puntos", hq_eval, hq_best_name),
+        "total_fgs": summarize_q("total_fgs", "Total de goles de campo (FG)", fg_eval, fg_best_name),
     }
+    wm_anchor = report["winning_margin"]["anchor_ablation"]
+    print(
+        f"  anchor ablation (winning_margin): anchored={wm_anchor['logloss_anchored']:.5f} "
+        f"unanchored={wm_anchor['logloss_unanchored']:.5f} Δ={wm_anchor['delta']:+.5f} "
+        f"CI [{wm_anchor['ci95'][0]:+.5f}, {wm_anchor['ci95'][1]:+.5f}]",
+        flush=True,
+    )
 
     # Joint 6-question log-loss sum (expected log joint probability of getting all 6 right!)
     core6 = ["winning_margin", "ht_ft", "total_tds", "total_points", "first_score", "highest_quarter"]
     joint_ll_v1 = sum(report[k]["logloss_v1"] for k in core6)
+    joint_ll_mkt = sum(report[k]["logloss_market"] for k in core6)
     joint_ll_v2 = sum(report[k]["logloss_v2"] for k in core6)
+    joint_ll_v2_pooled = sum(report[k]["logloss_v2_pooled_selection"] for k in core6)
     joint_mult = math.exp(joint_ll_v1 - joint_ll_v2)
-    print(f"\nJOINT 6-QUESTION LOG-LOSS: v1={joint_ll_v1:.4f} -> v2={joint_ll_v2:.4f} (relative joint likelihood gain: {joint_mult:.2f}x!)", flush=True)
+    joint_mult_mkt = math.exp(joint_ll_mkt - joint_ll_v2)
+    print(
+        f"\nJOINT 6-QUESTION LOG-LOSS: v1={joint_ll_v1:.4f} | market={joint_ll_mkt:.4f} | v2_nested={joint_ll_v2:.4f} "
+        f"(pooled-sel {joint_ll_v2_pooled:.4f}) | gain vs v1 {joint_mult:.3f}x, vs market {joint_mult_mkt:.3f}x",
+        flush=True,
+    )
 
     # Empirical NFL key-number check printout
     m_arr = final_margin_keys["abs_margin_multipliers"]
@@ -1682,8 +1872,11 @@ def run_walk_forward_and_calibrate(dataset: list[dict[str, Any]]) -> dict[str, A
         "mc_simulations": 1_000_000,
         "joint_summary": {
             "core6_logloss_v1": round(joint_ll_v1, 4),
+            "core6_logloss_market": round(joint_ll_mkt, 4),
             "core6_logloss_v2": round(joint_ll_v2, 4),
+            "core6_logloss_v2_pooled_selection": round(joint_ll_v2_pooled, 4),
             "joint_likelihood_gain_x": round(joint_mult, 3),
+            "joint_likelihood_gain_vs_market_x": round(joint_mult_mkt, 3),
         },
         "validation_report": report,
         "models": {
@@ -1724,11 +1917,32 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Train & walk-forward calibrate NFL Noviquiniela v2 models.")
     parser.add_argument("--cache-dir", type=Path, default=DEFAULT_CACHE_DIR)
     parser.add_argument("--out", type=Path, default=DEFAULT_CALIBRATION_OUT)
+    parser.add_argument(
+        "--eval-only",
+        action="store_true",
+        help="Run the nested walk-forward evaluation and write ONLY the report to --report-out "
+        "(the live calibration artifact is left untouched).",
+    )
+    parser.add_argument("--report-out", type=Path, default=DEFAULT_EVAL_REPORT_OUT)
     args = parser.parse_args()
 
     t0 = time.time()
     dataset = build_historical_dataset(args.cache_dir)
     artifact = run_walk_forward_and_calibrate(dataset)
+    if args.eval_only:
+        report = {
+            "evaluation": "nested_walk_forward",
+            "test_seasons": artifact["oos_test_seasons"],
+            "selection_warmup_seasons": SELECTION_WARMUP_SEASONS,
+            "total_games": artifact["total_training_games"],
+            "oos_test_games": artifact["oos_test_games"],
+            "joint_summary": artifact["joint_summary"],
+            "validation_report": artifact["validation_report"],
+        }
+        args.report_out.parent.mkdir(parents=True, exist_ok=True)
+        args.report_out.write_text(json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8")
+        print(f"\nWrote evaluation report to {args.report_out} in {time.time() - t0:.1f}s (artifact untouched)", flush=True)
+        return
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(json.dumps(artifact, indent=2, ensure_ascii=False), encoding="utf-8")
     print(f"\nWrote calibrated artifact to {args.out} ({args.out.stat().st_size:,} bytes) in {time.time() - t0:.1f}s", flush=True)

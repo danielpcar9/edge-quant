@@ -4929,3 +4929,75 @@ def test_active_signals_recent_games_include_first_half_scores(tmp_path: Path) -
     # Road game: team-oriented (away 1H score first), matched across UTC day rollover
     assert (games[1]["pf1"], games[1]["pa1"]) == (49, 57)
     assert "pf1" not in games[2] and "pa1" not in games[2]
+
+
+def test_quiniela_nested_walk_forward_selection_is_causal_and_reports_market_ci() -> None:
+    """Quiniela evaluation hygiene: the feature set scored on season S must be chosen only from
+    seasons < S, baselines/CIs must be paired, and the live artifact report must keep nested fields."""
+    import json
+
+    import numpy as np
+
+    from scripts.train_quiniela_models import (
+        DEFAULT_EVAL_REPORT_OUT,
+        apply_selection,
+        class_prior,
+        nested_feature_selection,
+        paired_logloss_comparison,
+        pooled_feature_selection,
+    )
+
+    good = np.array([0.9, 0.1])
+    bad = np.array([0.1, 0.9])
+    seasons = np.array([2020] * 4 + [2021] * 4 + [2022] * 4)
+    y = np.zeros(len(seasons), dtype=np.int64)
+    # Set A is right in 2020 only; set B is right in 2021 and 2022.
+    preds = {
+        "A": np.vstack([good if s == 2020 else bad for s in seasons]),
+        "B": np.vstack([bad if s == 2020 else good for s in seasons]),
+    }
+    chosen = nested_feature_selection(y, seasons, preds, [2021, 2022])
+    # 2021 can only see 2020 -> A (even though B wins 2021 itself); 2022 sees 2020+2021 (tie -> first key A)
+    assert chosen[2021] == "A"
+    # Pooled (legacy) selection peeks at the test seasons and picks B
+    assert pooled_feature_selection(y, seasons, preds, [2021, 2022]) == "B"
+
+    # Changing season-S predictions must never change the choice for S
+    preds_mod = {k: v.copy() for k, v in preds.items()}
+    preds_mod["A"][seasons == 2021] = good
+    assert nested_feature_selection(y, seasons, preds_mod, [2021])[2021] == chosen[2021]
+
+    # A season with no earlier fold cannot be selected causally
+    try:
+        nested_feature_selection(y, seasons, preds, [2020])
+        raise AssertionError("expected ValueError")
+    except ValueError:
+        pass
+
+    stacked = apply_selection(seasons, preds, {2021: "A", 2022: "B"})
+    assert stacked.shape == (8, 2)
+    assert np.allclose(stacked[:4], bad) and np.allclose(stacked[4:], good)
+
+    prior = class_prior([0, 0, 1], 3)
+    assert abs(prior.sum() - 1.0) < 1e-12 and prior[2] > 0.0  # Laplace keeps unseen classes > 0
+
+    same = paired_logloss_comparison(y, preds["B"], preds["B"], "a", "b")
+    assert same["delta"] == 0.0 and not same["significant"]
+    better = paired_logloss_comparison(y[seasons > 2020], preds["B"][seasons > 2020], preds["A"][seasons > 2020], "b", "a")
+    assert better["delta"] < 0.0 and better["significant"] and better["ci95"][1] < 0.0
+
+    # Committed nested evaluation report: 1,424 OOS games, market CIs and anchoring ablation present
+    report = json.loads(DEFAULT_EVAL_REPORT_OUT.read_text(encoding="utf-8"))
+    assert report["evaluation"] == "nested_walk_forward"
+    assert report["oos_test_games"] == 1424
+    vr = report["validation_report"]
+    for q in ("winning_margin", "ht_ft", "total_tds", "total_points", "total_points_1h", "first_score", "highest_quarter", "total_fgs"):
+        row = vr[q]
+        assert row["n_oos"] == 1424
+        assert len(row["logloss_ci95_vs_market"]) == 2
+        assert row["logloss_ci95_vs_market"][0] <= row["logloss_delta_vs_market"] <= row["logloss_ci95_vs_market"][1]
+        assert set(row["by_season"]) == {"2021", "2022", "2023", "2024", "2025"}
+        # Nested selection can never beat the optimistic pooled-selection score
+        assert row["logloss_v2"] >= row["logloss_v2_pooled_selection"] - 1e-4
+    abl = vr["winning_margin"]["anchor_ablation"]
+    assert {"logloss_anchored", "logloss_unanchored", "delta", "ci95", "significant"} <= set(abl)
