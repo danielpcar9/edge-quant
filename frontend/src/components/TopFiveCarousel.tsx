@@ -21,6 +21,7 @@ import {
   getShortTeamMascot,
   getSignalAxisValues,
   buildL10Series,
+  displayBookName,
 } from '../utils/signalSummary';
 import { getTeamBranding } from '../utils/teamLogos';
 import { formatGameSchedule } from '../utils/timeFormat';
@@ -437,12 +438,12 @@ export function TopFiveCarousel({
                 signal.sharp_side === signal.side_key;
               const confluenceSubLabel =
                 rlmConfirms && sharpConfirms
-                  ? 'RLM + Sharp'
+                  ? 'Pro + línea'
                   : rlmConfirms
-                    ? 'RLM a favor'
+                    ? 'Línea a favor'
                     : sharpConfirms
-                      ? 'Dinero Sharp'
-                      : `${signal.confluence_score}/3 pilares`;
+                      ? 'Dinero pro'
+                      : `${signal.confluence_score}/3 señales`;
               const awayAbbr =
                 getTeamBranding(signal.sport, signal.away_team)?.abbr ??
                 getShortTeamMascot(signal.away_team).slice(0, 3).toUpperCase();
@@ -565,7 +566,7 @@ export function TopFiveCarousel({
                     <span className="text-[#F8FAFC]">{headline.suffix}</span>
                   </h3>
 
-                  {/* Single non-redundant 3-cell Decision Strip (Prob. Modelo · EV+ · Señales) */}
+                  {/* Single non-redundant 3-cell Decision Strip (Prob. modelo · Valor · Señales) */}
                   <div className="mt-1.5 grid grid-cols-3 gap-1.5 sm:mt-2 sm:gap-2">
                     <div className="navy-inset min-w-0 rounded-xl px-2 py-1 sm:px-2.5 sm:py-2">
                       <p className="text-caption font-medium text-[#8B9BB8] whitespace-nowrap">
@@ -576,12 +577,12 @@ export function TopFiveCarousel({
                       </p>
                       <p className="mono-nums mt-0.5 truncate text-caption text-[#8B9BB8]">
                         {formatGapPp(probBridge.gapPp)}
-                        <span className="hidden sm:inline"> vs imp.</span>
+                        <span className="hidden sm:inline"> vs casa</span>
                       </p>
                     </div>
 
                     <div className="navy-inset min-w-0 rounded-xl px-2 py-1 sm:px-2.5 sm:py-2">
-                      <p className="text-caption font-medium text-[#8B9BB8]">Valor EV+</p>
+                      <p className="text-caption font-medium text-[#8B9BB8]">Valor</p>
                       <p
                         className={`num mt-0.5 truncate text-small font-bold sm:text-body ${
                           signal.ev_pct > 0
@@ -606,7 +607,7 @@ export function TopFiveCarousel({
                         )}
                       </p>
                       <p className="mono-nums mt-0.5 truncate text-caption text-[#8B9BB8]">
-                        {signal.bookmaker}
+                        {displayBookName(signal.bookmaker)}
                       </p>
                     </div>
 
@@ -637,7 +638,7 @@ export function TopFiveCarousel({
                       modelLine={axis.modelVal}
                       edgePts={signal.stat_edge}
                       edgeUnit={edgeUnit}
-                      bookmaker={signal.bookmaker}
+                      bookmaker={displayBookName(signal.bookmaker)}
                       market={signal.market}
                       sideLabel={signal.recommended_side}
                       handicapLine={

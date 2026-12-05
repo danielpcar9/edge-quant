@@ -1,3 +1,4 @@
+import { displayBookName } from '../utils/signalSummary';
 import { useState } from 'react';
 import {
   Activity,
@@ -397,13 +398,13 @@ export function ClvAuditSection({
       <div className="mb-5 flex flex-wrap items-end justify-between gap-4">
         <div>
           <p className="mono-nums text-small font-semibold tracking-[0.14em] text-[#9CA3AF] uppercase">
-            Auditoría CLV · {marketLabelEs}
+            Auditoría al cierre · {marketLabelEs}
           </p>
           <h2
             id="clv-audit-heading"
             className="font-display-condensed mt-1 text-display font-extrabold text-[#F8FAFC]"
           >
-            Auditoría CLV · Cierre de mercado
+            Auditoría al cierre del mercado
           </h2>
         </div>
 
@@ -471,10 +472,10 @@ export function ClvAuditSection({
           <span className="mono-nums hidden items-center gap-1.5 text-small text-[#9CA3AF] xl:inline-flex">
             <Activity className="h-3.5 w-3.5 text-teal-400" aria-hidden="true" />
             {isMoneyline
-              ? 'CLV = cierre sin vig − prob. tomada'
+              ? 'Ventaja al cierre = prob. al cierre − prob. cuando lo tomamos'
               : isTotals
-                ? 'CLV = ventaja en total vs cierre sin vig'
-                : 'CLV = línea tomada − cierre sin vig'}
+                ? 'Ventaja al cierre = total tomado vs total al cierre'
+                : 'Ventaja al cierre = línea tomada − línea al cierre'}
           </span>
         </div>
       </div>
@@ -525,7 +526,7 @@ export function ClvAuditSection({
             {/* 2. Beating the closing line */}
             <div className="border-l-2 border-white/[0.12] pl-3">
               <p className="text-small font-medium text-[#D1D5DB]">
-                CLV positivo <span className="mono-nums text-[#9CA3AF]">· n={health.bucket.count}</span>
+                Le ganaron al cierre <span className="mono-nums text-[#9CA3AF]">· {health.bucket.count} picks</span>
               </p>
               <p
                 className={`num mt-1 text-title font-bold ${
@@ -539,7 +540,7 @@ export function ClvAuditSection({
                 {health.bucket.positive_clv_pct.toFixed(1)}% · {formatSpread(health.bucket.avg_clv_points, 2)}{health.unitSuffix}
               </p>
               <p className="mt-1.5 text-small text-[#9CA3AF]">
-                Meta: &gt;55% CLV+ y &gt;+{health.avgTarget.toFixed(2)}{health.unitSuffix}
+                Meta: más de 55% ganándole al cierre y &gt;+{health.avgTarget.toFixed(2)}{health.unitSuffix}
               </p>
             </div>
 
@@ -609,7 +610,7 @@ export function ClvAuditSection({
                     {sport}
                   </span>
                   <span className="text-small text-[#9CA3AF]">
-                    CLV por liga {bucket && bucket.count > 0 ? `· n=${bucket.count}` : ''}
+                    Ventaja al cierre por liga {bucket && bucket.count > 0 ? `· ${bucket.count} picks` : ''}
                   </span>
                 </div>
                 {bucket && bucket.count > 0 ? (
@@ -622,7 +623,7 @@ export function ClvAuditSection({
                       {formatSpread(bucket.avg_clv_points, 2)}{clvUnitSuffix}
                     </span>
                     <span className="text-[#9CA3AF]">·</span>
-                    <span className="text-[#E5E7EB]">{bucket.positive_clv_pct.toFixed(1)}% CLV+</span>
+                    <span className="text-[#E5E7EB]">{bucket.positive_clv_pct.toFixed(1)}% le ganó al cierre</span>
                     <span className="text-[#9CA3AF]">·</span>
                     <span className="text-[#D1D5DB]">{bucket.win_rate_pct.toFixed(1)}% acierto</span>
                   </div>
@@ -643,7 +644,7 @@ export function ClvAuditSection({
           className="mb-5"
           compact
           previewVariant="audit"
-          eyebrow={`Auditoría CLV · ${marketLabelEs}`}
+          eyebrow={`Auditoría al cierre · ${marketLabelEs}`}
           title={
             activeLeague === 'ALL'
               ? `Sin cierres registrados en ${marketLabelEs} todavía.`
@@ -663,7 +664,7 @@ export function ClvAuditSection({
                 }
               : onOpenHowItWorks
                 ? {
-                    label: 'Ver cómo funciona el CLV',
+                    label: 'Ver cómo funciona la auditoría',
                     onClick: onOpenHowItWorks,
                     variant: 'secondary',
                   }
@@ -679,24 +680,24 @@ export function ClvAuditSection({
         </summary>
         <div className="mt-3 grid grid-cols-1 gap-4 border-t border-white/[0.08] pt-3.5 pb-2 text-small leading-relaxed text-[#D1D5DB] md:grid-cols-3">
           <div>
-            <p className="font-semibold text-[#F3F4F6]">1. Qué mide el CLV</p>
+            <p className="font-semibold text-[#F3F4F6]">1. Qué es ganarle al cierre</p>
             <p className="mt-1">
               {isMoneyline ? (
                 <>
-                  Compara la probabilidad implícita sin vig al tomar el pick contra el cierre del mercado. Si entraste en{' '}
+                  Compara la probabilidad que daba el momio cuando tomamos el pick contra la del cierre del mercado. Si entraste en{' '}
                   <strong className="text-teal-300">42.5%</strong> y cerró en{' '}
                   <strong className="text-[#F3F4F6]">46.0%</strong>, tu ventaja al cierre es{' '}
                   <strong className="text-teal-300">+3.50%</strong>.
                 </>
               ) : isTotals ? (
                 <>
-                  Compara el total tomado contra el total de cierre sin vig. En un <strong className="text-[#F3F4F6]">UNDER 48.5</strong> que cierra en{' '}
+                  Compara el total que tomamos contra el total al cierre. En un <strong className="text-[#F3F4F6]">UNDER 48.5</strong> que cierra en{' '}
                   <strong className="text-[#F3F4F6]">46.5</strong>, ganaste{' '}
                   <strong className="text-teal-300">+2.00 pts</strong> de valor al cierre.
                 </>
               ) : (
                 <>
-                  Compara la línea tomada contra la línea final justo antes del inicio (sin vig). Si la entrada fue{' '}
+                  Compara la línea que tomamos contra la línea final justo antes del inicio. Si la entrada fue{' '}
                   <strong className="text-teal-300">+12.5</strong> y cerró en{' '}
                   <strong className="text-[#F3F4F6]">+8.1</strong>, la ventaja al cierre es{' '}
                   <strong className="text-teal-300">+4.4 pts</strong>.
@@ -712,10 +713,10 @@ export function ClvAuditSection({
             </p>
           </div>
           <div className="border-t border-white/[0.08] pt-3 md:border-t-0 md:border-l md:pt-0 md:pl-4">
-            <p className="font-semibold text-[#F3F4F6]">3. CLV frente a resultado</p>
+            <p className="font-semibold text-[#F3F4F6]">3. Ventaja al cierre vs resultado</p>
             <p className="mt-1">
-              En un partido individual influye la varianza. El modelo muestra ventaja sostenible si supera{' '}
-              <strong className="text-teal-300">55% de CLV positivo</strong> tras{' '}
+              En un solo partido influye mucho la suerte. El modelo demuestra ventaja real si supera{' '}
+              <strong className="text-teal-300">55% de picks ganándole al cierre</strong> tras{' '}
               <strong className="text-[#F3F4F6]">150 picks</strong>.
             </p>
           </div>
@@ -773,8 +774,8 @@ export function ClvAuditSection({
             {(
               [
                 { id: 'all', label: `Cualquier señal (${confirmCounts.all})` },
-                { id: 'sharp', label: `Sharp (${confirmCounts.sharp})` },
-                { id: 'rlm', label: `RLM (${confirmCounts.rlm})` },
+                { id: 'sharp', label: `Dinero pro (${confirmCounts.sharp})` },
+                { id: 'rlm', label: `Línea a favor (${confirmCounts.rlm})` },
                 { id: 'stats_only', label: `Solo stats (${confirmCounts.stats_only})` },
               ] as const
             ).map((tab) => {
@@ -847,7 +848,7 @@ export function ClvAuditSection({
         >
           <table className="clv-table text-left text-body">
             <caption id="clv-audit-table-caption" className="visually-hidden">
-              Historial de señales auditadas comparando modelo, línea tomada, cierre sin vig, ventaja CLV y resultado
+              Historial de señales auditadas comparando modelo, línea tomada, cierre, ventaja al cierre y resultado
               real contra el spread
             </caption>
             <thead>
@@ -865,10 +866,10 @@ export function ClvAuditSection({
                   Tomada → cierre
                 </th>
                 <th scope="col" className="px-4 py-3.5 text-right">
-                  CLV (ventaja)
+                  Ventaja al cierre
                 </th>
                 <th scope="col" className="px-5 py-3.5 text-right">
-                  {isMoneyline ? 'Resultado' : isTotals ? 'Resultado O/U' : 'Resultado ATS'}
+                  {isMoneyline ? 'Resultado' : isTotals ? 'Resultado O/U' : 'Resultado spread'}
                 </th>
               </tr>
             </thead>
@@ -926,13 +927,13 @@ export function ClvAuditSection({
                         {row.rlm_detected && (
                           <span className="mono-nums inline-flex items-center gap-1 rounded-md bg-teal-500/15 px-2 py-0.5 text-small font-semibold text-teal-300">
                             <TrendingUp className="h-3 w-3" aria-hidden="true" />
-                            RLM
+                            Línea a favor
                           </span>
                         )}
                         {row.sharp_money_detected && (
                           <span className="mono-nums inline-flex items-center gap-1 rounded-md bg-[#8B5CF6]/20 px-2 py-0.5 text-small font-semibold text-[#C4B5FD]">
                             <Flame className="h-3 w-3 text-[#A78BFA]" aria-hidden="true" />
-                            Sharp
+                            Dinero pro
                           </span>
                         )}
                         {!row.rlm_detected && !row.sharp_money_detected && (
@@ -958,7 +959,7 @@ export function ClvAuditSection({
                           </span>
                         </div>
                         <span className="mt-0.5 text-small text-[#9CA3AF]">
-                          {row.bookmaker}
+                          {displayBookName(row.bookmaker)}
                         </span>
                       </div>
                     </td>
@@ -1004,7 +1005,7 @@ export function ClvAuditSection({
       ) : (
         <DashedTeaserCard
           previewVariant="audit"
-          eyebrow={`Tabla CLV · ${marketLabelEs}`}
+          eyebrow={`Tabla de auditoría · ${marketLabelEs}`}
           title={
             sportRows.length === 0 && activeLeague !== 'ALL'
               ? `Sin picks ${activeLeague} de ${marketLabelEs} auditados todavía.`
@@ -1026,7 +1027,7 @@ export function ClvAuditSection({
                 }
               : onOpenHowItWorks
                 ? {
-                    label: 'Cómo auditamos el CLV',
+                    label: 'Cómo auditamos',
                     onClick: onOpenHowItWorks,
                     variant: 'secondary',
                   }

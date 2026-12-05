@@ -13,6 +13,7 @@ import {
   getSignalAxisValues,
   computeProbabilityBridgeMetrics,
   isActionableSignal,
+  displayBookName,
 } from '../utils/signalSummary';
 import { getTeamBranding } from '../utils/teamLogos';
 import { formatGameSchedule } from '../utils/timeFormat';
@@ -81,9 +82,9 @@ function getSkipReason(signal: ActiveSignal): string {
     signal.sharp_money_detected &&
     signal.sharp_side !== null &&
     signal.sharp_side !== signal.side_key;
-  if (sharpOpposes && rlmOpposes) return 'Sharp + RLM en contra';
-  if (sharpOpposes) return 'Sharp en contra';
-  if (rlmOpposes) return 'Línea en contra (RLM)';
+  if (sharpOpposes && rlmOpposes) return 'Dinero pro + línea en contra';
+  if (sharpOpposes) return 'Dinero pro en contra';
+  if (rlmOpposes) return 'Línea en contra';
   if (signal.confluence_score === 1) return '1/3 señales';
   if (signal.stat_edge <= 0) return 'Sin ventaja';
   return '0/3 señales';
@@ -318,7 +319,7 @@ export function ProjectionsTable({
   const marketSortSummary =
     sortKey === 'time'
       ? `ordenado por hora de inicio (${sortDir === 'asc' ? 'más cercanos' : 'más lejanos'}).`
-      : 'ordenado de mayor a menor ventaja (Edge).';
+      : 'ordenado de mayor a menor ventaja.';
 
   const marketSubtitle = `${marketBaseLabel} · ${marketSortSummary}`;
 
@@ -380,7 +381,7 @@ export function ProjectionsTable({
         previewVariant="table"
         eyebrow="Tabla Modelo vs Mercado"
         title="No hay filas activas para esta combinación de filtros."
-        description="Aquí comparamos el número justo del modelo frente al mercado y resaltamos únicamente la celda de Edge para detectar valor al instante."
+        description="Aquí comparamos el número justo del modelo frente al mercado y resaltamos con color solo la ventaja para que veas el valor al instante."
         primaryAction={
           hasActiveFilters && onResetFilters
             ? {
@@ -435,13 +436,13 @@ export function ProjectionsTable({
     <div className="space-y-2.5">
       <div className="space-y-2">
         <h3 id={headingId} className="visually-hidden">
-          Comparativa Modelo vs Mercado ordenada por Edge
+          Comparativa modelo vs mercado ordenada por ventaja
         </h3>
         {controlsBar}
         <p className="text-small text-[#8B9BB8]">
           {marketSubtitle}{' '}
           <span className="hidden sm:inline">
-            Solo la celda del Edge usa color de calor; haz clic en cualquier partido para abrir el Detalle de la tabla y Calc. MX.
+            Solo la columna de ventaja va en color; haz clic en cualquier partido para abrir el Detalle de la tabla y Calc. MX.
           </span>
         </p>
       </div>
@@ -461,7 +462,7 @@ export function ProjectionsTable({
           >
             <table className="projections-table w-full table-fixed border-collapse text-left text-small sm:table-auto">
               <caption className="visually-hidden">
-                Comparativa de proyecciones del modelo frente al mercado ordenada por Edge
+                Comparativa de proyecciones del modelo frente al mercado ordenada por ventaja
               </caption>
               <thead>
                 <tr className="text-caption font-semibold text-[#8B9BB8]">
@@ -551,10 +552,10 @@ export function ProjectionsTable({
                     <button
                       type="button"
                       aria-description="Ordenable"
-                      onClick={() => handleSort('edge', 'Edge')}
+                      onClick={() => handleSort('edge', 'Ventaja')}
                       className="flex min-h-[44px] w-full items-center justify-end gap-1 px-2 py-2 text-right transition-colors hover:text-[#F8FAFC] sm:px-3"
                     >
-                      <span>Edge</span>
+                      <span>Ventaja</span>
                       <ArrowDownUp className="sort-indicator h-3 w-3 shrink-0" aria-hidden="true" />
                     </button>
                   </th>
@@ -573,10 +574,10 @@ export function ProjectionsTable({
                     <button
                       type="button"
                       aria-description="Ordenable"
-                      onClick={() => handleSort('ev', 'EV est.')}
+                      onClick={() => handleSort('ev', 'Valor est.')}
                       className="flex min-h-[44px] w-full items-center justify-end gap-1 whitespace-nowrap px-2.5 py-2 text-right transition-colors hover:text-[#F8FAFC] lg:px-3"
                     >
-                      <span>EV est.</span>
+                      <span>Valor est.</span>
                       <ArrowDownUp className="sort-indicator h-3 w-3 shrink-0" aria-hidden="true" />
                     </button>
                   </th>
@@ -764,7 +765,7 @@ export function ProjectionsTable({
                             </span>
                           </span>
                           <span className="mt-0.5 hidden text-caption font-medium opacity-85 sm:block">
-                            {formatGapPp(bridge.gapPp)} vs eq.
+                            {formatGapPp(bridge.gapPp)} vs momio
                           </span>
                         </td>
 
@@ -866,7 +867,7 @@ export function ProjectionsTable({
                                             {signal.recommended_side}
                                           </span>
                                           <span className="mono-nums text-small text-[#8B9BB8]">
-                                            · {signal.bookmaker} ({formatOdds(signal.side_odds)})
+                                            · {displayBookName(signal.bookmaker)} ({formatOdds(signal.side_odds)})
                                           </span>
                                         </div>
 
@@ -963,7 +964,7 @@ export function ProjectionsTable({
 
           <p className="mono-nums text-caption text-[#8B9BB8]">
             <span className="lg:hidden">
-              Toca cualquier partido para ver stake, señales, compartir, Puente de Probabilidad y Calc. MX.
+              Toca cualquier partido para ver el monto sugerido, las señales, compartir y Calc. MX.
             </span>
             <span className="hidden lg:inline">
               Haz clic en cualquier fila para abrir el Detalle de la tabla con Puente de Probabilidad, bajas y Calc. MX.

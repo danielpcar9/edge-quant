@@ -80,20 +80,20 @@ export function MoneySplitBar({
           <span className="mono-nums inline-flex items-center gap-1 rounded-md bg-[#8B5CF6]/20 px-2 py-0.5 text-small font-semibold text-[#C4B5FD] ring-1 ring-[#8B5CF6]/50">
             <Banknote className="h-3.5 w-3.5 text-[#A78BFA]" aria-hidden="true" />
             <span>
-              Sharp en {sideShort} ({formatDiff(sideDiff)})
+              Dinero pro en {sideShort} ({formatDiff(sideDiff)})
             </span>
           </span>
         ) : sharpOnOpponent ? (
           <span className="mono-nums inline-flex items-center gap-1 rounded-md border border-rose-400/35 bg-rose-500/12 px-2 py-0.5 text-small font-semibold text-rose-200">
             <AlertTriangle className="h-3.5 w-3.5 text-rose-300" aria-hidden="true" />
             <span>
-              Sharp en {oppShort} ({formatDiff(oppDiff)})
+              Dinero pro en {oppShort} ({formatDiff(oppDiff)})
             </span>
           </span>
         ) : rlmOnOpponent ? (
           <span className="mono-nums inline-flex items-center gap-1 rounded-md border border-rose-400/35 bg-rose-500/12 px-2 py-0.5 text-small font-semibold text-rose-200">
             <TrendingDown className="h-3.5 w-3.5 text-rose-300" aria-hidden="true" />
-            <span>RLM en {oppShort}</span>
+            <span>Línea a favor de {oppShort}</span>
           </span>
         ) : (
           <span className="mono-nums text-small text-[#9CA3AF]">
@@ -132,13 +132,13 @@ export function MoneySplitBar({
           <span className="num font-bold text-[#38BDF8]">{safeSideBets.toFixed(0)}%</span>
           <span className="inline-flex items-center justify-center gap-1 text-[#9CA3AF]">
             <Users className="h-3.5 w-3.5 shrink-0 text-[#9CA3AF]" aria-hidden="true" />
-            <span>Tickets (público)</span>
+            <span>Apuestas (público)</span>
           </span>
           <span className="num font-bold text-[#FB923C]">{safeOppBets.toFixed(0)}%</span>
         </div>
         <div
           role="img"
-          aria-label={`Tickets: ${sideTeam} ${safeSideBets.toFixed(0)}%, ${opponentTeam} ${safeOppBets.toFixed(0)}%`}
+          aria-label={`Apuestas: ${sideTeam} ${safeSideBets.toFixed(0)}%, ${opponentTeam} ${safeOppBets.toFixed(0)}%`}
           className="flex h-2 w-full gap-[2px] overflow-hidden rounded-full bg-[#090A0D]"
         >
           <motion.div
@@ -181,7 +181,7 @@ export function MoneySplitBar({
               }`}
               aria-hidden="true"
             />
-            <span>Dinero (handle)</span>
+            <span>Dinero apostado</span>
           </span>
           <span
             className={`num font-bold ${
@@ -193,7 +193,7 @@ export function MoneySplitBar({
         </div>
         <div
           role="img"
-          aria-label={`Dinero (handle): ${sideTeam} ${safeSideMoney.toFixed(0)}%, ${opponentTeam} ${safeOppMoney.toFixed(0)}%`}
+          aria-label={`Dinero apostado: ${sideTeam} ${safeSideMoney.toFixed(0)}%, ${opponentTeam} ${safeOppMoney.toFixed(0)}%`}
           className="flex h-2 w-full gap-[2px] overflow-hidden rounded-full bg-[#090A0D]"
         >
           <motion.div
@@ -230,14 +230,14 @@ export function MoneySplitBar({
           <strong className={sharpOnThisSide ? 'text-[#C4B5FD]' : 'text-[#D1D5DB]'}>
             {formatDiff(sideDiff)}
           </strong>{' '}
-          handle vs tkts
+          dinero vs apuestas
         </span>
         <span>
           {oppShort}:{' '}
           <strong className={sharpOnOpponent ? 'text-rose-300' : 'text-[#D1D5DB]'}>
             {formatDiff(oppDiff)}
           </strong>{' '}
-          handle vs tkts
+          dinero vs apuestas
         </span>
       </p>
     </div>

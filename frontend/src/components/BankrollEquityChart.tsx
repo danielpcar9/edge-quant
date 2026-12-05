@@ -235,7 +235,7 @@ export function BankrollEquityChart({
               ref={measureSvg}
               viewBox={`0 0 ${W} ${H}`}
               role="img"
-              aria-label={`Evolución del bankroll desde ${formatMxn(summary.initialBankrollMxn)} hasta ${formatMxn(summary.currentBankrollMxn)} en ${points.length - 1} picks cerrados`}
+              aria-label={`Evolución de tu banca desde ${formatMxn(summary.initialBankrollMxn)} hasta ${formatMxn(summary.currentBankrollMxn)} en ${points.length - 1} picks cerrados`}
               className="h-auto w-full overflow-visible"
             >
               <defs>

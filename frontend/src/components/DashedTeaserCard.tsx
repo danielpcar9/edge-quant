@@ -32,7 +32,7 @@ function TeaserGhostPreview({
           <span>Partido</span>
           <span className="text-right">Mod.</span>
           <span className="text-right">Mkt.</span>
-          <span className="text-right">Edge</span>
+          <span className="text-right">Ventaja</span>
         </div>
         {[0, 1].map((row) => (
           <div key={row} className="grid grid-cols-4 items-center gap-2">
@@ -122,7 +122,7 @@ function TeaserGhostPreview({
         <span className="mono-nums opacity-75">Cierre</span>
         <span className="h-px flex-1 border-t border-dashed border-current/30" />
         <span className="mono-nums rounded-full border border-dashed border-teal-400/50 px-2 py-0.5 text-teal-300">
-          CLV+
+          Ganó al cierre
         </span>
       </div>
     );

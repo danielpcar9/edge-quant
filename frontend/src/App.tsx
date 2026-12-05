@@ -1816,7 +1816,7 @@ export default function App() {
                     <Cloud className="h-4 w-4 shrink-0 text-teal-300" aria-hidden="true" />
                     <span>
                       <strong className="text-[#F8FAFC]">Modo local activo.</strong> Inicia sesión para
-                      respaldar y sincronizar tus picks, bankroll y Reto Escalera en la nube sin perder
+                      respaldar y sincronizar tus picks, tu banca y el Reto Escalera en la nube sin perder
                       nada.
                     </span>
                   </div>
@@ -1910,7 +1910,7 @@ export default function App() {
           <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-center gap-4 px-3.5 sm:justify-between sm:px-8">
             <div className="flex flex-wrap items-center justify-center gap-3">
               <p className="mono-nums">
-                ODDSLOCK 利確 · Señales NFL, NBA y NHL con auditoría CLV
+                ODDSLOCK 利確 · Señales NFL, NBA y NHL con auditoría pública
               </p>
               <button
                 type="button"

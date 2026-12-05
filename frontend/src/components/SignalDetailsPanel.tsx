@@ -18,6 +18,7 @@ import {
   formatSpread,
   getConsensusNoVigProbPct,
   normalizeAmericanOdds,
+  displayBookName,
 } from '../utils/signalSummary';
 import { fetchStaticGameHistory } from '../utils/staticFallback';
 import { formatVerifiedAgo } from '../utils/timeFormat';
@@ -750,8 +751,8 @@ export function SignalDetailsPanel({
                 <span className="text-[#D1D5DB]">{isMoneyline ? 'Mejor momio:' : 'Mejor línea:'}</span>
                 <strong className="text-teal-300">
                   {isMoneyline
-                    ? `${bestBook.book} ${formatOdds(bestBook.odds)}`
-                    : `${bestBook.book} ${formatLine(bestBook.line)} (${formatOdds(bestBook.odds)})`}
+                    ? `${displayBookName(bestBook.book)} ${formatOdds(bestBook.odds)}`
+                    : `${displayBookName(bestBook.book)} ${formatLine(bestBook.line)} (${formatOdds(bestBook.odds)})`}
                 </strong>
               </button>
             )}
@@ -796,16 +797,16 @@ export function SignalDetailsPanel({
               <div className="flex flex-wrap items-center justify-between gap-2 text-small">
                 <span className="font-semibold text-[#D1D5DB]">
                   {isMoneyline
-                    ? 'EV del moneyline (el que decide)'
+                    ? 'Valor del moneyline (el que decide)'
                     : isTotals
                       ? isFirstHalf
-                        ? 'EV del total 1H (el que decide)'
-                        : 'EV del total (el que decide)'
+                        ? 'Valor del total 1H (el que decide)'
+                        : 'Valor del total (el que decide)'
                       : isFirstHalf
-                        ? 'EV del spread 1H (el que decide)'
+                        ? 'Valor del spread 1H (el que decide)'
                         : signal.sport === 'NHL'
-                          ? 'EV del puck line (el que decide)'
-                          : 'EV del spread (el que decide)'}
+                          ? 'Valor del puck line (el que decide)'
+                          : 'Valor del spread (el que decide)'}
                 </span>
                 <span className="text-[#9CA3AF]">estimado por el modelo</span>
               </div>
@@ -828,7 +829,7 @@ export function SignalDetailsPanel({
                           : 'text-[#D1D5DB]'
                   }`}
                 >
-                  EV <AnimatedNumber value={signal.ev_pct} format={formatEvSigned} durationMs={220} />{' '}
+                  Valor <AnimatedNumber value={signal.ev_pct} format={formatEvSigned} durationMs={220} />{' '}
                   <span className="text-small font-normal text-[#9CA3AF]">
                     ({formatOdds(signal.side_odds)})
                   </span>
@@ -952,13 +953,13 @@ export function SignalDetailsPanel({
                 className="space-y-1 border-l-2 border-white/[0.15] pl-3 text-small leading-snug text-[#D1D5DB]"
               >
                 <li>
-                  <strong className="text-teal-300">Edge (pts):</strong> ventaja en puntos del modelo sobre el momio actual (✓ supera mínimo, ~ leve, ✗ en contra).
+                  <strong className="text-teal-300">Ventaja:</strong> cuántos puntos ve el modelo a favor frente al momio actual (✓ supera mínimo, ~ leve, ✗ en contra).
                 </li>
                 <li>
-                  <strong className="text-[#C4B5FD]">Sharp:</strong> dinero profesional (≥55% dinero, ≤50% tickets y +10% diferencia).
+                  <strong className="text-[#C4B5FD]">Dinero pro:</strong> apostadores profesionales de este lado (≥55% del dinero con ≤50% de las apuestas, +10% de diferencia).
                 </li>
                 <li>
-                  <strong className="text-teal-300">RLM:</strong> la línea se mueve a favor del lado con ≤45% de tickets.
+                  <strong className="text-teal-300">Línea a favor:</strong> la línea se movió a favor de este lado aunque tiene ≤45% de las apuestas del público.
                 </li>
               </ul>
             )}
@@ -977,13 +978,13 @@ export function SignalDetailsPanel({
                 const fairBadge = side.pillars.fair_line
                   ? {
                       icon: '✓',
-                      label: `Edge (${edgeFmt})`,
+                      label: `Ventaja (${edgeFmt})`,
                       cls: 'border-teal-400/45 bg-teal-500/15 text-teal-300',
                     }
                   : edgeVal > 0.05
                     ? {
                         icon: '~',
-                        label: `Edge leve (${edgeFmt})`,
+                        label: `Ventaja leve (${edgeFmt})`,
                         cls: 'border-white/15 bg-white/[0.04] text-[#D1D5DB]',
                       }
                     : edgeVal < -0.05
@@ -994,7 +995,7 @@ export function SignalDetailsPanel({
                         }
                       : {
                           icon: '○',
-                          label: 'Sin edge',
+                          label: 'Sin ventaja',
                           cls: 'border-white/10 text-[#9CA3AF]',
                         };
 
@@ -1038,7 +1039,7 @@ export function SignalDetailsPanel({
                           }`}
                         >
                           <span aria-hidden="true">{side.pillars.sharp_money ? '✓' : '○'}</span>
-                          Sharp
+                          Dinero pro
                         </span>
                         <span
                           className={`mono-nums inline-flex items-center gap-1 rounded border px-2 py-0.5 text-small font-medium ${
@@ -1048,13 +1049,13 @@ export function SignalDetailsPanel({
                           }`}
                         >
                           <span aria-hidden="true">{side.pillars.rlm ? '✓' : '○'}</span>
-                          RLM
+                          Línea a favor
                         </span>
                       </div>
 
                       {side.bets_pct !== null && ((signal.home_bets_pct ?? 0) + (signal.away_bets_pct ?? 0) > 0) && (
                         <span className="mono-nums text-small text-[#9CA3AF]">
-                          {side.bets_pct.toFixed(0)}% tkts ·{' '}
+                          {side.bets_pct.toFixed(0)}% apuestas ·{' '}
                           <strong className={side.pillars.sharp_money ? 'text-[#C4B5FD]' : 'text-[#F3F4F6]'}>
                             {(side.money_pct ?? side.bets_pct).toFixed(0)}% $
                           </strong>
@@ -1153,8 +1154,8 @@ export function SignalDetailsPanel({
                 <div className="flex flex-wrap items-center justify-between gap-2 text-small">
                   <span className="font-medium text-[#9CA3AF]">
                     {isFirstHalf
-                      ? 'EV del moneyline 1H (informativo) · Simulado 10,000 veces'
-                      : 'EV del moneyline (informativo) · Simulado 10,000 veces'}
+                      ? 'Valor del moneyline 1H (informativo) · Simulado 10,000 veces'
+                      : 'Valor del moneyline (informativo) · Simulado 10,000 veces'}
                   </span>
                   <span className="mono-nums text-[#9CA3AF]">
                     {isFirstHalf ? 'Marcador est. 1H' : 'Marcador est.'}{' '}
@@ -1180,7 +1181,7 @@ export function SignalDetailsPanel({
                         <span>ML {formatOdds(signal.moneyline.away_market_odds)}</span>
                         {signal.moneyline.away_ev_pct !== null && signal.moneyline.away_ev_pct > 2 ? (
                           <span className={isSkip ? 'text-[#9CA3AF]' : 'font-medium text-[#D1D5DB]'}>
-                            +{signal.moneyline.away_ev_pct.toFixed(1)}% EV
+                            valor +{signal.moneyline.away_ev_pct.toFixed(1)}%
                           </span>
                         ) : null}
                       </p>
@@ -1201,7 +1202,7 @@ export function SignalDetailsPanel({
                       <p className="mono-nums mt-0.5 flex flex-wrap items-center justify-end gap-x-1.5 text-small text-[#9CA3AF]">
                         {signal.moneyline.home_ev_pct !== null && signal.moneyline.home_ev_pct > 2 ? (
                           <span className={isSkip ? 'text-[#9CA3AF]' : 'font-medium text-[#D1D5DB]'}>
-                            +{signal.moneyline.home_ev_pct.toFixed(1)}% EV
+                            valor +{signal.moneyline.home_ev_pct.toFixed(1)}%
                           </span>
                         ) : null}
                         <span>ML {formatOdds(signal.moneyline.home_market_odds)}</span>
@@ -1247,8 +1248,8 @@ export function SignalDetailsPanel({
                   <span className="mono-nums text-teal-300">
                     Mejor precio:{' '}
                     {isMoneyline
-                      ? `${bestBook.book} ${formatOdds(bestBook.odds)}`
-                      : `${bestBook.book} ${formatLine(bestBook.line)} (${formatOdds(bestBook.odds)})`}
+                      ? `${displayBookName(bestBook.book)} ${formatOdds(bestBook.odds)}`
+                      : `${displayBookName(bestBook.book)} ${formatLine(bestBook.line)} (${formatOdds(bestBook.odds)})`}
                   </span>
                 )}
               </div>
@@ -1265,7 +1266,7 @@ export function SignalDetailsPanel({
                       }`}
                     >
                       <span className={isBest ? 'font-semibold text-teal-300' : 'text-[#9CA3AF]'}>
-                        {q.book}:
+                        {displayBookName(q.book)}:
                       </span>
                       <strong>
                         {isMoneyline ? formatOdds(q.odds) : `${formatLine(q.line)} (${formatOdds(q.odds)})`}
@@ -1603,8 +1604,8 @@ export function SignalDetailsPanel({
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <p id={calcHeadingId} className="text-small font-semibold text-[#D1D5DB]">
                   {isFirstHalf
-                    ? 'Referencia rápida de EV+ 1H para casas MX'
-                    : 'Referencia rápida de EV+ para casas MX'}
+                    ? 'Referencia rápida de valor 1H para casas MX'
+                    : 'Referencia rápida de valor para casas MX'}
                 </p>
                 {signal.sides && signal.sides.length === 2 && (
                   <div className="inline-flex rounded-lg border border-white/[0.12] bg-[#090A0D] p-0.5">
@@ -1645,7 +1646,7 @@ export function SignalDetailsPanel({
                   >
                     {currentEval.evPct > 0 ? (
                       <>
-                        {isMoneyline ? 'EV+ en ML (' : `EV+ en ${formatLine(calcMarketLine)} (`}
+                        {isMoneyline ? 'Con valor en ML (' : `Con valor en ${formatLine(calcMarketLine)} (`}
                         <AnimatedNumber
                           value={currentEval.evPct}
                           format={formatEvSigned}
@@ -1654,9 +1655,9 @@ export function SignalDetailsPanel({
                         {` a ${isMoneyline || useDynamicOddsPresets ? formatOdds(calcSideOdds) : '-110'})`}
                       </>
                     ) : isMoneyline ? (
-                      `Sin EV+ en ML a ${formatOdds(calcSideOdds)}`
+                      `Sin valor en ML a ${formatOdds(calcSideOdds)}`
                     ) : (
-                      `Sin EV+ en ${formatLine(calcMarketLine)} a ${useDynamicOddsPresets ? formatOdds(calcSideOdds) : '-110'}`
+                      `Sin valor en ${formatLine(calcMarketLine)} a ${useDynamicOddsPresets ? formatOdds(calcSideOdds) : '-110'}`
                     )}
                   </span>
                 </div>
@@ -1708,7 +1709,7 @@ export function SignalDetailsPanel({
               >
                 <table className="w-full border-separate border-spacing-0 text-small">
                   <caption id={`${idPrefix}-mx-matrix-caption`} className="visually-hidden">
-                    Matriz rápida de EV estimado para {calcTeamShort} según línea y momio en casas de México
+                    Tabla rápida de valor estimado para {calcTeamShort} según línea y momio en casas de México
                   </caption>
                   <thead>
                     <tr className="text-[#9CA3AF]">
@@ -1783,7 +1784,7 @@ export function SignalDetailsPanel({
                                     if (!isMoneyline) setMyLineInput(rowLineStr);
                                     setMyOddsInput(formatOdds(preset.am));
                                   }}
-                                  aria-label={`${rowLineStr} con momio ${formatOdds(preset.am)} (${preset.dec}): EV ${evStr}`}
+                                  aria-label={`${rowLineStr} con momio ${formatOdds(preset.am)} (${preset.dec}): valor ${evStr}`}
                                   aria-pressed={isSelected}
                                   className={`mono-nums inline-flex min-h-[44px] w-full items-center justify-center rounded-lg border px-0.5 text-caption transition-colors hover:border-[#C8F135]/50 sm:px-1.5 sm:text-small ${toneCls} ${
                                     isSelected ? 'ring-1 ring-[#C8F135]' : ''
@@ -2002,13 +2003,13 @@ export function SignalDetailsPanel({
                   const skipReason =
                     customVerdict === 'Skip' && custom.evPct > 0
                       ? signal.injury_shock
-                        ? 'Sin stake: bloqueado por Injury Shock (movimiento brusco en <15 min).'
+                        ? 'Sin apuesta: bloqueado por una noticia de lesión de último minuto (la línea se movió brusco en <15 min).'
                         : oppHasMarketSignal
-                          ? 'Sin stake: hay Sharp Money o RLM en contra de este lado.'
+                          ? 'Sin apuesta: el dinero profesional o la línea van en contra de este lado.'
                           : calcFairOk && marketAgainst && calcScore < 2
-                            ? 'Sin stake: la línea se mueve en contra sin apoyo de Sharp/RLM.'
+                            ? 'Sin apuesta: la línea se mueve en contra sin apoyo de dinero profesional.'
                             : calcScore < 2
-                              ? `Sin stake: sin Sharp/RLM se requiere ventaja ≥ ${tier2EdgeMin.toFixed(edgeUnit === 'goals' ? 2 : 1)} ${shortUnit}.`
+                              ? `Sin apuesta: sin apoyo del dinero profesional se requiere ventaja ≥ ${tier2EdgeMin.toFixed(edgeUnit === 'goals' ? 2 : 1)} ${shortUnit}.`
                               : null
                       : null;
 
@@ -2021,7 +2022,7 @@ export function SignalDetailsPanel({
                         </p>
                       </div>
                       <div className="text-right sm:text-left">
-                        <p className="text-[#9CA3AF]">EV ({myBook})</p>
+                        <p className="text-[#9CA3AF]">Valor ({myBook})</p>
                         <p
                           className={`mono-nums font-bold ${
                             custom.evPct > 0
@@ -2040,7 +2041,7 @@ export function SignalDetailsPanel({
                         </p>
                       </div>
                       <div className="col-span-2 flex items-center justify-between border-t border-white/[0.08] pt-2 sm:col-span-1 sm:block sm:border-t-0 sm:pt-0 sm:text-right">
-                        <p className="text-[#9CA3AF]">Stake sugerido</p>
+                        <p className="text-[#9CA3AF]">Monto sugerido</p>
                         <p
                           className={`mono-nums font-bold ${
                             customVerdict === 'Pick'

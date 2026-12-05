@@ -188,12 +188,30 @@ export function getSignalAxisValues(signal: ActiveSignal): SignalAxisValues {
 }
 
 export function cleanVerdictReason(reason: string): string {
-  return reason
-    .replace(/Línea Real/g, 'Modelo')
-    .replace(/\s*·\s*(Pick recomendado|Apuesta recomendada|Apuesta media unidad)\b.*$/i, '')
-    .replace(/\s*\(\s*\d+(?:\.\d+)?u\s*\)/gi, '')
-    .replace(/\s*·\s*Evalúa media unidad o mejor momio/i, ' · Evalúa mejor momio')
-    .trim();
+  return (
+    reason
+      .replace(/\s*·\s*(Pick recomendado|Apuesta recomendada|Apuesta media unidad)\b.*$/i, '')
+      .replace(/\s*\(\s*\d+(?:\.\d+)?u\s*\)/gi, '')
+      .replace(/\s*·\s*Evalúa media unidad o mejor momio/i, ' · Evalúa mejor momio')
+      // Plain-Spanish display of backend verdict wording (no betting jargon in the UI)
+      .replace(/Bloqueada por Injury Shock \(movimiento abrupto en <15 min\)/i, 'Bloqueada: noticia de lesión de último minuto (la línea se movió brusco en <15 min)')
+      .replace(/Confluencia completa 3\/3/g, 'Las 3 señales a favor')
+      .replace(/Línea Real \+ Sharp \+ RLM/g, 'modelo + dinero pro + línea')
+      .replace(/Sharp Money \+ RLM/g, 'Dinero pro + línea')
+      .replace(/RLM \+ Sharp Money/g, 'línea + dinero pro')
+      .replace(/sin RLM\/Sharp/g, 'sin apoyo del mercado')
+      .replace(/\+(\d+(?:\.\d+)?)% EV en Línea Real/g, '+$1% según el modelo')
+      .replace(/sin ventaja en Línea Real/g, 'sin ventaja del modelo')
+      .replace(/en Línea Real/g, 'según el modelo')
+      .replace(/Línea Real/g, 'Modelo')
+      .replace(/Sharp Money/g, 'dinero pro')
+      .replace(/\bRLM\b/g, 'línea a favor')
+      .replace(/\+(\d+(?:\.\d+)?)% EV/g, 'valor +$1%')
+      .replace(/reduce el EV/g, 'reduce el valor')
+      .replace(/\bpilares\b/g, 'señales')
+      .replace(/Sin confluencia suficiente/g, 'No coinciden suficientes señales')
+      .trim()
+  );
 }
 
 const TWO_WORD_MASCOTS = [
@@ -378,9 +396,9 @@ export function buildMarketNarrative(params: {
 
   if (sharpConfirms && rlmConfirms) {
     return {
-      badge: 'Sharp + RLM a favor',
+      badge: 'Profesionales + línea a favor',
       tone: 'purple',
-      text: `${sideLabel} concentra ${sideMoney?.toFixed(0) ?? '—'}% del dinero con ${sideBets?.toFixed(0) ?? '—'}% de los tickets${sideMoneyDiff !== null ? ` (+${sideMoneyDiff}%)` : ''} y ${
+      text: `${sideLabel} concentra ${sideMoney?.toFixed(0) ?? '—'}% del dinero con ${sideBets?.toFixed(0) ?? '—'}% de las apuestas${sideMoneyDiff !== null ? ` (+${sideMoneyDiff}%)` : ''} y ${
         flatLine && oddsShiftStr
           ? `el momio se ajustó a su favor (${oddsShiftStr})`
           : lineShiftStr
@@ -391,19 +409,19 @@ export function buildMarketNarrative(params: {
   }
   if (sharpConfirms) {
     return {
-      badge: 'Dinero sharp a favor',
+      badge: 'Dinero profesional a favor',
       tone: 'purple',
-      text: `${sideLabel} recibe ${sideMoney?.toFixed(0) ?? '—'}% del dinero con solo ${sideBets?.toFixed(0) ?? '—'}% de los tickets${sideMoneyDiff !== null ? ` (+${sideMoneyDiff}% de brecha)` : ''}. Las apuestas grandes respaldan este lado.`,
+      text: `${sideLabel} recibe ${sideMoney?.toFixed(0) ?? '—'}% del dinero con solo ${sideBets?.toFixed(0) ?? '—'}% de las apuestas${sideMoneyDiff !== null ? ` (+${sideMoneyDiff}% de brecha)` : ''}. Las apuestas grandes respaldan este lado.`,
     };
   }
   if (rlmConfirms) {
     return {
-      badge: 'Movimiento inverso (RLM)',
+      badge: 'Línea contra el público',
       tone: 'teal',
       text:
         flatLine && oddsShiftStr
-          ? `Aunque solo ${sideBets?.toFixed(0) ?? '—'}% de los tickets apoyan a ${sideLabel}, el momio se ajustó a su favor (${oddsShiftStr} sin cambiar el número de la línea). Suele reflejar respeto de la casa hacia dinero profesional.`
-          : `Aunque solo ${sideBets?.toFixed(0) ?? '—'}% de los tickets apoyan a ${sideLabel}, la línea se ajustó a su favor${lineShiftStr ? ` (${lineShiftStr})` : ''}. Suele reflejar respeto de la casa hacia dinero profesional.`,
+          ? `Aunque solo ${sideBets?.toFixed(0) ?? '—'}% de las apuestas apoyan a ${sideLabel}, el momio se ajustó a su favor (${oddsShiftStr} sin cambiar el número de la línea). Suele reflejar respeto de la casa hacia dinero profesional.`
+          : `Aunque solo ${sideBets?.toFixed(0) ?? '—'}% de las apuestas apoyan a ${sideLabel}, la línea se ajustó a su favor${lineShiftStr ? ` (${lineShiftStr})` : ''}. Suele reflejar respeto de la casa hacia dinero profesional.`,
     };
   }
   if (
@@ -416,7 +434,7 @@ export function buildMarketNarrative(params: {
     return {
       badge: 'Line freeze (público en contra)',
       tone: 'teal',
-      text: `${opponentLabel} recibe ${oppMoney.toFixed(0)}% del dinero y ${oppBets.toFixed(0)}% de los tickets, pero la línea no se movió. Cuando la casa aguanta el precio sin moverlo, suele ser acción pública.`,
+      text: `${opponentLabel} recibe ${oppMoney.toFixed(0)}% del dinero y ${oppBets.toFixed(0)}% de las apuestas, pero la línea no se movió. Cuando la casa aguanta el precio sin moverlo, suele ser acción pública.`,
     };
   }
   const oppMoneyDiff =
@@ -424,16 +442,16 @@ export function buildMarketNarrative(params: {
 
   if (sharpOpposes && rlmOpposes) {
     return {
-      badge: 'Sharp + RLM en contra',
+      badge: 'Profesionales + línea en contra',
       tone: 'rose',
-      text: `${opponentLabel} concentra ${oppMoney?.toFixed(0) ?? '—'}% del dinero con ${oppBets?.toFixed(0) ?? '—'}% de los tickets${oppMoneyDiff !== null ? ` (+${oppMoneyDiff}%)` : ''} y la línea se movió en su favor. Doble señal profesional en contra.`,
+      text: `${opponentLabel} concentra ${oppMoney?.toFixed(0) ?? '—'}% del dinero con ${oppBets?.toFixed(0) ?? '—'}% de las apuestas${oppMoneyDiff !== null ? ` (+${oppMoneyDiff}%)` : ''} y la línea se movió en su favor. Doble señal profesional en contra.`,
     };
   }
   if (sharpOpposes) {
     return {
-      badge: 'Dinero sharp en contra',
+      badge: 'Dinero profesional en contra',
       tone: 'rose',
-      text: `${opponentLabel} concentra ${oppMoney?.toFixed(0) ?? '—'}% del dinero con solo ${oppBets?.toFixed(0) ?? '—'}% de los tickets${oppMoneyDiff !== null ? ` (+${oppMoneyDiff}% de brecha)` : ''}. Las apuestas grandes respaldan al rival.`,
+      text: `${opponentLabel} concentra ${oppMoney?.toFixed(0) ?? '—'}% del dinero con solo ${oppBets?.toFixed(0) ?? '—'}% de las apuestas${oppMoneyDiff !== null ? ` (+${oppMoneyDiff}% de brecha)` : ''}. Las apuestas grandes respaldan al rival.`,
     };
   }
   if (rlmOpposes) {
@@ -444,12 +462,12 @@ export function buildMarketNarrative(params: {
           ? `la línea se movió hacia ${opponentLabel} (${lineShiftStr})`
           : `la línea se movió hacia ${opponentLabel}`;
     return {
-      badge: 'Línea en contra (RLM)',
+      badge: 'Línea en contra',
       tone: 'rose',
       text:
         sideBets !== null && sideMoney !== null && oppBets !== null && oppMoney !== null
-          ? `Aunque ${sideLabel} tiene ${sideBets.toFixed(0)}% de tickets y ${sideMoney.toFixed(0)}% del dinero (vs ${oppBets.toFixed(0)}% / ${oppMoney.toFixed(0)}% en ${opponentLabel}), ${moveDetail}. Suele reflejar dinero profesional reciente o noticia de lesión que supera el handle acumulado.`
-          : `${moveDetail.charAt(0).toUpperCase()}${moveDetail.slice(1)} en sentido inverso a los tickets públicos (RLM). Conviene cautela o esperar mejor precio.`,
+          ? `Aunque ${sideLabel} tiene ${sideBets.toFixed(0)}% de las apuestas y ${sideMoney.toFixed(0)}% del dinero (vs ${oppBets.toFixed(0)}% / ${oppMoney.toFixed(0)}% en ${opponentLabel}), ${moveDetail}. Suele reflejar dinero profesional reciente o noticia de lesión que supera el handle acumulado.`
+          : `${moveDetail.charAt(0).toUpperCase()}${moveDetail.slice(1)} en sentido contrario a las apuestas del público. Conviene cautela o esperar mejor precio.`,
     };
   }
   if (
@@ -462,7 +480,7 @@ export function buildMarketNarrative(params: {
     return {
       badge: 'Línea congelada (acción pública)',
       tone: 'amber',
-      text: `${sideLabel} concentra ${sideMoney.toFixed(0)}% del dinero y ${sideBets.toFixed(0)}% de los tickets, pero la línea sigue igual. Aquí la ventaja depende solo del modelo estadístico.`,
+      text: `${sideLabel} concentra ${sideMoney.toFixed(0)}% del dinero y ${sideBets.toFixed(0)}% de las apuestas, pero la línea sigue igual. Aquí la ventaja depende solo del modelo estadístico.`,
     };
   }
   if (sideBets !== null && sideMoney !== null) {
@@ -471,8 +489,8 @@ export function buildMarketNarrative(params: {
       tone: 'neutral',
       text:
         oppBets !== null && oppMoney !== null
-          ? `Mercado repartido: ${sideLabel} (${sideBets.toFixed(0)}% tickets · ${sideMoney.toFixed(0)}% dinero) vs ${opponentLabel} (${oppBets.toFixed(0)}% · ${oppMoney.toFixed(0)}%), sin señal sharp marcada.`
-          : `Mercado repartido (${sideBets.toFixed(0)}% tickets · ${sideMoney.toFixed(0)}% dinero en ${sideLabel}) sin señal sharp marcada. La decisión se apoya principalmente en el edge del modelo.`,
+          ? `Mercado repartido: ${sideLabel} (${sideBets.toFixed(0)}% apuestas · ${sideMoney.toFixed(0)}% dinero) vs ${opponentLabel} (${oppBets.toFixed(0)}% · ${oppMoney.toFixed(0)}%), sin señal clara de dinero profesional.`
+          : `Mercado repartido (${sideBets.toFixed(0)}% apuestas · ${sideMoney.toFixed(0)}% dinero en ${sideLabel}) sin señal clara de dinero profesional. La decisión se apoya principalmente en la ventaja del modelo.`,
     };
   }
   return {
@@ -555,9 +573,9 @@ export function buildSignalSummaryContext(signal: ActiveSignal): SignalSummaryCo
     if (signal.away_rest_days === signal.home_rest_days) {
       restLabel = 'Descanso parejo';
     } else if ((signal.sport === 'NBA' || signal.sport === 'NHL') && signal.away_rest_days === 0) {
-      restLabel = `${awayAbbr} en B2B`;
+      restLabel = `${awayAbbr} jugó ayer`;
     } else if ((signal.sport === 'NBA' || signal.sport === 'NHL') && signal.home_rest_days === 0) {
-      restLabel = `${homeAbbr} en B2B`;
+      restLabel = `${homeAbbr} jugó ayer`;
     } else {
       restLabel = `Descanso ${awayAbbr} ${signal.away_rest_days}d · ${homeAbbr} ${signal.home_rest_days}d`;
     }
@@ -624,11 +642,11 @@ export function buildSignalSummaryContext(signal: ActiveSignal): SignalSummaryCo
   const reason1Text =
     edgeUnit === 'prob_pct'
       ? signal.stat_edge > 0.05
-        ? `El modelo asigna ${axisValues.modelVal.toFixed(1)}% frente a ${axisValues.currentVal.toFixed(1)}% sin vig del mercado (${edgeFormatted} · momio ${formatOdds(signal.side_odds)}, EV ${evSigned}).`
-        : `Sin ventaja de probabilidad frente al mercado (${edgeFormatted} · Prob. ${axisValues.modelVal.toFixed(1)}%, EV ${evSigned}).`
+        ? `El modelo asigna ${axisValues.modelVal.toFixed(1)}% frente a ${axisValues.currentVal.toFixed(1)}% del mercado (sin comisión de la casa; ${edgeFormatted} · momio ${formatOdds(signal.side_odds)}, valor ${evSigned}).`
+        : `Sin ventaja de probabilidad frente al mercado (${edgeFormatted} · Prob. ${axisValues.modelVal.toFixed(1)}%, valor ${evSigned}).`
       : signal.stat_edge > 0.05
-        ? `El modelo proyecta ${fmtLine(signal.side_fair_line)} frente al momio actual ${fmtLine(signal.side_market_line)} (${edgeFormatted} de ventaja · Prob. ${signal.cover_prob_pct.toFixed(1)}%, EV ${evSigned}).`
-        : `Sin ventaja estadística frente al momio actual (${edgeFormatted} · Prob. ${signal.cover_prob_pct.toFixed(1)}%, EV ${evSigned}).`;
+        ? `El modelo proyecta ${fmtLine(signal.side_fair_line)} frente al momio actual ${fmtLine(signal.side_market_line)} (${edgeFormatted} de ventaja · Prob. ${signal.cover_prob_pct.toFixed(1)}%, valor ${evSigned}).`
+        : `Sin ventaja estadística frente al momio actual (${edgeFormatted} · Prob. ${signal.cover_prob_pct.toFixed(1)}%, valor ${evSigned}).`;
 
   const injUnit = signal.sport === 'NHL' ? 'g' : 'pts';
   const contextParts: string[] = [];
@@ -736,9 +754,15 @@ export function getConsensusNoVigProbPct(signal: ActiveSignal): number | null {
   return null;
 }
 
+/** User-facing bookmaker name: the market average feed is shown as "promedio", never "consensus". */
+export function displayBookName(book: string | null | undefined): string {
+  if (!book) return '';
+  return book.trim().toLowerCase() === 'consensus' ? 'promedio' : book;
+}
+
 export function formatGapPp(gapPp: number): string {
-  if (Math.abs(gapPp) < 0.05) return '0.0 pp';
-  return gapPp > 0 ? `+${gapPp.toFixed(1)} pp` : `−${Math.abs(gapPp).toFixed(1)} pp`;
+  if (Math.abs(gapPp) < 0.05) return '0.0%';
+  return gapPp > 0 ? `+${gapPp.toFixed(1)}%` : `−${Math.abs(gapPp).toFixed(1)}%`;
 }
 
 export function computeProbabilityBridgeMetrics(params: {
@@ -868,26 +892,26 @@ export function buildTopFiveProofLines(signal: ActiveSignal): [ProofLine, ProofL
   // Proof 1: Concrete model vs market number + probability gap
   const line1Text =
     edgeUnit === 'prob_pct'
-      ? `Modelo ${axisValues.modelVal.toFixed(1)}% vs ${axisValues.currentVal.toFixed(1)}% sin vig (${formatCompactEdgeValue(signal.stat_edge, edgeUnit)} · ${gapStr} vs eq.).`
-      : `Modelo proyecta ${fmtLine(signal.side_fair_line)} vs ${fmtLine(signal.side_market_line)} (${formatEdgeValue(signal.stat_edge, edgeUnit)} · ${gapStr} vs eq.).`;
+      ? `Modelo ${axisValues.modelVal.toFixed(1)}% vs ${axisValues.currentVal.toFixed(1)}% del mercado (${formatCompactEdgeValue(signal.stat_edge, edgeUnit)} · ${gapStr} vs momio).`
+      : `Modelo proyecta ${fmtLine(signal.side_fair_line)} vs ${fmtLine(signal.side_market_line)} (${formatEdgeValue(signal.stat_edge, edgeUnit)} · ${gapStr} vs momio).`;
 
   // Proof 2: Strongest independent corroboration (Sharp/RLM -> Matchup -> Context)
   let line2: ProofLine;
   if (sharpConfirms && rlmConfirms) {
     line2 = {
       kind: 'market',
-      text: `Sharp + RLM: ${sideMoney?.toFixed(0) ?? '—'}% dinero con ${sideBets?.toFixed(0) ?? '—'}% tickets y línea a favor.`,
+      text: `Profesionales + línea: ${sideMoney?.toFixed(0) ?? '—'}% del dinero con ${sideBets?.toFixed(0) ?? '—'}% de las apuestas y la línea a favor.`,
     };
   } else if (sharpConfirms && sideMoney !== null && sideBets !== null) {
     const gap = Math.round(sideMoney - sideBets);
     line2 = {
       kind: 'market',
-      text: `Dinero sharp: ${sideMoney.toFixed(0)}% del dinero con ${sideBets.toFixed(0)}% de tickets (+${gap}% brecha).`,
+      text: `Dinero profesional: ${sideMoney.toFixed(0)}% del dinero con ${sideBets.toFixed(0)}% de las apuestas (+${gap}%).`,
     };
   } else if (rlmConfirms) {
     line2 = {
       kind: 'market',
-      text: `RLM a favor pese a solo ${sideBets?.toFixed(0) ?? '—'}% de tickets públicos.`,
+      text: `Línea a favor aunque solo ${sideBets?.toFixed(0) ?? '—'}% del público apuesta aquí.`,
     };
   } else {
     const matchupLine = getPreferredContextBullet(signal, summary);

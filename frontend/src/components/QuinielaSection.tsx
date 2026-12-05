@@ -626,18 +626,18 @@ function QuinielaCard({
 }
 
 const FEATURE_SET_LABELS: Record<string, string> = {
-  market_full_dvoa_proxy: 'Mercado sin vig + EPA/SR/Explos. + Núm. clave',
-  market_epa_sr: 'Mercado sin vig + EPA/SR + Núm. clave',
-  market_novig: 'Mercado sin vig (ML + spread + total)',
-  market_only: 'Mercado sin vig (ML + spread + total)',
-  market_td_pg: 'Mercado sin vig + TDs PBP (CMP)',
-  market_rz_td: 'Mercado sin vig + Red Zone TD% + TDs PBP',
-  market_novig_key_totals: 'Mercado sin vig + Totales clave NFL',
-  market_epa_pace: 'Mercado sin vig + EPA + Ritmo + Domo/Viento',
-  market_dome_wind: 'Mercado sin vig + Margen + Domo/Viento',
-  market_td_dome_wind: 'Mercado sin vig + %TD + Domo/Viento (CMP · 3T)',
-  market_rz_dome_wind: 'Mercado sin vig + Red Zone TD% + Domo/Viento',
-  empirical_prior_only: 'Mercado sin vig (Total + |Spread|)',
+  market_full_dvoa_proxy: 'Momios + eficiencia ofensiva + jugadas explosivas + márgenes comunes',
+  market_epa_sr: 'Momios + eficiencia ofensiva + márgenes comunes',
+  market_novig: 'Momios del mercado (ganador, spread y total)',
+  market_only: 'Momios del mercado (ganador, spread y total)',
+  market_td_pg: 'Momios + touchdowns por partido',
+  market_rz_td: 'Momios + anotación cerca de la zona + touchdowns por partido',
+  market_novig_key_totals: 'Momios + totales más comunes en la NFL',
+  market_epa_pace: 'Momios + eficiencia ofensiva + ritmo + techo/viento',
+  market_dome_wind: 'Momios + margen + techo/viento',
+  market_td_dome_wind: 'Momios + % de touchdowns + techo/viento',
+  market_rz_dome_wind: 'Momios + anotación cerca de la zona + techo/viento',
+  empirical_prior_only: 'Momios del mercado (total y spread)',
 };
 
 export function QuinielaSection({ data, nowMs, loading = false, onOpenHowItWorks }: QuinielaSectionProps) {
@@ -739,8 +739,8 @@ export function QuinielaSection({ data, nowMs, loading = false, onOpenHowItWorks
               <span>Quiniela NFL · Boleta semanal</span>
             </h2>
             <p className="mt-1.5 text-small leading-relaxed text-[#D1D5DB] sm:text-body">
-              Modelos calibrados individualmente por pregunta contra el mercado sin vig, EPA ajustado, Success Rate,
-              Red Zone TD% y números clave NFL. Puedes cambiar partidos, preguntas o rangos cada semana en segundos.
+              Cada pregunta tiene su propio modelo, basado en los momios del mercado y en cómo juega cada equipo
+              (eficiencia ofensiva, anotación cerca de la zona y márgenes más comunes en la NFL). Puedes cambiar partidos, preguntas o rangos cada semana en segundos.
             </p>
             {modelMeta && modelMeta.trained_games > 0 && (
               <div className="mono-nums mt-2.5 flex flex-wrap items-center gap-1.5 text-caption">
@@ -831,7 +831,7 @@ export function QuinielaSection({ data, nowMs, loading = false, onOpenHowItWorks
         {validationRows.length > 0 && (
           <details className="clv-guide-details mt-4 rounded-xl border border-white/[0.08] bg-[#090A0D]/55 px-3.5 py-1">
             <summary className="min-h-[44px] text-small font-semibold text-[#D1D5DB] select-none hover:text-[#C8F135]">
-              Validación fuera de muestra por pregunta ({modelMeta?.oos_seasons ?? '2021–2025'} · n=
+              Qué tan bien acierta cada pregunta en temporadas que el modelo no había visto ({modelMeta?.oos_seasons ?? '2021–2025'} ·{' '}
               {modelMeta?.oos_games?.toLocaleString('es-MX') ?? '1,424'} partidos NFL)
             </summary>
             <div className="mt-2 overflow-x-auto border-t border-white/[0.08] pt-3 pb-2.5">
@@ -839,10 +839,10 @@ export function QuinielaSection({ data, nowMs, loading = false, onOpenHowItWorks
                 <thead>
                   <tr className="border-b border-white/[0.08] text-[#9CA3AF]">
                     <th scope="col" className="py-1.5 pr-3 font-semibold">Pregunta</th>
-                    <th scope="col" className="px-2 py-1.5 font-semibold">Variables del modelo</th>
-                    <th scope="col" className="px-2 py-1.5 text-right font-semibold">Log-Loss</th>
-                    <th scope="col" className="px-2 py-1.5 text-right font-semibold">Brier</th>
-                    <th scope="col" className="py-1.5 pl-2 text-right font-semibold">Acierto Top-1</th>
+                    <th scope="col" className="px-2 py-1.5 font-semibold">Qué usa el modelo</th>
+                    <th scope="col" className="px-2 py-1.5 text-right font-semibold">Error (menor es mejor)</th>
+                    <th scope="col" className="px-2 py-1.5 text-right font-semibold">Error de probabilidad</th>
+                    <th scope="col" className="py-1.5 pl-2 text-right font-semibold">Acierto</th>
                   </tr>
                 </thead>
                 <tbody className="mono-nums divide-y divide-white/[0.06]">
@@ -868,7 +868,7 @@ export function QuinielaSection({ data, nowMs, loading = false, onOpenHowItWorks
                 </tbody>
               </table>
               <p className="mt-2 text-caption leading-relaxed text-[#9CA3AF]">
-                Evaluación walk-forward cronológica estricta (entrenando solo en temporadas previas). Log-Loss y Brier menores indican probabilidades mejor calibradas; los números clave NFL aprendidos en 1,960 partidos (|3| = 2.42×, |7| = 1.58×, |14| = 1.29×) reducen el sesgo de distribuciones continuas.
+                Cada temporada se evaluó solo con lo aprendido en las temporadas anteriores, como si fuera en vivo. En las dos columnas de error, menos es mejor. El modelo sabe que en la NFL los márgenes de 3, 7 y 14 puntos se repiten mucho más que los demás.
               </p>
             </div>
           </details>

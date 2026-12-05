@@ -90,7 +90,7 @@ export function HeroMetrics({
       : marketFilter === 'totals_1h'
         ? 'Auditoría O/U 1H activa · se registra al cierre'
         : marketFilter === 'moneyline'
-          ? 'Auditoría ML activa · se registra al cierre'
+          ? 'Auditoría Moneyline activa · se registra al cierre'
           : 'Auditoría 1H en curso · se registra al cierre';
 
   const winRate = bucket?.win_rate_pct ?? 0;
@@ -110,7 +110,7 @@ export function HeroMetrics({
         </h1>
 
         <h1 className="visually-hidden sm:hidden">
-          ODDSLOCK — Líneas deportivas con ventaja antes del cierre auditadas con CLV
+          ODDSLOCK — Líneas deportivas con ventaja antes del cierre auditadas al cierre del mercado
         </h1>
 
         <div className="trust-pill-shell overflow-hidden rounded-xl border border-teal-400/30 bg-teal-500/[0.07] sm:rounded-full lg:shrink-0">
@@ -131,7 +131,7 @@ export function HeroMetrics({
               <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-[#CBD5E1]">
                 <span className="inline-flex items-center gap-1 font-bold whitespace-nowrap text-teal-300">
                   <Hourglass className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                  <span>{sampleComplete ? 'Auditoría OOS' : 'En auditoría'}</span>
+                  <span>{sampleComplete ? 'Auditoría completa' : 'En auditoría'}</span>
                 </span>
                 <span className="font-semibold whitespace-nowrap text-[#CBD5E1]">
                   {sampleComplete
@@ -167,7 +167,7 @@ export function HeroMetrics({
                       durationMs={220}
                     />
                   </strong>{' '}
-                  <span className="text-[#8B9BB8]">ROI</span>
+                  <span className="text-[#8B9BB8]">Rendimiento</span>
                 </span>
                 <span className="hidden text-white/20 sm:inline" aria-hidden="true">
                   ·
@@ -176,7 +176,7 @@ export function HeroMetrics({
                   <strong className={`num ${posClvPct >= 55 ? 'text-teal-300' : 'text-[#F8FAFC]'}`}>
                     {posClvPct.toFixed(1)}%
                   </strong>{' '}
-                  <span className="text-[#8B9BB8]">CLV+</span>
+                  <span className="text-[#8B9BB8]">Ganan al cierre</span>
                 </span>
               </span>
             )}

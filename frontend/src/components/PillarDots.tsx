@@ -18,19 +18,19 @@ export function PillarDots({ pillars, score, compact = false, dense = false }: P
   const items = [
     {
       key: 'fair_line',
-      label: 'Edge (pts)',
+      label: 'Ventaja',
       active: pillars.fair_line,
       activeClass: 'bg-teal-400 ring-1 ring-teal-300/60',
     },
     {
       key: 'sharp_money',
-      label: 'Sharp',
+      label: 'Dinero pro',
       active: pillars.sharp_money,
       activeClass: 'bg-[#A78BFA] ring-1 ring-[#C4B5FD]/60',
     },
     {
       key: 'rlm',
-      label: 'RLM',
+      label: 'Línea a favor',
       active: pillars.rlm,
       activeClass: 'bg-teal-400 ring-1 ring-teal-300/60',
     },

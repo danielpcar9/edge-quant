@@ -1,5 +1,5 @@
 import type { EdgeUnit, MarketFilter } from '../types';
-import { formatAxisMarker, formatEdgeValue } from '../utils/signalSummary';
+import { displayBookName, formatAxisMarker, formatEdgeValue } from '../utils/signalSummary';
 
 interface LineAxisProps {
   openingLine: number;
@@ -129,11 +129,11 @@ export function LineAxis({
       : isPuckLine
         ? 'Puck line: apertura, momio actual y modelo'
         : isProbAxis
-          ? 'Probabilidad sin vig: apertura, actual y modelo'
+          ? 'Probabilidad: apertura, actual y modelo'
           : isFirstHalf
             ? 'Línea 1H: apertura, momio actual y modelo'
             : 'Línea: apertura, momio actual y modelo';
-  const srSummary = `${axisTitle} para ${sideLabel}: apertura ${fmtSr(openDisplay)}, momio actual (${bookmaker}) ${fmtSr(currDisplay)}, modelo ${fmtSr(modelDisplay)}. Brecha: ${edgeLabel}.`;
+  const srSummary = `${axisTitle} para ${sideLabel}: apertura ${fmtSr(openDisplay)}, momio actual (${displayBookName(bookmaker)}) ${fmtSr(currDisplay)}, modelo ${fmtSr(modelDisplay)}. Brecha: ${edgeLabel}.`;
 
   return (
     <div className={compact ? 'space-y-1.5' : 'space-y-2.5'}>
@@ -232,7 +232,7 @@ export function LineAxis({
           <dd className="mt-0.5 font-semibold text-[#F3F4F6]">
             <span className="num block whitespace-nowrap">
               {currDisplay.primary}
-              {!compact && <span className="hidden font-display font-normal text-[#9CA3AF] sm:inline"> ({bookmaker})</span>}
+              {!compact && <span className="hidden font-display font-normal text-[#9CA3AF] sm:inline"> ({displayBookName(bookmaker)})</span>}
             </span>
             {currDisplay.secondary && (
               <span className="num block text-caption font-normal text-[#9CA3AF]">

@@ -157,7 +157,7 @@ export function CumulativeClvChart({ rows, unit = 'pts' }: CumulativeClvChartPro
       <div className="lg:col-span-8">
         <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-small text-[#9CA3AF]">
           <span className="font-medium text-[#D1D5DB]">
-            CLV acumulado ({unit}) · n={rows.length}
+            Ventaja al cierre acumulada ({unit}) · {rows.length} picks
             <span className="ml-1.5 hidden font-normal text-[#9CA3AF] sm:inline">
               · toca o mueve el cursor sobre la curva
             </span>
@@ -195,7 +195,7 @@ export function CumulativeClvChart({ rows, unit = 'pts' }: CumulativeClvChartPro
                         : 'text-[#D1D5DB]'
                   }`}
                 >
-                  CLV {activeRow.clv_points >= 0 ? `+${activeRow.clv_points.toFixed(2)}` : `−${Math.abs(activeRow.clv_points).toFixed(2)}`}{unitSuffix}
+                  Ventaja al cierre {activeRow.clv_points >= 0 ? `+${activeRow.clv_points.toFixed(2)}` : `−${Math.abs(activeRow.clv_points).toFixed(2)}`}{unitSuffix}
                 </span>
                 <span className="text-[#9CA3AF]">
                   Acum. {activeCumVal >= 0 ? `+${activeCumVal.toFixed(1)}` : `−${Math.abs(activeCumVal).toFixed(1)}`}
@@ -220,7 +220,7 @@ export function CumulativeClvChart({ rows, unit = 'pts' }: CumulativeClvChartPro
             </>
           ) : (
             <span className="text-[#9CA3AF]">
-              Toca cualquier punto del gráfico (o usa las flechas ← →) para ver partido, CLV y resultado.
+              Toca cualquier punto del gráfico (o usa las flechas ← →) para ver partido, ventaja al cierre y resultado.
             </span>
           )}
         </div>
@@ -246,12 +246,12 @@ export function CumulativeClvChart({ rows, unit = 'pts' }: CumulativeClvChartPro
           onBlur={() => setActiveIdx(null)}
           className="h-36 w-full cursor-crosshair touch-pan-y overflow-visible rounded-lg select-none"
         >
-          <title id={titleId}>Gráfico interactivo de CLV acumulado</title>
+          <title id={titleId}>Gráfico interactivo de ventaja al cierre acumulada</title>
           <desc id={descId}>
-            Evolución acumulada del CLV en {rows.length} picks auditados. Total acumulado:{' '}
+            Evolución acumulada de la ventaja al cierre en {rows.length} picks auditados. Total acumulado:{' '}
             {finalCumulative >= 0 ? `+${finalCumulative.toFixed(1)}` : `−${Math.abs(finalCumulative).toFixed(1)}`} {unitWord}.
             Mediana por pick: {medianClv >= 0 ? `+${medianClv.toFixed(2)}` : `−${Math.abs(medianClv).toFixed(2)}`} {unitWord}.
-            {positiveCount} de {rows.length} picks ({positivePct.toFixed(1)}%) con CLV positivo.
+            {positiveCount} de {rows.length} picks ({positivePct.toFixed(1)}%) le ganaron al cierre.
           </desc>
 
           {/* Zero baseline */}
@@ -362,7 +362,7 @@ export function CumulativeClvChart({ rows, unit = 'pts' }: CumulativeClvChartPro
       {/* Side stats: Median + % Positive CLV */}
       <div className="grid grid-cols-2 gap-3 lg:col-span-4 lg:grid-cols-1">
         <div className="border-l-2 border-white/[0.14] pl-3">
-          <p className="text-small text-[#9CA3AF]">Mediana por pick · n={rows.length}</p>
+          <p className="text-small text-[#9CA3AF]">Mediana por pick · {rows.length} picks</p>
           <p
             className={`mono-nums mt-0.5 text-title font-bold ${
               medianClv > 0 ? 'text-teal-300' : medianClv < 0 ? 'text-rose-400' : 'text-[#F3F4F6]'
@@ -373,7 +373,7 @@ export function CumulativeClvChart({ rows, unit = 'pts' }: CumulativeClvChartPro
         </div>
 
         <div className="border-l-2 border-white/[0.14] pl-3">
-          <p className="text-small text-[#9CA3AF]">Picks con CLV positivo</p>
+          <p className="text-small text-[#9CA3AF]">Picks que le ganaron al cierre</p>
           <p
             className={`mono-nums mt-0.5 text-title font-bold ${
               positivePct >= 55 ? 'text-teal-300' : 'text-[#F3F4F6]'

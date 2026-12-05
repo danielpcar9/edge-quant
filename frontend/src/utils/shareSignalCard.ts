@@ -14,6 +14,7 @@ import {
   type BookQuote,
   type MarketNarrative,
   type SignalSummaryContext,
+  displayBookName,
 } from './signalSummary';
 import { fetchStaticGameHistory } from './staticFallback';
 import { getTeamBranding } from './teamLogos';
@@ -877,7 +878,7 @@ function drawThreeMarkerAxis(
     ctx.font = `400 10px ${MONO_FONT}`;
     ctx.fillStyle = pal.textMuted;
     ctx.fillText(
-      truncateText(ctx, `${currDisp.secondary} (${signal.bookmaker})`, axW * 0.38),
+      truncateText(ctx, `${currDisp.secondary} (${displayBookName(signal.bookmaker)})`, axW * 0.38),
       col2X,
       legY + 30
     );
@@ -885,7 +886,7 @@ function drawThreeMarkerAxis(
     ctx.font = `400 10px ${MONO_FONT}`;
     ctx.fillStyle = pal.textMuted;
     ctx.fillText(
-      truncateText(ctx, ` (${signal.bookmaker})`, Math.max(30, axW * 0.36 - currValW)),
+      truncateText(ctx, ` (${displayBookName(signal.bookmaker)})`, Math.max(30, axW * 0.36 - currValW)),
       col2X + currValW,
       legY + 16
     );
@@ -1099,8 +1100,8 @@ function drawTopFiveCardLayout(
     });
     const gapText =
       Math.abs(bridge.gapPp) < 0.05
-        ? '0.0 pp vs eq.'
-        : `${formatGapPp(bridge.gapPp)} vs equilibrio`;
+        ? '0.0% vs momio'
+        : `${formatGapPp(bridge.gapPp)} vs momio`;
 
     ctx.textBaseline = 'middle';
     ctx.textAlign = 'left';
@@ -1240,7 +1241,7 @@ function drawTopFiveCardLayout(
     ctx.textBaseline = 'top';
     ctx.font = `500 10px ${DISPLAY_FONT}`;
     ctx.fillStyle = pal.textMuted;
-    ctx.fillText('EV est.', contentX + 11, y + 9);
+    ctx.fillText('Valor est.', contentX + 11, y + 9);
     ctx.font = `700 14.5px ${MONO_FONT}`;
     ctx.fillStyle =
       isSkip
@@ -1298,8 +1299,8 @@ function drawTopFiveCardLayout(
       !isSkip && signal.stake_units > 0 ? formatStakeUnits(signal.stake_units) : 'Sin apuesta';
     const bookSummary = bestBook
       ? isMoneyline
-        ? `${bestBook.book} ${formatOdds(bestBook.odds)}`
-        : `${bestBook.book} ${formatLine(bestBook.line)} (${formatOdds(bestBook.odds)})`
+        ? `${displayBookName(bestBook.book)} ${formatOdds(bestBook.odds)}`
+        : `${displayBookName(bestBook.book)} ${formatLine(bestBook.line)} (${formatOdds(bestBook.odds)})`
       : `${signal.bookmaker} (${formatOdds(signal.side_odds)})`;
     const bandText = `${verdictWord} · ${stakeLabel} · ${bookSummary}`;
 
@@ -1431,7 +1432,7 @@ function drawFullSignalCardLayout(
 
     // Stake + PillarDots row underneath right-aligned edge
     const stakeText =
-      !isSkip && signal.stake_units > 0 ? `Stake ${formatStakeUnits(signal.stake_units)}` : 'Sin apuesta';
+      !isSkip && signal.stake_units > 0 ? `Monto ${formatStakeUnits(signal.stake_units)}` : 'Sin apuesta';
     const p = signal.confluence_pillars;
     const scoreStr = `${signal.confluence_score}/3`;
     ctx.font = `600 11px ${MONO_FONT}`;
@@ -1550,8 +1551,8 @@ function drawFullSignalCardLayout(
   if (bestBook) {
     bestPrefix = isMoneyline ? 'Mejor momio: ' : 'Mejor línea: ';
     bestVal = isMoneyline
-      ? `${bestBook.book} ${formatOdds(bestBook.odds)}`
-      : `${bestBook.book} ${formatLine(bestBook.line)} (${formatOdds(bestBook.odds)})`;
+      ? `${displayBookName(bestBook.book)} ${formatOdds(bestBook.odds)}`
+      : `${displayBookName(bestBook.book)} ${formatLine(bestBook.line)} (${formatOdds(bestBook.odds)})`;
     ctx.font = `500 10.5px ${MONO_FONT}`;
     const bpW = ctx.measureText(bestPrefix).width;
     ctx.font = `700 10.5px ${MONO_FONT}`;
@@ -1619,7 +1620,7 @@ function drawFullSignalCardLayout(
         : isNhlPuckLineAxis
           ? 'Puck line: apertura, momio actual y modelo'
           : axisValues.isProbAxis
-            ? 'Probabilidad sin vig: apertura, actual y modelo'
+            ? 'Probabilidad: apertura, actual y modelo'
             : isFirstHalf
               ? 'Línea 1H: apertura, momio actual y modelo'
               : 'Línea: apertura, momio actual y modelo',
@@ -1650,16 +1651,16 @@ function drawFullSignalCardLayout(
     const ex = contentX + 14;
     const ew = contentW - 28;
     const evTitle = isMoneyline
-      ? 'EV del moneyline (el que decide)'
+      ? 'Valor del moneyline (el que decide)'
       : isTotals
         ? isFirstHalf
-          ? 'EV del total 1H (el que decide)'
-          : 'EV del total (el que decide)'
+          ? 'Valor del total 1H (el que decide)'
+          : 'Valor del total (el que decide)'
         : isFirstHalf
-          ? 'EV del spread 1H (el que decide)'
+          ? 'Valor del spread 1H (el que decide)'
           : signal.sport === 'NHL'
-            ? 'EV del puck line (el que decide)'
-            : 'EV del spread (el que decide)';
+            ? 'Valor del puck line (el que decide)'
+            : 'Valor del spread (el que decide)';
 
     ctx.textBaseline = 'top';
     ctx.textAlign = 'left';
@@ -1682,9 +1683,9 @@ function drawFullSignalCardLayout(
     ctx.font = `400 10.5px ${MONO_FONT}`;
     ctx.fillStyle = pal.textMuted;
     const pushPart = signal.push_prob_pct > 0 ? ` · empate ${signal.push_prob_pct.toFixed(1)}%` : '';
-    ctx.fillText(` (impl. ${signal.implied_prob_pct.toFixed(1)}%${pushPart})`, ex + probMainW, y + 33);
+    ctx.fillText(` (casa ${signal.implied_prob_pct.toFixed(1)}%${pushPart})`, ex + probMainW, y + 33);
 
-    const evStr = `EV ${signal.ev_pct >= 0 ? `+${signal.ev_pct.toFixed(1)}%` : `−${Math.abs(signal.ev_pct).toFixed(1)}%`}`;
+    const evStr = `Valor ${signal.ev_pct >= 0 ? `+${signal.ev_pct.toFixed(1)}%` : `−${Math.abs(signal.ev_pct).toFixed(1)}%`}`;
     const oddsStr = ` (${formatOdds(signal.side_odds)})`;
     ctx.font = `400 10.5px ${MONO_FONT}`;
     const oddsW = ctx.measureText(oddsStr).width;
@@ -1851,23 +1852,23 @@ function drawFullSignalCardLayout(
               ? pal.rose
               : { bg: pal.neutralChipBg, border: pal.neutralChipBorder, text: pal.textMuted };
         const fairText = side.pillars.fair_line
-          ? `✓ Edge (${edgeFmt})`
+          ? `✓ Ventaja (${edgeFmt})`
           : edgeVal > 0.05
-            ? `~ Edge leve (${edgeFmt})`
+            ? `~ Ventaja leve (${edgeFmt})`
             : edgeVal < -0.05
               ? `✗ En contra (${edgeFmt})`
-              : '○ Sin edge';
+              : '○ Sin ventaja';
 
         const chips = [
           { text: fairText, tone: fairTone },
           {
-            text: `${side.pillars.sharp_money ? '✓' : '○'} Sharp`,
+            text: `${side.pillars.sharp_money ? '✓' : '○'} Dinero pro`,
             tone: side.pillars.sharp_money
               ? pal.purple
               : { bg: pal.neutralChipBg, border: pal.neutralChipBorder, text: pal.textMuted },
           },
           {
-            text: `${side.pillars.rlm ? '✓' : '○'} RLM`,
+            text: `${side.pillars.rlm ? '✓' : '○'} Línea a favor`,
             tone: side.pillars.rlm
               ? pal.teal
               : { bg: pal.neutralChipBg, border: pal.neutralChipBorder, text: pal.textMuted },
@@ -1889,17 +1890,22 @@ function drawFullSignalCardLayout(
 
         if (side.bets_pct !== null && (signal.home_bets_pct ?? 0) + (signal.away_bets_pct ?? 0) > 0) {
           const moneyPct = (side.money_pct ?? side.bets_pct).toFixed(0);
-          const tktsPart = `${side.bets_pct.toFixed(0)}% tkts · `;
+          const tktsPart = `${side.bets_pct.toFixed(0)}% apuestas · `;
           const moneyPart = `${moneyPct}% $`;
           ctx.font = `700 10px ${MONO_FONT}`;
           const mW = ctx.measureText(moneyPart).width;
           ctx.fillStyle = side.pillars.sharp_money ? pal.purple.text : pal.textPrimary;
           ctx.textAlign = 'right';
           ctx.textBaseline = 'middle';
-          ctx.fillText(moneyPart, contentX + contentW - 22, chipY + 9.5);
+          // Splits sit on row 1 (left of the n/3 score) so the 3 chips never collide.
+          ctx.font = `700 11px ${MONO_FONT}`;
+          const scoreW = ctx.measureText(`${side.score}/3`).width;
+          const splitsRight = contentX + contentW - 22 - scoreW - 14;
+          ctx.font = `700 10px ${MONO_FONT}`;
+          ctx.fillText(moneyPart, splitsRight, sy + 16);
           ctx.font = `500 10px ${MONO_FONT}`;
           ctx.fillStyle = pal.textMuted;
-          ctx.fillText(tktsPart, contentX + contentW - 22 - mW, chipY + 9.5);
+          ctx.fillText(tktsPart, splitsRight - mW, sy + 16);
         }
 
         sy += sideRowH + 8;

@@ -2,6 +2,7 @@ import {
   computeProbabilityBridgeMetrics,
   formatGapPp,
   formatOdds,
+  displayBookName,
 } from '../utils/signalSummary';
 
 interface ProbabilityBridgeProps {
@@ -83,7 +84,7 @@ export function ProbabilityBridge({
   const limitShiftPx = overlapsModel ? (gapPp > 0 ? 7 : -7) : 0;
 
   const gapText = formatGapPp(gapPp);
-  const absEqGapText = Math.abs(gapPp) < 0.05 ? '0.0 pp · sin valor' : `${gapText} vs equilibrio`;
+  const absEqGapText = Math.abs(gapPp) < 0.05 ? '0.0% · sin valor' : `${gapText} vs momio`;
 
   const badgeClass = isNoValue
     ? 'border-rose-400/45 bg-rose-500/15 text-rose-200'
@@ -98,9 +99,9 @@ export function ProbabilityBridge({
   const srSummary =
     `${title} para ${sideLabel}: equilibrio del momio ${formatOdds(sideOdds)} en ${equilibriumProbPct.toFixed(1)}%` +
     `${pushProbPct > 0 ? ` (ajustado por ${pushProbPct.toFixed(1)}% de empate)` : ''}, ` +
-    `probabilidad del modelo ${modelProbPct.toFixed(1)}%, hueco ${gapText}, ` +
+    `probabilidad del modelo ${modelProbPct.toFixed(1)}%, ventaja ${gapText}, ` +
     `límite sin valor en ${noValueLimitOdds ? `${noValueLimitOdds.american} (${noValueLimitOdds.decimal})` : `${noValueLimitProbPct.toFixed(1)}%`}` +
-    `${consensusNoVigProbPct !== null ? `, consenso sin vig ${consensusNoVigProbPct.toFixed(1)}%` : ''}.`;
+    `${consensusNoVigProbPct !== null ? `, promedio de casas ${consensusNoVigProbPct.toFixed(1)}%` : ''}.`;
 
   return (
     <div className="space-y-2 pt-1.5">
@@ -109,7 +110,7 @@ export function ProbabilityBridge({
         <span className="font-semibold text-[#D1D5DB]">
           {title}
           {bookLabel && !title.includes(bookLabel) && (
-            <span className="font-normal text-[#9CA3AF]"> ({bookLabel})</span>
+            <span className="font-normal text-[#9CA3AF]"> ({displayBookName(bookLabel)})</span>
           )}
         </span>
         <span
@@ -213,7 +214,7 @@ export function ProbabilityBridge({
               {pushProbPct > 0
                 ? `empate ${pushProbPct.toFixed(1)}%`
                 : consensusNoVigProbPct !== null
-                  ? `cons. ${consensusNoVigProbPct.toFixed(1)}%`
+                  ? `prom. ${consensusNoVigProbPct.toFixed(1)}%`
                   : gapText}
             </span>
           </dd>
@@ -236,7 +237,7 @@ export function ProbabilityBridge({
             <span className="block text-caption font-normal text-[#9CA3AF]">
               {noValueLimitOdds
                 ? `(${noValueLimitOdds.decimal})`
-                : 'límite EV 0%'}
+                : 'límite sin valor'}
             </span>
           </dd>
         </div>

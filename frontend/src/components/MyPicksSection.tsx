@@ -384,7 +384,7 @@ export function MyPicksSection({
       onImportBackup(parsed.bankroll, parsed.picks, nextLadder);
       setBackupFeedback({
         kind: 'ok',
-        text: `Respaldo importado: ${parsed.picks.length} picks y bankroll ${formatMxn(parsed.bankroll.bankrollMxn)}.`,
+        text: `Respaldo importado: ${parsed.picks.length} picks y banca de ${formatMxn(parsed.bankroll.bankrollMxn)}.`,
       });
     } catch {
       setBackupFeedback({ kind: 'err', text: 'Error al leer el archivo de respaldo.' });
@@ -1333,7 +1333,7 @@ export function MyPicksSection({
                     Probar con otro monto
                   </button>
                 </div>
-                <p className="mt-1 text-caption text-[#9CA3AF]">Sale de tu bankroll en Seguimiento.</p>
+                <p className="mt-1 text-caption text-[#9CA3AF]">Sale de tu banca en Seguimiento.</p>
               </>
             ) : (
               <>

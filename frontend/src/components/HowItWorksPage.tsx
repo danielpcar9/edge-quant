@@ -11,18 +11,18 @@ interface HowItWorksPageProps {
 const STEPS = [
   {
     num: '01',
-    title: 'Línea justa (Fair Line)',
-    body: 'Calculamos el spread, total y probabilidad justa de cada partido combinando eficiencia ajustada por rival (Bayesian Ridge), ritmo, descanso/B2B, bajas cuantificadas, porteros NHL (GSAx) y clima NFL.',
+    title: 'Línea justa',
+    body: 'Calculamos el spread, el total y la probabilidad justa de cada partido con qué tan bien juega cada equipo (según la calidad de sus rivales), su ritmo, el descanso y los partidos en días seguidos, las lesiones, los porteros en NHL y el clima en NFL.',
   },
   {
     num: '02',
-    title: 'Anclaje bayesiano y distribución exacta',
-    body: 'Combinamos nuestra proyección con la línea viva del mercado usando pesos calibrados fuera de muestra (65% mercado / 35% modelo en NFL y NBA; 60% / 40% en NHL) y calculamos probabilidades reales con Student-t exacto (df=8 NFL, df=12 NBA) o Poisson+OT/EN en NHL.',
+    title: 'Mezcla con el mercado y probabilidad real',
+    body: 'Mezclamos nuestra proyección con la línea del mercado (65% mercado y 35% modelo en NFL y NBA; 60% / 40% en NHL), porque el mercado también sabe mucho. Con eso calculamos la probabilidad real de que tu apuesta gane.',
   },
   {
     num: '03',
-    title: 'Brecha vs equilibrio y 3 pilares',
-    body: 'Comparamos la probabilidad del modelo contra el punto de equilibrio que exige el momio (descontando empates). Validamos con dinero profesional (Sharp y RLM) para clasificar en PICK, VALOR o SKIP.',
+    title: 'Ventaja contra el momio y 3 señales',
+    body: 'Comparamos la probabilidad del modelo contra la que necesitas para no perder dinero con ese momio. Luego revisamos si el dinero profesional y el movimiento de la línea están de acuerdo, y clasificamos en PICK, VALOR o SKIP.',
   },
   {
     num: '04',
@@ -77,7 +77,7 @@ export function HowItWorksPage({
             className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-white/[0.16] bg-white/[0.04] px-4 py-2 text-small font-semibold text-[#F8FAFC] transition-colors hover:border-[#C8F135]/50 hover:text-[#C8F135]"
           >
             <BarChart3 className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>Ir a auditoría CLV</span>
+            <span>Ir a la auditoría</span>
           </button>
         </div>
       </header>
@@ -131,31 +131,31 @@ export function HowItWorksPage({
               Modelo −9.5 vs −4.5
             </p>
             <p className="mt-1 text-small leading-snug text-[#CBD5E1]">
-              El modelo detecta una diferencia bruta de <strong>+5.0 puntos</strong> respecto al hándicap actual.
+              El modelo ve <strong>+5.0 puntos</strong> de diferencia contra el hándicap actual.
             </p>
           </div>
 
           <div className="navy-inset rounded-xl p-3">
             <p className="mono-nums text-caption font-semibold text-[#8B9BB8] uppercase">
-              2 · Prior bayesiano (0.65)
+              2 · Mezcla con el mercado (65%)
             </p>
             <p className="mono-nums mt-1 text-body font-bold text-[#F8FAFC]">
-              Media anclada −6.25
+              Línea mezclada −6.25
             </p>
             <p className="mt-1 text-small leading-snug text-[#CBD5E1]">
-              <code className="mono-nums">0.65×(−4.5) + 0.35×(−9.5)</code> = <strong>+1.75 pts</strong> reales sobre −4.5 para evitar sobreconfianza.
+              <code className="mono-nums">0.65×(−4.5) + 0.35×(−9.5)</code> = <strong>+1.75 pts</strong> reales sobre −4.5, para no confiarnos de más.
             </p>
           </div>
 
           <div className="navy-inset rounded-xl p-3">
             <p className="mono-nums text-caption font-semibold text-[#8B9BB8] uppercase">
-              3 · Student-t exacto (df=12)
+              3 · Probabilidad de cubrir
             </p>
             <p className="mono-nums mt-1 text-body font-bold text-[#C8F135]">
               55.4% prob. real
             </p>
             <p className="mt-1 text-small leading-snug text-[#CBD5E1]">
-              Con desviación σ=13.8 pts en NBA, el equipo cubre −4.5 en <strong>55.4%</strong> de las simulaciones.
+              Simulando el partido muchas veces, el equipo cubre −4.5 en <strong>55.4%</strong> de los casos.
             </p>
           </div>
         </div>
@@ -173,15 +173,15 @@ export function HowItWorksPage({
             </div>
             <dl className="mono-nums mt-3 grid grid-cols-2 gap-2 text-small">
               <div>
-                <dt className="text-[#8B9BB8]">Equilibrio exigido</dt>
+                <dt className="text-[#8B9BB8]">Lo que pide el momio</dt>
                 <dd className="font-bold text-[#F8FAFC]">52.4%</dd>
               </div>
               <div>
-                <dt className="text-[#8B9BB8]">Brecha (55.4 − 52.4)</dt>
-                <dd className="font-bold text-[#C8F135]">+3.0 pp</dd>
+                <dt className="text-[#8B9BB8]">Ventaja (55.4 − 52.4)</dt>
+                <dd className="font-bold text-[#C8F135]">+3.0%</dd>
               </div>
               <div>
-                <dt className="text-[#8B9BB8]">Valor esperado (EV)</dt>
+                <dt className="text-[#8B9BB8]">Valor esperado</dt>
                 <dd className="font-bold text-[#C8F135]">+5.8%</dd>
               </div>
               <div>
@@ -202,19 +202,19 @@ export function HowItWorksPage({
             </div>
             <dl className="mono-nums mt-3 grid grid-cols-2 gap-2 text-small">
               <div>
-                <dt className="text-[#8B9BB8]">Equilibrio exigido</dt>
+                <dt className="text-[#8B9BB8]">Lo que pide el momio</dt>
                 <dd className="font-bold text-[#F8FAFC]">55.6%</dd>
               </div>
               <div>
-                <dt className="text-[#8B9BB8]">Brecha (55.4 − 55.6)</dt>
-                <dd className="font-bold text-rose-300">−0.2 pp</dd>
+                <dt className="text-[#8B9BB8]">Ventaja (55.4 − 55.6)</dt>
+                <dd className="font-bold text-rose-300">−0.2%</dd>
               </div>
               <div>
-                <dt className="text-[#8B9BB8]">Valor esperado (EV)</dt>
+                <dt className="text-[#8B9BB8]">Valor esperado</dt>
                 <dd className="font-bold text-rose-300">−0.3%</dd>
               </div>
               <div>
-                <dt className="text-[#8B9BB8]">Stake sugerido</dt>
+                <dt className="text-[#8B9BB8]">Monto sugerido</dt>
                 <dd className="font-bold text-rose-300">0.00% ($0 MXN)</dd>
               </div>
             </dl>
@@ -239,25 +239,25 @@ export function HowItWorksPage({
       <div className="elevated-card flex flex-wrap items-center justify-between gap-4 rounded-2xl p-4 sm:p-5">
         <div className="space-y-1">
           <h3 className="text-body font-bold text-[#F8FAFC]">
-            Auditoría pública al cierre (CLV)
+            Auditoría pública al cierre
           </h3>
           <p className="text-small leading-relaxed text-[#CBD5E1]">
             {overall && overall.count > 0 ? (
               <>
                 Registro actual de señales cerradas:{' '}
                 <strong className="mono-nums text-teal-300">
-                  {overall.positive_clv_pct.toFixed(1)}% CLV+
+                  {overall.positive_clv_pct.toFixed(1)}% le ganó al cierre
                 </strong>{' '}
                 · Acierto{' '}
                 <strong className="num text-[#F8FAFC]">
                   {overall.win_rate_pct.toFixed(1)}%
                 </strong>{' '}
-                · Muestra <strong className="mono-nums text-[#F8FAFC]">n={overall.count}</strong>.
-                Ganar al cierre de manera constante es el indicador más fiable de ventaja real antes de que
-                los resultados converjan.
+                · <strong className="mono-nums text-[#F8FAFC]">{overall.count}</strong> picks.
+                Ganar al cierre de manera constante es la mejor señal de ventaja real, incluso antes de que
+                los resultados se emparejen.
               </>
             ) : (
-              'Todas las señales se registran automáticamente antes del inicio y se comparan contra el precio de cierre del mercado (CLV).'
+              'Todas las señales se registran automáticamente antes del inicio y se comparan contra el precio de cierre del mercado.'
             )}
           </p>
         </div>
@@ -286,14 +286,14 @@ export function HowItWorksPage({
             </h3>
             <p>
               <strong>ODDSLOCK 利確 no garantiza ganancias ni resultados positivos.</strong> Todas las
-              proyecciones, probabilidades y montos sugeridos son herramientas cuantitativas de carácter
+              proyecciones, probabilidades y montos sugeridos son herramientas de carácter
               estrictamente informativo y educativo.
             </p>
             <p>
-              Las apuestas deportivas conllevan riesgo financiero y varianza inevitable: incluso una ventaja real
-              del 55% atraviesa rachas negativas de semanas. El CLV positivo o el rendimiento histórico pasado no
+              Las apuestas deportivas conllevan riesgo financiero y rachas de mala suerte inevitables: incluso una ventaja real
+              del 55% atraviesa rachas negativas de semanas. Ganarle al cierre o el rendimiento pasado no
               aseguran resultados futuros. Nunca apuestes dinero necesario para gastos esenciales y respeta
-              siempre tus topes de bankroll.
+              siempre los límites de tu banca.
             </p>
           </div>
         </div>

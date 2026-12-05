@@ -47,15 +47,15 @@ const FOUR_PILLARS = [
     items: [
       {
         title: 'Top 5 multi-mercado',
-        desc: 'Moneyline, Spreads, Over/Under y 1H en NFL, NBA y NHL priorizados por confluencia real.',
+        desc: 'Moneyline, Spreads, Over/Under y 1H en NFL, NBA y NHL ordenados por cuántas señales coinciden.',
       },
       {
-        title: 'RLM y Dinero Sharp',
-        desc: 'Detectamos divergencia entre boletos públicos y dinero profesional antes de que se cierre la línea.',
+        title: 'Dinero profesional y movimiento de línea',
+        desc: 'Detectamos cuándo los profesionales apuestan distinto al público, antes de que cierre la línea.',
       },
       {
         title: 'Pizarra Modelo vs Mercado',
-        desc: 'Compara el número justo del modelo frente a cada momio con celdas de calor de Edge.',
+        desc: 'Compara el número justo del modelo frente a cada momio con colores según la ventaja.',
       },
     ],
   },
@@ -65,16 +65,16 @@ const FOUR_PILLARS = [
     icon: ShieldCheck,
     items: [
       {
-        title: 'Modelo bayesiano + Student-t / Poisson',
-        desc: 'Proyecciones calibradas con lesiones confirmadas, descanso, portero titular y ritmo.',
+        title: 'Modelo estadístico propio',
+        desc: 'Proyecciones que toman en cuenta lesiones confirmadas, descanso, portero titular y ritmo de juego.',
       },
       {
         title: 'Puente de Probabilidad',
-        desc: 'Visualiza tu probabilidad real frente al equilibrio del momio sin vig en segundos.',
+        desc: 'Visualiza tu probabilidad real frente a lo que paga el momio, en segundos.',
       },
       {
-        title: 'Auditoría CLV fuera de muestra',
-        desc: 'Registro histórico transparente de acierto, ROI y cierre positivo (CLV+) sin maquillar.',
+        title: 'Auditoría pública al cierre',
+        desc: 'Historial transparente de aciertos, rendimiento y cuántas veces le ganamos al cierre, sin maquillar.',
       },
     ],
   },
@@ -85,14 +85,14 @@ const FOUR_PILLARS = [
     items: [
       {
         title: 'Calc. MX para casas locales',
-        desc: 'Ajusta línea y momio de Novibet, Playdoit o Draftea para ver tu precio límite con EV+.',
+        desc: 'Ajusta línea y momio de Novibet, Playdoit o Draftea para ver hasta qué momio todavía conviene.',
       },
       {
         title: 'Monto sugerido automático',
         desc: 'Te dice cuánto apostar en MXN según tu banca, con límites para cuidar tu dinero.',
       },
       {
-        title: 'Matriz de momios EV+',
+        title: 'Tabla de momios con valor',
         desc: 'Sabe exactamente hasta qué línea conviene entrar y cuándo pasar.',
       },
     ],
@@ -104,15 +104,15 @@ const FOUR_PILLARS = [
     items: [
       {
         title: 'Mis picks sincronizados en la nube',
-        desc: 'Seguimiento en 1 clic con auto-graduación de resultados y curva compuesta de bankroll.',
+        desc: 'Sigue picks en 1 clic; los resultados se califican solos y ves cómo crece tu banca.',
       },
       {
-        title: 'Reto Escalera EV+ con Bóveda',
+        title: 'Reto Escalera con Bóveda',
         desc: 'Motor de supervivencia por escalones que aparta ganancias y protege el objetivo final.',
       },
       {
         title: 'Quiniela NFL semanal',
-        desc: 'Boleto completo calibrado con probabilidades reales de margen, totales y empates.',
+        desc: 'Boleta completa con probabilidades reales de margen, totales y empates.',
       },
     ],
   },
@@ -241,7 +241,7 @@ export function LandingPage({
               className="mono-nums inline-flex items-center gap-2 rounded-full border border-[#C8F135]/35 bg-[#C8F135]/10 px-3 py-1 text-caption font-bold text-[#C8F135]"
             >
               <span className="h-2 w-2 rounded-full bg-[#C8F135]" aria-hidden="true" />
-              <span>NFL · NBA · NHL · Auditoría CLV pública</span>
+              <span>NFL · NBA · NHL · Auditoría pública</span>
             </motion.div>
 
             {/* TextStagger-inspired stacked headline */}
@@ -282,8 +282,8 @@ export function LandingPage({
               }
               className="max-w-[54ch] text-body leading-relaxed text-[#CBD5E1]"
             >
-              <strong className="text-[#F8FAFC]">Modelo bayesiano, bajas confirmadas y dinero sharp</strong>{' '}
-              en un solo tablero. Calcula tu momio en casas de México, controla tu bankroll en la nube y
+              <strong className="text-[#F8FAFC]">Modelo estadístico propio, bajas confirmadas y dinero profesional</strong>{' '}
+              en un solo tablero. Calcula tu momio en casas de México, controla tu banca en la nube y
               audita cada pick contra el cierre real del mercado.
             </motion.p>
 
@@ -335,7 +335,7 @@ export function LandingPage({
             <div className="navy-inset mono-nums flex flex-wrap items-center gap-x-4 gap-y-1.5 rounded-2xl px-4 py-3 text-small">
               <span className="inline-flex items-center gap-1.5 font-bold text-teal-300">
                 <Hourglass className="h-4 w-4 shrink-0" aria-hidden="true" />
-                <span>{sampleComplete ? 'Auditoría OOS' : 'En auditoría'}</span>
+                <span>{sampleComplete ? 'Auditoría completa' : 'En auditoría'}</span>
               </span>
               <span className="whitespace-nowrap text-[#CBD5E1]">
                 {sampleComplete
@@ -350,12 +350,12 @@ export function LandingPage({
                 <span className="text-white/20" aria-hidden="true">·</span>
                 <span>
                   <strong className="num text-[#C8F135]">+{roi.toFixed(1)}%</strong>{' '}
-                  <span className="text-[#8B9BB8]">ROI</span>
+                  <span className="text-[#8B9BB8]">Rendimiento</span>
                 </span>
                 <span className="text-white/20" aria-hidden="true">·</span>
                 <span>
                   <strong className="num text-teal-300">{posClv.toFixed(1)}%</strong>{' '}
-                  <span className="text-[#8B9BB8]">CLV+</span>
+                  <span className="text-[#8B9BB8]">Ganan al cierre</span>
                 </span>
               </span>
             </div>
@@ -420,7 +420,7 @@ export function LandingPage({
                     Ventaja detectada hoy
                   </span>
                   <span className="landing-ink-teal mono-nums text-caption font-semibold text-teal-300">
-                    EV+ · Confluencia
+                    Valor · Señales
                   </span>
                 </div>
 
@@ -480,7 +480,7 @@ export function LandingPage({
 
                 {/* Bottom Heat Legend */}
                 <div className="landing-obsidian-footer landing-ink-muted mono-nums flex items-center justify-between border-t border-white/[0.08] bg-[#060A14]/65 px-3.5 py-2 text-caption text-[#8B9BB8]">
-                  <span>Edge alto = mayor desviación vs mercado</span>
+                  <span>Más ventaja = más diferencia con el mercado</span>
                   <span className="landing-ink-lime font-bold text-[#C8F135]">Monto sugerido listo</span>
                 </div>
               </div>
@@ -502,8 +502,8 @@ export function LandingPage({
                 PRUÉBALO EN LOS PARTIDOS ACTIVOS
               </h2>
               <p className="mt-2 text-body text-[#8B9BB8]">
-                Toca cualquier jugada real de la lista para ver su eje de línea, tendencia L10 y señal de
-                confluencia antes de crear tu cuenta.
+                Toca cualquier jugada real de la lista para ver su eje de línea, tendencia L10 y cuántas señales
+                coinciden, antes de crear tu cuenta.
               </p>
             </div>
 
@@ -542,7 +542,7 @@ export function LandingPage({
                           {sig.cover_prob_pct.toFixed(1)}%
                         </span>
                         <span className="block text-caption text-teal-300">
-                          EV {sig.ev_pct >= 0 ? `+${sig.ev_pct.toFixed(1)}%` : `${sig.ev_pct.toFixed(1)}%`}
+                          Valor {sig.ev_pct >= 0 ? `+${sig.ev_pct.toFixed(1)}%` : `${sig.ev_pct.toFixed(1)}%`}
                         </span>
                       </div>
                     </button>
@@ -617,7 +617,7 @@ export function LandingPage({
                           <p>
                             <strong className="text-[#F8FAFC]">Con tu cuenta gratis desbloqueas:</strong>{' '}
                             seguimiento en 1 clic sincronizado entre dispositivos, Calc. MX para Novibet y
-                            Playdoit, curva de bankroll y Reto Escalera EV+.
+                            Playdoit, gráfica de tu banca y Reto Escalera.
                           </p>
                         </div>
                         <button
@@ -728,7 +728,7 @@ export function LandingPage({
       <footer className="border-t border-white/[0.08] py-6 text-center text-small text-[#8B9BB8]">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 sm:px-8">
           <p className="mono-nums">
-            ODDSLOCK 利確 · Análisis cuantitativo NFL, NBA y NHL con auditoría CLV
+            ODDSLOCK 利確 · Análisis NFL, NBA y NHL con auditoría pública
           </p>
           <p>Herramienta informativa y estadística · Juega con responsabilidad (+18).</p>
         </div>
