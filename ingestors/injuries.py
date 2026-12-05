@@ -458,19 +458,30 @@ def estimate_nba_injury_impact(
         stale_weekday_hit = any(_mentions_day(d) for d in weekdays if d != today_name)
     refers_to_past_game = stale_weekday_hit and (today_name not in comment_lower)
 
-    # ESPN often tags NBA Out/Doubtful players as "Day-To-Day" with explicit wording in shortComment
+    # ESPN often tags NBA Out/Doubtful players as "Day-To-Day" with explicit wording in shortComment,
+    # and conversely sometimes leaves stale status="Out" from a prior game after upgrading shortComment to "questionable".
+    explicit_comment_out = any(
+        tok in comment_lower
+        for tok in ("doubtful", "ruled out", "won't play", "will not play", "will sit", "out for")
+    )
+    explicit_comment_questionable = (
+        "questionable" in comment_lower
+        and not explicit_comment_out
+    )
     explicit_out = (
-        st in ("Out", "Doubtful")
-        or any(tok in comment_lower for tok in ("doubtful", "ruled out", "won't play", "will not play", "will sit", "out for"))
+        (st in ("Out", "Doubtful") and not explicit_comment_questionable)
+        or explicit_comment_out
     )
     # If the note explicitly refers to a PAST game (e.g. rested Saturday on a B2B), don't assume confirmed OUT today
     is_out = explicit_out and not refers_to_past_game
 
     gp_ratio: float | None = None
+    gp_val: float | None = None
     if stats:
         mins = float(stats["min"])
         pts = float(stats["pts"])
         gp = float(stats.get("gp", 0.0))
+        gp_val = gp
 
         # Discount/zero players who have missed most of the season (already baked into Season & L10 ratings)
         gp_scale = 1.0
@@ -505,29 +516,46 @@ def estimate_nba_injury_impact(
             return 0.0
         base *= 0.25 if "(rest)" in comment_lower or "rest" in comment_lower else 0.55
 
-    # Continuous decay for older/ongoing absences: after >=12 days (~6 games) the absence is already priced in L10
+    # Ongoing/multi-week wording detection
     is_ongoing_absence = any(
         tok in comment_lower
         for tok in ("more weeks", "at least", "weeks", "re-evaluated", "surgery", "months", "indefinitely", "remain out", "six-to-eight", "four-to-six")
     )
-    # A fresh multi-week injury (e.g. "will be re-evaluated in four weeks") to a rotation regular who
-    # played >=75% of the season so far is NOT an already-priced ongoing absence — their production is
-    # still baked into the team's season rating, so skip the extra x0.45 ongoing-absence slash.
-    is_fresh_regular_injury = (
-        gp_ratio is not None
-        and gp_ratio >= 0.75
-        and report_age_days is not None
-        and report_age_days < 7.0
-    )
-    if report_age_days is not None:
-        if report_age_days >= 12.0 or (is_ongoing_absence and report_age_days >= 7.0):
+
+    # Game-based remaining-exposure scaling (when season GP sample >= 10 games):
+    # Replaces the abrupt 7d/12d calendar cliff so multi-week regulars whose games still weight heavily
+    # in Season/L10 ratings are not zeroed out prematurely, while daily-refreshed notes for players who
+    # already missed multiple games are discounted symmetrically by their true remaining exposure.
+    if gp_ratio is not None and league_games_played is not None and gp_val is not None:
+        if report_age_days is not None and report_age_days >= 45.0:
             return 0.0
-        if report_age_days > 3.0:
-            base *= max(0.0, 1.0 - (report_age_days - 3.0) / 9.0)
-        if is_ongoing_absence and not is_fresh_regular_injury:
+        season_exp = 1.0 if gp_ratio >= 0.85 else min(1.0, gp_ratio)
+        if is_ongoing_absence and report_age_days is not None and report_age_days >= 3.0:
+            total_missed = max(0.0, league_games_played - gp_val)
+            est_missed_from_age = max(0.0, (report_age_days - 1.0) / 2.1)
+            capped_missed = min(total_missed, est_missed_from_age)
+            l10_exp = min(season_exp, max(0.0, 1.0 - capped_missed / 10.0))
+            exposure = 0.55 * season_exp + 0.45 * l10_exp
+        else:
+            l10_exp = min(1.0, gp_ratio / 0.85)
+            if report_age_days is not None and report_age_days > 3.0:
+                total_missed = max(0.0, league_games_played - gp_val)
+                est_missed_from_age = max(0.0, (report_age_days - 1.0) / 2.1)
+                capped_missed = min(total_missed, est_missed_from_age)
+                l10_exp = min(l10_exp, max(0.0, 1.0 - capped_missed / 10.0))
+            exposure = 0.55 * season_exp + 0.45 * l10_exp
+        base *= exposure
+    else:
+        # Early-season (<10 GP) or usage-unavailable fallback: preserve calendar-age decay guardrails
+        if report_age_days is not None:
+            if report_age_days >= 12.0 or (is_ongoing_absence and report_age_days >= 7.0):
+                return 0.0
+            if report_age_days > 3.0:
+                base *= max(0.0, 1.0 - (report_age_days - 3.0) / 9.0)
+            if is_ongoing_absence:
+                base *= 0.45
+        elif not is_recent or is_ongoing_absence:
             base *= 0.45
-    elif not is_recent or is_ongoing_absence:
-        base *= 0.45
 
     return round(base, 2)
 
