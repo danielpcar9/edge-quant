@@ -1469,7 +1469,7 @@ def create_app(db_path: Path | None = None) -> FastAPI:
             }
             return JSONResponse(payload, status_code=202 if background else 200)
 
-        def _execute_cloud_sync() -> dict[str, Any]:
+        def _execute_cloud_sync() -> Any:
             try:
                 from scripts.export_static import (
                     build_static_bundle,
@@ -1479,9 +1479,18 @@ def create_app(db_path: Path | None = None) -> FastAPI:
                 )
 
                 cf_worker_url = os.environ.get("CF_WORKER_URL", "").strip()
-                restored = False
+                restore_status = "absent"
                 if cf_worker_url:
-                    restored = restore_db_from_worker(target_db, cf_worker_url, expected_secret)
+                    restore_status = restore_db_from_worker(target_db, cf_worker_url, expected_secret)
+                    if restore_status == "error":
+                        logger.error(
+                            "Aborting cloud sync: KV DB restore returned 'error' (skipping run_cloud_sync and KV upload)."
+                        )
+                        return JSONResponse(
+                            {"status": "error", "reason": "kv_restore_failed"},
+                            status_code=503,
+                        )
+                restored = restore_status == "restored"
 
                 sync_summary = run_cloud_sync(db_path=target_db)
                 files_map, meta = build_static_bundle(db_path=target_db)

@@ -6229,3 +6229,191 @@ def test_nba_injury_snapshots_upsert_pretipoff_freeze_posttipoff_fault_isolation
         }
     assert snap_after_err["Cameron Boozer"] == rows2["Cameron Boozer"]
 
+
+def test_kv_db_restore_guard_retries_corrupt_and_api_sync_abort(tmp_path: Path, monkeypatch) -> None:
+    """
+    KV DB Restore Guard (scripts/export_static.py + api/server.py):
+      1. HTTP 404 -> "absent" (no retries) and /api/sync runs & pushes (restored_from_kv=False, pushed_to_kv=True).
+      2. HTTP 503 x3 -> retries with (2.0, 5.0) backoff -> "error"; /api/sync returns 503 {"status":"error","reason":"kv_restore_failed"}
+         with 0 calls to run_cloud_sync or push_bundle_to_worker.
+      3. HTTP 503 then HTTP 200 (valid gzipped SQLite) -> 1 retry (2.0s) -> "restored" and DB replaced; /api/sync succeeds
+         with restored_from_kv=True, pushed_to_kv=True.
+      4. Corrupt payloads (bad gzip, non-SQLite header, empty 200, failed PRAGMA quick_check) -> "error", 0 calls to push, 503.
+    """
+    import gzip
+    import sqlite3
+    import httpx
+    import scripts.export_static as exp_mod
+
+    # Build a valid gzipped SQLite DB with a sentinel game row so we can verify actual DB replacement
+    remote_db_path = tmp_path / "remote_source.db"
+    init_db(db_path=remote_db_path)
+    with db_session(db_path=remote_db_path) as conn:
+        conn.execute(
+            "INSERT INTO games (game_id, sport, home_team, away_team, commence_time, status) "
+            "VALUES ('sentinel_kv_row', 'NBA', 'Boston Celtics', 'Miami Heat', '2026-12-10T00:00:00+00:00', 'scheduled')"
+        )
+    c_ckpt = sqlite3.connect(str(remote_db_path))
+    try:
+        c_ckpt.execute("PRAGMA wal_checkpoint(TRUNCATE);")
+    finally:
+        c_ckpt.close()
+    valid_db_bytes = remote_db_path.read_bytes()
+    valid_gz_bytes = gzip.compress(valid_db_bytes, compresslevel=6)
+
+    # Corrupted SQLite bytes: valid SQLite header, truncated/corrupt page causing PRAGMA quick_check failure
+    corrupt_sqlite_bytes = bytearray(valid_db_bytes)
+    for idx in range(4096, min(len(corrupt_sqlite_bytes), 8192)):
+        corrupt_sqlite_bytes[idx] ^= 0xFF
+    corrupt_sqlite_gz = gzip.compress(bytes(corrupt_sqlite_bytes), compresslevel=6)
+
+    class _FakeResp:
+        def __init__(self, status_code: int, content: bytes = b"") -> None:
+            self.status_code = status_code
+            self.content = content
+
+    scripted_responses: list[object] = []
+    sleep_calls: list[float] = []
+
+    class _FakeClient:
+        def __init__(self, *args, **kwargs) -> None:
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args) -> None:
+            return None
+
+        def get(self, url: str, headers: dict | None = None) -> _FakeResp:
+            assert url.endswith("/internal/db")
+            nxt = scripted_responses.pop(0)
+            if isinstance(nxt, Exception):
+                raise nxt
+            return nxt  # type: ignore[return-value]
+
+    monkeypatch.setattr(exp_mod.httpx, "Client", _FakeClient)
+    monkeypatch.setattr(exp_mod.time, "sleep", lambda s: sleep_calls.append(float(s)))
+
+    # Unit checks on restore_db_from_worker
+    local_db = tmp_path / "local.db"
+    init_db(db_path=local_db)
+
+    # Case A: 404 -> "absent", no retries
+    scripted_responses[:] = [_FakeResp(404, b'{"error":"not_found"}')]
+    sleep_calls.clear()
+    assert exp_mod.restore_db_from_worker(local_db, "https://worker.test", "sec") == "absent"
+    assert sleep_calls == []
+
+    # Case B: 503 x3 -> retries with (2.0, 5.0) -> "error"
+    scripted_responses[:] = [_FakeResp(503), _FakeResp(503), _FakeResp(503)]
+    sleep_calls.clear()
+    assert exp_mod.restore_db_from_worker(local_db, "https://worker.test", "sec") == "error"
+    assert sleep_calls == [2.0, 5.0]
+
+    # Case B2: timeout x3 -> retries with (2.0, 5.0) -> "error"
+    scripted_responses[:] = [httpx.ReadTimeout("t1"), httpx.ReadTimeout("t2"), httpx.ReadTimeout("t3")]
+    sleep_calls.clear()
+    assert exp_mod.restore_db_from_worker(local_db, "https://worker.test", "sec") == "error"
+    assert sleep_calls == [2.0, 5.0]
+
+    # Case C: 503 then 200 (valid gzipped SQLite) -> 1 retry (2.0s) -> "restored" and DB replaced
+    scripted_responses[:] = [_FakeResp(503), _FakeResp(200, valid_gz_bytes)]
+    sleep_calls.clear()
+    assert exp_mod.restore_db_from_worker(local_db, "https://worker.test", "sec") == "restored"
+    assert sleep_calls == [2.0]
+    with db_session(db_path=local_db, read_only=True) as conn:
+        assert conn.execute("SELECT COUNT(*) FROM games WHERE game_id = 'sentinel_kv_row'").fetchone()[0] == 1
+
+    # Case D: Corrupt payloads (bad gzip, non-SQLite header, empty 200, failed PRAGMA quick_check) -> "error"
+    for bad_seq in (
+        [_FakeResp(200, b"not-a-gzip-stream")],
+        [_FakeResp(200, gzip.compress(b"plain text not sqlite"))],
+        [_FakeResp(200, b""), _FakeResp(200, b""), _FakeResp(200, b"")],
+        [_FakeResp(200, corrupt_sqlite_gz)],
+    ):
+        scripted_responses[:] = list(bad_seq)
+        sleep_calls.clear()
+        assert exp_mod.restore_db_from_worker(local_db, "https://worker.test", "sec") == "error"
+
+    # End-to-end /api/sync integration tests
+    sync_db = tmp_path / "api_sync.db"
+    init_db(db_path=sync_db)
+    monkeypatch.setenv("SYNC_SECRET", "top-secret")
+    monkeypatch.setenv("CF_WORKER_URL", "https://worker.test")
+
+    sync_calls: list[str] = []
+    push_calls: list[str] = []
+    monkeypatch.setattr(exp_mod, "run_cloud_sync", lambda db_path=None: (sync_calls.append("sync"), {"ok": 1})[1])
+    monkeypatch.setattr(
+        exp_mod,
+        "build_static_bundle",
+        lambda db_path=None: ({"meta.json": {"exported_at": "2026-12-05T08:30:00+00:00"}}, {"exported_at": "2026-12-05T08:30:00+00:00"}),
+    )
+    monkeypatch.setattr(
+        exp_mod,
+        "push_bundle_to_worker",
+        lambda db_path, files, url, secret: (push_calls.append("push"), True)[1],
+    )
+
+    client = TestClient(create_app(db_path=sync_db))
+    auth = {"Authorization": "Bearer top-secret"}
+
+    # 1. 404 -> "absent" -> sync runs & pushes (restored_from_kv=False, pushed_to_kv=True)
+    scripted_responses[:] = [_FakeResp(404)]
+    sync_calls.clear()
+    push_calls.clear()
+    r404 = client.post("/api/cloud-sync", headers=auth)
+    assert r404.status_code == 200
+    body404 = r404.json()
+    assert body404["status"] == "ok"
+    assert body404["restored_from_kv"] is False
+    assert body404["pushed_to_kv"] is True
+    assert len(sync_calls) == 1 and len(push_calls) == 1
+
+    # 2. 503 x3 -> "error" -> 503 response, 0 calls to run_cloud_sync & 0 calls to push_bundle_to_worker
+    scripted_responses[:] = [_FakeResp(503), _FakeResp(503), _FakeResp(503)]
+    sync_calls.clear()
+    push_calls.clear()
+    r503 = client.post("/api/cloud-sync", headers=auth)
+    assert r503.status_code == 503
+    assert r503.json() == {"status": "error", "reason": "kv_restore_failed"}
+    assert sync_calls == []
+    assert push_calls == []
+
+    # 3. 503 then 200 -> "restored" -> 200 OK, restored_from_kv=True, pushed_to_kv=True
+    scripted_responses[:] = [_FakeResp(503), _FakeResp(200, valid_gz_bytes)]
+    sync_calls.clear()
+    push_calls.clear()
+    r_ok = client.post("/api/cloud-sync", headers=auth)
+    assert r_ok.status_code == 200
+    body_ok = r_ok.json()
+    assert body_ok["status"] == "ok"
+    assert body_ok["restored_from_kv"] is True
+    assert body_ok["pushed_to_kv"] is True
+    assert len(sync_calls) == 1 and len(push_calls) == 1
+
+    # 4. Corrupt payload -> "error" -> 503 response, 0 calls to push_bundle_to_worker
+    scripted_responses[:] = [_FakeResp(200, b"corrupt-bytes")]
+    sync_calls.clear()
+    push_calls.clear()
+    r_bad = client.post("/api/cloud-sync", headers=auth)
+    assert r_bad.status_code == 503
+    assert r_bad.json() == {"status": "error", "reason": "kv_restore_failed"}
+    assert sync_calls == []
+    assert push_calls == []
+
+    # 5. Background mode (used by CF Worker cron): 503 x3 still aborts with 0 sync/push calls
+    import threading
+    scripted_responses[:] = [_FakeResp(503), _FakeResp(503), _FakeResp(503)]
+    sync_calls.clear()
+    push_calls.clear()
+    r_bg = client.post("/api/cloud-sync?background=true", headers=auth)
+    assert r_bg.status_code == 202
+    for th in threading.enumerate():
+        if th.name == "cloud-sync-worker":
+            th.join(timeout=5.0)
+    assert sync_calls == []
+    assert push_calls == []
+
+

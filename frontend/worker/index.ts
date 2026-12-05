@@ -362,7 +362,18 @@ export default {
       }
 
       if (request.method === 'GET') {
-        const dbStream = await env.EDGE_DATA.get(DB_KV_KEY, 'stream');
+        let dbStream: ReadableStream<Uint8Array> | null;
+        try {
+          dbStream = await env.EDGE_DATA.get(DB_KV_KEY, 'stream');
+        } catch (err) {
+          console.error(
+            JSON.stringify({
+              event: 'kv_db_get_failed',
+              error: err instanceof Error ? err.message : String(err),
+            })
+          );
+          return jsonResponse({ error: 'kv_read_failed' }, 503);
+        }
         if (!dbStream) {
           return jsonResponse({ error: 'not_found' }, 404);
         }

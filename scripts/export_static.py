@@ -10,9 +10,10 @@ import logging
 import os
 import sqlite3
 import tempfile
+import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 from zoneinfo import ZoneInfo
 
 import httpx
@@ -239,54 +240,120 @@ def build_static_bundle(
     return files, meta
 
 
+RestoreStatus = Literal["restored", "absent", "error"]
+RESTORE_RETRY_DELAYS: tuple[float, ...] = (2.0, 5.0)
+
+
 def restore_db_from_worker(
     db_path: Path,
     cf_worker_url: str,
     sync_secret: str,
-) -> bool:
-    """Download latest gzipped SQLite DB from Cloudflare Worker KV before running ephemeral-disk sync."""
+    retry_delays: tuple[float, ...] = RESTORE_RETRY_DELAYS,
+) -> RestoreStatus:
+    """
+    Download latest gzipped SQLite DB from Cloudflare Worker KV before running ephemeral-disk sync.
+    Returns:
+      - "restored": valid gzipped SQLite DB downloaded, verified via header + PRAGMA quick_check, and installed.
+      - "absent":   worker returned an explicit 404 (first boot, key does not exist yet in KV).
+      - "error":    transient failure after retries, non-404 HTTP error, empty/corrupt payload, or failed integrity
+                    check. Callers MUST abort sync/upload on "error" to avoid overwriting KV history.
+    """
     base = cf_worker_url.rstrip("/")
     headers = {"Authorization": f"Bearer {sync_secret}"}
-    try:
-        with httpx.Client(timeout=30.0) as client:
-            resp = client.get(f"{base}/internal/db", headers=headers)
-        if resp.status_code == 404 or not resp.content:
-            logger.info("No remote DB backup found in KV yet; using bundled SQLite database.")
-            return False
-        resp.raise_for_status()
-        raw_db = gzip.decompress(resp.content)
-        if not raw_db.startswith(b"SQLite format 3\x00"):
-            logger.warning("Remote DB payload failed SQLite header check; skipping restore.")
-            return False
+    max_attempts = 1 + len(retry_delays)
+    payload_bytes: bytes | None = None
 
-        db_path.parent.mkdir(parents=True, exist_ok=True)
-        fd, tmp_name = tempfile.mkstemp(prefix="restore_", suffix=".db", dir=str(db_path.parent))
-        tmp_path = Path(tmp_name)
+    for attempt in range(max_attempts):
         try:
-            with os.fdopen(fd, "wb") as handle:
-                handle.write(raw_db)
-            check_conn = sqlite3.connect(str(tmp_path))
-            try:
-                check_res = check_conn.execute("PRAGMA quick_check;").fetchone()
-            finally:
-                check_conn.close()
-            if not check_res or str(check_res[0]).lower() != "ok":
-                logger.warning("Remote DB failed PRAGMA quick_check (%s); skipping restore.", check_res)
-                return False
+            with httpx.Client(timeout=30.0) as client:
+                resp = client.get(f"{base}/internal/db", headers=headers)
+        except Exception as exc:
+            logger.warning(
+                "KV DB restore attempt %d/%d failed with network/timeout error: %s",
+                attempt + 1,
+                max_attempts,
+                exc,
+            )
+            if attempt < len(retry_delays):
+                time.sleep(retry_delays[attempt])
+                continue
+            return "error"
 
-            for suffix in ("-wal", "-shm"):
-                sidecar = Path(f"{db_path}{suffix}")
-                if sidecar.exists():
-                    sidecar.unlink()
-            os.replace(tmp_path, db_path)
-            logger.info("Restored SQLite DB (%d bytes) from Cloudflare KV.", len(raw_db))
-            return True
-        finally:
-            if tmp_path.exists():
-                tmp_path.unlink()
+        if resp.status_code == 404:
+            logger.info("No remote DB backup found in KV yet (HTTP 404); treating as first boot ('absent').")
+            return "absent"
+
+        if resp.status_code >= 500 or resp.status_code == 429:
+            logger.warning(
+                "KV DB restore attempt %d/%d received HTTP %d from worker.",
+                attempt + 1,
+                max_attempts,
+                resp.status_code,
+            )
+            if attempt < len(retry_delays):
+                time.sleep(retry_delays[attempt])
+                continue
+            return "error"
+
+        if resp.status_code != 200:
+            logger.error("KV DB restore received unexpected HTTP %d; refusing to overwrite KV.", resp.status_code)
+            return "error"
+
+        if not resp.content:
+            logger.warning(
+                "KV DB restore attempt %d/%d returned HTTP 200 with empty body.",
+                attempt + 1,
+                max_attempts,
+            )
+            if attempt < len(retry_delays):
+                time.sleep(retry_delays[attempt])
+                continue
+            return "error"
+
+        payload_bytes = resp.content
+        break
+
+    if not payload_bytes:
+        return "error"
+
+    try:
+        raw_db = gzip.decompress(payload_bytes)
     except Exception as exc:
-        logger.warning("Could not restore DB from Cloudflare KV (continuing with local DB): %s", exc)
-        return False
+        logger.warning("Remote DB payload failed gzip decompression (%s); refusing to overwrite KV.", exc)
+        return "error"
+
+    if not raw_db.startswith(b"SQLite format 3\x00"):
+        logger.warning("Remote DB payload failed SQLite header check; refusing to overwrite KV.")
+        return "error"
+
+    db_path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(prefix="restore_", suffix=".db", dir=str(db_path.parent))
+    tmp_path = Path(tmp_name)
+    try:
+        with os.fdopen(fd, "wb") as handle:
+            handle.write(raw_db)
+        check_conn = sqlite3.connect(str(tmp_path))
+        try:
+            check_res = check_conn.execute("PRAGMA quick_check;").fetchone()
+        finally:
+            check_conn.close()
+        if not check_res or str(check_res[0]).lower() != "ok":
+            logger.warning("Remote DB failed PRAGMA quick_check (%s); refusing to overwrite KV.", check_res)
+            return "error"
+
+        for suffix in ("-wal", "-shm"):
+            sidecar = Path(f"{db_path}{suffix}")
+            if sidecar.exists():
+                sidecar.unlink()
+        os.replace(tmp_path, db_path)
+        logger.info("Restored SQLite DB (%d bytes) from Cloudflare KV.", len(raw_db))
+        return "restored"
+    except Exception as exc:
+        logger.warning("Could not install restored SQLite DB (%s); refusing to overwrite KV.", exc)
+        return "error"
+    finally:
+        if tmp_path.exists():
+            tmp_path.unlink()
 
 
 def push_bundle_to_worker(
