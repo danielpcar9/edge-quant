@@ -34,7 +34,11 @@ NHL_ACTIVE_STATUSES = {"Out", "Doubtful", "Day-To-Day", "Questionable", "Injured
 MAX_NFL_TEAM_INJURY_IMPACT = 4.5
 MAX_NBA_TEAM_INJURY_IMPACT = 5.0
 MAX_NHL_TEAM_INJURY_IMPACT = 0.75  # In expected goals (hockey scale)
-NBA_INJURY_MODEL_VERSION = "1fd78a4"
+# OOS-calibrated NBA injury exposure parameters (nested walk-forward validated in validation/nba_injury_oos_results.json)
+NBA_INJURY_SEASON_WEIGHT = 0.75
+NBA_INJURY_RAMP_LO = 0.15
+NBA_INJURY_RAMP_HI = 0.85
+NBA_INJURY_MODEL_VERSION = "v3_oos_075_015"
 _NBA_ONGOING_ABSENCE_TOKENS = (
     "more weeks",
     "at least",
@@ -367,7 +371,7 @@ def _prefetch_nba_l10_presence(
                 continue
             gp = float(stats.get("gp", 0.0) or 0.0)
             denom = max(team_gp.get(team, 0.0), gp)
-            if gp <= 0.0 or denom < 10.0 or gp >= denom or gp / denom < 0.25:
+            if gp <= 0.0 or denom < 10.0 or gp >= denom or gp / denom < NBA_INJURY_RAMP_LO:
                 continue
             athlete_id = _espn_athlete_id(athlete, stats)
             if athlete_id:
@@ -708,12 +712,12 @@ def estimate_nba_injury_impact(
         gp = float(stats.get("gp", 0.0))
         gp_val = gp
 
-        # Zero players who have missed >75% of the season (already baked into Season & L10 ratings).
-        # Smooth [0.25, 0.85] ramp is applied once in the unified exposure block below (never double-discounted).
+        # Zero players who have missed >85% of the season (already baked into Season & L10 ratings).
+        # Smooth [NBA_INJURY_RAMP_LO, NBA_INJURY_RAMP_HI] = [0.15, 0.85] ramp is applied once in the unified exposure block below.
         games_denom = _nba_games_denominator(gp, league_games_played, team_games_played)
         if games_denom is not None and gp > 0.0:
             gp_ratio = min(1.0, gp / games_denom)
-            if gp_ratio < 0.25:
+            if gp_ratio < NBA_INJURY_RAMP_LO:
                 return 0.0
 
         if mins < 14.0:
@@ -743,7 +747,7 @@ def estimate_nba_injury_impact(
     is_ongoing_absence = any(tok in comment_lower for tok in _NBA_ONGOING_ABSENCE_TOKENS)
 
     # Game-based remaining-exposure scaling (when season GP sample >= 10 games):
-    #   - Single continuous linear ramp season_exp on [0.25, 0.85] -> [0.0, 1.0] (no low-GP double-discount).
+    #   - Single continuous linear ramp season_exp on [0.15, 0.85] -> [0.0, 1.0] (no low-GP double-discount).
     #   - L10 exposure is exact whenever available: played every team game (gp >= team games) -> 1.0, or the
     #     ESPN gamelog count of the team's last-10 games the player played (l10_played / l10_games, >= 5 games).
     #     Early-season misses followed by a full L10 are therefore never mistaken for recent absences.
@@ -754,7 +758,10 @@ def estimate_nba_injury_impact(
     if gp_ratio is not None and games_denom is not None and gp_val is not None:
         if report_age_days is not None and report_age_days >= 45.0:
             return 0.0
-        season_exp = min(1.0, max(0.0, (gp_ratio - 0.25) / 0.60))
+        season_exp = min(
+            1.0,
+            max(0.0, (gp_ratio - NBA_INJURY_RAMP_LO) / (NBA_INJURY_RAMP_HI - NBA_INJURY_RAMP_LO)),
+        )
         total_missed = max(0.0, games_denom - gp_val)
         if total_missed <= 0.0 and team_games_played is not None:
             l10_exp = 1.0
@@ -768,7 +775,7 @@ def estimate_nba_injury_impact(
                 est_missed_from_age = max(0.0, (report_age_days - 1.0) / 2.1)
                 capped_missed = min(total_missed, est_missed_from_age)
                 l10_exp = min(l10_exp, max(0.0, 1.0 - capped_missed / 10.0))
-        exposure = 0.55 * season_exp + 0.45 * l10_exp
+        exposure = NBA_INJURY_SEASON_WEIGHT * season_exp + (1.0 - NBA_INJURY_SEASON_WEIGHT) * l10_exp
         base *= exposure
     else:
         # Early-season (<10 GP) or usage-unavailable fallback: preserve calendar-age decay guardrails
@@ -1037,7 +1044,7 @@ def _build_nba_injury_snapshot_row(
         games_denom = _nba_games_denominator(player_gp, league_gp, team_gp)
         if games_denom is not None:
             gp_ratio = min(1.0, player_gp / games_denom)
-            if gp_ratio >= 0.25:
+            if gp_ratio >= NBA_INJURY_RAMP_LO:
                 total_missed = max(0.0, games_denom - player_gp)
                 if total_missed <= 0.0 and team_gp is not None:
                     l10_source = "played_all"

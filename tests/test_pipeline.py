@@ -1677,7 +1677,7 @@ def test_nba_fresh_regular_multiweek_injury_skips_ongoing_slash() -> None:
         "chronicwing": {"min": 30.9, "pts": 16.6, "plus_minus": 0.0, "gp": 11.0},  # 11/19 = 58%
     }
 
-    # 1. Boozer (16/19 = 84%, age 5.3d) preserves remaining Season+L10 exposure (~1.34 pts)
+    # 1. Boozer (16/19 = 84%, age 5.3d) preserves remaining Season+L10 exposure (~1.44 pts)
     boozer_imp = estimate_nba_injury_impact(
         "Cameron Boozer",
         "Out",
@@ -1687,9 +1687,9 @@ def test_nba_fresh_regular_multiweek_injury_skips_ongoing_slash() -> None:
         report_age_days=5.3,
         league_games_played=19.0,
     )
-    assert boozer_imp == pytest.approx(1.34, abs=0.05)
+    assert boozer_imp == pytest.approx(1.44, abs=0.05)
 
-    # 2. Grant (15/19 = 79%, age 6.1d) preserves remaining exposure (~0.55 pts)
+    # 2. Grant (15/19 = 79%, age 6.1d) preserves remaining exposure (~0.60 pts)
     grant_imp = estimate_nba_injury_impact(
         "Jerami Grant",
         "Out",
@@ -1699,7 +1699,7 @@ def test_nba_fresh_regular_multiweek_injury_skips_ongoing_slash() -> None:
         report_age_days=6.1,
         league_games_played=19.0,
     )
-    assert grant_imp == pytest.approx(0.55, abs=0.05)
+    assert grant_imp == pytest.approx(0.60, abs=0.05)
 
     # 3. Guardrail: lower-GP ongoing absence (11/19 = 58%) scales strictly below higher-GP regular (16/19 = 84%)
     chronic_imp = estimate_nba_injury_impact(
@@ -1745,7 +1745,7 @@ def test_nba_fresh_regular_multiweek_injury_skips_ongoing_slash() -> None:
         league_games_played=19.0,
     )
     total_mem_inj = round(boozer_imp + grant_imp + edey_imp + stewart_imp, 2)
-    assert total_mem_inj == pytest.approx(2.64, abs=0.12)
+    assert total_mem_inj == pytest.approx(2.73, abs=0.12)
 
     # Healthy fair_home_spread (-1.67) + 2.55 injury impact => +0.88 vs market +3.5 => edge ~2.62 (>= 2.0) + RLM => PICK
     fair_home = round(-1.67 + total_mem_inj, 2)
@@ -4867,6 +4867,7 @@ def test_nba_gp_exposure_symmetry_and_stale_out_questionable() -> None:
         "jeramigrant": {"min": 22.3, "pts": 10.6, "plus_minus": 0.0, "gp": 15.0, "gmsc": 7.61},
         "ggjackson": {"min": 15.0, "pts": 6.7, "plus_minus": 0.0, "gp": 12.0, "gmsc": 4.07},
         "scottypippen": {"min": 16.0, "pts": 6.4, "plus_minus": 0.0, "gp": 5.0, "gmsc": 4.48},
+        "subcutoffguard": {"min": 16.0, "pts": 6.4, "plus_minus": 0.0, "gp": 3.0, "gmsc": 4.48},  # 3/22 = 13.6% < 15%
         "damianlillard": {"min": 29.9, "pts": 20.9, "plus_minus": 0.0, "gp": 18.0, "gmsc": 14.93},
         "robertwilliams": {"min": 16.6, "pts": 6.5, "plus_minus": 0.0, "gp": 16.0, "gmsc": 8.15},
         "cadecunningham": {"min": 34.8, "pts": 24.2, "plus_minus": 0.0, "gp": 15.0, "gmsc": 19.83},
@@ -4906,12 +4907,18 @@ def test_nba_gp_exposure_symmetry_and_stale_out_questionable() -> None:
         short_comment="Pippen (back) is out indefinitely.",
         report_age_days=18.0, league_games_played=22.0,
     )
-    assert boozer == pytest.approx(1.05, abs=0.04)
+    sub_cutoff = estimate_nba_injury_impact(
+        "Subcutoff Guard", "Out", usage, is_recent=False,
+        short_comment="Guard (back) is out indefinitely.",
+        report_age_days=18.0, league_games_played=22.0,
+    )
+    assert boozer == pytest.approx(1.23, abs=0.04)
     assert boozer_renewed == boozer  # Renewing ESPN note timestamp never inflates impact
-    assert grant == pytest.approx(0.35, abs=0.04)
-    assert gg == pytest.approx(0.06, abs=0.02)
+    assert grant == pytest.approx(0.43, abs=0.04)
+    assert gg == pytest.approx(0.10, abs=0.02)
     assert gg_renewed == gg  # Renewing ESPN note timestamp never inflates impact
-    assert pippen == 0.0  # 5/22 = 22.7% < 25% -> already priced in
+    assert pippen == pytest.approx(0.02, abs=0.02)  # 5/22 = 22.7% >= 15% -> tiny residual exposure
+    assert sub_cutoff == 0.0  # 3/22 = 13.6% < 15% -> already priced in
 
     # Forgotten stale report >= 45d still zeroes out
     assert estimate_nba_injury_impact(
@@ -4920,13 +4927,13 @@ def test_nba_gp_exposure_symmetry_and_stale_out_questionable() -> None:
         report_age_days=45.0, league_games_played=22.0,
     ) == 0.0
 
-    # 2. Single smooth ramp on [0.25, 0.50) with ZERO double-discounting or discontinuity at 0.50
+    # 2. Single smooth ramp on [0.15, 0.50) with ZERO double-discounting or discontinuity at 0.50
     low_gp = estimate_nba_injury_impact(
         "Lowgp Wing", "Out", usage, is_recent=True,
         short_comment="Wing (ankle) won't play Saturday.",
         report_age_days=0.2, league_games_played=22.0,
     )
-    expected_low_gp = round(1.50 * ((8.0 / 22.0 - 0.25) / 0.60), 2)  # 0.28 (not double-discounted ~0.13)
+    expected_low_gp = round(1.50 * ((8.0 / 22.0 - 0.15) / 0.70), 2)  # 0.46 (single [0.15, 0.85] ramp)
     assert low_gp == pytest.approx(expected_low_gp, abs=0.02)
     mid_below = estimate_nba_injury_impact(
         "Midgp Winga", "Out", usage, is_recent=True,
@@ -4953,8 +4960,8 @@ def test_nba_gp_exposure_symmetry_and_stale_out_questionable() -> None:
     )
     raw_lillard = (29.9 / 36.0) * (0.14 * 14.93)
     raw_cade = (34.8 / 36.0) * (0.14 * 19.83)
-    assert lillard < raw_lillard - 0.15  # ~1.54 vs raw 1.74
-    assert cade < raw_cade - 0.70  # ~1.89 vs raw 2.68
+    assert lillard < raw_lillard - 0.12  # ~1.60 vs raw 1.74
+    assert cade < raw_cade - 0.65  # ~1.99 vs raw 2.68
 
     # 4. Stale ESPN status="Out" overridden when shortComment says "questionable" (0.42x),
     #    including when a past-tense recap mentions "out for" or "was ruled out" BEFORE "questionable",
@@ -5174,12 +5181,12 @@ def test_nba_mem_at_por_regression_skips_spread_and_ml(monkeypatch) -> None:
     impacts = {r["player_name"]: r["impact_points"] for r in recs}
     por_inj = team_sum["Portland Trail Blazers"]["impact_points"]
     mem_inj = team_sum["Memphis Grizzlies"]["impact_points"]
-    assert "Scotty Pippen Jr." not in impacts  # 5/23 GP < 25% -> baked into team ratings
+    assert "Scotty Pippen Jr." not in impacts  # Stale Wednesday past-game note (>=3d old) -> 0.0
     assert impacts["Jrue Holiday"] == pytest.approx(0.52, abs=0.01)  # 22/22 GP questionable: full 0.42x, no phantom miss
-    assert impacts["Damian Lillard"] == pytest.approx(1.37, abs=0.02)  # 18/22 GP, played 6 of last 10
-    assert impacts["Cameron Boozer"] == pytest.approx(0.93, abs=0.02)  # 16/23 GP, played 3 of last 10
-    assert mem_inj == pytest.approx(1.32, abs=0.03)
-    assert por_inj == pytest.approx(2.11, abs=0.03)
+    assert impacts["Damian Lillard"] == pytest.approx(1.50, abs=0.02)  # 18/22 GP, played 6 of last 10 (0.75/0.25, ramp 0.15)
+    assert impacts["Cameron Boozer"] == pytest.approx(1.13, abs=0.02)  # 16/23 GP, played 3 of last 10 (0.75/0.25, ramp 0.15)
+    assert mem_inj == pytest.approx(1.62, abs=0.03)
+    assert por_inj == pytest.approx(2.27, abs=0.03)
 
     # 2. Cloud ESPN byteam fallback (POR +5.79, MEM +4.16 season) + actual Dec 5 L10 scores
     off_keys = [
@@ -5656,7 +5663,7 @@ def test_nba_injury_exposure_team_games_continuity_and_exact_l10() -> None:
         "Ironman", "Out", ironman, is_recent=True, short_comment=acute, report_age_days=0.3, league_games_played=22.0,
     )
     assert with_team == pytest.approx(raw, abs=0.01)
-    assert league_only < with_team - 0.05  # league-p90 denominator alone invents 2 missed games
+    assert league_only < with_team - 0.03  # league-p90 denominator alone invents 2 missed games (2.46 vs 2.51)
     assert _nba_games_denominator(20.0, 22.0, 20.0) == 20.0
     assert _nba_games_denominator(21.0, 22.0, 20.0) == 21.0  # traded player: never below own GP
     assert _nba_games_denominator(8.0, None, 9.0) is None  # < 10 games -> calendar-age guardrail
@@ -5665,7 +5672,7 @@ def test_nba_injury_exposure_team_games_continuity_and_exact_l10() -> None:
     # 2. Acute fallback (no gamelog): continuous in GP, no jump at gp_ratio 0.85 (18.6 vs 18.7 of 22)
     prev = None
     max_step = 0.0
-    for tenth in range(60, 221):
+    for tenth in range(40, 221):
         gp = tenth / 10.0
         val = estimate_nba_injury_impact(
             "Star", "Out", {"star": {**star, "gp": gp}}, is_recent=True, short_comment="Star (calf) won't play Saturday.",
@@ -5680,7 +5687,7 @@ def test_nba_injury_exposure_team_games_continuity_and_exact_l10() -> None:
     # 3. Exact L10 presence for an ongoing absence at 16/22: early-season misses vs recent misses
     ongoing = "Star (calf) will be re-evaluated in two weeks."
     lookup = {"star": {**star, "gp": 16.0, "team": "Memphis Grizzlies"}}
-    season_exp = ((16.0 / 22.0) - 0.25) / 0.60
+    season_exp = ((16.0 / 22.0) - 0.15) / 0.70
 
     def _imp(l10_played=None, l10_games=None, age=0.3):
         return estimate_nba_injury_impact(
@@ -5691,10 +5698,11 @@ def test_nba_injury_exposure_team_games_continuity_and_exact_l10() -> None:
     early_misses = _imp(10, 10)  # missed 6 games in October, played the full L10, hurt today
     recent_misses = _imp(4, 10)  # missed the last 6 games
     fallback = _imp()  # no gamelog: all 6 misses assumed recent
-    assert early_misses == pytest.approx(round(raw * (0.55 * season_exp + 0.45 * 1.0), 2), abs=0.01)
-    assert recent_misses == pytest.approx(round(raw * (0.55 * season_exp + 0.45 * 0.4), 2), abs=0.01)
+    raw_exact = (34.0 / 36.0) * 0.14 * 19.0
+    assert early_misses == pytest.approx(round(raw_exact * (0.75 * season_exp + 0.25 * 1.0), 2), abs=0.01)
+    assert recent_misses == pytest.approx(round(raw_exact * (0.75 * season_exp + 0.25 * 0.4), 2), abs=0.01)
     assert fallback == pytest.approx(recent_misses, abs=0.01)
-    assert early_misses > fallback + 0.4
+    assert early_misses > fallback + 0.30
     assert _imp(4, 10, age=0.1) == _imp(4, 10, age=20.0)  # ESPN note renewals never change impact
     assert _imp(4, 4) == fallback  # < 5 L10 games -> fallback
     assert _imp(4, 10, age=45.0) == 0.0
@@ -5815,13 +5823,13 @@ def test_nba_gamelog_l10_presence_prefetch_and_ingest_wiring(tmp_path: Path, mon
     fallback_recs, _ = parse_espn_injuries("NBA", payload, usage_lookup=usage)
     fallback = {r["player_name"]: r["impact_points"] for r in fallback_recs}
     assert stored["Jerami Grant"] == fallback["Jerami Grant"]  # gamelog failure -> legacy exposure
-    assert stored["Cameron Boozer"] == pytest.approx(0.93, abs=0.02)
+    assert stored["Cameron Boozer"] == pytest.approx(1.13, abs=0.02)
     assert stored["Iron Man"] == pytest.approx(round((30.0 / 36.0) * 0.14 * 12.0 * 0.42, 2), abs=0.01)
 
 
 def test_nba_injury_snapshots_capture_all_zero_impact_and_l10_sources(tmp_path: Path, monkeypatch) -> None:
     """
-    nba_injury_snapshots stores ALL active ESPN NBA injuries (including impact_points == 0.0: gp_ratio < 0.25,
+    nba_injury_snapshots stores ALL active ESPN NBA injuries (including impact_points == 0.0: gp_ratio < 0.15,
     probable, min < 14, report_age_days >= 45, absent from usage), untruncated short_comment, exact l10_source
     ('gamelog' | 'played_all' | 'fallback' | None), and never changes team_injuries output.
     """
@@ -5844,7 +5852,7 @@ def test_nba_injury_snapshots_capture_all_zero_impact_and_l10_sources(tmp_path: 
             "gamelogstar": {"min": 31.0, "pts": 17.0, "gp": 16.0, "gmsc": 14.2, "team": "Memphis Grizzlies", "espn_id": "101"},
             "fallbackwing": {"min": 24.0, "pts": 11.0, "gp": 15.0, "gmsc": 7.6, "team": "Memphis Grizzlies", "espn_id": "102"},
             "ironmanguard": {"min": 30.0, "pts": 15.0, "gp": 23.0, "gmsc": 11.5, "team": "Memphis Grizzlies", "espn_id": "103"},
-            "lowgpguard": {"min": 18.0, "pts": 7.0, "gp": 4.0, "gmsc": 4.5, "team": "Memphis Grizzlies", "espn_id": "104"},
+            "lowgpguard": {"min": 18.0, "pts": 7.0, "gp": 3.0, "gmsc": 4.5, "team": "Memphis Grizzlies", "espn_id": "104"},
             "probablefwd": {"min": 28.0, "pts": 14.0, "gp": 20.0, "gmsc": 10.0, "team": "Memphis Grizzlies", "espn_id": "105"},
             "deepbench": {"min": 9.5, "pts": 3.2, "gp": 18.0, "gmsc": 2.4, "team": "Memphis Grizzlies", "espn_id": "106"},
             "stale45d": {"min": 26.0, "pts": 13.0, "gp": 14.0, "gmsc": 9.2, "team": "Memphis Grizzlies", "espn_id": "107"},
@@ -6415,5 +6423,125 @@ def test_kv_db_restore_guard_retries_corrupt_and_api_sync_abort(tmp_path: Path, 
             th.join(timeout=5.0)
     assert sync_calls == []
     assert push_calls == []
+
+
+def test_nba_injury_oos_v3_weights_075_015_and_prefetch_cutoff(monkeypatch) -> None:
+    """
+    OOS v3 NBA injury weights (0.75/0.25, ramp_lo=0.15, q=0.42):
+      - Constants pinned (NBA_INJURY_SEASON_WEIGHT=0.75, NBA_INJURY_RAMP_LO=0.15, NBA_INJURY_RAMP_HI=0.85,
+        NBA_INJURY_MODEL_VERSION bumped).
+      - Cutoff at 0.15 applies uniformly across estimate_nba_injury_impact, _prefetch_nba_l10_presence,
+        and nba_injury_snapshots.l10_source: gp_ratio < 0.15 -> 0.0 & skipped; gp_ratio in [0.15, 0.25) ->
+        non-zero, prefetched, and l10_source='gamelog'.
+      - NFL and NHL GP cutoffs remain strictly untouched at 0.25.
+    """
+    import pytest
+    import ingestors.injuries as inj_mod
+
+    assert inj_mod.NBA_INJURY_SEASON_WEIGHT == pytest.approx(0.75)
+    assert inj_mod.NBA_INJURY_RAMP_LO == pytest.approx(0.15)
+    assert inj_mod.NBA_INJURY_RAMP_HI == pytest.approx(0.85)
+    assert inj_mod.NBA_INJURY_MODEL_VERSION != "1fd78a4"
+
+    team = "Memphis Grizzlies"
+    team_dates = [f"2026-12-{d:02d}" for d in (2, 1)] + [f"2026-11-{d:02d}" for d in (29, 27, 25, 23, 21, 19, 18, 16)]
+    usage: dict[str, dict[str, object]] = {
+        f"filler{i}": {"min": 22.0, "pts": 10.0, "gp": 22.0, "gmsc": 8.0, "team": "Boston Celtics"}
+        for i in range(55)
+    }
+    usage.update(
+        {
+            "teamanchor": {"min": 30.0, "pts": 15.0, "gp": 22.0, "gmsc": 12.0, "team": team},
+            "belowcutoff": {"min": 28.0, "pts": 16.0, "gp": 3.0, "gmsc": 14.0, "team": team, "espn_id": "201"},  # 3/22=13.6% < 0.15
+            "inbandplayer": {"min": 28.0, "pts": 16.0, "gp": 4.0, "gmsc": 14.0, "team": team, "espn_id": "202"},  # 4/22=18.2% in [0.15, 0.25)
+            "corestar": {"min": 36.0, "pts": 25.0, "gp": 14.0, "gmsc": 20.0, "team": team, "espn_id": "203"},  # 14/22=63.6%
+        }
+    )
+
+    payload = {
+        "injuries": [
+            {
+                "displayName": team,
+                "injuries": [
+                    {
+                        "status": "Out",
+                        "date": "2026-12-05T14:00Z",
+                        "shortComment": "Below Cutoff (knee) is out for Saturday.",
+                        "athlete": {"id": "201", "displayName": "Below Cutoff", "position": {"abbreviation": "G"}},
+                    },
+                    {
+                        "status": "Out",
+                        "date": "2026-12-05T14:00Z",
+                        "shortComment": "Inband Player (ankle) is out for Saturday.",
+                        "athlete": {"id": "202", "displayName": "Inband Player", "position": {"abbreviation": "F"}},
+                    },
+                    {
+                        "status": "Out",
+                        "date": "2026-12-05T14:00Z",
+                        "shortComment": "Core Star (calf) will be re-evaluated in two weeks.",
+                        "athlete": {"id": "203", "displayName": "Core Star", "position": {"abbreviation": "F"}},
+                    },
+                ],
+            }
+        ]
+    }
+
+    fetched_ids: list[str] = []
+
+    def _fake_gamelog(athlete_id: str, cache_tag: str = "") -> frozenset[str]:
+        fetched_ids.append(athlete_id)
+        if athlete_id == "202":
+            return frozenset({"2026-12-02", "2026-12-01", "2026-11-29", "2026-11-27"})  # 4/10 L10
+        if athlete_id == "203":
+            return frozenset({"2026-11-21", "2026-11-19", "2026-11-18", "2026-11-16"})  # 4/10 L10
+        return frozenset()
+
+    monkeypatch.setattr(inj_mod, "_fetch_espn_nba_player_game_dates", _fake_gamelog)
+    presence = inj_mod._prefetch_nba_l10_presence(payload, usage, {team: team_dates})
+
+    # 3/22 (< 0.15) is NOT prefetched; 4/22 (>= 0.15) and 14/22 ARE prefetched
+    assert "201" not in fetched_ids
+    assert set(fetched_ids) == {"202", "203"}
+    assert presence == {f"{team}|inbandplayer": (4, 10), f"{team}|corestar": (4, 10)}
+
+    sink: list[dict[str, object]] = []
+    ref_now = datetime(2026, 12, 5, 18, 0, tzinfo=timezone.utc)
+    recs, _ = inj_mod.parse_espn_injuries(
+        "NBA", payload, usage_lookup=usage, now=ref_now, nba_l10_presence=presence, snapshot_sink=sink
+    )
+    by_name = {str(r["player_name"]): r for r in sink}
+
+    assert by_name["Below Cutoff"]["impact_points"] == 0.0
+    assert by_name["Below Cutoff"]["l10_source"] is None
+
+    # 4/22 = 0.1818 -> season_exp = (4/22 - 0.15) / 0.70 = 0.04545; l10_exp = 0.40; exp = 0.75*0.04545 + 0.25*0.40 = 0.13409
+    raw_inband = (28.0 / 36.0) * (0.14 * 14.0)
+    exp_inband = 0.75 * ((4.0 / 22.0 - 0.15) / 0.70) + 0.25 * 0.40
+    assert by_name["Inband Player"]["impact_points"] == pytest.approx(round(raw_inband * exp_inband, 2), abs=0.01)
+    assert by_name["Inband Player"]["l10_source"] == "gamelog"
+
+    # 14/22 = 0.6364 -> season_exp = (14/22 - 0.15) / 0.70 = 0.69481; l10_exp = 0.40; exp = 0.75*0.69481 + 0.25*0.40 = 0.62110
+    raw_core = (36.0 / 36.0) * (0.14 * 20.0)
+    exp_core = 0.75 * ((14.0 / 22.0 - 0.15) / 0.70) + 0.25 * 0.40
+    assert by_name["Core Star"]["impact_points"] == pytest.approx(round(raw_core * exp_core, 2), abs=0.01)
+    assert by_name["Core Star"]["model_version"] == inj_mod.NBA_INJURY_MODEL_VERSION
+    assert len(recs) == 2
+
+    # NFL and NHL 0.25 GP cutoffs remain strictly untouched (gp_ratio = 0.20 < 0.25 -> 0.0)
+    nfl_qb_usage = {"team_gp": 10, "qbs": {"lowgpqb": {"gp": 2, "dropbacks": 60, "games_missed": 1}}}
+    assert (
+        inj_mod.estimate_nfl_injury_impact(
+            "QB", "Out", "out with ankle", is_recent=True, player_name="Lowgp Qb", team_qb_usage=nfl_qb_usage
+        )
+        == 0.0
+    )
+    nhl_usage = {"lowgpskater|F": {"ppg": 1.1, "toi_min": 20.0, "gp": 4.0}}
+    assert (
+        inj_mod.estimate_nhl_injury_impact(
+            "Lowgp Skater", "C", "Out", nhl_usage, is_recent=True, report_age_days=1.0, league_games_played=20.0
+        )
+        == 0.0
+    )
+
 
 
