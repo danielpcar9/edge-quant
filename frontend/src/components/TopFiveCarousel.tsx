@@ -7,8 +7,6 @@ import {
   ChevronDown,
   ChevronLeft,
   ChevronRight,
-  Minus,
-  Plus,
   ShieldCheck,
   TrendingUp,
   X,
@@ -415,7 +413,7 @@ export function TopFiveCarousel({
                   : stakeStr;
 
               const commitUnitsValue = (nextVal: number) => {
-                const clamped = roundUnits(Math.min(100, Math.max(0.05, nextVal)));
+                const clamped = roundUnits(Math.min(1000, Math.max(0.01, nextVal)));
                 setUnitDraftById((prev) => ({ ...prev, [id]: String(clamped) }));
                 if (isTracked && onUpdateTrackedUnits) {
                   onUpdateTrackedUnits(signal, clamped);
@@ -683,76 +681,59 @@ export function TopFiveCarousel({
                   {/* Free-entry unit input (Kelly default) + Seguir CTA + Detalles / Calc. MX */}
                   <div className="mt-1.5 space-y-2 sm:mt-2.5">
                     <div className="navy-inset flex flex-wrap items-center justify-between gap-2 rounded-xl px-2.5 py-1.5">
-                      <div className="flex items-center gap-1.5">
+                      <div className="flex items-center gap-2">
                         <label
                           htmlFor={`top5-units-${id}`}
                           className="text-caption font-semibold text-[#8B9BB8]"
                         >
                           Unidades
                         </label>
-                        <div className="inline-flex items-center rounded-lg border border-white/[0.14] bg-[#090A0D]/75">
-                          <button
-                            type="button"
-                            onClick={() => commitUnitsValue(chosenUnits - 0.25)}
-                            aria-label={`Restar 0.25 unidades a ${signal.recommended_side}`}
-                            className="inline-flex h-9 w-8 items-center justify-center text-[#CBD5E1] transition-colors hover:text-[#C8F135]"
+                        <div className="relative inline-flex items-center rounded-lg border border-white/[0.14] bg-[#090A0D]/75 focus-within:border-[#C8F135]/60">
+                          <input
+                            id={`top5-units-${id}`}
+                            type="text"
+                            inputMode="decimal"
+                            autoComplete="off"
+                            spellCheck={false}
+                            placeholder={String(kellyUnitsVal)}
+                            aria-label={`Unidades a apostar en ${signal.recommended_side}`}
+                            value={inputDisplayVal}
+                            onFocus={(e) => e.currentTarget.select()}
+                            onChange={(e) => {
+                              const raw = e.target.value.replace(/[^0-9.,]/g, '');
+                              setUnitDraftById((prev) => ({ ...prev, [id]: raw }));
+                              const parsed = Number.parseFloat(raw.replace(',', '.'));
+                              if (
+                                isTracked &&
+                                onUpdateTrackedUnits &&
+                                Number.isFinite(parsed) &&
+                                parsed > 0 &&
+                                parsed <= 1000
+                              ) {
+                                onUpdateTrackedUnits(signal, roundUnits(parsed));
+                              }
+                            }}
+                            onBlur={() => {
+                              const parsed = Number.parseFloat(inputDisplayVal.replace(',', '.'));
+                              if (!Number.isFinite(parsed) || parsed <= 0) {
+                                setUnitDraftById((prev) => {
+                                  const next = { ...prev };
+                                  delete next[id];
+                                  return next;
+                                });
+                              } else {
+                                const clamped = roundUnits(Math.min(1000, Math.max(0.01, parsed)));
+                                setUnitDraftById((prev) => ({ ...prev, [id]: String(clamped) }));
+                              }
+                            }}
+                            className="num h-9 w-20 bg-transparent py-1 pr-6 pl-2.5 text-center text-base font-bold text-[#F8FAFC] focus:outline-none sm:text-small"
+                          />
+                          <span
+                            aria-hidden="true"
+                            className="num pointer-events-none absolute right-2 text-caption font-semibold text-[#8B9BB8]"
                           >
-                            <Minus className="h-3.5 w-3.5" aria-hidden="true" />
-                          </button>
-                          <div className="relative flex items-center">
-                            <input
-                              id={`top5-units-${id}`}
-                              type="number"
-                              inputMode="decimal"
-                              min="0.05"
-                              max="100"
-                              step="0.25"
-                              aria-label={`Unidades a apostar en ${signal.recommended_side}`}
-                              value={inputDisplayVal}
-                              onChange={(e) => {
-                                const raw = e.target.value;
-                                setUnitDraftById((prev) => ({ ...prev, [id]: raw }));
-                                const parsed = Number.parseFloat(raw.replace(',', '.'));
-                                if (
-                                  isTracked &&
-                                  onUpdateTrackedUnits &&
-                                  Number.isFinite(parsed) &&
-                                  parsed > 0 &&
-                                  parsed <= 100
-                                ) {
-                                  onUpdateTrackedUnits(signal, roundUnits(parsed));
-                                }
-                              }}
-                              onBlur={() => {
-                                const parsed = Number.parseFloat(inputDisplayVal.replace(',', '.'));
-                                if (!Number.isFinite(parsed) || parsed <= 0) {
-                                  setUnitDraftById((prev) => {
-                                    const next = { ...prev };
-                                    delete next[id];
-                                    return next;
-                                  });
-                                } else {
-                                  const clamped = roundUnits(Math.min(100, Math.max(0.05, parsed)));
-                                  setUnitDraftById((prev) => ({ ...prev, [id]: String(clamped) }));
-                                }
-                              }}
-                              className="num w-14 [appearance:textfield] bg-transparent py-1 pr-4 pl-1 text-center text-base font-bold text-[#F8FAFC] focus:outline-none sm:text-small [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
-                            />
-                            <span
-                              aria-hidden="true"
-                              className="num pointer-events-none absolute right-1.5 text-caption font-semibold text-[#8B9BB8]"
-                            >
-                              u
-                            </span>
-                          </div>
-                          <button
-                            type="button"
-                            onClick={() => commitUnitsValue(chosenUnits + 0.25)}
-                            aria-label={`Sumar 0.25 unidades a ${signal.recommended_side}`}
-                            className="inline-flex h-9 w-8 items-center justify-center text-[#CBD5E1] transition-colors hover:text-[#C8F135]"
-                          >
-                            <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-                          </button>
+                            u
+                          </span>
                         </div>
                       </div>
 
