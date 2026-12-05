@@ -63,6 +63,7 @@ import polars as pl
 
 from engine.fair_line import (
     MAX_NBA_INJURY_CAP,
+    NBA_NUM_TEAMS,
     calculate_nba_fair_line,
     compute_nba_league_avg_game_injury_from_rows,
 )
@@ -267,7 +268,34 @@ def _load_local_an_closing_lines() -> dict[tuple[str, str, str], dict[str, float
     return out
 
 
-def run_audit(write_json: bool = True) -> dict[str, Any]:
+SENSITIVITY_EXCLUDE_REASON_TOKENS: tuple[str, ...] = (
+    "g league",
+    "two-way",
+    "not with team",
+    "league suspension",
+)
+
+
+def _dist_summary(vals: list[float]) -> dict[str, float]:
+    if not vals:
+        return {"n": 0, "mean": 0.0, "p10": 0.0, "p50": 0.0, "p90": 0.0}
+    arr = np.array(vals, dtype=np.float64)
+    p10, p50, p90 = np.percentile(arr, [10, 50, 90])
+    return {
+        "n": len(vals),
+        "mean": round(float(np.mean(arr)), 3),
+        "p10": round(float(p10), 3),
+        "p50": round(float(p50), 3),
+        "p90": round(float(p90), 3),
+    }
+
+
+def _run_pass(
+    *,
+    exclude_reason_tokens: tuple[str, ...] = (),
+    label: str = "full",
+    verbose: bool = True,
+) -> dict[str, Any]:
     an_lines = _load_local_an_closing_lines()
 
     all_records: list[dict[str, Any]] = []
@@ -276,6 +304,10 @@ def run_audit(write_json: bool = True) -> dict[str, Any]:
     parity_total_max_diff = 0.0
     parity_checked = 0
     center_samples: dict[Any, list[float]] = defaultdict(list)
+    day_center_clamped: dict[Any, list[float]] = defaultdict(list)
+    day_center_raw: dict[Any, list[float]] = defaultdict(list)
+    excluded_active_rows_total = 0
+    kept_active_rows_total = 0
 
     for season_yr, season_label in SEASONS:
         inj_df = _fetch_parquet(
@@ -530,12 +562,14 @@ def run_audit(write_json: bool = True) -> dict[str, Any]:
             k = (tname, pid)
             prev = latest_inj_by_game[gid].get(k)
             if prev is None or rt_utc > prev["report_time"]:
+                reason_text = f"{r.get('reason') or ''} {r.get('detail') or ''}".strip()
                 latest_inj_by_game[gid][k] = {
                     "report_time": rt_utc,
                     "team": tname,
                     "player_id": pid,
                     "player_name": str(pid_to_name.get(pid) or ""),
                     "status": str(r["status"] or "").strip(),
+                    "reason_text": reason_text,
                 }
 
         # Chronological walk-forward by game_date (strictly prior games < d)
@@ -647,6 +681,20 @@ def run_audit(write_json: bool = True) -> dict[str, Any]:
                     )
                     for ck in GRID_KEYS
                 }
+                lg_inj_raw_by_cand: dict[Any, float | None] = {
+                    ck: (
+                        round(
+                            2.0
+                            * sum(min(max(0.0, float(v)), MAX_NBA_INJURY_CAP) for v in last_team_inj_by_cand[ck].values())
+                            / NBA_NUM_TEAMS,
+                            3,
+                        )
+                        if last_team_inj_by_cand[ck]
+                        else None
+                    )
+                    for ck in GRID_KEYS
+                }
+                recorded_day_center = False
 
                 for ginfo in todays_games:
                     ht, at = ginfo["home_team"], ginfo["away_team"]
@@ -664,6 +712,12 @@ def run_audit(write_json: bool = True) -> dict[str, Any]:
                         tm = entry["team"]
                         if tm != ht and tm != at:
                             continue
+                        if exclude_reason_tokens:
+                            rt_low = entry.get("reason_text", "").lower()
+                            if any(tok in rt_low for tok in exclude_reason_tokens):
+                                excluded_active_rows_total += 1
+                                continue
+                        kept_active_rows_total += 1
                         is_home = tm == ht
                         pname = entry["player_name"]
                         pk = _normalize_player_key(pname)
@@ -713,6 +767,14 @@ def run_audit(write_json: bool = True) -> dict[str, Any]:
                         continue
                     if ginfo["espn_close"] is None and ginfo["an_close"] is None:
                         continue
+
+                    if not recorded_day_center:
+                        recorded_day_center = True
+                        for ck_d in (CURR_KEY, (0.75, 0.15, 0.42), (1.00, 0.15, 0.42)):
+                            if lg_inj_center_by_cand[ck_d] is not None:
+                                day_center_clamped[ck_d].append(float(lg_inj_center_by_cand[ck_d]))
+                            if lg_inj_raw_by_cand[ck_d] is not None:
+                                day_center_raw[ck_d].append(float(lg_inj_raw_by_cand[ck_d]))
 
                     # Verify exact parity with production estimate_nba_injury_impact + calculate_nba_fair_line
                     prod_h = 0.0
@@ -1141,27 +1203,39 @@ def run_audit(write_json: bool = True) -> dict[str, Any]:
         )
 
     avg_center_curr = round(float(np.mean(center_samples[CURR_KEY])), 3) if center_samples[CURR_KEY] else 0.0
+    center_distributions = {
+        _key_str(ck_d): {
+            "clamped_1_0_to_2_4_per_day": _dist_summary(day_center_clamped[ck_d]),
+            "raw_unclamped_per_day": _dist_summary(day_center_raw[ck_d]),
+        }
+        for ck_d in (CURR_KEY, (0.75, 0.15, 0.42), (1.00, 0.15, 0.42))
+    }
+    print(f"\n=== CENTER DISTRIBUTION ({label}) ===")
+    print(
+        f"  active rows kept={kept_active_rows_total} | excluded={excluded_active_rows_total} "
+        f"({100.0 * excluded_active_rows_total / max(1, kept_active_rows_total + excluded_active_rows_total):.1f}%)"
+    )
+    for k_lbl, dists in center_distributions.items():
+        c_d = dists["clamped_1_0_to_2_4_per_day"]
+        r_d = dists["raw_unclamped_per_day"]
+        print(
+            f"  {k_lbl:18s} | clamped[1.0,2.4]: p10={c_d['p10']:.3f} p50={c_d['p50']:.3f} p90={c_d['p90']:.3f} (mean={c_d['mean']:.3f}) "
+            f"| raw: p10={r_d['p10']:.3f} p50={r_d['p50']:.3f} p90={r_d['p90']:.3f} (mean={r_d['mean']:.3f})"
+        )
 
-    results = {
-        "metadata": {
-            "generated_at_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-            "current_production_weights": {"w_season": 0.55, "w_l10": 0.45, "ramp_lo": 0.25, "ramp_hi": 0.85, "q_mult": 0.42},
-            "data_sources": {
-                "boxscores": "sportsdataverse/sportsdataverse-data (CC-BY-4.0)",
-                "official_injury_reports_and_public_lines": "llimllib/nba_data (public Parquet, no LICENSE file in repo; parsed from official ak-static.cms.nba.com PDFs; public closing lines from The Odds API consensus / DraftKings)",
-                "local_crosscheck": "Action Network consensus local cache (NOT committed to repo)",
-            },
-            "status_mapping": STATUS_MAPPING_DOC,
-            "ramp_lo_scope": RAMP_LO_SCOPE_DOC,
-            "timing_caveat": "Audit uses latest official NBA PDF snapshot with report_time < tipoff_utc; production reads ESPN notes hours before tipoff, so realized production gains are directionally consistent but slightly smaller.",
-            "parity_check": {
-                "games_checked": parity_checked,
-                "spread_max_abs_diff": round(parity_spread_max_diff, 6),
-                "total_max_abs_diff": round(parity_total_max_diff, 6),
-            },
-            "mean_dynamic_total_center_current": avg_center_curr,
-            "match_stats": match_stats,
+    return {
+        "label": label,
+        "exclude_reason_tokens": list(exclude_reason_tokens),
+        "active_rows_kept": kept_active_rows_total,
+        "active_rows_excluded": excluded_active_rows_total,
+        "parity_check": {
+            "games_checked": parity_checked,
+            "spread_max_abs_diff": round(parity_spread_max_diff, 6),
+            "total_max_abs_diff": round(parity_total_max_diff, 6),
         },
+        "mean_dynamic_total_center_current": avg_center_curr,
+        "center_distributions": center_distributions,
+        "match_stats": match_stats,
         "nested_walkforward": nested_out,
         "full_grid_spreads": {
             "close_public": res_sp_pub,
@@ -1176,6 +1250,57 @@ def run_audit(write_json: bool = True) -> dict[str, Any]:
         "diagnostics": {
             "paired_100_vs_075": paired_diag,
             "pure_shape_vs_scaled_curr": shape_diag,
+        },
+    }
+
+
+def run_audit(write_json: bool = True) -> dict[str, Any]:
+    print("############################################################################")
+    print("# PASS 1: FULL OFFICIAL NBA INJURY REPORTS (UNFILTERED)")
+    print("############################################################################")
+    full_pass = _run_pass(exclude_reason_tokens=(), label="full_official_report", verbose=True)
+
+    print("\n############################################################################")
+    print("# PASS 2: SENSITIVITY (EXCLUDING G League / Two-Way / Not With Team / League Suspension)")
+    print("############################################################################")
+    sens_pass = _run_pass(
+        exclude_reason_tokens=SENSITIVITY_EXCLUDE_REASON_TOKENS,
+        label="excl_gleague_twoway_nwt_susp",
+        verbose=True,
+    )
+
+    results = {
+        "metadata": {
+            "generated_at_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+            "current_production_weights": {"w_season": 0.55, "w_l10": 0.45, "ramp_lo": 0.25, "ramp_hi": 0.85, "q_mult": 0.42},
+            "data_sources": {
+                "boxscores": "sportsdataverse/sportsdataverse-data (CC-BY-4.0)",
+                "official_injury_reports_and_public_lines": "llimllib/nba_data (public Parquet, no LICENSE file in repo; parsed from official ak-static.cms.nba.com PDFs; public closing lines from The Odds API consensus / DraftKings)",
+                "local_crosscheck": "Action Network consensus local cache (NOT committed to repo)",
+            },
+            "status_mapping": STATUS_MAPPING_DOC,
+            "ramp_lo_scope": RAMP_LO_SCOPE_DOC,
+            "timing_caveat": "Audit uses latest official NBA PDF snapshot with report_time < tipoff_utc; production reads ESPN notes hours before tipoff, so realized production gains are directionally consistent but slightly smaller.",
+            "parity_check": full_pass["parity_check"],
+            "mean_dynamic_total_center_current": full_pass["mean_dynamic_total_center_current"],
+            "center_distributions_unfiltered": full_pass["center_distributions"],
+            "center_distributions_sensitivity_filtered": sens_pass["center_distributions"],
+            "match_stats": full_pass["match_stats"],
+        },
+        "nested_walkforward": full_pass["nested_walkforward"],
+        "full_grid_spreads": full_pass["full_grid_spreads"],
+        "full_grid_totals": full_pass["full_grid_totals"],
+        "diagnostics": full_pass["diagnostics"],
+        "sensitivity_excl_gleague_twoway_nwt_susp": {
+            "exclude_reason_tokens": sens_pass["exclude_reason_tokens"],
+            "active_rows_kept": sens_pass["active_rows_kept"],
+            "active_rows_excluded": sens_pass["active_rows_excluded"],
+            "parity_check": sens_pass["parity_check"],
+            "center_distributions": sens_pass["center_distributions"],
+            "nested_walkforward": sens_pass["nested_walkforward"],
+            "full_grid_spreads": sens_pass["full_grid_spreads"],
+            "full_grid_totals": sens_pass["full_grid_totals"],
+            "diagnostics": sens_pass["diagnostics"],
         },
     }
 
