@@ -5001,3 +5001,96 @@ def test_quiniela_nested_walk_forward_selection_is_causal_and_reports_market_ci(
         assert row["logloss_v2"] >= row["logloss_v2_pooled_selection"] - 1e-4
     abl = vr["winning_margin"]["anchor_ablation"]
     assert {"logloss_anchored", "logloss_unanchored", "delta", "ci95", "significant"} <= set(abl)
+
+
+def test_quiniela_production_models_market_simplified() -> None:
+    """Production Quiniela models are pinned (not pooled-selected) and market-simplified:
+    winning_margin = market_novig_key_nums (no EPA/SR) and total_points = market_gaussian
+    (mu = mkt_total, no bias, no key-total multipliers), both backed by nested paired CIs."""
+    import json
+
+    import numpy as np
+    import pytest
+
+    from engine.quiniela import compute_nfl_quiniela_game, load_calibration_artifact
+    from scripts.train_quiniela_models import (
+        DEFAULT_EVAL_REPORT_OUT,
+        PRODUCTION_FEATURE_SETS,
+        TP_MARKET_VARIANTS,
+        QuestionEval,
+    )
+
+    assert PRODUCTION_FEATURE_SETS["winning_margin"] == "market_novig_key_nums"
+    assert PRODUCTION_FEATURE_SETS["total_points"] == "market_gaussian"
+    assert TP_MARKET_VARIANTS["market_gaussian"] == (False, False)
+
+    load_calibration_artifact.cache_clear()
+    art = load_calibration_artifact()
+    wm = art["models"]["winning_margin"]
+    assert wm["residual_ridge"]["feature_names"] == [] and wm["residual_ridge"]["w"] == []
+    assert wm["residual_ridge"]["anchor_name"] == "mkt_home_margin"
+    assert wm["residual_ridge"]["anchor_scale"] == 1.0
+    assert abs(wm["residual_ridge"]["bias"]) < 0.25
+    assert wm["win_prob_anchored"] is True and len(wm["abs_margin_multipliers"]) == 46
+    assert 12.0 < wm["sigma_margin"] < 13.5
+
+    tp = art["models"]["total_points"]
+    assert tp["bias"] == 0.0 and tp["residual_ridge"]["bias"] == 0.0
+    assert tp["residual_ridge"]["feature_names"] == []
+    assert "total_multipliers" not in tp and tp["key_multipliers"] is False
+    assert 12.5 < tp["sigma"] < 13.8
+
+    # Report: production names match the artifact and are not worse than the previous models (paired CI)
+    for vr in (art["validation_report"], json.loads(DEFAULT_EVAL_REPORT_OUT.read_text(encoding="utf-8"))["validation_report"]):
+        wm_r, tp_r = vr["winning_margin"], vr["total_points"]
+        assert wm_r["production_feature_set"] == wm_r["winner_features"] == "market_novig_key_nums"
+        assert tp_r["production_feature_set"] == tp_r["winner_features"] == "market_gaussian"
+        prev_wm = wm_r["production_vs_candidates"]["market_epa_sr"]
+        prev_tp = tp_r["production_vs_candidates"]["market_novig_key_totals"]
+        for cmp_row in (prev_wm, prev_tp):
+            assert cmp_row["delta"] <= 0.001 and cmp_row["ci95"][1] <= 0.003
+            assert cmp_row["ci95"][0] <= cmp_row["delta"] <= cmp_row["ci95"][1]
+        assert prev_tp["delta"] <= 0.0
+        assert wm_r["production_ci95_vs_market"][1] < 0.0  # still beats the plain market margin model
+        for row in (wm_r, tp_r):
+            for season in row["by_season"].values():
+                assert {"logloss_production", "logloss_legacy_pooled"} <= set(season)
+
+    # Live engine: winning_margin no longer moves with EPA/SR inputs
+    common = dict(
+        game_id="nfl_prod_simplified", home_team="Kansas City Chiefs", away_team="Denver Broncos",
+        commence_time="2026-12-13T18:00:00Z", fair_home_spread=-6.5, fair_total=44.5,
+        fair_home_spread_1h=-3.5, fair_total_1h=22.0, market_home_spread=-6.5, market_total=44.5,
+        home_ml_odds=-280, away_ml_odds=230, is_indoor=True, n_sims=20_000,
+    )
+    neutral = compute_nfl_quiniela_game(**common)
+    strong = compute_nfl_quiniela_game(
+        **common,
+        home_team_stats={"off_metric": 0.15, "def_metric": -0.08},
+        away_team_stats={"off_metric": -0.08, "def_metric": 0.10},
+        home_profile={"off_sr": 0.50, "def_sr": 0.41},
+        away_profile={"off_sr": 0.41, "def_sr": 0.49},
+    )
+    assert neutral["pmfs"]["margin"] == strong["pmfs"]["margin"]
+    assert neutral["params"]["eff_home_spread"] == strong["params"]["eff_home_spread"]
+    assert neutral["params"]["eff_home_spread"] == pytest.approx(-6.5 - wm["residual_ridge"]["bias"], abs=0.01)
+
+    # total_points PMF = plain market Gaussian (default weights damp only totals 1, 2, 4, 5)
+    assert neutral["params"]["eff_total"] == 44.5
+    grid = np.arange(0, 91)
+    w = np.ones(91)
+    w[1], w[2], w[4], w[5] = 0.01, 0.05, 0.01, 0.05
+    ref = np.exp(-0.5 * ((grid - 44.5) / tp["sigma"]) ** 2) * w
+    ref /= ref.sum()
+    assert np.allclose(np.array(neutral["pmfs"]["total"]), ref, atol=1e-5)
+
+    # Pinned production name must exist among the evaluated candidates
+    y = [0, 1, 0, 1]
+    seasons = [2020, 2020, 2021, 2021]
+    preds = {"A": [np.array([0.6, 0.4])] * 4, "B": [np.array([0.4, 0.6])] * 4}
+    base = [np.array([0.5, 0.5])] * 4
+    ev = QuestionEval(y, seasons, base, base, base, preds, test_seasons=[2021], production_name="B")
+    assert ev.production_name == "B" and np.allclose(ev.production, preds["B"][0])
+    assert QuestionEval(y, seasons, base, base, base, preds, test_seasons=[2021]).production_name == ev.pooled_best
+    with pytest.raises(ValueError):
+        QuestionEval(y, seasons, base, base, base, preds, test_seasons=[2021], production_name="missing")

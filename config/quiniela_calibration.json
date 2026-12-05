@@ -22,10 +22,10 @@
   "joint_summary": {
     "core6_logloss_v1": 9.2417,
     "core6_logloss_market": 9.1093,
-    "core6_logloss_v2": 9.0991,
-    "core6_logloss_v2_pooled_selection": 9.092,
-    "joint_likelihood_gain_x": 1.153,
-    "joint_likelihood_gain_vs_market_x": 1.01
+    "core6_logloss_v2": 9.0985,
+    "core6_logloss_v2_pooled_selection": 9.0912,
+    "joint_likelihood_gain_x": 1.154,
+    "joint_likelihood_gain_vs_market_x": 1.011
   },
   "validation_report": {
     "winning_margin": {
@@ -38,11 +38,24 @@
       "logloss_market": 1.6631,
       "logloss_v2": 1.6544,
       "logloss_v2_pooled_selection": 1.6543,
+      "production_feature_set": "market_novig_key_nums",
+      "legacy_pooled_feature_set": "market_epa_sr",
+      "logloss_production": 1.65436,
       "production_delta_vs_market": -0.0088,
       "production_ci95_vs_market": [
         -0.0139,
         -0.0035
       ],
+      "production_vs_legacy_pooled": {
+        "logloss_production": 1.65436,
+        "logloss_legacy_pooled": 1.65431,
+        "delta": 5e-05,
+        "ci95": [
+          -0.00068,
+          0.00082
+        ],
+        "significant": false
+      },
       "logloss_delta_vs_market": -0.0088,
       "logloss_ci95_vs_market": [
         -0.0139,
@@ -65,37 +78,47 @@
       "hit_rate_v1_pct": 32.2,
       "hit_rate_market_pct": 33.4,
       "hit_rate_v2_pct": 33.4,
-      "winner_features": "market_epa_sr",
+      "winner_features": "market_novig_key_nums",
       "by_season": {
         "2021": {
           "n": 285,
           "selected_features": "market_novig_key_nums",
           "logloss_v2": 1.6362,
-          "logloss_market": 1.6319
+          "logloss_market": 1.6319,
+          "logloss_production": 1.6362,
+          "logloss_legacy_pooled": 1.6351
         },
         "2022": {
           "n": 284,
           "selected_features": "market_novig_key_nums",
           "logloss_v2": 1.7066,
-          "logloss_market": 1.7231
+          "logloss_market": 1.7231,
+          "logloss_production": 1.7066,
+          "logloss_legacy_pooled": 1.7074
         },
         "2023": {
           "n": 285,
           "selected_features": "market_novig_key_nums",
           "logloss_v2": 1.6629,
-          "logloss_market": 1.6662
+          "logloss_market": 1.6662,
+          "logloss_production": 1.6629,
+          "logloss_legacy_pooled": 1.6622
         },
         "2024": {
           "n": 285,
           "selected_features": "market_novig_key_nums",
           "logloss_v2": 1.644,
-          "logloss_market": 1.6564
+          "logloss_market": 1.6564,
+          "logloss_production": 1.644,
+          "logloss_legacy_pooled": 1.6442
         },
         "2025": {
           "n": 285,
           "selected_features": "market_novig_key_nums",
           "logloss_v2": 1.6223,
-          "logloss_market": 1.6381
+          "logloss_market": 1.6381,
+          "logloss_production": 1.6223,
+          "logloss_legacy_pooled": 1.6228
         }
       },
       "ablation_logloss": {
@@ -103,6 +126,38 @@
         "market_epa": 1.65436,
         "market_epa_sr": 1.65431,
         "market_full_dvoa_proxy": 1.65445
+      },
+      "production_vs_candidates": {
+        "market_epa": {
+          "logloss_production": 1.65436,
+          "logloss_candidate": 1.65436,
+          "delta": 0.0,
+          "ci95": [
+            -0.00026,
+            0.00026
+          ],
+          "significant": false
+        },
+        "market_epa_sr": {
+          "logloss_production": 1.65436,
+          "logloss_candidate": 1.65431,
+          "delta": 5e-05,
+          "ci95": [
+            -0.00068,
+            0.00082
+          ],
+          "significant": false
+        },
+        "market_full_dvoa_proxy": {
+          "logloss_production": 1.65436,
+          "logloss_candidate": 1.65445,
+          "delta": -9e-05,
+          "ci95": [
+            -0.00094,
+            0.0008
+          ],
+          "significant": false
+        }
       },
       "anchor_ablation": {
         "logloss_anchored": 1.65436,
@@ -125,11 +180,24 @@
       "logloss_market": 1.3392,
       "logloss_v2": 1.3404,
       "logloss_v2_pooled_selection": 1.3392,
+      "production_feature_set": "market_novig",
+      "legacy_pooled_feature_set": "market_novig",
+      "logloss_production": 1.33917,
       "production_delta_vs_market": 0.0,
       "production_ci95_vs_market": [
         0.0,
         0.0
       ],
+      "production_vs_legacy_pooled": {
+        "logloss_production": 1.33917,
+        "logloss_legacy_pooled": 1.33917,
+        "delta": 0.0,
+        "ci95": [
+          0.0,
+          0.0
+        ],
+        "significant": false
+      },
       "logloss_delta_vs_market": 0.0012,
       "logloss_ci95_vs_market": [
         -0.0002,
@@ -158,37 +226,69 @@
           "n": 285,
           "selected_features": "market_1h_epa",
           "logloss_v2": 1.3139,
-          "logloss_market": 1.3079
+          "logloss_market": 1.3079,
+          "logloss_production": 1.3079,
+          "logloss_legacy_pooled": 1.3079
         },
         "2022": {
           "n": 284,
           "selected_features": "market_novig",
           "logloss_v2": 1.4739,
-          "logloss_market": 1.4739
+          "logloss_market": 1.4739,
+          "logloss_production": 1.4739,
+          "logloss_legacy_pooled": 1.4739
         },
         "2023": {
           "n": 285,
           "selected_features": "market_novig",
           "logloss_v2": 1.3168,
-          "logloss_market": 1.3168
+          "logloss_market": 1.3168,
+          "logloss_production": 1.3168,
+          "logloss_legacy_pooled": 1.3168
         },
         "2024": {
           "n": 285,
           "selected_features": "market_novig",
           "logloss_v2": 1.2525,
-          "logloss_market": 1.2525
+          "logloss_market": 1.2525,
+          "logloss_production": 1.2525,
+          "logloss_legacy_pooled": 1.2525
         },
         "2025": {
           "n": 285,
           "selected_features": "market_novig",
           "logloss_v2": 1.3452,
-          "logloss_market": 1.3452
+          "logloss_market": 1.3452,
+          "logloss_production": 1.3452,
+          "logloss_legacy_pooled": 1.3452
         }
       },
       "ablation_logloss": {
         "market_novig": 1.33917,
         "market_1h_epa": 1.34013,
         "market_epa_sr": 1.34309
+      },
+      "production_vs_candidates": {
+        "market_1h_epa": {
+          "logloss_production": 1.33917,
+          "logloss_candidate": 1.34013,
+          "delta": -0.00096,
+          "ci95": [
+            -0.0031,
+            0.00127
+          ],
+          "significant": false
+        },
+        "market_epa_sr": {
+          "logloss_production": 1.33917,
+          "logloss_candidate": 1.34309,
+          "delta": -0.00392,
+          "ci95": [
+            -0.00747,
+            -5e-05
+          ],
+          "significant": true
+        }
       }
     },
     "total_tds": {
@@ -201,11 +301,24 @@
       "logloss_market": 1.7284,
       "logloss_v2": 1.7203,
       "logloss_v2_pooled_selection": 1.7192,
+      "production_feature_set": "market_td_pg",
+      "legacy_pooled_feature_set": "market_td_pg",
+      "logloss_production": 1.71923,
       "production_delta_vs_market": -0.0092,
       "production_ci95_vs_market": [
         -0.016,
         -0.0024
       ],
+      "production_vs_legacy_pooled": {
+        "logloss_production": 1.71923,
+        "logloss_legacy_pooled": 1.71923,
+        "delta": 0.0,
+        "ci95": [
+          0.0,
+          0.0
+        ],
+        "significant": false
+      },
       "logloss_delta_vs_market": -0.0081,
       "logloss_ci95_vs_market": [
         -0.0152,
@@ -234,37 +347,69 @@
           "n": 285,
           "selected_features": "market_td_pg",
           "logloss_v2": 1.6959,
-          "logloss_market": 1.6935
+          "logloss_market": 1.6935,
+          "logloss_production": 1.6959,
+          "logloss_legacy_pooled": 1.6959
         },
         "2022": {
           "n": 284,
           "selected_features": "market_td_pg",
           "logloss_v2": 1.7349,
-          "logloss_market": 1.7391
+          "logloss_market": 1.7391,
+          "logloss_production": 1.7349,
+          "logloss_legacy_pooled": 1.7349
         },
         "2023": {
           "n": 285,
           "selected_features": "market_td_pg",
           "logloss_v2": 1.7389,
-          "logloss_market": 1.752
+          "logloss_market": 1.752,
+          "logloss_production": 1.7389,
+          "logloss_legacy_pooled": 1.7389
         },
         "2024": {
           "n": 285,
           "selected_features": "market_epa_sr",
           "logloss_v2": 1.7112,
-          "logloss_market": 1.7291
+          "logloss_market": 1.7291,
+          "logloss_production": 1.706,
+          "logloss_legacy_pooled": 1.706
         },
         "2025": {
           "n": 285,
           "selected_features": "market_td_pg",
           "logloss_v2": 1.7205,
-          "logloss_market": 1.7284
+          "logloss_market": 1.7284,
+          "logloss_production": 1.7205,
+          "logloss_legacy_pooled": 1.7205
         }
       },
       "ablation_logloss": {
         "market_novig": 1.72189,
         "market_td_pg": 1.71923,
         "market_epa_sr": 1.72027
+      },
+      "production_vs_candidates": {
+        "market_novig": {
+          "logloss_production": 1.71923,
+          "logloss_candidate": 1.72189,
+          "delta": -0.00265,
+          "ci95": [
+            -0.00517,
+            -3e-05
+          ],
+          "significant": true
+        },
+        "market_epa_sr": {
+          "logloss_production": 1.71923,
+          "logloss_candidate": 1.72027,
+          "delta": -0.00104,
+          "ci95": [
+            -0.0043,
+            0.00235
+          ],
+          "significant": false
+        }
       }
     },
     "total_points": {
@@ -275,17 +420,30 @@
       "logloss_prior": 1.6096,
       "logloss_v1": 1.58,
       "logloss_market": 1.5618,
-      "logloss_v2": 1.5655,
-      "logloss_v2_pooled_selection": 1.5625,
-      "production_delta_vs_market": 0.0007,
+      "logloss_v2": 1.5649,
+      "logloss_v2_pooled_selection": 1.5617,
+      "production_feature_set": "market_gaussian",
+      "legacy_pooled_feature_set": "market_key_totals_zero_bias",
+      "logloss_production": 1.56175,
+      "production_delta_vs_market": -0.0,
       "production_ci95_vs_market": [
-        -0.0011,
-        0.0026
+        -0.0001,
+        0.0
       ],
-      "logloss_delta_vs_market": 0.0037,
+      "production_vs_legacy_pooled": {
+        "logloss_production": 1.56175,
+        "logloss_legacy_pooled": 1.56166,
+        "delta": 9e-05,
+        "ci95": [
+          -0.00092,
+          0.00112
+        ],
+        "significant": false
+      },
+      "logloss_delta_vs_market": 0.0032,
       "logloss_ci95_vs_market": [
-        -0.0016,
-        0.0087
+        -0.001,
+        0.007
       ],
       "beats_market_significant": false,
       "logloss_delta_market_vs_prior": -0.0479,
@@ -293,54 +451,119 @@
         -0.0644,
         -0.0314
       ],
-      "logloss_delta_vs_v1": -0.0145,
+      "logloss_delta_vs_v1": -0.0151,
       "logloss_ci95_vs_v1": [
-        -0.026,
-        -0.0029
+        -0.0258,
+        -0.0041
       ],
       "brier_v1": 0.7872,
       "brier_market": 0.779,
-      "brier_v2": 0.781,
+      "brier_v2": 0.7807,
       "hit_rate_v1_pct": 28.7,
       "hit_rate_market_pct": 29.6,
-      "hit_rate_v2_pct": 28.8,
-      "winner_features": "market_novig_key_totals",
+      "hit_rate_v2_pct": 29.0,
+      "winner_features": "market_gaussian",
       "by_season": {
         "2021": {
           "n": 285,
           "selected_features": "market_epa_pace",
           "logloss_v2": 1.5619,
-          "logloss_market": 1.5567
+          "logloss_market": 1.5567,
+          "logloss_production": 1.5566,
+          "logloss_legacy_pooled": 1.5567
         },
         "2022": {
           "n": 284,
           "selected_features": "market_full_dvoa_proxy",
           "logloss_v2": 1.5649,
-          "logloss_market": 1.555
+          "logloss_market": 1.555,
+          "logloss_production": 1.555,
+          "logloss_legacy_pooled": 1.5537
         },
         "2023": {
           "n": 285,
-          "selected_features": "market_epa_pace",
-          "logloss_v2": 1.5677,
-          "logloss_market": 1.5674
+          "selected_features": "market_key_totals_zero_bias",
+          "logloss_v2": 1.566,
+          "logloss_market": 1.5674,
+          "logloss_production": 1.5674,
+          "logloss_legacy_pooled": 1.566
         },
         "2024": {
           "n": 285,
-          "selected_features": "market_epa_pace",
-          "logloss_v2": 1.5755,
-          "logloss_market": 1.5742
+          "selected_features": "market_key_totals_zero_bias",
+          "logloss_v2": 1.5756,
+          "logloss_market": 1.5742,
+          "logloss_production": 1.5743,
+          "logloss_legacy_pooled": 1.5756
         },
         "2025": {
           "n": 285,
-          "selected_features": "market_epa_pace",
-          "logloss_v2": 1.5576,
-          "logloss_market": 1.5554
+          "selected_features": "market_key_totals_zero_bias",
+          "logloss_v2": 1.5562,
+          "logloss_market": 1.5554,
+          "logloss_production": 1.5554,
+          "logloss_legacy_pooled": 1.5562
         }
       },
       "ablation_logloss": {
         "market_novig_key_totals": 1.56248,
         "market_epa_pace": 1.56368,
-        "market_full_dvoa_proxy": 1.56545
+        "market_full_dvoa_proxy": 1.56545,
+        "market_key_totals_zero_bias": 1.56166,
+        "market_bias_only": 1.56297,
+        "market_gaussian": 1.56175
+      },
+      "production_vs_candidates": {
+        "market_novig_key_totals": {
+          "logloss_production": 1.56175,
+          "logloss_candidate": 1.56248,
+          "delta": -0.00074,
+          "ci95": [
+            -0.00256,
+            0.00105
+          ],
+          "significant": false
+        },
+        "market_epa_pace": {
+          "logloss_production": 1.56175,
+          "logloss_candidate": 1.56368,
+          "delta": -0.00193,
+          "ci95": [
+            -0.00655,
+            0.00299
+          ],
+          "significant": false
+        },
+        "market_full_dvoa_proxy": {
+          "logloss_production": 1.56175,
+          "logloss_candidate": 1.56545,
+          "delta": -0.00371,
+          "ci95": [
+            -0.0091,
+            0.00209
+          ],
+          "significant": false
+        },
+        "market_key_totals_zero_bias": {
+          "logloss_production": 1.56175,
+          "logloss_candidate": 1.56166,
+          "delta": 9e-05,
+          "ci95": [
+            -0.00092,
+            0.00112
+          ],
+          "significant": false
+        },
+        "market_bias_only": {
+          "logloss_production": 1.56175,
+          "logloss_candidate": 1.56297,
+          "delta": -0.00122,
+          "ci95": [
+            -0.00329,
+            0.00078
+          ],
+          "significant": false
+        }
       }
     },
     "total_points_1h": {
@@ -353,11 +576,24 @@
       "logloss_market": 1.5333,
       "logloss_v2": 1.5297,
       "logloss_v2_pooled_selection": 1.5297,
+      "production_feature_set": "market_novig_key_totals",
+      "legacy_pooled_feature_set": "market_novig_key_totals",
+      "logloss_production": 1.52972,
       "production_delta_vs_market": -0.0036,
       "production_ci95_vs_market": [
         -0.0062,
         -0.001
       ],
+      "production_vs_legacy_pooled": {
+        "logloss_production": 1.52972,
+        "logloss_legacy_pooled": 1.52972,
+        "delta": 0.0,
+        "ci95": [
+          0.0,
+          0.0
+        ],
+        "significant": false
+      },
       "logloss_delta_vs_market": -0.0036,
       "logloss_ci95_vs_market": [
         -0.0062,
@@ -386,36 +622,47 @@
           "n": 285,
           "selected_features": "market_novig_key_totals",
           "logloss_v2": 1.5343,
-          "logloss_market": 1.5361
+          "logloss_market": 1.5361,
+          "logloss_production": 1.5343,
+          "logloss_legacy_pooled": 1.5343
         },
         "2022": {
           "n": 284,
           "selected_features": "market_novig_key_totals",
           "logloss_v2": 1.5105,
-          "logloss_market": 1.5148
+          "logloss_market": 1.5148,
+          "logloss_production": 1.5105,
+          "logloss_legacy_pooled": 1.5105
         },
         "2023": {
           "n": 285,
           "selected_features": "market_novig_key_totals",
           "logloss_v2": 1.5392,
-          "logloss_market": 1.5391
+          "logloss_market": 1.5391,
+          "logloss_production": 1.5392,
+          "logloss_legacy_pooled": 1.5392
         },
         "2024": {
           "n": 285,
           "selected_features": "market_novig_key_totals",
           "logloss_v2": 1.5534,
-          "logloss_market": 1.5562
+          "logloss_market": 1.5562,
+          "logloss_production": 1.5534,
+          "logloss_legacy_pooled": 1.5534
         },
         "2025": {
           "n": 285,
           "selected_features": "market_novig_key_totals",
           "logloss_v2": 1.5111,
-          "logloss_market": 1.5202
+          "logloss_market": 1.5202,
+          "logloss_production": 1.5111,
+          "logloss_legacy_pooled": 1.5111
         }
       },
       "ablation_logloss": {
         "market_novig_key_totals": 1.52972
-      }
+      },
+      "production_vs_candidates": {}
     },
     "first_score": {
       "question_key": "first_score",
@@ -427,11 +674,24 @@
       "logloss_market": 1.3756,
       "logloss_v2": 1.3773,
       "logloss_v2_pooled_selection": 1.3756,
+      "production_feature_set": "market_only",
+      "legacy_pooled_feature_set": "market_only",
+      "logloss_production": 1.3756,
       "production_delta_vs_market": 0.0,
       "production_ci95_vs_market": [
         0.0,
         0.0
       ],
+      "production_vs_legacy_pooled": {
+        "logloss_production": 1.3756,
+        "logloss_legacy_pooled": 1.3756,
+        "delta": 0.0,
+        "ci95": [
+          0.0,
+          0.0
+        ],
+        "significant": false
+      },
       "logloss_delta_vs_market": 0.0017,
       "logloss_ci95_vs_market": [
         -0.0012,
@@ -460,37 +720,69 @@
           "n": 285,
           "selected_features": "market_only",
           "logloss_v2": 1.3491,
-          "logloss_market": 1.3491
+          "logloss_market": 1.3491,
+          "logloss_production": 1.3491,
+          "logloss_legacy_pooled": 1.3491
         },
         "2022": {
           "n": 284,
           "selected_features": "market_full_dvoa_proxy",
           "logloss_v2": 1.4029,
-          "logloss_market": 1.4025
+          "logloss_market": 1.4025,
+          "logloss_production": 1.4025,
+          "logloss_legacy_pooled": 1.4025
         },
         "2023": {
           "n": 285,
           "selected_features": "market_full_dvoa_proxy",
           "logloss_v2": 1.388,
-          "logloss_market": 1.3799
+          "logloss_market": 1.3799,
+          "logloss_production": 1.3799,
+          "logloss_legacy_pooled": 1.3799
         },
         "2024": {
           "n": 285,
           "selected_features": "market_only",
           "logloss_v2": 1.3715,
-          "logloss_market": 1.3715
+          "logloss_market": 1.3715,
+          "logloss_production": 1.3715,
+          "logloss_legacy_pooled": 1.3715
         },
         "2025": {
           "n": 285,
           "selected_features": "market_only",
           "logloss_v2": 1.3751,
-          "logloss_market": 1.3751
+          "logloss_market": 1.3751,
+          "logloss_production": 1.3751,
+          "logloss_legacy_pooled": 1.3751
         }
       },
       "ablation_logloss": {
         "market_only": 1.3756,
         "market_td_mix": 1.37774,
         "market_full_dvoa_proxy": 1.378
+      },
+      "production_vs_candidates": {
+        "market_td_mix": {
+          "logloss_production": 1.3756,
+          "logloss_candidate": 1.37774,
+          "delta": -0.00214,
+          "ci95": [
+            -0.00407,
+            -0.00023
+          ],
+          "significant": true
+        },
+        "market_full_dvoa_proxy": {
+          "logloss_production": 1.3756,
+          "logloss_candidate": 1.378,
+          "delta": -0.0024,
+          "ci95": [
+            -0.00693,
+            0.00258
+          ],
+          "significant": false
+        }
       }
     },
     "highest_quarter": {
@@ -503,11 +795,24 @@
       "logloss_market": 1.4412,
       "logloss_v2": 1.4412,
       "logloss_v2_pooled_selection": 1.4412,
+      "production_feature_set": "empirical_prior_only",
+      "legacy_pooled_feature_set": "empirical_prior_only",
+      "logloss_production": 1.4412,
       "production_delta_vs_market": 0.0,
       "production_ci95_vs_market": [
         0.0,
         0.0
       ],
+      "production_vs_legacy_pooled": {
+        "logloss_production": 1.4412,
+        "logloss_legacy_pooled": 1.4412,
+        "delta": 0.0,
+        "ci95": [
+          0.0,
+          0.0
+        ],
+        "significant": false
+      },
       "logloss_delta_vs_market": 0.0,
       "logloss_ci95_vs_market": [
         0.0,
@@ -536,37 +841,69 @@
           "n": 285,
           "selected_features": "empirical_prior_only",
           "logloss_v2": 1.4376,
-          "logloss_market": 1.4376
+          "logloss_market": 1.4376,
+          "logloss_production": 1.4376,
+          "logloss_legacy_pooled": 1.4376
         },
         "2022": {
           "n": 284,
           "selected_features": "empirical_prior_only",
           "logloss_v2": 1.4219,
-          "logloss_market": 1.4219
+          "logloss_market": 1.4219,
+          "logloss_production": 1.4219,
+          "logloss_legacy_pooled": 1.4219
         },
         "2023": {
           "n": 285,
           "selected_features": "empirical_prior_only",
           "logloss_v2": 1.4222,
-          "logloss_market": 1.4222
+          "logloss_market": 1.4222,
+          "logloss_production": 1.4222,
+          "logloss_legacy_pooled": 1.4222
         },
         "2024": {
           "n": 285,
           "selected_features": "empirical_prior_only",
           "logloss_v2": 1.4199,
-          "logloss_market": 1.4199
+          "logloss_market": 1.4199,
+          "logloss_production": 1.4199,
+          "logloss_legacy_pooled": 1.4199
         },
         "2025": {
           "n": 285,
           "selected_features": "empirical_prior_only",
           "logloss_v2": 1.5044,
-          "logloss_market": 1.5044
+          "logloss_market": 1.5044,
+          "logloss_production": 1.5044,
+          "logloss_legacy_pooled": 1.5044
         }
       },
       "ablation_logloss": {
         "empirical_prior_only": 1.4412,
         "market_qshares": 1.44418,
         "market_full_dvoa_proxy": 1.44733
+      },
+      "production_vs_candidates": {
+        "market_qshares": {
+          "logloss_production": 1.4412,
+          "logloss_candidate": 1.44418,
+          "delta": -0.00299,
+          "ci95": [
+            -0.00694,
+            0.00095
+          ],
+          "significant": false
+        },
+        "market_full_dvoa_proxy": {
+          "logloss_production": 1.4412,
+          "logloss_candidate": 1.44733,
+          "delta": -0.00613,
+          "ci95": [
+            -0.01224,
+            -0.00046
+          ],
+          "significant": true
+        }
       }
     },
     "total_fgs": {
@@ -579,11 +916,24 @@
       "logloss_market": 1.6549,
       "logloss_v2": 1.6459,
       "logloss_v2_pooled_selection": 1.6459,
+      "production_feature_set": "market_td_dome_wind",
+      "legacy_pooled_feature_set": "market_td_dome_wind",
+      "logloss_production": 1.64594,
       "production_delta_vs_market": -0.009,
       "production_ci95_vs_market": [
         -0.0167,
         -0.0013
       ],
+      "production_vs_legacy_pooled": {
+        "logloss_production": 1.64594,
+        "logloss_legacy_pooled": 1.64594,
+        "delta": 0.0,
+        "ci95": [
+          0.0,
+          0.0
+        ],
+        "significant": false
+      },
       "logloss_delta_vs_market": -0.009,
       "logloss_ci95_vs_market": [
         -0.0167,
@@ -612,31 +962,41 @@
           "n": 285,
           "selected_features": "market_td_dome_wind",
           "logloss_v2": 1.6448,
-          "logloss_market": 1.6569
+          "logloss_market": 1.6569,
+          "logloss_production": 1.6448,
+          "logloss_legacy_pooled": 1.6448
         },
         "2022": {
           "n": 284,
           "selected_features": "market_td_dome_wind",
           "logloss_v2": 1.6541,
-          "logloss_market": 1.6567
+          "logloss_market": 1.6567,
+          "logloss_production": 1.6541,
+          "logloss_legacy_pooled": 1.6541
         },
         "2023": {
           "n": 285,
           "selected_features": "market_td_dome_wind",
           "logloss_v2": 1.641,
-          "logloss_market": 1.6515
+          "logloss_market": 1.6515,
+          "logloss_production": 1.641,
+          "logloss_legacy_pooled": 1.641
         },
         "2024": {
           "n": 285,
           "selected_features": "market_td_dome_wind",
           "logloss_v2": 1.6502,
-          "logloss_market": 1.6554
+          "logloss_market": 1.6554,
+          "logloss_production": 1.6502,
+          "logloss_legacy_pooled": 1.6502
         },
         "2025": {
           "n": 285,
           "selected_features": "market_td_dome_wind",
           "logloss_v2": 1.6397,
-          "logloss_market": 1.6541
+          "logloss_market": 1.6541,
+          "logloss_production": 1.6397,
+          "logloss_legacy_pooled": 1.6397
         }
       },
       "ablation_logloss": {
@@ -644,6 +1004,38 @@
         "market_novig": 1.64896,
         "market_dome_wind": 1.64628,
         "market_td_dome_wind": 1.64594
+      },
+      "production_vs_candidates": {
+        "empirical_prior_only": {
+          "logloss_production": 1.64594,
+          "logloss_candidate": 1.65285,
+          "delta": -0.00691,
+          "ci95": [
+            -0.01257,
+            -0.00153
+          ],
+          "significant": true
+        },
+        "market_novig": {
+          "logloss_production": 1.64594,
+          "logloss_candidate": 1.64896,
+          "delta": -0.00302,
+          "ci95": [
+            -0.00752,
+            0.00138
+          ],
+          "significant": false
+        },
+        "market_dome_wind": {
+          "logloss_production": 1.64594,
+          "logloss_candidate": 1.64628,
+          "delta": -0.00034,
+          "ci95": [
+            -0.00288,
+            0.00242
+          ],
+          "significant": false
+        }
       }
     }
   },
@@ -653,22 +1045,10 @@
         "anchor_name": "mkt_home_margin",
         "anchor_scale": 1.0,
         "bias": 0.02398,
-        "feature_names": [
-          "net_epa_diff",
-          "net_sr_diff"
-        ],
-        "mean": [
-          0.003716,
-          -0.000519
-        ],
-        "std": [
-          0.132724,
-          0.052814
-        ],
-        "w": [
-          -0.235449,
-          0.519317
-        ],
+        "feature_names": [],
+        "mean": [],
+        "std": [],
+        "w": [],
         "l2": 300.0
       },
       "win_prob_anchored": true,
@@ -806,109 +1186,17 @@
       "residual_ridge": {
         "anchor_name": "mkt_total",
         "anchor_scale": 1.0,
-        "bias": 0.627806,
+        "bias": 0.0,
         "feature_names": [],
         "mean": [],
         "std": [],
         "w": [],
         "l2": 300.0
       },
-      "bias": 0.628,
-      "sigma": 13.11,
+      "bias": 0.0,
+      "sigma": 13.125,
       "max_pts": 90,
-      "total_multipliers": [
-        0.9969,
-        0.01,
-        0.05,
-        1.0071,
-        0.01,
-        0.05,
-        1.0014,
-        0.9856,
-        0.9824,
-        1.0309,
-        0.9744,
-        0.9693,
-        0.9635,
-        0.9952,
-        0.9494,
-        0.9534,
-        1.0183,
-        1.0192,
-        0.9216,
-        1.0405,
-        0.966,
-        0.9387,
-        0.9793,
-        1.0169,
-        0.9531,
-        0.9549,
-        1.134,
-        1.0678,
-        0.9434,
-        1.0394,
-        1.1496,
-        0.9079,
-        0.9697,
-        1.1718,
-        1.0154,
-        0.9431,
-        1.0593,
-        1.2217,
-        0.901,
-        0.9514,
-        1.1439,
-        1.0997,
-        0.8266,
-        1.1274,
-        1.1826,
-        0.9432,
-        0.9501,
-        1.0353,
-        0.978,
-        0.9454,
-        0.9066,
-        1.2211,
-        0.9111,
-        0.7874,
-        0.9712,
-        0.9218,
-        0.8038,
-        1.0531,
-        1.0931,
-        0.9461,
-        0.9493,
-        0.9525,
-        0.9653,
-        1.0078,
-        0.9706,
-        1.1067,
-        0.994,
-        0.9614,
-        0.9813,
-        0.9557,
-        0.9047,
-        1.0602,
-        0.9588,
-        1.0331,
-        1.0227,
-        1.0105,
-        1.0216,
-        1.0065,
-        1.0533,
-        1.0101,
-        1.0297,
-        0.9839,
-        1.0278,
-        0.9799,
-        0.9965,
-        1.0259,
-        1.0021,
-        1.0042,
-        0.9928,
-        1.034,
-        1.0617
-      ]
+      "key_multipliers": false
     },
     "total_points_1h": {
       "residual_ridge": {

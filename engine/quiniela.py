@@ -317,10 +317,11 @@ def compute_nfl_quiniela_game(
 ) -> dict[str, Any]:
     """
     Build calibrated v2 NFL Noviquiniela probabilities for a single scheduled NFL matchup:
-      1. Winning margin (Residual Ridge Market + EPA/SR/Explosive/Div + NFL Key Numbers + 1M MC)
+      1. Winning margin (No-vig market margin + NFL key-number multipliers + win-prob anchor + 1M MC;
+         no EPA/SR terms: they did not beat the market-only set in nested walk-forward)
       2. HT / FT double result (Calibrated 5-class Multinomial No-Vig capturing ~10.5% real HT ties)
       3. Total touchdowns (Residual Ridge Market + Red Zone TD% + PBP TD/gm + NegBin + 1M MC)
-      4. Total points (Residual Ridge Market + NFL Key Totals + 1M MC)
+      4. Total points (plain market Gaussian around mkt_total, no bias/key-total multipliers + 1M MC)
       5. First-half total points (Residual Ridge Live 1H/Full Market + EPA + Pace + Dome/Wind + 1M MC)
       6. First score of game (Calibrated 5-class Multinomial No-Vig)
       7. Highest scoring quarter (Calibrated 5-class Multinomial Total + |Spread|)
@@ -545,7 +546,7 @@ def compute_nfl_quiniela_game(
     )
 
     # -------------------------------------------------------------------------
-    # 4. TOTAL POINTS (Full Game — Residual Ridge Market + NFL Key Totals + 1M MC)
+    # 4. TOTAL POINTS (Full Game — market Gaussian; `total_multipliers` omitted -> default weights, + 1M MC)
     # -------------------------------------------------------------------------
     tp_cfg = models.get("total_points") or {}
     if tp_cfg and "residual_ridge" in tp_cfg:

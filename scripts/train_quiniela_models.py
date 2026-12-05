@@ -16,7 +16,9 @@ feature selection: the feature set scored on season S is chosen only from walk-f
 predictions of seasons < S (2020 is a selection-only warm-up fold). Each question is compared
 with a fixed market-only baseline and a class-frequency prior via paired bootstrap 95% CIs, and
 winning_margin also reports a with/without moneyline-anchoring ablation. The production model is
-still chosen by pooled 2021-2025 log-loss, so `--eval-only` leaves live weights unchanged:
+pinned per question in PRODUCTION_FEATURE_SETS (validated with paired CIs vs every candidate, see
+`production_vs_candidates`); unpinned questions fall back to the legacy pooled 2021-2025 log-loss
+choice. `--eval-only` writes only the report and leaves the live artifact unchanged:
   1. v1_old_parametric   (Student-t df=7, 85/15 model-heavy anchor, uncalibrated)
   2. M0_market_novig     (Market no-vig parametric baseline)
   3. M1_discrete_nfl     (Market no-vig + empirical NFL key-number discrete kernel)
@@ -53,6 +55,29 @@ TEST_SEASONS = [2021, 2022, 2023, 2024, 2025]
 # it is never scored in the reported OOS metrics.
 SELECTION_WARMUP_SEASONS = [2020]
 EVAL_SEASONS = SELECTION_WARMUP_SEASONS + TEST_SEASONS
+
+# PRODUCTION model per question. `None` keeps the legacy rule (lowest pooled 2021-2025 log-loss,
+# which peeks at the test seasons). A name pins the production model to a candidate that was
+# validated by the nested walk-forward + paired bootstrap CI vs the legacy choice (see the
+# `production_vs_legacy_pooled` block of the report). Override from the CLI with
+# `--production-override question=feature_set` to evaluate other candidates.
+PRODUCTION_FEATURE_SETS: dict[str, str | None] = {
+    "winning_margin": "market_novig_key_nums",
+    "ht_ft": None,
+    "total_tds": None,
+    "total_points": "market_gaussian",
+    "total_points_1h": None,
+    "first_score": None,
+    "highest_quarter": None,
+    "total_fgs": None,
+}
+
+# Market-only full-game total variants (no extra features): (apply mean bias, apply key-total multipliers)
+TP_MARKET_VARIANTS: dict[str, tuple[bool, bool]] = {
+    "market_key_totals_zero_bias": (False, True),
+    "market_bias_only": (True, False),
+    "market_gaussian": (False, False),
+}
 
 PBP_COLS = [
     "game_id",
@@ -638,8 +663,8 @@ def paired_logloss_comparison(
 class QuestionEval:
     """Walk-forward predictions of one question over EVAL_SEASONS, scored on TEST_SEASONS only.
 
-    - `pooled_best`: legacy choice (best pooled OOS log-loss). Still used to pick the PRODUCTION
-      model so live weights are unchanged, but its score is not an honest OOS estimate.
+    - `pooled_best`: legacy choice (best pooled OOS log-loss); its score is not an honest OOS estimate.
+    - `production_name`: the live model (`production_name` argument if given, else `pooled_best`).
     - `v2_nested`: per test season, the set chosen using only earlier seasons (honest OOS).
     """
 
@@ -652,6 +677,7 @@ class QuestionEval:
         prior_preds: list[np.ndarray],
         preds_by_set: dict[str, list[np.ndarray]],
         test_seasons: list[int] = TEST_SEASONS,
+        production_name: str | None = None,
     ) -> None:
         self.y_all = np.asarray(y, dtype=np.int64)
         self.seasons = np.asarray(seasons, dtype=np.int64)
@@ -665,6 +691,10 @@ class QuestionEval:
         self.preds_by_set = {k: np.vstack(v) for k, v in preds_by_set.items()}
         self.pooled_best = pooled_feature_selection(self.y_all, self.seasons, self.preds_by_set, self.test_seasons)
         self.v2_pooled = self.preds_by_set[self.pooled_best][self.mask]
+        if production_name is not None and production_name not in self.preds_by_set:
+            raise ValueError(f"Unknown production feature set {production_name!r}; options: {list(self.preds_by_set)}")
+        self.production_name = production_name or self.pooled_best
+        self.production = self.preds_by_set[self.production_name][self.mask]
         self.nested_choice = nested_feature_selection(self.y_all, self.seasons, self.preds_by_set, self.test_seasons)
         self.v2_nested = apply_selection(self.seasons, self.preds_by_set, self.nested_choice)
         self.extra: dict[str, Any] = {}
@@ -1198,7 +1228,14 @@ def _extract_X(rows: list[dict[str, Any]], names: list[str]) -> np.ndarray:
 # Walk-Forward Experiment & Calibration Per Question
 # =============================================================================
 
-def run_walk_forward_and_calibrate(dataset: list[dict[str, Any]]) -> dict[str, Any]:
+def run_walk_forward_and_calibrate(
+    dataset: list[dict[str, Any]],
+    production_overrides: dict[str, str | None] | None = None,
+) -> dict[str, Any]:
+    prod_sets: dict[str, str | None] = {**PRODUCTION_FEATURE_SETS, **(production_overrides or {})}
+    unknown = set(prod_sets) - set(PRODUCTION_FEATURE_SETS)
+    if unknown:
+        raise ValueError(f"Unknown question(s) in production overrides: {sorted(unknown)}")
     print(f"\nRunning strict chronological walk-forward validation on {TEST_SEASONS}...", flush=True)
 
     # Filter out rare tie games for winning_margin (1,950+ decisive games)
@@ -1260,8 +1297,11 @@ def run_walk_forward_and_calibrate(dataset: list[dict[str, Any]]) -> dict[str, A
                 p_k = anchor_margin_pmf_to_win_prob(g_k, p_k, r["mkt_home_win_prob"])
                 wm_preds_by_set[fname].append(_pmf_to_wm_6(g_k, p_k))
 
-    wm_eval = QuestionEval(wm_oos_y, wm_seasons, wm_preds_v1, wm_preds_m0, wm_preds_prior, wm_preds_by_set)
-    wm_best_name = wm_eval.pooled_best
+    wm_eval = QuestionEval(
+        wm_oos_y, wm_seasons, wm_preds_v1, wm_preds_m0, wm_preds_prior, wm_preds_by_set,
+        production_name=prod_sets["winning_margin"],
+    )
+    wm_best_name = wm_eval.production_name
     # Anchoring ablation: identical nested feature choices, with vs. without win-prob anchoring
     wm_noanchor_by_set = {k: np.vstack(v) for k, v in wm_preds_by_set_noanchor.items()}
     wm_noanchor_nested = apply_selection(wm_eval.seasons, wm_noanchor_by_set, wm_eval.nested_choice)
@@ -1323,9 +1363,10 @@ def run_walk_forward_and_calibrate(dataset: list[dict[str, Any]]) -> dict[str, A
 
     # Market baseline = fixed market-only multinomial (never selected, so it stays an independent yardstick)
     htft_eval = QuestionEval(
-        htft_oos_y, htft_seasons, htft_preds_v1, htft_preds_by_set["market_novig"], htft_preds_prior, htft_preds_by_set
+        htft_oos_y, htft_seasons, htft_preds_v1, htft_preds_by_set["market_novig"], htft_preds_prior, htft_preds_by_set,
+        production_name=prod_sets["ht_ft"],
     )
-    htft_best_name = htft_eval.pooled_best
+    htft_best_name = htft_eval.production_name
 
     final_htft_model = MultinomialLogReg(n_classes=5, l2=55.0).fit(
         _extract_X(dataset, htft_feature_sets[htft_best_name]),
@@ -1405,8 +1446,11 @@ def run_walk_forward_and_calibrate(dataset: list[dict[str, Any]]) -> dict[str, A
                 lam_hat = max(1.8, float(ridge_td[fname].predict(anc_te, X_ex_te)[0]))
                 td_preds_by_set[fname].append(td_dist_to_6(cmp_pmf(k_td_grid, lam_hat, nu_td_by_set[fname])))
 
-    td_eval = QuestionEval(td_oos_y, td_seasons, td_preds_v1, td_preds_m0_pois, td_preds_prior, td_preds_by_set)
-    td_best_name = td_eval.pooled_best
+    td_eval = QuestionEval(
+        td_oos_y, td_seasons, td_preds_v1, td_preds_m0_pois, td_preds_prior, td_preds_by_set,
+        production_name=prod_sets["total_tds"],
+    )
+    td_best_name = td_eval.production_name
 
     y_all_td = np.array([r["total_tds"] for r in dataset], dtype=np.float64)
     anc_all_tot = np.array([r["mkt_total"] for r in dataset], dtype=np.float64)
@@ -1439,7 +1483,7 @@ def run_walk_forward_and_calibrate(dataset: list[dict[str, Any]]) -> dict[str, A
     tp_preds_prior: list[np.ndarray] = []
     tp_preds_v1: list[np.ndarray] = []
     tp_preds_m0: list[np.ndarray] = []
-    tp_preds_by_set: dict[str, list[np.ndarray]] = {k: [] for k in tot_extra_sets}
+    tp_preds_by_set: dict[str, list[np.ndarray]] = {k: [] for k in [*tot_extra_sets, *TP_MARKET_VARIANTS]}
 
     tp1h_oos_y: list[int] = []
     tp1h_preds_prior: list[np.ndarray] = []
@@ -1456,6 +1500,7 @@ def run_walk_forward_and_calibrate(dataset: list[dict[str, Any]]) -> dict[str, A
         anc_tr_tot = np.array([r["mkt_total"] for r in tr], dtype=np.float64)
 
         ft_key_fit = fit_nfl_total_key_multipliers(tr, "total_ft", anchor_scale=1.0, max_pts=90)
+        ft_key_fit_zb = fit_nfl_total_key_multipliers(tr, "total_ft", anchor_scale=1.0, max_pts=90, zero_bias=True)
         h1_key_fit = fit_nfl_total_key_multipliers(tr, "total_1h", anchor_scale=0.495, max_pts=65, zero_bias=True)
         sig_ft = ft_key_fit["sigma"]
         sig_1h = h1_key_fit["sigma"]
@@ -1493,27 +1538,49 @@ def run_walk_forward_and_calibrate(dataset: list[dict[str, Any]]) -> dict[str, A
                 mu_ft = float(ridge_ft[fname].predict(anc_te, X_ex_te)[0])
                 gf, pf = predict_total_pmf(mu_ft, sig_ft, mult_ft, 90)
                 tp_preds_by_set[fname].append(_pmf_to_5bands(gf, pf, (34, 41, 48, 55)))
+            # Market-only variants (bias and/or key-total multipliers switched off)
+            for vname, (use_bias, use_mult) in TP_MARKET_VARIANTS.items():
+                vfit = ft_key_fit if use_bias else ft_key_fit_zb
+                mu_v = float(r["mkt_total"]) + (float(vfit["bias"]) if use_bias else 0.0)
+                gv, pv = predict_total_pmf(mu_v, vfit["sigma"], vfit["total_multipliers"] if use_mult else None, 90)
+                tp_preds_by_set[vname].append(_pmf_to_5bands(gv, pv, (34, 41, 48, 55)))
 
             # Zero-bias 1H market anchor (0.495 * mkt_total) + calibrated 1H key-total multipliers
             mu_1h = 0.495 * float(r["mkt_total"])
             gh, ph = predict_total_pmf(mu_1h, sig_1h, mult_1h, 65)
             tp1h_preds_by_set["market_novig_key_totals"].append(_pmf_to_5bands(gh, ph, (17, 21, 25, 29)))
 
-    tp_eval = QuestionEval(tp_oos_y, tp_seasons, tp_preds_v1, tp_preds_m0, tp_preds_prior, tp_preds_by_set)
-    tp_best_name = tp_eval.pooled_best
+    tp_eval = QuestionEval(
+        tp_oos_y, tp_seasons, tp_preds_v1, tp_preds_m0, tp_preds_prior, tp_preds_by_set,
+        production_name=prod_sets["total_points"],
+    )
+    tp_best_name = tp_eval.production_name
 
-    tp1h_eval = QuestionEval(tp1h_oos_y, tp_seasons, tp1h_preds_v1, tp1h_preds_m0, tp1h_preds_prior, tp1h_preds_by_set)
-    tp1h_best_name = "market_novig_key_totals"
+    tp1h_eval = QuestionEval(
+        tp1h_oos_y, tp_seasons, tp1h_preds_v1, tp1h_preds_m0, tp1h_preds_prior, tp1h_preds_by_set,
+        production_name=prod_sets["total_points_1h"],
+    )
+    tp1h_best_name = tp1h_eval.production_name
 
     y_all_ft = np.array([r["total_ft"] for r in dataset], dtype=np.float64)
-    tp_best_cols = tot_extra_sets[tp_best_name]
-    final_tot_ft_keys = fit_nfl_total_key_multipliers(dataset, "total_ft", anchor_scale=1.0, max_pts=90)
+    tp_best_cols = tot_extra_sets.get(tp_best_name, [])
+    tp_use_bias, tp_use_mult = TP_MARKET_VARIANTS.get(tp_best_name, (True, True))
+    final_tot_ft_keys = fit_nfl_total_key_multipliers(
+        dataset, "total_ft", anchor_scale=1.0, max_pts=90, zero_bias=not tp_use_bias
+    )
     final_tot_1h_keys = fit_nfl_total_key_multipliers(dataset, "total_1h", anchor_scale=0.495, max_pts=65, zero_bias=True)
     final_tot_ft_ridge = ResidualRidgeRegressor(anchor_scale=1.0, l2=300.0).fit(
         anc_all_tot,
         _extract_X(dataset, tp_best_cols) if tp_best_cols else None,
         y_all_ft,
     )
+    if not tp_use_bias:
+        final_tot_ft_ridge.bias_ = 0.0  # pure market anchor: mu = mkt_total
+    if not tp_use_mult:
+        # Omitted multipliers -> engine `_build_total_pmf` falls back to the same default weights
+        # as `predict_total_pmf(..., None)` (only the impossible totals 1, 2, 4, 5 are damped).
+        final_tot_ft_keys.pop("total_multipliers")
+    final_tot_ft_keys["key_multipliers"] = tp_use_mult
     final_tot_1h_ridge_dict = {
         "anchor_name": "mkt_total",
         "anchor_scale": 0.495,
@@ -1577,9 +1644,10 @@ def run_walk_forward_and_calibrate(dataset: list[dict[str, Any]]) -> dict[str, A
                 fs_preds_by_set[fname].append(models[fname].predict_proba(_extract_X([r], fcols))[0])
 
     fs_eval = QuestionEval(
-        fs_oos_y, fs_seasons, fs_preds_v1, fs_preds_by_set["market_only"], fs_preds_prior, fs_preds_by_set
+        fs_oos_y, fs_seasons, fs_preds_v1, fs_preds_by_set["market_only"], fs_preds_prior, fs_preds_by_set,
+        production_name=prod_sets["first_score"],
     )
-    fs_best_name = fs_eval.pooled_best
+    fs_best_name = fs_eval.production_name
 
     final_fs_model = MultinomialLogReg(n_classes=5, l2=180.0).fit(
         _extract_X(dataset, fs_feature_sets[fs_best_name]),
@@ -1640,9 +1708,10 @@ def run_walk_forward_and_calibrate(dataset: list[dict[str, Any]]) -> dict[str, A
 
     # "empirical_prior_only" is in fact market-only (mkt_total + |spread|), the fixed market yardstick
     hq_eval = QuestionEval(
-        hq_oos_y, hq_seasons, hq_preds_v1, hq_preds_by_set["empirical_prior_only"], hq_preds_prior, hq_preds_by_set
+        hq_oos_y, hq_seasons, hq_preds_v1, hq_preds_by_set["empirical_prior_only"], hq_preds_prior, hq_preds_by_set,
+        production_name=prod_sets["highest_quarter"],
     )
-    hq_best_name = hq_eval.pooled_best
+    hq_best_name = hq_eval.production_name
 
     final_hq_model = MultinomialLogReg(n_classes=5, l2=80.0).fit(
         _extract_X(dataset, hq_feature_sets[hq_best_name]),
@@ -1723,8 +1792,11 @@ def run_walk_forward_and_calibrate(dataset: list[dict[str, Any]]) -> dict[str, A
                 lam_hat = max(1.0, float(ridge_fg[fname].predict(anc_te_zero, X_ex_te)[0]))
                 fg_preds_by_set[fname].append(fg_dist_to_6(cmp_pmf(k_fg_grid, lam_hat, nu_fg_by_set[fname])))
 
-    fg_eval = QuestionEval(fg_oos_y, fg_seasons, fg_preds_v1, fg_preds_m0, fg_preds_prior, fg_preds_by_set)
-    fg_best_name = fg_eval.pooled_best
+    fg_eval = QuestionEval(
+        fg_oos_y, fg_seasons, fg_preds_v1, fg_preds_m0, fg_preds_prior, fg_preds_by_set,
+        production_name=prod_sets["total_fgs"],
+    )
+    fg_best_name = fg_eval.production_name
 
     fg_recent_seasons = sorted(SEASONS)[-3:]
     fg_recent_ds = [r for r in dataset if r["season"] in set(fg_recent_seasons)]
@@ -1758,9 +1830,11 @@ def run_walk_forward_and_calibrate(dataset: list[dict[str, Any]]) -> dict[str, A
         delta_v1, v1_lo, v1_hi = bootstrap_logloss_diff_ci(y, v2, ev.v1)
         delta_mkt, mkt_lo, mkt_hi = bootstrap_logloss_diff_ci(y, v2, ev.market)
         delta_mp, mp_lo, mp_hi = bootstrap_logloss_diff_ci(y, ev.market, ev.prior)
-        # Production model (pooled choice) vs market: its own score is optimistic by selection,
-        # so a non-significant or positive delta here is a strong warning sign.
-        delta_prod, prod_lo, prod_hi = bootstrap_logloss_diff_ci(y, ev.v2_pooled, ev.market)
+        # Production model vs market. If production is the pooled choice its score is optimistic by
+        # selection, so a non-significant or positive delta here is a strong warning sign.
+        delta_prod, prod_lo, prod_hi = bootstrap_logloss_diff_ci(y, ev.production, ev.market)
+        # Pinned production model vs the legacy pooled choice (identical when not pinned)
+        prod_vs_legacy = paired_logloss_comparison(y, ev.production, ev.v2_pooled, "production", "legacy_pooled")
         by_season = {}
         for s in ev.test_seasons:
             m = ev.seasons_test == s
@@ -1769,15 +1843,29 @@ def run_walk_forward_and_calibrate(dataset: list[dict[str, Any]]) -> dict[str, A
                 "selected_features": ev.nested_choice[int(s)],
                 "logloss_v2": round(multiclass_log_loss(y[m], v2[m]), 4),
                 "logloss_market": round(multiclass_log_loss(y[m], ev.market[m]), 4),
+                "logloss_production": round(multiclass_log_loss(y[m], ev.production[m]), 4),
+                "logloss_legacy_pooled": round(multiclass_log_loss(y[m], ev.v2_pooled[m]), 4),
             }
         ablation_scores = {
             k: round(multiclass_log_loss(y, arr[ev.mask]), 5) for k, arr in ev.preds_by_set.items()
+        }
+        # Paired production-minus-candidate comparison for every candidate (negative delta = production better)
+        production_vs_candidates = {
+            k: paired_logloss_comparison(y, ev.production, arr[ev.mask], "production", "candidate")
+            for k, arr in ev.preds_by_set.items()
+            if k != ev.production_name
         }
         sig = "SIG" if mkt_hi < 0.0 else ("worse" if mkt_lo > 0.0 else "n.s.")
         print(
             f"  {qkey:16s} | n={len(y):4d} | prior={ll_prior:.4f} mkt={ll_mkt:.4f} v2_nested={ll_v2:.4f} "
             f"(pooled-sel {ll_v2_pooled:.4f}) | Δvs_mkt={delta_mkt:+.4f} CI [{mkt_lo:+.4f}, {mkt_hi:+.4f}] {sig} | "
             f"Δvs_v1={delta_v1:+.4f} | picks={[ev.nested_choice[s] for s in ev.test_seasons]}",
+            flush=True,
+        )
+        print(
+            f"  {'':16s} | production={ev.production_name} ({multiclass_log_loss(y, ev.production):.5f}) "
+            f"Δvs_mkt={delta_prod:+.5f} CI [{prod_lo:+.5f}, {prod_hi:+.5f}] | vs legacy {ev.pooled_best} "
+            f"Δ={prod_vs_legacy['delta']:+.5f} CI [{prod_vs_legacy['ci95'][0]:+.5f}, {prod_vs_legacy['ci95'][1]:+.5f}]",
             flush=True,
         )
         out = {
@@ -1790,8 +1878,12 @@ def run_walk_forward_and_calibrate(dataset: list[dict[str, Any]]) -> dict[str, A
             "logloss_market": round(ll_mkt, 4),
             "logloss_v2": round(ll_v2, 4),
             "logloss_v2_pooled_selection": round(ll_v2_pooled, 4),
+            "production_feature_set": ev.production_name,
+            "legacy_pooled_feature_set": ev.pooled_best,
+            "logloss_production": round(multiclass_log_loss(y, ev.production), 5),
             "production_delta_vs_market": round(delta_prod, 4),
             "production_ci95_vs_market": [round(prod_lo, 4), round(prod_hi, 4)],
+            "production_vs_legacy_pooled": prod_vs_legacy,
             "logloss_delta_vs_market": round(delta_mkt, 4),
             "logloss_ci95_vs_market": [round(mkt_lo, 4), round(mkt_hi, 4)],
             "beats_market_significant": bool(mkt_hi < 0.0),
@@ -1808,6 +1900,7 @@ def run_walk_forward_and_calibrate(dataset: list[dict[str, Any]]) -> dict[str, A
             "winner_features": production_feature_set,
             "by_season": by_season,
             "ablation_logloss": ablation_scores,
+            "production_vs_candidates": production_vs_candidates,
         }
         out.update(ev.extra)
         return out
@@ -1924,16 +2017,31 @@ def main() -> None:
         "(the live calibration artifact is left untouched).",
     )
     parser.add_argument("--report-out", type=Path, default=DEFAULT_EVAL_REPORT_OUT)
+    parser.add_argument(
+        "--production-override",
+        action="append",
+        default=[],
+        metavar="QUESTION=FEATURE_SET",
+        help="Pin a question's production model (repeatable), e.g. total_points=market_gaussian. "
+        "Use QUESTION=pooled to restore the legacy pooled-log-loss choice.",
+    )
     args = parser.parse_args()
+    overrides: dict[str, str | None] = {}
+    for item in args.production_override:
+        q, sep, name = item.partition("=")
+        if not sep or not q or not name:
+            parser.error(f"--production-override expects QUESTION=FEATURE_SET, got {item!r}")
+        overrides[q.strip()] = None if name.strip() == "pooled" else name.strip()
 
     t0 = time.time()
     dataset = build_historical_dataset(args.cache_dir)
-    artifact = run_walk_forward_and_calibrate(dataset)
+    artifact = run_walk_forward_and_calibrate(dataset, overrides)
     if args.eval_only:
         report = {
             "evaluation": "nested_walk_forward",
             "test_seasons": artifact["oos_test_seasons"],
             "selection_warmup_seasons": SELECTION_WARMUP_SEASONS,
+            "production_feature_sets": {q: r["production_feature_set"] for q, r in artifact["validation_report"].items()},
             "total_games": artifact["total_training_games"],
             "oos_test_games": artifact["oos_test_games"],
             "joint_summary": artifact["joint_summary"],
