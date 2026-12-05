@@ -1881,7 +1881,7 @@ export default function App() {
                     ¿Quieres ver un ejemplo numérico paso a paso?
                   </h3>
                   <p className="mt-0.5 text-small text-[#CBD5E1]">
-                    Consulta el cálculo exacto de prior bayesiano, Student-t, ¼ Kelly y descargo completo.
+                    Consulta cómo calculamos las probabilidades y el monto sugerido, y el descargo completo.
                   </p>
                 </div>
                 <button

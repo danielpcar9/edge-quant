@@ -88,8 +88,8 @@ const FOUR_PILLARS = [
         desc: 'Ajusta línea y momio de Novibet, Playdoit o Draftea para ver tu precio límite con EV+.',
       },
       {
-        title: 'Sizing ¼ Kelly automático',
-        desc: 'Calcula el monto exacto en MXN según tu bankroll dinámico con topes estrictos de riesgo.',
+        title: 'Monto sugerido automático',
+        desc: 'Te dice cuánto apostar en MXN según tu banca, con límites para cuidar tu dinero.',
       },
       {
         title: 'Matriz de momios EV+',
@@ -481,7 +481,7 @@ export function LandingPage({
                 {/* Bottom Heat Legend */}
                 <div className="landing-obsidian-footer landing-ink-muted mono-nums flex items-center justify-between border-t border-white/[0.08] bg-[#060A14]/65 px-3.5 py-2 text-caption text-[#8B9BB8]">
                   <span>Edge alto = mayor desviación vs mercado</span>
-                  <span className="landing-ink-lime font-bold text-[#C8F135]">¼ Kelly listo</span>
+                  <span className="landing-ink-lime font-bold text-[#C8F135]">Monto sugerido listo</span>
                 </div>
               </div>
             </div>

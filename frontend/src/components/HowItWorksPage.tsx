@@ -26,8 +26,8 @@ const STEPS = [
   },
   {
     num: '04',
-    title: 'Tamaño disciplinado (¼ Kelly)',
-    body: 'Cada apuesta sugerida se dimensiona con ¼ Kelly y topes estrictos de 2.5% del bankroll para PICK y 1.0% para VALOR. El objetivo es sobrevivir rachas normales de varianza sin arriesgar la banca.',
+    title: 'Monto sugerido con límite de riesgo',
+    body: 'Cada apuesta sugerida usa solo una parte pequeña de tu banca: como máximo 2.5% en PICK y 1.0% en VALOR. Así aguantas las rachas malas normales sin poner en riesgo tu dinero.',
   },
 ];
 
@@ -185,7 +185,7 @@ export function HowItWorksPage({
                 <dd className="font-bold text-[#C8F135]">+5.8%</dd>
               </div>
               <div>
-                <dt className="text-[#8B9BB8]">¼ Kelly (tope 2.5%)</dt>
+                <dt className="text-[#8B9BB8]">Monto sugerido (máx. 2.5%)</dt>
                 <dd className="font-bold text-[#C8F135]">1.58% ($16 MXN)</dd>
               </div>
             </dl>
@@ -286,7 +286,7 @@ export function HowItWorksPage({
             </h3>
             <p>
               <strong>ODDSLOCK 利確 no garantiza ganancias ni resultados positivos.</strong> Todas las
-              proyecciones, probabilidades y cálculos de Kelly son herramientas cuantitativas de carácter
+              proyecciones, probabilidades y montos sugeridos son herramientas cuantitativas de carácter
               estrictamente informativo y educativo.
             </p>
             <p>
