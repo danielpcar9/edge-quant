@@ -54,6 +54,13 @@ ESPN_NBA_PLAYER_STATS_URL = (
     "https://site.web.api.espn.com/apis/common/v3/sports/basketball/nba/statistics/byathlete"
     "?region=us&lang=en&contentorigin=espn&isqualified=false&limit=500&sort=general.avgMinutes:desc"
 )
+ESPN_NBA_ATHLETE_GAMELOG_URL = (
+    "https://site.web.api.espn.com/apis/common/v3/sports/basketball/nba/athletes/{athlete_id}/gamelog"
+)
+_ESPN_ATHLETE_ID_RE = re.compile(r"/id/(\d+)")
+# (athlete_id, latest team game date) -> ET dates the player appeared in; refetched only after a new team game
+_NBA_GAMELOG_CACHE: dict[tuple[str, str], frozenset[str]] = {}
+_NBA_GAMELOG_CACHE_MAX = 2000
 
 NBA_GAMESCORE_COEFF = 0.14
 NBA_PTS_FALLBACK_COEFF = 0.11
@@ -97,10 +104,10 @@ def _parse_espn_stat(cat_map: dict[str, str], field: str) -> float | None:
         return None
 
 
-def _fetch_espn_nba_player_usage() -> dict[str, dict[str, float]]:
+def _fetch_espn_nba_player_usage() -> dict[str, dict[str, Any]]:
     """Cloud-IP-safe fallback fetching live NBA per-game MIN/PTS/GP & 100% ESPN GameScore via paginated ESPN feed (0 extra calls)."""
     max_pages = 5
-    lookup: dict[str, dict[str, float]] = {}
+    lookup: dict[str, dict[str, Any]] = {}
     try:
         for page in range(1, max_pages + 1):
             url = f"{ESPN_NBA_PLAYER_STATS_URL}&page={page}"
@@ -137,12 +144,20 @@ def _fetch_espn_nba_player_usage() -> dict[str, dict[str, float]]:
                     gp = float(str(gen.get("gamesPlayed", "0")).replace(",", ""))
                 except (TypeError, ValueError):
                     continue
-                entry: dict[str, float] = {
+                entry: dict[str, Any] = {
                     "min": mins,
                     "pts": pts,
                     "plus_minus": 0.0,
                     "gp": gp,
                 }
+                athlete_obj = item.get("athlete") or {}
+                team_objs = athlete_obj.get("teams") or []
+                raw_team = str((team_objs[0] or {}).get("displayName") or "") if team_objs else ""
+                team_name = normalize_team_name("NBA", raw_team) if raw_team else ""
+                if team_name:
+                    entry["team"] = team_name
+                if athlete_obj.get("id"):
+                    entry["espn_id"] = str(athlete_obj["id"])
                 fgm = _parse_espn_stat(off, "avgFieldGoalsMade")
                 fga = _parse_espn_stat(off, "avgFieldGoalsAttempted")
                 ftm = _parse_espn_stat(off, "avgFreeThrowsMade")
@@ -172,7 +187,7 @@ def _fetch_espn_nba_player_usage() -> dict[str, dict[str, float]]:
         return {}
 
 
-def _fetch_nba_player_usage(season: str | None = None) -> dict[str, dict[str, float]]:
+def _fetch_nba_player_usage(season: str | None = None) -> dict[str, dict[str, Any]]:
     """Fetch current NBA season per-game MIN, PTS, and ESPN-parity GameScore (nba_api primary, ESPN cloud-safe fallback)."""
     try:
         from nba_api.stats.endpoints import LeagueDashPlayerStats
@@ -186,17 +201,21 @@ def _fetch_nba_player_usage(season: str | None = None) -> dict[str, dict[str, fl
         df = ep.get_data_frames()[0]
         gmsc_cols = ("PTS", "FGM", "FGA", "FTM", "FTA", "REB", "STL", "AST", "BLK", "PF", "TOV")
         has_gmsc_cols = all(c in df.columns for c in gmsc_cols)
-        lookup: dict[str, dict[str, float]] = {}
+        lookup: dict[str, dict[str, Any]] = {}
         for _, row in df.iterrows():
             key = _normalize_player_key(str(row.get("PLAYER_NAME", "")))
             if key:
                 pts = float(row.get("PTS") or 0.0)
-                entry: dict[str, float] = {
+                entry: dict[str, Any] = {
                     "min": float(row.get("MIN") or 0.0),
                     "pts": pts,
                     "plus_minus": float(row.get("PLUS_MINUS") or 0.0),
                     "gp": float(row.get("GP") or 0.0),
                 }
+                team_abbr = str(row.get("TEAM_ABBREVIATION") or "")
+                team_name = normalize_team_name("NBA", team_abbr) if team_abbr else ""
+                if team_name:
+                    entry["team"] = team_name
                 if has_gmsc_cols:
                     entry["gmsc"] = round(
                         _compute_nba_espn_gmsc(
@@ -221,6 +240,142 @@ def _fetch_nba_player_usage(season: str | None = None) -> dict[str, dict[str, fl
     except Exception as exc:
         logger.warning("nba_api player usage failed (falling back to ESPN cloud-safe feed): %s", exc)
     return _fetch_espn_nba_player_usage()
+
+
+def _fetch_espn_nba_player_game_dates(athlete_id: str, cache_tag: str = "") -> frozenset[str] | None:
+    """ET game dates (YYYY-MM-DD) the athlete appeared in this season, from the ESPN athlete gamelog (cached)."""
+    cache_key = (str(athlete_id), cache_tag)
+    cached = _NBA_GAMELOG_CACHE.get(cache_key)
+    if cached is not None:
+        return cached
+    try:
+        resp = cffi_requests.get(
+            ESPN_NBA_ATHLETE_GAMELOG_URL.format(athlete_id=athlete_id),
+            impersonate="chrome",
+            timeout=8,
+        )
+        resp.raise_for_status()
+        events = (resp.json() or {}).get("events") or {}
+    except Exception as exc:
+        logger.debug("ESPN NBA gamelog failed for athlete %s: %s", athlete_id, exc)
+        return None
+    et_tz = ZoneInfo("America/New_York")
+    dates: set[str] = set()
+    for ev in events.values() if isinstance(events, dict) else []:
+        raw = str((ev or {}).get("gameDate") or "")
+        if not raw:
+            continue
+        try:
+            dates.add(parse_utc(raw).astimezone(et_tz).date().isoformat())
+        except Exception:
+            continue
+    result = frozenset(dates)
+    if len(_NBA_GAMELOG_CACHE) >= _NBA_GAMELOG_CACHE_MAX:
+        _NBA_GAMELOG_CACHE.clear()
+    _NBA_GAMELOG_CACHE[cache_key] = result
+    return result
+
+
+def _load_nba_team_last10_dates(db_path: Path | None = None) -> dict[str, list[str]]:
+    """Team -> last-10 completed game dates (ET, newest first) from team_recent_games (same window as L10 ratings)."""
+    out: dict[str, list[str]] = {}
+    try:
+        with db_session(db_path=db_path) as conn:
+            rows = conn.execute(
+                "SELECT team, game_date FROM team_recent_games WHERE sport = 'NBA' ORDER BY team, game_date DESC"
+            ).fetchall()
+    except Exception as exc:
+        logger.warning("Could not load NBA team_recent_games for L10 injury exposure: %s", exc)
+        return out
+    for row in rows:
+        dates = out.setdefault(str(row["team"]), [])
+        gd = str(row["game_date"])[:10]
+        if len(dates) < 10 and gd not in dates:
+            dates.append(gd)
+    return out
+
+
+def _nba_team_games_played(usage: dict[str, dict[str, Any]]) -> dict[str, float]:
+    """Team -> games played (max player GP on the current roster in the season usage table)."""
+    team_gp: dict[str, float] = {}
+    for entry in usage.values():
+        team = entry.get("team")
+        if not team:
+            continue
+        try:
+            gp = float(entry.get("gp", 0.0) or 0.0)
+        except (TypeError, ValueError):
+            continue
+        if gp > team_gp.get(str(team), 0.0):
+            team_gp[str(team)] = gp
+    return team_gp
+
+
+def _espn_athlete_id(athlete: dict[str, Any], stats: dict[str, Any] | None) -> str | None:
+    """ESPN athlete id from the injury payload links (/id/<n>/), falling back to the byathlete usage entry."""
+    for link in athlete.get("links") or []:
+        m = _ESPN_ATHLETE_ID_RE.search(str((link or {}).get("href") or ""))
+        if m:
+            return m.group(1)
+    if athlete.get("id"):
+        return str(athlete["id"])
+    if stats and stats.get("espn_id"):
+        return str(stats["espn_id"])
+    return None
+
+
+def _prefetch_nba_l10_presence(
+    payload: dict[str, Any],
+    usage: dict[str, dict[str, Any]],
+    team_last10: dict[str, list[str]],
+    max_workers: int = 6,
+) -> dict[str, tuple[int, int]]:
+    """
+    For active NBA injuries whose player missed >= 1 team game, count how many of the team's last-10 games
+    (team_recent_games) the player actually played, via 1 cached ESPN gamelog call per player.
+    Returns {"<team>|<player_key>": (l10_played, l10_games)}; players are skipped on any failure.
+    """
+    from concurrent.futures import ThreadPoolExecutor
+
+    team_gp = _nba_team_games_played(usage)
+    jobs: dict[str, tuple[str, list[str]]] = {}
+    for team_entry in payload.get("injuries", []):
+        team = normalize_team_name("NBA", str(team_entry.get("displayName", "")))
+        dates = team_last10.get(team) if team else None
+        if not team or not dates or len(dates) < 5:
+            continue
+        for inj in team_entry.get("injuries", []):
+            if str(inj.get("status", "")).strip() not in NBA_ACTIVE_STATUSES:
+                continue
+            athlete = inj.get("athlete") or {}
+            pkey = _normalize_player_key(str(athlete.get("displayName") or ""))
+            stats = usage.get(pkey) if pkey else None
+            if not stats:
+                continue
+            gp = float(stats.get("gp", 0.0) or 0.0)
+            denom = max(team_gp.get(team, 0.0), gp)
+            if gp <= 0.0 or denom < 10.0 or gp >= denom or gp / denom < 0.25:
+                continue
+            athlete_id = _espn_athlete_id(athlete, stats)
+            if athlete_id:
+                jobs[f"{team}|{pkey}"] = (athlete_id, dates)
+
+    def _run(item: tuple[str, tuple[str, list[str]]]) -> tuple[str, tuple[int, int] | None]:
+        key, (athlete_id, dates) = item
+        played_dates = _fetch_espn_nba_player_game_dates(athlete_id, cache_tag=dates[0])
+        if played_dates is None:
+            return key, None
+        return key, (sum(1 for d in dates if d in played_dates), len(dates))
+
+    presence: dict[str, tuple[int, int]] = {}
+    if not jobs:
+        return presence
+    with ThreadPoolExecutor(max_workers=max_workers) as pool:
+        for key, res in pool.map(_run, jobs.items()):
+            if res is not None:
+                presence[key] = res
+    logger.info("NBA L10 injury presence from ESPN gamelogs: %d/%d players.", len(presence), len(jobs))
+    return presence
 
 
 _NFL_NAME_SUFFIXES = {"jr", "sr", "ii", "iii", "iv", "v"}
@@ -412,8 +567,10 @@ def estimate_nfl_injury_impact(
     return 0.15 if (st in ("Out", "Doubtful") and is_recent) else 0.0
 
 
-# Unambiguous current-game OUT / DOUBTFUL wording in ESPN NBA shortComment
+# Current-game OUT / DOUBTFUL wording in ESPN NBA shortComment (past-tense recaps such as
+# "who was doubtful for Thursday's game" or "was not expected to play" are excluded)
 _NBA_EXPLICIT_OUT_RE = re.compile(
+    r"(?<!\bwas )(?<!\bwere )(?<!\bbeen )(?<!\bbeing )"
     r"\b(?:doubtful|won't play|will not play|will sit|not expected to play|unlikely to play|expected to (?:sit|miss))\b"
 )
 # Present-tense "ruled out" / "out for ..." (excludes past-tense recaps such as "was/sat/sitting/being out for...")
@@ -426,31 +583,41 @@ _NBA_PRESENT_OUT_FOR_RE = re.compile(
 def _nba_comment_status_flags(comment_lower: str) -> tuple[bool, bool]:
     """
     Parse ESPN NBA shortComment into (explicit_comment_out, explicit_comment_questionable):
-      - Recognizes "not expected to play" / "unlikely to play" / "expected to sit/miss" as explicit OUT even when
-        paired with "questionable" (e.g. "listed as questionable but is not expected to play").
-      - Prevents past-tense recaps containing "out for" or "was ruled out" (e.g. "who was out for Tuesday's game,
-        is listed as questionable for Saturday's game") from canceling the questionable override.
-      - Still lets present-tense "out for" / "ruled out" override "questionable" when it follows "questionable"
-        (e.g. "was questionable, now ruled out / out for Saturday's game").
+      - Every OUT token ("doubtful", "not expected to play", "unlikely to play", "expected to sit/miss",
+        "ruled out", "out for") counts only in present tense AND only when it follows the last "questionable"
+        (or when there is no "questionable"): "listed as questionable but is not expected to play" -> OUT.
+      - Past-tense or earlier-game recaps never cancel the questionable override:
+        "who was doubtful for Thursday's game, is questionable for Saturday's game",
+        "not expected to play Thursday but is questionable for Saturday's game",
+        "who was out for Tuesday's game, is listed as questionable" -> questionable (0.42x).
     """
     q_idx = comment_lower.rfind("questionable")
     has_q = q_idx != -1
 
-    if _NBA_EXPLICIT_OUT_RE.search(comment_lower):
-        return True, False
-
-    ruled_matches = list(_NBA_RULED_OUT_RE.finditer(comment_lower))
-    if ruled_matches and (not has_q or ruled_matches[-1].start() > q_idx):
-        return True, False
-
-    out_for_matches = list(_NBA_PRESENT_OUT_FOR_RE.finditer(comment_lower))
-    if out_for_matches and (not has_q or out_for_matches[-1].start() > q_idx):
-        return True, False
+    for pattern in (_NBA_EXPLICIT_OUT_RE, _NBA_RULED_OUT_RE, _NBA_PRESENT_OUT_FOR_RE):
+        matches = list(pattern.finditer(comment_lower))
+        if matches and (not has_q or matches[-1].start() > q_idx):
+            return True, False
 
     if has_q:
         return False, True
 
     return False, False
+
+
+def _nba_games_denominator(
+    gp: float,
+    league_games_played: float | None,
+    team_games_played: float | None,
+) -> float | None:
+    """Games-missed denominator: player's team games (>= own GP) when known, else league p90; None below 10 games."""
+    if team_games_played is not None and team_games_played > 0.0:
+        denom = max(float(team_games_played), gp)
+    elif league_games_played is not None:
+        denom = float(league_games_played)
+    else:
+        return None
+    return denom if denom >= 10.0 else None
 
 
 def estimate_nba_injury_impact(
@@ -462,8 +629,18 @@ def estimate_nba_injury_impact(
     today_et: date | None = None,
     report_age_days: float | None = None,
     league_games_played: float | None = None,
+    team_games_played: float | None = None,
+    l10_played: int | None = None,
+    l10_games: int | None = None,
 ) -> float:
-    """Estimate incremental point-spread impact of an NBA player injury without double-counting old/GP=0 absences."""
+    """
+    Estimate incremental point-spread impact of an NBA player injury without double-counting old/GP=0 absences.
+
+    Games-missed denominator is the player's own team games (`team_games_played`, max GP on that roster),
+    falling back to the league p90 GP (`league_games_played`) when the team count is unknown, so teams with
+    fewer games played never invent phantom absences. `l10_played / l10_games` is the exact count of the team's
+    last-10 games (as stored in team_recent_games) the player actually played, from the ESPN athlete gamelog.
+    """
     st = (status or "").strip()
     if st not in NBA_ACTIVE_STATUSES:
         return 0.0
@@ -520,8 +697,9 @@ def estimate_nba_injury_impact(
 
         # Zero players who have missed >75% of the season (already baked into Season & L10 ratings).
         # Smooth [0.25, 0.85] ramp is applied once in the unified exposure block below (never double-discounted).
-        if league_games_played is not None and league_games_played >= 10.0 and gp > 0.0:
-            gp_ratio = gp / league_games_played
+        games_denom = _nba_games_denominator(gp, league_games_played, team_games_played)
+        if games_denom is not None and gp > 0.0:
+            gp_ratio = min(1.0, gp / games_denom)
             if gp_ratio < 0.25:
                 return 0.0
 
@@ -556,18 +734,26 @@ def estimate_nba_injury_impact(
 
     # Game-based remaining-exposure scaling (when season GP sample >= 10 games):
     #   - Single continuous linear ramp season_exp on [0.25, 0.85] -> [0.0, 1.0] (no low-GP double-discount).
-    #   - For ongoing/multi-week absences, derive L10 exposure directly from actual games missed
-    #     (league_games_played - gp) so ESPN timestamp renewals (report_age_days -> 0) never inflate impact.
-    #   - For acute/daily notes, bound L10 exposure by gp_ratio (1.0 when >=0.85) and also decay if report >3d old.
-    if gp_ratio is not None and league_games_played is not None and gp_val is not None:
+    #   - L10 exposure is exact whenever available: played every team game (gp >= team games) -> 1.0, or the
+    #     ESPN gamelog count of the team's last-10 games the player played (l10_played / l10_games, >= 5 games).
+    #     Early-season misses followed by a full L10 are therefore never mistaken for recent absences.
+    #   - Fallback for ongoing/multi-week absences (no gamelog): L10 exposure from games missed vs. the player's
+    #     own team games, so ESPN timestamp renewals (report_age_days -> 0) never inflate impact.
+    #   - Fallback for acute/daily notes: l10_exp = min(season_exp, gp_ratio) (continuous up to 1.0 at gp_ratio = 1.0,
+    #     no jump to 1.0 at 0.85), decayed if the report is >3d old.
+    if gp_ratio is not None and games_denom is not None and gp_val is not None:
         if report_age_days is not None and report_age_days >= 45.0:
             return 0.0
         season_exp = min(1.0, max(0.0, (gp_ratio - 0.25) / 0.60))
-        total_missed = max(0.0, league_games_played - gp_val)
-        if is_ongoing_absence:
+        total_missed = max(0.0, games_denom - gp_val)
+        if total_missed <= 0.0 and team_games_played is not None:
+            l10_exp = 1.0
+        elif l10_played is not None and l10_games is not None and l10_games >= 5:
+            l10_exp = min(1.0, max(0.0, float(l10_played) / float(l10_games)))
+        elif is_ongoing_absence:
             l10_exp = min(season_exp, max(0.0, 1.0 - total_missed / 10.0))
         else:
-            l10_exp = 1.0 if gp_ratio >= 0.85 else min(season_exp, gp_ratio)
+            l10_exp = min(season_exp, gp_ratio)
             if report_age_days is not None and report_age_days > 3.0:
                 est_missed_from_age = max(0.0, (report_age_days - 1.0) / 2.1)
                 capped_missed = min(total_missed, est_missed_from_age)
@@ -805,6 +991,7 @@ def parse_espn_injuries(
     now: datetime | None = None,
     goalie_lookup: dict[str, dict[str, dict[str, float]]] | None = None,
     nfl_qb_usage: dict[str, dict[str, Any]] | None = None,
+    nba_l10_presence: dict[str, tuple[int, int]] | None = None,
 ) -> tuple[list[dict[str, Any]], dict[str, dict[str, Any]]]:
     """
     Parse ESPN injuries payload into normalized player injury records and per-team summary:
@@ -826,6 +1013,9 @@ def parse_espn_injuries(
             gps = sorted(float(v.get("gp", 0.0)) for v in gp_source if float(v.get("gp", 0.0)) > 0.0)
             if gps:
                 league_games_played = gps[int(0.90 * (len(gps) - 1))]
+
+    nba_team_gp = _nba_team_games_played(usage) if sport_upper == "NBA" else {}
+    l10_presence = nba_l10_presence or {}
 
     records: list[dict[str, Any]] = []
     team_totals: dict[str, dict[str, Any]] = {}
@@ -914,6 +1104,9 @@ def parse_espn_injuries(
                     goalie_lookup=team_goalies,
                 )
             else:
+                l10_played, l10_games = l10_presence.get(
+                    f"{team}|{_normalize_player_key(player_name)}", (None, None)
+                )
                 impact = estimate_nba_injury_impact(
                     player_name,
                     status,
@@ -923,6 +1116,9 @@ def parse_espn_injuries(
                     today_et=today_et,
                     report_age_days=report_age_days,
                     league_games_played=league_games_played,
+                    team_games_played=nba_team_gp.get(team),
+                    l10_played=l10_played,
+                    l10_games=l10_games,
                 )
 
             if impact <= 0.0:
@@ -991,8 +1187,17 @@ def ingest_injuries(sport: str | None = None, db_path: Path | None = None) -> di
 
         goalie_lookup: dict[str, dict[str, dict[str, float]]] | None = None
         nfl_qb_usage: dict[str, dict[str, Any]] | None = None
+        nba_l10_presence: dict[str, tuple[int, int]] | None = None
         if sp == "NBA":
             usage_lookup = _fetch_nba_player_usage()
+            if usage_lookup:
+                try:
+                    nba_l10_presence = _prefetch_nba_l10_presence(
+                        payload, usage_lookup, _load_nba_team_last10_dates(db_path=db_path)
+                    )
+                except Exception as exc:
+                    logger.warning("NBA L10 injury presence prefetch failed (using fallback exposure): %s", exc)
+                    nba_l10_presence = None
         elif sp == "NHL":
             usage_lookup = _fetch_nhl_player_usage()
             goalie_lookup = _load_nhl_team_goalies_lookup(db_path=db_path)
@@ -1005,6 +1210,7 @@ def ingest_injuries(sport: str | None = None, db_path: Path | None = None) -> di
             usage_lookup=usage_lookup,
             goalie_lookup=goalie_lookup,
             nfl_qb_usage=nfl_qb_usage,
+            nba_l10_presence=nba_l10_presence,
         )
 
         with db_session(db_path=db_path) as conn:

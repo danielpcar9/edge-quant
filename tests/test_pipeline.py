@@ -2374,13 +2374,13 @@ def test_nba_espn_gamescore_injury_impact_and_pts_fallback(monkeypatch) -> None:
         "volumescorer": {**espn_usage["volumescorer"], "plus_minus": -8.2},
     }
     imp_jokic_espn = estimate_nba_injury_impact(
-        "Nikola Jokic", "Out", espn_usage, is_recent=True, report_age_days=0.5, league_games_played=19.0
+        "Nikola Jokic", "Out", espn_usage, is_recent=True, report_age_days=0.5, league_games_played=19.0, team_games_played=18.0
     )
     imp_jokic_local = estimate_nba_injury_impact(
-        "Nikola Jokic", "Out", local_usage, is_recent=True, report_age_days=0.5, league_games_played=19.0
+        "Nikola Jokic", "Out", local_usage, is_recent=True, report_age_days=0.5, league_games_played=19.0, team_games_played=18.0
     )
     imp_vol = estimate_nba_injury_impact(
-        "Volume Scorer", "Out", espn_usage, is_recent=True, report_age_days=0.5, league_games_played=19.0
+        "Volume Scorer", "Out", espn_usage, is_recent=True, report_age_days=0.5, league_games_played=19.0, team_games_played=18.0
     )
     assert imp_jokic_espn == imp_jokic_local
     # Same 29.0 PPG & 35.5 MIN, but GameScore rewards efficient all-around star over inefficient volume scorer
@@ -2393,11 +2393,11 @@ def test_nba_espn_gamescore_injury_impact_and_pts_fallback(monkeypatch) -> None:
         "negativegmsc": {"min": 20.0, "pts": 4.0, "plus_minus": 0.0, "gp": 18.0, "gmsc": -2.5},
     }
     imp_fb = estimate_nba_injury_impact(
-        "Fallback Star", "Out", fallback_usage, is_recent=True, report_age_days=0.5, league_games_played=19.0
+        "Fallback Star", "Out", fallback_usage, is_recent=True, report_age_days=0.5, league_games_played=19.0, team_games_played=18.0
     )
     assert imp_fb == pytest.approx(2.20, abs=0.01)  # (36/36) * (0.11 * 20.0)
     imp_neg = estimate_nba_injury_impact(
-        "Negative Gmsc", "Out", fallback_usage, is_recent=True, report_age_days=0.5, league_games_played=19.0
+        "Negative Gmsc", "Out", fallback_usage, is_recent=True, report_age_days=0.5, league_games_played=19.0, team_games_played=18.0
     )
     assert imp_neg == pytest.approx(0.20, abs=0.01)  # floor 0.20 when max(0, gmsc) == 0
 
@@ -5087,6 +5087,8 @@ def test_nba_mem_at_por_regression_skips_spread_and_ml(monkeypatch) -> None:
     With gp-based injury exposure, stale-Out questionable override, and 25% L10 cloud fallback,
     the false-positive MEM +3.5 Spread and MEM +146 Moneyline signals both drop to SKIP.
     """
+    import pytest
+
     import ingestors.stats_nba as stats_mod
     from config.settings import settings
     from engine.evaluator import evaluate_matchup, evaluate_moneyline_matchup
@@ -5103,96 +5105,80 @@ def test_nba_mem_at_por_regression_skips_spread_and_ml(monkeypatch) -> None:
 
     ref_now = datetime(2026, 12, 5, 16, 0, tzinfo=timezone.utc)
 
-    # 1. Realistic Dec 5 ESPN byathlete usage table (>= 50 players so 90th-pct league_games_played == 22.0)
-    usage = {f"leagueplayer{i}": {"min": 24.0, "pts": 11.0, "plus_minus": 0.0, "gp": 22.0, "gmsc": 9.0} for i in range(60)}
+    # 1. Real Dec 5 ESPN byathlete usage (team-scoped GP: MEM 23, POR 22; league p90 = 22) + real injury notes.
+    usage: dict[str, dict] = {
+        f"leagueplayer{i}": {"min": 24.0, "pts": 11.0, "plus_minus": 0.0, "gp": 22.0, "gmsc": 9.0} for i in range(60)
+    }
     usage.update(
         {
-            "cameronboozer": {"min": 30.9, "pts": 16.6, "plus_minus": 0.0, "gp": 16.0, "gmsc": 14.21},
-            "jeramigrant": {"min": 22.3, "pts": 10.6, "plus_minus": 0.0, "gp": 15.0, "gmsc": 7.61},
-            "ggjackson": {"min": 15.0, "pts": 6.7, "plus_minus": 0.0, "gp": 12.0, "gmsc": 4.07},
-            "scottypippen": {"min": 16.0, "pts": 6.4, "plus_minus": 0.0, "gp": 5.0, "gmsc": 4.48},
-            "damianlillard": {"min": 29.9, "pts": 20.9, "plus_minus": 0.0, "gp": 18.0, "gmsc": 14.93},
-            "robertwilliams": {"min": 16.6, "pts": 6.5, "plus_minus": 0.0, "gp": 16.0, "gmsc": 8.15},
-            "jrueholiday": {"min": 28.0, "pts": 13.8, "plus_minus": 0.0, "gp": 22.0, "gmsc": 11.38},
-            "yanghansen": {"min": 10.5, "pts": 3.8, "plus_minus": 0.0, "gp": 14.0, "gmsc": 2.90},
+            "memroster": {"min": 30.0, "pts": 15.0, "plus_minus": 0.0, "gp": 23.0, "gmsc": 12.0, "team": "Memphis Grizzlies"},
+            "porroster": {"min": 30.0, "pts": 15.0, "plus_minus": 0.0, "gp": 22.0, "gmsc": 12.0, "team": "Portland Trail Blazers"},
+            "cameronboozer": {"min": 30.9, "pts": 16.6, "plus_minus": 0.0, "gp": 16.0, "gmsc": 14.21, "team": "Memphis Grizzlies"},
+            "jeramigrant": {"min": 22.3, "pts": 10.6, "plus_minus": 0.0, "gp": 15.0, "gmsc": 7.61, "team": "Memphis Grizzlies"},
+            "ggjackson": {"min": 15.0, "pts": 6.7, "plus_minus": 0.0, "gp": 12.0, "gmsc": 4.07, "team": "Memphis Grizzlies"},
+            "scottypippen": {"min": 16.0, "pts": 6.4, "plus_minus": 0.0, "gp": 5.0, "gmsc": 4.48, "team": "Memphis Grizzlies"},
+            "damianlillard": {"min": 29.9, "pts": 20.9, "plus_minus": 0.0, "gp": 18.0, "gmsc": 14.93, "team": "Portland Trail Blazers"},
+            "robertwilliams": {"min": 16.6, "pts": 6.5, "plus_minus": 0.0, "gp": 16.0, "gmsc": 8.15, "team": "Portland Trail Blazers"},
+            "jrueholiday": {"min": 28.0, "pts": 13.8, "plus_minus": 0.0, "gp": 22.0, "gmsc": 11.38, "team": "Portland Trail Blazers"},
+            "yanghansen": {"min": 8.4, "pts": 2.9, "plus_minus": 0.0, "gp": 11.0, "gmsc": 2.21, "team": "Portland Trail Blazers"},
+            "vitkrejci": {"min": 10.3, "pts": 2.7, "plus_minus": 0.0, "gp": 7.0, "gmsc": 1.86, "team": "Portland Trail Blazers"},
         }
     )
+
+    def _inj(status: str, date: str, comment: str, name: str, pos: str) -> dict:
+        return {
+            "status": status,
+            "date": date,
+            "shortComment": comment,
+            "details": {"type": "Injury"},
+            "athlete": {"displayName": name, "position": {"abbreviation": pos}},
+        }
 
     inj_payload = {
         "injuries": [
             {
                 "displayName": "Portland Trail Blazers",
                 "injuries": [
-                    {
-                        "status": "Out",
-                        "date": "2026-12-05T14:00Z",
-                        "shortComment": "Lillard (calf) has been ruled out for Saturday's game against Memphis.",
-                        "details": {"type": "Calf"},
-                        "athlete": {"displayName": "Damian Lillard", "position": {"abbreviation": "G"}},
-                    },
-                    {
-                        "status": "Out",
-                        "date": "2026-12-05T14:00Z",
-                        "shortComment": "Williams (illness) is listed as questionable for Saturday's game against the Grizzlies.",
-                        "details": {"type": "Illness"},
-                        "athlete": {"displayName": "Robert Williams III", "position": {"abbreviation": "C"}},
-                    },
-                    {
-                        "status": "Day-To-Day",
-                        "date": "2026-12-05T14:00Z",
-                        "shortComment": "Holiday is questionable for Saturday's game against the Grizzlies due to left shoulder soreness.",
-                        "details": {"type": "Shoulder"},
-                        "athlete": {"displayName": "Jrue Holiday", "position": {"abbreviation": "G"}},
-                    },
-                    {
-                        "status": "Out",
-                        "date": "2026-12-05T14:00Z",
-                        "shortComment": "Hansen (ankle) is out for Saturday's game against the Grizzlies.",
-                        "details": {"type": "Ankle"},
-                        "athlete": {"displayName": "Yang Hansen", "position": {"abbreviation": "C"}},
-                    },
+                    _inj("Out", "2026-12-05T01:11Z", "Hansen (ankle) is out for Saturday's game against the Grizzlies.", "Yang Hansen", "C"),
+                    _inj("Out", "2026-12-05T01:10Z", "Williams (illness) is listed as questionable for Saturday's game against the Grizzlies.", "Robert Williams III", "C"),
+                    _inj("Day-To-Day", "2026-12-05T01:09Z", "Holiday is questionable for Saturday's game against the Grizzlies due to left shoulder soreness.", "Jrue Holiday", "G"),
+                    _inj("Out", "2026-12-05T01:06Z", "Lillard (calf) has been ruled out for Saturday's game against Memphis.", "Damian Lillard", "G"),
+                    _inj("Out", "2026-11-11T19:56Z", "Krejci underwent surgery on his fractured left ankle Wednesday and will be re-evaluated in eight weeks, Brett Siegel of ClutchPoints.com reports.", "Vit Krejci", "G"),
+                    _inj("Out", "2026-08-24T20:23Z", "Sharpe suffered a torn meniscus in his knee and is expected to miss six months, per Shams Charania of ESPN.", "Shaedon Sharpe", "G"),
                 ],
             },
             {
                 "displayName": "Memphis Grizzlies",
                 "injuries": [
-                    {
-                        "status": "Out",
-                        "date": "2026-11-19T22:00Z",
-                        "shortComment": "Boozer (ankle) will be re-evaluated in four weeks.",
-                        "details": {"type": "Ankle"},
-                        "athlete": {"displayName": "Cameron Boozer", "position": {"abbreviation": "F"}},
-                    },
-                    {
-                        "status": "Out",
-                        "date": "2026-11-19T22:00Z",
-                        "shortComment": "Grant (calf) will be out at least two weeks.",
-                        "details": {"type": "Calf"},
-                        "athlete": {"displayName": "Jerami Grant", "position": {"abbreviation": "F"}},
-                    },
-                    {
-                        "status": "Out",
-                        "date": "2026-11-13T20:00Z",
-                        "shortComment": "Jackson (foot) remains out for several weeks.",
-                        "details": {"type": "Foot"},
-                        "athlete": {"displayName": "GG Jackson II", "position": {"abbreviation": "F"}},
-                    },
-                    {
-                        "status": "Out",
-                        "date": "2026-11-17T20:00Z",
-                        "shortComment": "Pippen (back) is out indefinitely.",
-                        "details": {"type": "Back"},
-                        "athlete": {"displayName": "Scotty Pippen Jr.", "position": {"abbreviation": "G"}},
-                    },
+                    _inj("Out", "2026-11-24T23:04Z", "Pippen (back) is out for Wednesday's game against the Clippers.", "Scotty Pippen Jr.", "G"),
+                    _inj("Out", "2026-11-23T23:07Z", "Boozer (ankle) will be re-evaluated in four weeks, Brett Siegel of ClutchPoints.com reports.", "Cameron Boozer", "F"),
+                    _inj("Out", "2026-11-23T04:04Z", "Grant was diagnosed with a grade 1 left calf strain and will be re-evaluated in two weeks.", "Jerami Grant", "F"),
+                    _inj("Out", "2026-11-17T23:18Z", "Jackson underwent a procedure Wednesday to repair a broken fifth metatarsal in his left foot. He is expected to recover fully and will be re-evaluated in approximately three months.", "GG Jackson", "F"),
+                    _inj("Out", "2026-11-07T17:24Z", "Saunders signed a two-way contract with the Grizzlies on Saturday, Shams Charania of ESPN reports.", "Richie Saunders", "G"),
                 ],
             },
         ]
     }
-    _, team_sum = parse_espn_injuries("NBA", inj_payload, usage_lookup=usage, now=ref_now)
+    # Real ESPN gamelog presence in each team's last-10 games (team_recent_games window on Dec 5)
+    l10_presence = {
+        "Memphis Grizzlies|cameronboozer": (3, 10),
+        "Memphis Grizzlies|jeramigrant": (3, 10),
+        "Memphis Grizzlies|ggjackson": (0, 10),
+        "Portland Trail Blazers|damianlillard": (6, 10),
+        "Portland Trail Blazers|robertwilliams": (6, 10),
+        "Portland Trail Blazers|yanghansen": (4, 10),
+        "Portland Trail Blazers|vitkrejci": (0, 10),
+    }
+    recs, team_sum = parse_espn_injuries("NBA", inj_payload, usage_lookup=usage, now=ref_now, nba_l10_presence=l10_presence)
+    impacts = {r["player_name"]: r["impact_points"] for r in recs}
     por_inj = team_sum["Portland Trail Blazers"]["impact_points"]
     mem_inj = team_sum["Memphis Grizzlies"]["impact_points"]
-    assert 1.30 <= mem_inj <= 1.70  # Boozer + Grant + GG Jackson are no longer zeroed to 0.0
-    assert 2.10 <= por_inj <= 2.45  # Williams questionable override + Lillard gp_ratio discount
+    assert "Scotty Pippen Jr." not in impacts  # 5/23 GP < 25% -> baked into team ratings
+    assert impacts["Jrue Holiday"] == pytest.approx(0.52, abs=0.01)  # 22/22 GP questionable: full 0.42x, no phantom miss
+    assert impacts["Damian Lillard"] == pytest.approx(1.37, abs=0.02)  # 18/22 GP, played 6 of last 10
+    assert impacts["Cameron Boozer"] == pytest.approx(0.93, abs=0.02)  # 16/23 GP, played 3 of last 10
+    assert mem_inj == pytest.approx(1.32, abs=0.03)
+    assert por_inj == pytest.approx(2.11, abs=0.03)
 
     # 2. Cloud ESPN byteam fallback (POR +5.79, MEM +4.16 season) + actual Dec 5 L10 scores
     off_keys = [
@@ -5271,21 +5257,33 @@ def test_nba_mem_at_por_regression_skips_spread_and_ml(monkeypatch) -> None:
     assert mem_stat_edge < settings.nba_edge_threshold
     assert evaluate_matchup(game, fair, spread_mkt) is None  # No Spread signal logged
 
-    sp_metrics = compute_signal_verdict(
-        sport="NBA",
-        side_fair_line=-fair.fair_home_spread,
-        side_market_line=3.5,
-        side_odds=-110.0,
-        tier=0,
-        injury_shock=False,
-        recommended_side_injured=bool(team_sum["Memphis Grizzlies"]["injury_flag"]),
-        rlm_detected=True,
-        sharp_money_detected=False,
-        fair_edge_ok=False,
-        opening_side_line=3.5,
-    )
-    assert sp_metrics.ev_pct <= 0.0
+    def _spread_verdict(fair_line_obj):
+        """Same pillars as /api/signals/active: fair_line (edge >= threshold) + RLM (+ sharp); 2/3 w/o opposition -> tier 1/2."""
+        edge = 3.5 + fair_line_obj.fair_home_spread
+        fair_ok = edge >= settings.nba_edge_threshold
+        score = int(fair_ok) + 1  # RLM toward Memphis confirmed above; no sharp-money split edge
+        tier = 1 if score == 3 else ((1 if fair_ok else 2) if score == 2 else 0)
+        return compute_signal_verdict(
+            sport="NBA",
+            side_fair_line=-fair_line_obj.fair_home_spread,
+            side_market_line=3.5,
+            side_odds=-110.0,
+            tier=tier,
+            injury_shock=False,
+            recommended_side_injured=bool(team_sum["Memphis Grizzlies"]["injury_flag"]),
+            rlm_detected=True,
+            sharp_money_detected=False,
+            fair_edge_ok=fair_ok,
+            opening_side_line=3.5,
+        )
+
+    sp_metrics = _spread_verdict(fair)
     assert sp_metrics.verdict == "SKIP"
+
+    # Counterfactual (non-tautological): pre-fix injury drag (POR 2.91 / MEM 0.00) on the same ratings -> PICK
+    fair_prefix = calculate_nba_fair_line(por_stats, mem_stats, home_injury_impact=2.91, away_injury_impact=0.0)
+    assert 3.5 + fair_prefix.fair_home_spread >= settings.nba_edge_threshold
+    assert _spread_verdict(fair_prefix).verdict == "PICK"
 
     ml_snaps = [
         {"timestamp": "2026-12-04T05:10:00+00:00", "home_line": 66.52, "home_odds": -225.0, "away_line": 33.48, "away_odds": 187.0, "is_opening": 1, "bookmaker": "consensus"},
@@ -5306,17 +5304,43 @@ def test_nba_mem_at_por_regression_skips_spread_and_ml(monkeypatch) -> None:
     ml_edge_pp = round(joint.away_win_prob_pct - 39.13, 1)
     assert ml_ev is not None and ml_ev < 2.0
     assert ml_edge_pp < settings.ml_edge_prob_threshold
+    ml_rlm_away = bool(ml_mkt.rlm_detected and ml_mkt.rlm_side == "away")
+    assert ml_rlm_away
+    ml_fair_ok = ml_edge_pp >= settings.ml_edge_prob_threshold and ml_ev > 0.0
     ml_metrics = compute_moneyline_verdict(
         win_prob_pct=joint.away_win_prob_pct,
         side_odds=146.0,
-        tier=0,
-        fair_edge_ok=False,
+        tier=1 if (ml_fair_ok and ml_rlm_away) else 0,  # /api/signals/active: score 2 -> tier 1, score 1 -> 0
+        fair_edge_ok=ml_fair_ok,
         injury_shock=False,
         recommended_side_injured=bool(team_sum["Memphis Grizzlies"]["injury_flag"]),
-        rlm_detected=bool(ml_mkt.rlm_detected and ml_mkt.rlm_side == "away"),
+        rlm_detected=ml_rlm_away,
         sharp_money_detected=False,
     )
     assert ml_metrics.verdict == "SKIP"
+
+    # Counterfactual ML (pre-fix injury drag): fair pillar + RLM -> 2/3 tier 1 -> PICK
+    _, _, joint_pre = simulate_joint_scores(
+        sport="NBA",
+        fair_home_spread=fair_prefix.fair_home_spread,
+        fair_total=fair_prefix.fair_total,
+        opening_home_spread=-3.5,
+        opening_total=224.5,
+    )
+    pre_ev = compute_moneyline_ev(joint_pre.away_win_prob_pct, 146.0)
+    pre_fair_ok = round(joint_pre.away_win_prob_pct - 39.13, 1) >= settings.ml_edge_prob_threshold and (pre_ev or 0.0) > 0.0
+    assert pre_fair_ok
+    ml_pre = compute_moneyline_verdict(
+        win_prob_pct=joint_pre.away_win_prob_pct,
+        side_odds=146.0,
+        tier=1,
+        fair_edge_ok=True,
+        injury_shock=False,
+        recommended_side_injured=bool(team_sum["Memphis Grizzlies"]["injury_flag"]),
+        rlm_detected=True,
+        sharp_money_detected=False,
+    )
+    assert ml_pre.verdict == "PICK"
 
 
 
@@ -5564,3 +5588,231 @@ def test_quiniela_production_models_market_simplified() -> None:
     assert QuestionEval(y, seasons, base, base, base, preds, test_seasons=[2021]).production_name == ev.pooled_best
     with pytest.raises(ValueError):
         QuestionEval(y, seasons, base, base, base, preds, test_seasons=[2021], production_name="missing")
+
+
+def test_nba_injury_parser_tense_and_position_for_explicit_out_tokens() -> None:
+    """Explicit OUT tokens (doubtful / not expected to play / ...) only count in present tense and after the
+    last "questionable": past-game recaps never cancel the questionable override (0.42x)."""
+    import pytest
+
+    from ingestors.injuries import _nba_comment_status_flags, estimate_nba_injury_impact
+
+    cases = {
+        "star, who was doubtful for thursday's game, is questionable for saturday's game.": (False, True),
+        "star is not expected to play thursday but is questionable for saturday's game.": (False, True),
+        "star was not expected to play friday and is listed as questionable for saturday.": (False, True),
+        "star has been doubtful all week and is questionable for saturday's game.": (False, True),
+        "star, who has been out for three games, is questionable for saturday's game.": (False, True),
+        "star is listed as questionable but is not expected to play saturday.": (True, False),
+        "star was questionable, but has been ruled out for saturday's game.": (True, False),
+        "star is doubtful for saturday's game against memphis.": (True, False),
+        "star (ankle) won't play saturday.": (True, False),
+        "star is questionable for saturday's game.": (False, True),
+        "star was not expected to play friday.": (False, False),
+    }
+    for comment, expected in cases.items():
+        assert _nba_comment_status_flags(comment) == expected, comment
+
+    usage = {
+        "starplayer": {"min": 34.0, "pts": 26.0, "plus_minus": 0.0, "gp": 20.0, "gmsc": 19.0, "team": "Memphis Grizzlies"},
+    }
+    kw = dict(is_recent=True, report_age_days=0.3, league_games_played=22.0, team_games_played=20.0)
+    full_out = estimate_nba_injury_impact(
+        "Star Player", "Out", usage, short_comment="Star Player (ankle) won't play Saturday.", **kw
+    )
+    recap_q = estimate_nba_injury_impact(
+        "Star Player", "Out", usage,
+        short_comment="Star Player, who was doubtful for Thursday's game, is questionable for Saturday's game.", **kw
+    )
+    prior_game_q = estimate_nba_injury_impact(
+        "Star Player", "Day-To-Day", usage,
+        short_comment="Star Player is not expected to play Thursday but is questionable for Saturday's game.", **kw
+    )
+    assert full_out == pytest.approx(min(4.0, (34.0 / 36.0) * 0.14 * 19.0), abs=0.01)
+    assert recap_q == pytest.approx(full_out * 0.42, abs=0.01)
+    assert prior_game_q == pytest.approx(full_out * 0.42, abs=0.01)
+
+
+def test_nba_injury_exposure_team_games_continuity_and_exact_l10() -> None:
+    """Games missed are counted against the player's own team games (no phantom misses from the league p90),
+    the acute fallback ramp has no jump at gp_ratio 0.85, and exact ESPN gamelog L10 presence separates
+    early-season misses from recent ones (independent of ESPN note renewals)."""
+    import pytest
+
+    from ingestors.injuries import _nba_games_denominator, estimate_nba_injury_impact
+
+    star = {"min": 34.0, "pts": 26.0, "plus_minus": 0.0, "gmsc": 19.0}
+    raw = round((34.0 / 36.0) * 0.14 * 19.0, 2)  # 2.51
+
+    # 1. Ironman on a team with fewer games (20/20) vs league p90 22: no phantom misses
+    ironman = {"ironman": {**star, "gp": 20.0, "team": "Charlotte Hornets"}}
+    acute = "Ironman (ankle) won't play Saturday."
+    with_team = estimate_nba_injury_impact(
+        "Ironman", "Out", ironman, is_recent=True, short_comment=acute, report_age_days=0.3,
+        league_games_played=22.0, team_games_played=20.0,
+    )
+    league_only = estimate_nba_injury_impact(
+        "Ironman", "Out", ironman, is_recent=True, short_comment=acute, report_age_days=0.3, league_games_played=22.0,
+    )
+    assert with_team == pytest.approx(raw, abs=0.01)
+    assert league_only < with_team - 0.05  # league-p90 denominator alone invents 2 missed games
+    assert _nba_games_denominator(20.0, 22.0, 20.0) == 20.0
+    assert _nba_games_denominator(21.0, 22.0, 20.0) == 21.0  # traded player: never below own GP
+    assert _nba_games_denominator(8.0, None, 9.0) is None  # < 10 games -> calendar-age guardrail
+    assert _nba_games_denominator(8.0, 22.0, None) == 22.0
+
+    # 2. Acute fallback (no gamelog): continuous in GP, no jump at gp_ratio 0.85 (18.6 vs 18.7 of 22)
+    prev = None
+    max_step = 0.0
+    for tenth in range(60, 221):
+        gp = tenth / 10.0
+        val = estimate_nba_injury_impact(
+            "Star", "Out", {"star": {**star, "gp": gp}}, is_recent=True, short_comment="Star (calf) won't play Saturday.",
+            report_age_days=0.3, league_games_played=22.0,
+        )
+        if prev is not None:
+            max_step = max(max_step, abs(val - prev))
+        prev = val
+    assert max_step <= 0.03
+    assert prev == pytest.approx(raw, abs=0.01)
+
+    # 3. Exact L10 presence for an ongoing absence at 16/22: early-season misses vs recent misses
+    ongoing = "Star (calf) will be re-evaluated in two weeks."
+    lookup = {"star": {**star, "gp": 16.0, "team": "Memphis Grizzlies"}}
+    season_exp = ((16.0 / 22.0) - 0.25) / 0.60
+
+    def _imp(l10_played=None, l10_games=None, age=0.3):
+        return estimate_nba_injury_impact(
+            "Star", "Out", lookup, is_recent=True, short_comment=ongoing, report_age_days=age,
+            league_games_played=22.0, team_games_played=22.0, l10_played=l10_played, l10_games=l10_games,
+        )
+
+    early_misses = _imp(10, 10)  # missed 6 games in October, played the full L10, hurt today
+    recent_misses = _imp(4, 10)  # missed the last 6 games
+    fallback = _imp()  # no gamelog: all 6 misses assumed recent
+    assert early_misses == pytest.approx(round(raw * (0.55 * season_exp + 0.45 * 1.0), 2), abs=0.01)
+    assert recent_misses == pytest.approx(round(raw * (0.55 * season_exp + 0.45 * 0.4), 2), abs=0.01)
+    assert fallback == pytest.approx(recent_misses, abs=0.01)
+    assert early_misses > fallback + 0.4
+    assert _imp(4, 10, age=0.1) == _imp(4, 10, age=20.0)  # ESPN note renewals never change impact
+    assert _imp(4, 4) == fallback  # < 5 L10 games -> fallback
+    assert _imp(4, 10, age=45.0) == 0.0
+
+
+def test_nba_gamelog_l10_presence_prefetch_and_ingest_wiring(tmp_path: Path, monkeypatch) -> None:
+    """ESPN athlete gamelog -> ET game dates (cached per team game), counted against team_recent_games L10,
+    and wired through ingest_injuries into team_injuries; failures fall back to the legacy exposure."""
+    import pytest
+
+    import ingestors.injuries as inj_mod
+
+    db_file = tmp_path / "inj_l10.db"
+    init_db(db_path=db_file)
+    team = "Memphis Grizzlies"
+    team_dates = [f"2026-12-{d:02d}" for d in (2, 1)] + [f"2026-11-{d:02d}" for d in (29, 27, 25, 23, 21, 19, 18, 16)]
+    now_iso = datetime.now(timezone.utc).isoformat()
+    with db_session(db_path=db_file) as conn:
+        conn.executemany(
+            """
+            INSERT INTO team_recent_games (sport, team, game_date, opponent, is_home, team_score, opp_score, updated_at)
+            VALUES ('NBA', ?, ?, 'Opponent', 1, 110, 100, ?)
+            """,
+            [(team, d, now_iso) for d in team_dates],
+        )
+    assert inj_mod._load_nba_team_last10_dates(db_path=db_file)[team] == team_dates
+
+    # Boozer played 11-16, 11-18, 11-19 (UTC late tip-offs roll to the next UTC day) + earlier games
+    boozer_utc = ["2026-11-17T01:00:00.000+00:00", "2026-11-19T00:30:00.000+00:00", "2026-11-20T03:00:00.000+00:00",
+                  "2026-11-10T00:00:00.000+00:00"]
+    gamelog_calls: list[str] = []
+    payload = {
+        "injuries": [
+            {
+                "displayName": team,
+                "injuries": [
+                    {
+                        "status": "Out",
+                        "date": "2026-11-23T23:07Z",
+                        "shortComment": "Boozer (ankle) will be re-evaluated in four weeks.",
+                        "athlete": {
+                            "displayName": "Cameron Boozer",
+                            "links": [{"href": "https://www.espn.com/nba/player/_/id/5041935/cameron-boozer"}],
+                            "position": {"abbreviation": "F"},
+                        },
+                    },
+                    {
+                        "status": "Day-To-Day",
+                        "date": "2026-12-05T01:00Z",
+                        "shortComment": "Ironman is questionable for Saturday's game.",
+                        "athlete": {"displayName": "Iron Man", "links": [{"href": "/nba/player/_/id/999/iron-man"}]},
+                    },
+                    {
+                        "status": "Out",
+                        "date": "2026-11-23T04:04Z",
+                        "shortComment": "Grant will be re-evaluated in two weeks.",
+                        "athlete": {"displayName": "Jerami Grant", "links": [{"href": "/nba/player/_/id/2991070/x"}]},
+                    },
+                ],
+            }
+        ]
+    }
+    usage = {f"filler{i}": {"min": 20.0, "pts": 8.0, "plus_minus": 0.0, "gp": 22.0, "gmsc": 6.0} for i in range(60)}
+    usage.update(
+        {
+            "cameronboozer": {"min": 30.9, "pts": 16.6, "plus_minus": 0.0, "gp": 16.0, "gmsc": 14.21, "team": team},
+            "ironman": {"min": 30.0, "pts": 15.0, "plus_minus": 0.0, "gp": 23.0, "gmsc": 12.0, "team": team},
+            "jeramigrant": {"min": 22.3, "pts": 10.6, "plus_minus": 0.0, "gp": 15.0, "gmsc": 7.61, "team": team},
+        }
+    )
+
+    class _Resp:
+        def __init__(self, data: dict, status: int = 200) -> None:
+            self._data, self.status_code = data, status
+
+        def raise_for_status(self) -> None:
+            if self.status_code >= 400:
+                raise RuntimeError(f"HTTP {self.status_code}")
+
+        def json(self) -> dict:
+            return self._data
+
+    def _fake_get(url: str, **kwargs):
+        if url == inj_mod.ESPN_INJURY_URLS["NBA"]:
+            return _Resp(payload)
+        if "/athletes/" in url and url.endswith("/gamelog"):
+            gamelog_calls.append(url)
+            if "/2991070/" in url:
+                return _Resp({}, status=503)  # Grant: ESPN failure -> legacy fallback exposure
+            return _Resp({"events": {str(i): {"gameDate": d} for i, d in enumerate(boozer_utc)}})
+        raise AssertionError(f"unexpected URL {url}")
+
+    monkeypatch.setattr(inj_mod.cffi_requests, "get", _fake_get)
+    monkeypatch.setattr(inj_mod, "_fetch_nba_player_usage", lambda: usage)
+    inj_mod._NBA_GAMELOG_CACHE.clear()
+
+    dates = inj_mod._fetch_espn_nba_player_game_dates("5041935", cache_tag="2026-12-02")
+    assert dates == frozenset({"2026-11-16", "2026-11-18", "2026-11-19", "2026-11-09"})  # UTC -> ET
+    assert inj_mod._fetch_espn_nba_player_game_dates("5041935", cache_tag="2026-12-02") is dates  # cached
+    assert len(gamelog_calls) == 1
+
+    presence = inj_mod._prefetch_nba_l10_presence(payload, usage, {team: team_dates})
+    assert presence == {f"{team}|cameronboozer": (3, 10)}  # Iron Man (23/23) needs no call; Grant failed
+    assert len(gamelog_calls) == 2  # Boozer cached, Grant attempted once, Iron Man skipped
+
+    inj_mod._NBA_GAMELOG_CACHE.clear()
+    gamelog_calls.clear()
+    assert inj_mod.ingest_injuries(sport="NBA", db_path=db_file) == {"NBA": 3}
+    with db_session(db_path=db_file) as conn:
+        stored = {
+            r["player_name"]: float(r["impact_points"])
+            for r in conn.execute("SELECT player_name, impact_points FROM team_injuries WHERE sport = 'NBA'").fetchall()
+        }
+    expected_recs, _ = parse_espn_injuries(
+        "NBA", payload, usage_lookup=usage, nba_l10_presence={f"{team}|cameronboozer": (3, 10)}
+    )
+    assert stored == {r["player_name"]: r["impact_points"] for r in expected_recs}
+    fallback_recs, _ = parse_espn_injuries("NBA", payload, usage_lookup=usage)
+    fallback = {r["player_name"]: r["impact_points"] for r in fallback_recs}
+    assert stored["Jerami Grant"] == fallback["Jerami Grant"]  # gamelog failure -> legacy exposure
+    assert stored["Cameron Boozer"] == pytest.approx(0.93, abs=0.02)
+    assert stored["Iron Man"] == pytest.approx(round((30.0 / 36.0) * 0.14 * 12.0 * 0.42, 2), abs=0.01)
