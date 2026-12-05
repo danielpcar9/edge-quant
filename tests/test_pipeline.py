@@ -7540,3 +7540,147 @@ def no_vig_ml_home_prob(home_odds: float, away_odds: float) -> float:
     hp, _ = no_vig_implied_probs(home_odds, away_odds)
     assert hp is not None
     return float(hp)
+
+
+def test_nfl_points_ridge_preseason_prior_recency_once_and_fair_line(tmp_path: Path) -> None:
+    """NFL spread ratings rebuilt as a points ridge with preseason prior (validation/nfl_ratings_oos_results.json)."""
+    import sqlite3
+
+    import numpy as np
+    import polars as pl
+
+    import engine.fair_line as fl
+    import engine.ridge_ratings as rr
+    from ingestors.stats_nfl import compute_nfl_points_ratings
+    from ingestors.team_names import normalize_team_name
+
+    # 1. Pinned production constants = nested walk-forward all-season pick (and committed OOS evidence).
+    assert (rr.NFL_POINTS_RIDGE_ALPHA, rr.NFL_POINTS_RIDGE_HALF_LIFE_WEEKS) == (8.0, 16.0)
+    assert (rr.NFL_POINTS_MARGIN_WEIGHT, rr.NFL_POINTS_EPA_SCALE, rr.NFL_POINTS_HFA) == (0.5, 1.2, 1.5)
+    assert (rr.NFL_PRESEASON_CARRYOVER, rr.NFL_PRESEASON_MARKET_WEIGHT) == (0.9, 0.5)
+    assert fl.NFL_INJURY_SPREAD_WEIGHT == 0.5 and fl.MAX_NFL_INJURY_CAP == 4.5
+    report = json.loads((Path(__file__).resolve().parents[1] / "validation" / "nfl_ratings_oos_results.json").read_text())
+    assert report["production_constants_match_all_season_pick"] is True
+    assert report["production_constants"]["alpha"] == rr.NFL_POINTS_RIDGE_ALPHA
+    assert report["production_constants"]["injury_gamma"] == fl.NFL_INJURY_SPREAD_WEIGHT
+    assert report["production_end_to_end_parity_max_abs_pts"] <= 0.02
+    wk3 = report["outer_pooled_weeks_ge3"]
+    assert wk3["n"] >= 1400 and wk3["delta_cand_vs_prod_with_injuries"]["mae_vs_close"][2] < 0.0
+    assert wk3["cand"]["mae_vs_close"] < wk3["prod_with_injuries"]["mae_vs_close"]
+    assert report["seasons_improved_mae_vs_close"] == 6
+
+    # 2. Recency is applied ONCE (exponential half-life in weeks): same neutral matchup, +10 in week 1, -10 in week 9.
+    games = [
+        {"home_team": "AAA", "away_team": "BBB", "week": 1, "home_score": 20, "away_score": 10, "is_neutral": True},
+        {"home_team": "AAA", "away_team": "BBB", "week": 9, "home_score": 10, "away_score": 20, "is_neutral": True},
+    ]
+    # weights at target week 10: week 9 -> 1.0, week 1 -> 0.5 ** (8 / 8) = 0.5; d = sum(w*y) / (W + alpha / 2)
+    r = rr.solve_nfl_points_ratings(games, alpha=1.0, half_life_weeks=8.0, margin_weight=1.0, target_week=10)
+    assert abs((r["AAA"] - r["BBB"]) - (-5.0 / (1.5 + 0.5))) < 1e-3
+    flat = rr.solve_nfl_points_ratings(games, alpha=1.0, half_life_weeks=None, margin_weight=1.0, target_week=10)
+    assert abs(flat["AAA"] - flat["BBB"]) < 1e-3
+    # games of the target week or later never leak into the fit
+    assert rr.solve_nfl_points_ratings(games, alpha=1.0, half_life_weeks=8.0, margin_weight=1.0, target_week=9)["AAA"] > 0
+
+    # 3. Pure prior (no games yet): centered prior returned as-is; relocated franchises share one key.
+    pri = rr.solve_nfl_points_ratings([], {"KC": 13.0, "OAK": 7.0, "NYJ": 4.0, "CAR": 0.0}, alpha=8.0)
+    assert abs(pri["KC"] - 7.0) < 1e-6 and abs(pri["LV"] - 1.0) < 1e-6 and "OAK" not in pri
+
+    # 4. Opponent adjustment: a ring of exact results recovers the true points gaps (+ HFA) with a weak prior.
+    true = {"KC": 6.0, "BUF": 3.0, "NYJ": -2.0, "CAR": -7.0}
+    teams = list(true)
+    ring: list[dict[str, object]] = []
+    wk = 1
+    for _ in range(3):
+        for i, h in enumerate(teams):
+            for a in teams[i + 1 :]:
+                ring.append({"home_team": h, "away_team": a, "week": wk, "home_score": 30 + true[h] - true[a] + 1.5, "away_score": 30, "is_neutral": False})
+                wk += 1
+    fit = rr.solve_nfl_points_ratings(ring, alpha=0.01, half_life_weeks=None, margin_weight=1.0, hfa=1.5)
+    for t in teams:
+        assert abs(fit[t] - (true[t] - np.mean(list(true.values())))) < 0.05
+    # EPA blend: margin_weight 0.5 with EPA sums mixes 0.5 * margin + 0.5 * 1.2 * EPA differential
+    epa_game = [{"home_team": "KC", "away_team": "CAR", "week": 1, "home_score": 31, "away_score": 10, "home_epa_sum": 12.0, "away_epa_sum": -3.0, "is_neutral": True}]
+    e = rr.solve_nfl_points_ratings(epa_game, alpha=2.0, half_life_weeks=None, target_week=2)
+    y = 0.5 * 21.0 + 0.5 * 1.2 * 15.0
+    assert abs((e["KC"] - e["CAR"]) - y / (1.0 + 1.0)) < 1e-3  # d = y * W / (W + alpha / 2), W = 1
+
+    # 5. Preseason prior = carryover x ((1 - mu) margin ridge + mu closing-spread ridge) of the previous season.
+    prev = [
+        {"home_team": "KC", "away_team": "CAR", "week": 1, "home_score": 30, "away_score": 10, "spread_line": 9.5},
+        {"home_team": "NYJ", "away_team": "BUF", "week": 2, "home_score": 13, "away_score": 27, "spread_line": -6.0},
+        {"home_team": "BUF", "away_team": "KC", "week": 3, "home_score": 20, "away_score": 24, "spread_line": 1.5},
+        {"home_team": "CAR", "away_team": "NYJ", "week": 4, "home_score": 17, "away_score": 16, "spread_line": 2.5},
+    ]
+    m_r = rr.solve_nfl_points_ratings(prev, None, margin_weight=1.0)
+    k_r = rr.solve_nfl_points_ratings(prev, None, target="spread")
+    prior = rr.nfl_preseason_prior(prev)
+    for t in ("KC", "CAR", "NYJ", "BUF"):
+        assert abs(prior[t] - 0.9 * (0.5 * m_r[t] + 0.5 * k_r[t])) < 1e-3
+    assert prior["KC"] > prior["BUF"] > prior["NYJ"]
+
+    # 6. Ingestion: week 1 of the target season -> pure preseason prior; later weeks fold in results + PBP EPA sums.
+    def sched(rows: list[dict[str, object]]) -> pd.DataFrame:
+        return pd.DataFrame(rows)
+
+    prev_rows = [{**g, "season": 2025, "game_id": f"2025_{i}", "location": "Home"} for i, g in enumerate(prev)]
+    upcoming = {"season": 2026, "game_id": "2026_01_CAR_KC", "week": 1, "home_team": "KC", "away_team": "CAR", "home_score": None, "away_score": None, "spread_line": 7.0, "location": "Home"}
+    wk1 = compute_nfl_points_ratings(sched(prev_rows + [upcoming]), None, 2026)
+    exp_prior = rr.solve_nfl_points_ratings([], prior, target_week=1)
+    assert set(wk1) == {normalize_team_name("NFL", t) for t in ("KC", "CAR", "NYJ", "BUF")}
+    assert abs(wk1["Kansas City Chiefs"] - exp_prior["KC"]) < 1e-3
+    played = {**upcoming, "home_score": 27, "away_score": 20}
+    pbp = pl.DataFrame(
+        {
+            "game_id": ["2026_01_CAR_KC"] * 3,
+            "posteam": ["KC", "KC", "CAR"],
+            "play_type": ["pass", "run", "pass"],
+            "epa": [2.0, 1.0, -1.5],
+        }
+    )
+    wk2 = compute_nfl_points_ratings(sched(prev_rows + [played]), pbp, 2026)
+    ref = rr.solve_nfl_points_ratings(
+        [{"home_team": "KC", "away_team": "CAR", "week": 1, "home_score": 27, "away_score": 20, "home_epa_sum": 3.0, "away_epa_sum": -1.5}],
+        prior,
+        target_week=2,
+    )
+    assert abs(wk2["Kansas City Chiefs"] - ref["KC"]) < 1e-3 and wk2["Kansas City Chiefs"] > wk1["Kansas City Chiefs"]
+    assert compute_nfl_points_ratings(None, None, 2026) == {}
+
+    # 7. Fair line: points ridge drives the SPREAD only (+1.5 HFA, 0.5 x capped injuries); totals are untouched.
+    base_h = {"team": "Kansas City Chiefs", "off_metric": 0.08, "def_metric": -0.04, "net_metric": 0.12, "pace_or_tempo": 63.0}
+    base_a = {"team": "Carolina Panthers", "off_metric": -0.05, "def_metric": 0.03, "net_metric": -0.08, "pace_or_tempo": 61.0}
+    legacy = calculate_nfl_fair_line(base_h, base_a, home_injury_impact=1.0, away_injury_impact=6.0)
+    ridge = calculate_nfl_fair_line({**base_h, "power_rating": 4.2}, {**base_a, "power_rating": -3.1}, home_injury_impact=1.0, away_injury_impact=6.0)
+    assert abs(ridge.expected_home_margin - (4.2 + 3.1 + 1.5 + 0.5 * (4.5 - 1.0))) < 0.011
+    assert ridge.fair_home_spread == round(-ridge.expected_home_margin, 2)
+    assert ridge.fair_total == legacy.fair_total and ridge.components["points_ridge"] == 1.0
+    assert legacy.components["points_ridge"] == 0.0
+    leg_margin = (0.12 + 0.08) * fl.NFL_EPA_SHRINKAGE * ((0.5 * 65.0 + 0.5 * 62.0) / 2.0) + 1.8 + (4.5 - 1.0)
+    assert abs(legacy.expected_home_margin - leg_margin) < 0.011
+    neutral = calculate_nfl_fair_line({**base_h, "power_rating": 4.2}, {**base_a, "power_rating": -3.1}, is_neutral=True)
+    assert abs(neutral.expected_home_margin - 7.3) < 1e-6
+    # one side missing its rating -> legacy EPA formula (never mixes scales)
+    half = calculate_nfl_fair_line({**base_h, "power_rating": 4.2}, base_a)
+    assert half.components["points_ridge"] == 0.0
+
+    # 8. DB: team_stats gains power_rating on existing databases and the latest row feeds the fair line.
+    db_file = tmp_path / "nfl_pr.db"
+    with sqlite3.connect(db_file) as raw:
+        raw.execute(
+            """CREATE TABLE team_stats (id INTEGER PRIMARY KEY AUTOINCREMENT,
+               sport TEXT NOT NULL CHECK (sport IN ('NFL', 'NBA', 'NHL')), team TEXT NOT NULL, updated_at TEXT NOT NULL,
+               off_metric REAL NOT NULL, def_metric REAL NOT NULL, pace_or_tempo REAL, rest_days INTEGER DEFAULT 2,
+               injury_flag INTEGER NOT NULL DEFAULT 0 CHECK (injury_flag IN (0, 1)), net_metric REAL, success_rate REAL)"""
+        )
+    init_db(db_path=db_file)
+    with db_session(db_path=db_file) as conn:
+        cols = {row[1] for row in conn.execute("PRAGMA table_info(team_stats);").fetchall()}
+        assert "power_rating" in cols
+        conn.execute(
+            "INSERT INTO team_stats (sport, team, updated_at, off_metric, def_metric, net_metric, power_rating) VALUES ('NFL', 'Kansas City Chiefs', '2026-12-01', 0.08, -0.04, 0.12, 4.2)"
+        )
+    from engine.fair_line import get_latest_team_stats
+
+    row = get_latest_team_stats("NFL", "Kansas City Chiefs", db_path=db_file)
+    assert row is not None and row["power_rating"] == 4.2

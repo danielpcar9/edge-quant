@@ -1,0 +1,907 @@
+{
+  "description": "Nested walk-forward OOS audit: rebuilt NFL spread ratings (points ridge with preseason prior) vs production.",
+  "data": "nflverse play_by_play + injuries parquet, nfldata games.csv (closing spread_line, moneylines, results)",
+  "selection": "nested walk-forward: config chosen on seasons 2018..S-1 by MAE vs closing spread, scored on S",
+  "parity_fast_vs_production_max_abs": 7.5e-05,
+  "grid": {
+    "half_life_weeks": [
+      4.0,
+      8.0,
+      16.0,
+      null
+    ],
+    "alpha": [
+      2.0,
+      4.0,
+      8.0,
+      12.0,
+      16.0
+    ],
+    "carryover": [
+      0.5,
+      0.7,
+      0.9,
+      1.0
+    ],
+    "market_weight": [
+      0.0,
+      0.5,
+      1.0
+    ],
+    "margin_weight": [
+      0.0,
+      0.25,
+      0.5,
+      0.75,
+      1.0
+    ],
+    "epa_scale": [
+      0.8,
+      1.0,
+      1.2,
+      1.5
+    ],
+    "hfa": [
+      1.0,
+      1.5,
+      2.0
+    ],
+    "injury_gamma": [
+      0.0,
+      0.25,
+      0.5,
+      0.75,
+      1.0
+    ],
+    "injury_cap": [
+      2.0,
+      3.0,
+      4.5,
+      6.0,
+      9.0
+    ]
+  },
+  "folds": [
+    {
+      "test_season": 2021,
+      "tuned_on": [
+        2018,
+        2020
+      ],
+      "config": {
+        "half_life_weeks": 16.0,
+        "alpha": 4.0,
+        "carryover": 0.7,
+        "market_weight": 0.5,
+        "margin_weight": 0.5,
+        "epa_scale": 0.8,
+        "hfa": 1.5,
+        "injury_gamma": 0.5,
+        "injury_cap": 4.5
+      },
+      "inner_mae_vs_close": 2.269,
+      "inner_mae_vs_close_with_injuries": 2.2000999450683594
+    },
+    {
+      "test_season": 2022,
+      "tuned_on": [
+        2018,
+        2021
+      ],
+      "config": {
+        "half_life_weeks": 16.0,
+        "alpha": 8.0,
+        "carryover": 0.9,
+        "market_weight": 0.5,
+        "margin_weight": 0.75,
+        "epa_scale": 1.5,
+        "hfa": 1.5,
+        "injury_gamma": 0.5,
+        "injury_cap": 4.5
+      },
+      "inner_mae_vs_close": 2.3309,
+      "inner_mae_vs_close_with_injuries": 2.245699882507324
+    },
+    {
+      "test_season": 2023,
+      "tuned_on": [
+        2018,
+        2022
+      ],
+      "config": {
+        "half_life_weeks": 16.0,
+        "alpha": 4.0,
+        "carryover": 0.9,
+        "market_weight": 0.5,
+        "margin_weight": 0.5,
+        "epa_scale": 0.8,
+        "hfa": 1.5,
+        "injury_gamma": 0.5,
+        "injury_cap": 4.5
+      },
+      "inner_mae_vs_close": 2.3261,
+      "inner_mae_vs_close_with_injuries": 2.2444000244140625
+    },
+    {
+      "test_season": 2024,
+      "tuned_on": [
+        2018,
+        2023
+      ],
+      "config": {
+        "half_life_weeks": 16.0,
+        "alpha": 8.0,
+        "carryover": 0.9,
+        "market_weight": 0.5,
+        "margin_weight": 0.5,
+        "epa_scale": 1.2,
+        "hfa": 1.5,
+        "injury_gamma": 0.5,
+        "injury_cap": 4.5
+      },
+      "inner_mae_vs_close": 2.2981,
+      "inner_mae_vs_close_with_injuries": 2.2160000801086426
+    },
+    {
+      "test_season": 2025,
+      "tuned_on": [
+        2018,
+        2024
+      ],
+      "config": {
+        "half_life_weeks": 16.0,
+        "alpha": 8.0,
+        "carryover": 0.9,
+        "market_weight": 0.5,
+        "margin_weight": 0.5,
+        "epa_scale": 1.2,
+        "hfa": 1.5,
+        "injury_gamma": 0.5,
+        "injury_cap": 4.5
+      },
+      "inner_mae_vs_close": 2.3233,
+      "inner_mae_vs_close_with_injuries": 2.246000051498413
+    },
+    {
+      "test_season": 2026,
+      "tuned_on": [
+        2018,
+        2025
+      ],
+      "config": {
+        "half_life_weeks": 16.0,
+        "alpha": 8.0,
+        "carryover": 0.9,
+        "market_weight": 0.5,
+        "margin_weight": 0.5,
+        "epa_scale": 1.2,
+        "hfa": 1.5,
+        "injury_gamma": 0.5,
+        "injury_cap": 4.5
+      },
+      "inner_mae_vs_close": 2.3024,
+      "inner_mae_vs_close_with_injuries": 2.2211999893188477
+    }
+  ],
+  "outer_pooled_weeks_ge3": {
+    "n": 1412,
+    "prod_with_injuries": {
+      "mae_vs_close": 3.0551,
+      "mae_vs_final": 10.2832,
+      "rmse_vs_final": 13.1966,
+      "slope_model_on_close": 0.5707,
+      "slope_final_on_model": 1.1752
+    },
+    "prod_no_injuries": {
+      "mae_vs_close": 3.0842,
+      "mae_vs_final": 10.3773,
+      "rmse_vs_final": 13.297,
+      "slope_model_on_close": 0.5082,
+      "slope_final_on_model": 1.2786
+    },
+    "cand": {
+      "mae_vs_close": 2.2024,
+      "mae_vs_final": 10.146,
+      "rmse_vs_final": 12.9964,
+      "slope_model_on_close": 0.8407,
+      "slope_final_on_model": 0.9751
+    },
+    "cand_no_injuries": {
+      "mae_vs_close": 2.278,
+      "mae_vs_final": 10.2026,
+      "rmse_vs_final": 13.0657,
+      "slope_model_on_close": 0.8095,
+      "slope_final_on_model": 0.9727
+    },
+    "market_close": {
+      "mae_vs_final": 9.7369,
+      "rmse_vs_final": 12.5713
+    },
+    "delta_cand_vs_prod_with_injuries": {
+      "mae_vs_close": [
+        -0.8527,
+        -0.9671,
+        -0.7387
+      ],
+      "mae_vs_final": [
+        -0.1372,
+        -0.2826,
+        0.018
+      ],
+      "mse_vs_final": [
+        -5.2434,
+        -9.6005,
+        -0.8351
+      ]
+    },
+    "delta_cand_vs_prod_no_injuries": {
+      "mae_vs_close": [
+        -0.8063,
+        -0.9121,
+        -0.7001
+      ],
+      "mae_vs_final": [
+        -0.1746,
+        -0.3251,
+        -0.0144
+      ]
+    },
+    "delta_injuries_in_cand": {
+      "mae_vs_close": [
+        -0.0755,
+        -0.1134,
+        -0.0374
+      ],
+      "mae_vs_final": [
+        -0.0566,
+        -0.0986,
+        -0.0153
+      ]
+    },
+    "value_side_vs_close": {
+      "prod_with_injuries": {
+        "n": 963,
+        "pushes": 26,
+        "win_rate_pct": 50.16,
+        "roi_pct": -3.61,
+        "by_edge": {
+          "1.5-3": {
+            "n": 378,
+            "win_rate_pct": 48.68
+          },
+          "3-5": {
+            "n": 325,
+            "win_rate_pct": 51.69
+          },
+          "5+": {
+            "n": 260,
+            "win_rate_pct": 50.38
+          }
+        }
+      },
+      "cand": {
+        "n": 772,
+        "pushes": 17,
+        "win_rate_pct": 47.28,
+        "roi_pct": -9.11,
+        "by_edge": {
+          "1.5-3": {
+            "n": 415,
+            "win_rate_pct": 46.51
+          },
+          "3-5": {
+            "n": 253,
+            "win_rate_pct": 47.83
+          },
+          "5+": {
+            "n": 104,
+            "win_rate_pct": 49.04
+          }
+        }
+      }
+    }
+  },
+  "outer_pooled_weeks_1_2": {
+    "n": 192,
+    "prod_with_injuries": {
+      "mae_vs_close": 3.7649,
+      "mae_vs_final": 10.5818,
+      "rmse_vs_final": 13.5946,
+      "slope_model_on_close": 0.3556,
+      "slope_final_on_model": 0.4273
+    },
+    "prod_no_injuries": {
+      "mae_vs_close": 3.8616,
+      "mae_vs_final": 10.521,
+      "rmse_vs_final": 13.616,
+      "slope_model_on_close": 0.3175,
+      "slope_final_on_model": 0.3973
+    },
+    "cand": {
+      "mae_vs_close": 2.5451,
+      "mae_vs_final": 9.8065,
+      "rmse_vs_final": 12.812,
+      "slope_model_on_close": 0.5674,
+      "slope_final_on_model": 1.1763
+    },
+    "cand_no_injuries": {
+      "mae_vs_close": 2.6438,
+      "mae_vs_final": 9.7674,
+      "rmse_vs_final": 12.8428,
+      "slope_model_on_close": 0.5484,
+      "slope_final_on_model": 1.1495
+    },
+    "market_close": {
+      "mae_vs_final": 9.5208,
+      "rmse_vs_final": 12.5491
+    },
+    "delta_cand_vs_prod_with_injuries": {
+      "mae_vs_close": [
+        -1.2198,
+        -1.9524,
+        -0.5298
+      ],
+      "mae_vs_final": [
+        -0.7753,
+        -1.3987,
+        -0.1884
+      ],
+      "mse_vs_final": [
+        -20.6646,
+        -39.0671,
+        -3.6694
+      ]
+    },
+    "delta_cand_vs_prod_no_injuries": {
+      "mae_vs_close": [
+        -1.2177,
+        -1.9194,
+        -0.5601
+      ],
+      "mae_vs_final": [
+        -0.7536,
+        -1.3455,
+        -0.1775
+      ]
+    },
+    "delta_injuries_in_cand": {
+      "mae_vs_close": [
+        -0.0987,
+        -0.1727,
+        -0.0245
+      ],
+      "mae_vs_final": [
+        0.0391,
+        -0.0422,
+        0.1219
+      ]
+    },
+    "value_side_vs_close": {
+      "prod_with_injuries": {
+        "n": 130,
+        "pushes": 3,
+        "win_rate_pct": 49.23,
+        "roi_pct": -5.87,
+        "by_edge": {
+          "1.5-3": {
+            "n": 39,
+            "win_rate_pct": 43.59
+          },
+          "3-5": {
+            "n": 35,
+            "win_rate_pct": 51.43
+          },
+          "5+": {
+            "n": 56,
+            "win_rate_pct": 51.79
+          }
+        }
+      },
+      "cand": {
+        "n": 122,
+        "pushes": 2,
+        "win_rate_pct": 53.28,
+        "roi_pct": 1.77,
+        "by_edge": {
+          "1.5-3": {
+            "n": 57,
+            "win_rate_pct": 45.61
+          },
+          "3-5": {
+            "n": 47,
+            "win_rate_pct": 59.57
+          },
+          "5+": {
+            "n": 18,
+            "win_rate_pct": 61.11
+          }
+        }
+      }
+    }
+  },
+  "outer_pooled_all_weeks": {
+    "n": 1604,
+    "prod_with_injuries": {
+      "mae_vs_close": 3.1401,
+      "mae_vs_final": 10.319,
+      "rmse_vs_final": 13.2449,
+      "slope_model_on_close": 0.5532,
+      "slope_final_on_model": 1.0993
+    },
+    "prod_no_injuries": {
+      "mae_vs_close": 3.1773,
+      "mae_vs_final": 10.3945,
+      "rmse_vs_final": 13.3356,
+      "slope_model_on_close": 0.4926,
+      "slope_final_on_model": 1.1747
+    },
+    "cand": {
+      "mae_vs_close": 2.2434,
+      "mae_vs_final": 10.1054,
+      "rmse_vs_final": 12.9745,
+      "slope_model_on_close": 0.8186,
+      "slope_final_on_model": 0.9847
+    },
+    "cand_no_injuries": {
+      "mae_vs_close": 2.3218,
+      "mae_vs_final": 10.1505,
+      "rmse_vs_final": 13.0392,
+      "slope_model_on_close": 0.7883,
+      "slope_final_on_model": 0.9815
+    },
+    "market_close": {
+      "mae_vs_final": 9.711,
+      "rmse_vs_final": 12.5687
+    },
+    "delta_cand_vs_prod_with_injuries": {
+      "mae_vs_close": [
+        -0.8967,
+        -1.0336,
+        -0.7641
+      ],
+      "mae_vs_final": [
+        -0.2136,
+        -0.3717,
+        -0.0586
+      ],
+      "mse_vs_final": [
+        -7.0893,
+        -11.5415,
+        -2.7831
+      ]
+    },
+    "delta_cand_vs_prod_no_injuries": {
+      "mae_vs_close": [
+        -0.8555,
+        -0.9829,
+        -0.7305
+      ],
+      "mae_vs_final": [
+        -0.2439,
+        -0.4024,
+        -0.0837
+      ]
+    },
+    "delta_injuries_in_cand": {
+      "mae_vs_close": [
+        -0.0783,
+        -0.1125,
+        -0.0414
+      ],
+      "mae_vs_final": [
+        -0.0452,
+        -0.0841,
+        -0.0067
+      ]
+    },
+    "value_side_vs_close": {
+      "prod_with_injuries": {
+        "n": 1093,
+        "pushes": 29,
+        "win_rate_pct": 50.05,
+        "roi_pct": -3.88,
+        "by_edge": {
+          "1.5-3": {
+            "n": 417,
+            "win_rate_pct": 48.2
+          },
+          "3-5": {
+            "n": 360,
+            "win_rate_pct": 51.67
+          },
+          "5+": {
+            "n": 316,
+            "win_rate_pct": 50.63
+          }
+        }
+      },
+      "cand": {
+        "n": 894,
+        "pushes": 19,
+        "win_rate_pct": 48.1,
+        "roi_pct": -7.62,
+        "by_edge": {
+          "1.5-3": {
+            "n": 472,
+            "win_rate_pct": 46.4
+          },
+          "3-5": {
+            "n": 300,
+            "win_rate_pct": 49.67
+          },
+          "5+": {
+            "n": 122,
+            "win_rate_pct": 50.82
+          }
+        }
+      }
+    }
+  },
+  "outer_pooled_weeks_ge3_close_abs_ge7": {
+    "n": 409,
+    "prod_with_injuries": {
+      "mae_vs_close": 4.034,
+      "mae_vs_final": 11.0504,
+      "rmse_vs_final": 13.7846,
+      "slope_model_on_close": 0.5863,
+      "slope_final_on_model": 1.4427
+    },
+    "prod_no_injuries": {
+      "mae_vs_close": 4.4179,
+      "mae_vs_final": 11.225,
+      "rmse_vs_final": 14.1101,
+      "slope_model_on_close": 0.519,
+      "slope_final_on_model": 1.5905
+    },
+    "cand": {
+      "mae_vs_close": 2.4845,
+      "mae_vs_final": 10.8276,
+      "rmse_vs_final": 13.5018,
+      "slope_model_on_close": 0.863,
+      "slope_final_on_model": 1.0227
+    },
+    "cand_no_injuries": {
+      "mae_vs_close": 2.6053,
+      "mae_vs_final": 10.8846,
+      "rmse_vs_final": 13.6468,
+      "slope_model_on_close": 0.8294,
+      "slope_final_on_model": 1.0341
+    },
+    "market_close": {
+      "mae_vs_final": 10.3545,
+      "rmse_vs_final": 12.9261
+    },
+    "delta_cand_vs_prod_with_injuries": {
+      "mae_vs_close": [
+        -1.5495,
+        -1.8117,
+        -1.2885
+      ],
+      "mae_vs_final": [
+        -0.2228,
+        -0.5341,
+        0.1006
+      ],
+      "mse_vs_final": [
+        -7.7167,
+        -17.4923,
+        1.3916
+      ]
+    },
+    "delta_cand_vs_prod_no_injuries": {
+      "mae_vs_close": [
+        -1.8126,
+        -2.0717,
+        -1.554
+      ],
+      "mae_vs_final": [
+        -0.3405,
+        -0.6648,
+        -0.0088
+      ]
+    },
+    "delta_injuries_in_cand": {
+      "mae_vs_close": [
+        -0.1209,
+        -0.1995,
+        -0.0435
+      ],
+      "mae_vs_final": [
+        -0.057,
+        -0.1396,
+        0.0261
+      ]
+    },
+    "value_side_vs_close": {
+      "prod_with_injuries": {
+        "n": 323,
+        "pushes": 10,
+        "win_rate_pct": 52.63,
+        "roi_pct": 0.7,
+        "by_edge": {
+          "1.5-3": {
+            "n": 89,
+            "win_rate_pct": 47.19
+          },
+          "3-5": {
+            "n": 108,
+            "win_rate_pct": 55.56
+          },
+          "5+": {
+            "n": 126,
+            "win_rate_pct": 53.97
+          }
+        }
+      },
+      "cand": {
+        "n": 244,
+        "pushes": 8,
+        "win_rate_pct": 50.41,
+        "roi_pct": -3.73,
+        "by_edge": {
+          "1.5-3": {
+            "n": 119,
+            "win_rate_pct": 47.9
+          },
+          "3-5": {
+            "n": 86,
+            "win_rate_pct": 50.0
+          },
+          "5+": {
+            "n": 39,
+            "win_rate_pct": 58.97
+          }
+        }
+      }
+    }
+  },
+  "per_season_weeks_ge3": {
+    "2021": {
+      "n": 253,
+      "prod_mae_vs_close": 3.4536,
+      "cand_mae_vs_close": 2.348,
+      "prod_mae_vs_final": 11.4031,
+      "cand_mae_vs_final": 11.0957,
+      "delta_mae_vs_close_ci": [
+        -1.1056,
+        -1.4009,
+        -0.8141
+      ]
+    },
+    "2022": {
+      "n": 252,
+      "prod_mae_vs_close": 2.8506,
+      "cand_mae_vs_close": 2.0352,
+      "prod_mae_vs_final": 9.0912,
+      "cand_mae_vs_final": 9.0317,
+      "delta_mae_vs_close_ci": [
+        -0.8154,
+        -1.0457,
+        -0.6048
+      ]
+    },
+    "2023": {
+      "n": 253,
+      "prod_mae_vs_close": 3.0557,
+      "cand_mae_vs_close": 2.2935,
+      "prod_mae_vs_final": 10.8738,
+      "cand_mae_vs_final": 10.7267,
+      "delta_mae_vs_close_ci": [
+        -0.7622,
+        -1.0026,
+        -0.5083
+      ]
+    },
+    "2024": {
+      "n": 253,
+      "prod_mae_vs_close": 2.9227,
+      "cand_mae_vs_close": 2.3884,
+      "prod_mae_vs_final": 10.2073,
+      "cand_mae_vs_final": 10.0971,
+      "delta_mae_vs_close_ci": [
+        -0.5343,
+        -0.7856,
+        -0.2639
+      ]
+    },
+    "2025": {
+      "n": 253,
+      "prod_mae_vs_close": 2.9916,
+      "cand_mae_vs_close": 2.0926,
+      "prod_mae_vs_final": 10.3749,
+      "cand_mae_vs_final": 10.4916,
+      "delta_mae_vs_close_ci": [
+        -0.899,
+        -1.1653,
+        -0.6408
+      ]
+    },
+    "2026": {
+      "n": 148,
+      "prod_mae_vs_close": 3.0564,
+      "cand_mae_vs_close": 1.9526,
+      "prod_mae_vs_final": 9.362,
+      "cand_mae_vs_final": 8.9201,
+      "delta_mae_vs_close_ci": [
+        -1.1038,
+        -1.4239,
+        -0.7731
+      ]
+    }
+  },
+  "seasons_improved_mae_vs_close": 6,
+  "seasons_improved_mae_vs_final": 5,
+  "moneyline_weeks_ge3": {
+    "note": "production prior (simulate_* prior_weight=None -> 0.65 on the market line)",
+    "n": 1408,
+    "prod_brier": 0.2125,
+    "cand_brier": 0.2125,
+    "market_novig_brier": 0.2095,
+    "prod_logloss": 0.6129,
+    "cand_logloss": 0.613,
+    "market_novig_logloss": 0.606,
+    "delta_brier_cand_vs_prod": [
+      0.0001,
+      -0.0013,
+      0.0015
+    ]
+  },
+  "production_config_all_seasons": {
+    "half_life_weeks": 16.0,
+    "alpha": 8.0,
+    "carryover": 0.9,
+    "market_weight": 0.5,
+    "margin_weight": 0.5,
+    "epa_scale": 1.2,
+    "hfa": 1.5,
+    "injury_gamma": 0.5,
+    "injury_cap": 4.5,
+    "mae_vs_close": 2.2035000324249268
+  },
+  "production_constants": {
+    "half_life_weeks": 16.0,
+    "alpha": 8.0,
+    "carryover": 0.9,
+    "market_weight": 0.5,
+    "margin_weight": 0.5,
+    "epa_scale": 1.2,
+    "hfa": 1.5,
+    "injury_gamma": 0.5,
+    "injury_cap": 4.5
+  },
+  "production_constants_match_all_season_pick": true,
+  "production_end_to_end_parity_max_abs_pts": 0.0099,
+  "injury_grid_mae_vs_close_all_seasons": {
+    "note": "sensitivity only: the team cap stays at the production MAX_NFL_INJURY_CAP (4.5, also applied upstream in ingestors/injuries.py and get_team_injury_impact); nested selection tunes only the spread weight gamma",
+    "grid": {
+      "gamma=0|cap=2": 2.2876999378204346,
+      "gamma=0|cap=3": 2.2876999378204346,
+      "gamma=0|cap=4.5": 2.2876999378204346,
+      "gamma=0|cap=6": 2.2876999378204346,
+      "gamma=0|cap=9": 2.2876999378204346,
+      "gamma=0.25|cap=2": 2.261699914932251,
+      "gamma=0.25|cap=3": 2.242799997329712,
+      "gamma=0.25|cap=4.5": 2.2256999015808105,
+      "gamma=0.25|cap=6": 2.220099925994873,
+      "gamma=0.25|cap=9": 2.218899965286255,
+      "gamma=0.5|cap=2": 2.247999906539917,
+      "gamma=0.5|cap=3": 2.2230000495910645,
+      "gamma=0.5|cap=4.5": 2.2035000324249268,
+      "gamma=0.5|cap=6": 2.1953999996185303,
+      "gamma=0.5|cap=9": 2.19320011138916,
+      "gamma=0.75|cap=2": 2.246999979019165,
+      "gamma=0.75|cap=3": 2.2314000129699707,
+      "gamma=0.75|cap=4.5": 2.221100091934204,
+      "gamma=0.75|cap=6": 2.2146999835968018,
+      "gamma=0.75|cap=9": 2.2135000228881836,
+      "gamma=1|cap=2": 2.257999897003174,
+      "gamma=1|cap=3": 2.265899896621704,
+      "gamma=1|cap=4.5": 2.2741000652313232,
+      "gamma=1|cap=6": 2.2776999473571777,
+      "gamma=1|cap=9": 2.2778000831604004
+    }
+  },
+  "top10_rating_configs_all_seasons": [
+    {
+      "half_life_weeks": 16.0,
+      "alpha": 8.0,
+      "carryover": 0.9,
+      "market_weight": 0.5,
+      "margin_weight": 0.5,
+      "epa_scale": 1.2,
+      "hfa": 1.5,
+      "mae_vs_close_no_injuries": 2.2877
+    },
+    {
+      "half_life_weeks": 16.0,
+      "alpha": 8.0,
+      "carryover": 0.9,
+      "market_weight": 0.5,
+      "margin_weight": 0.75,
+      "epa_scale": 1.5,
+      "hfa": 1.5,
+      "mae_vs_close_no_injuries": 2.2932
+    },
+    {
+      "half_life_weeks": 16.0,
+      "alpha": 8.0,
+      "carryover": 1.0,
+      "market_weight": 0.5,
+      "margin_weight": 0.5,
+      "epa_scale": 1.2,
+      "hfa": 1.5,
+      "mae_vs_close_no_injuries": 2.2985
+    },
+    {
+      "half_life_weeks": 16.0,
+      "alpha": 8.0,
+      "carryover": 0.9,
+      "market_weight": 0.5,
+      "margin_weight": 0.75,
+      "epa_scale": 1.2,
+      "hfa": 1.5,
+      "mae_vs_close_no_injuries": 2.3031
+    },
+    {
+      "half_life_weeks": 16.0,
+      "alpha": 8.0,
+      "carryover": 1.0,
+      "market_weight": 0.5,
+      "margin_weight": 0.75,
+      "epa_scale": 1.5,
+      "hfa": 1.5,
+      "mae_vs_close_no_injuries": 2.3044
+    },
+    {
+      "half_life_weeks": 16.0,
+      "alpha": 8.0,
+      "carryover": 1.0,
+      "market_weight": 0.5,
+      "margin_weight": 0.75,
+      "epa_scale": 1.2,
+      "hfa": 1.5,
+      "mae_vs_close_no_injuries": 2.3064
+    },
+    {
+      "half_life_weeks": 16.0,
+      "alpha": 8.0,
+      "carryover": 0.9,
+      "market_weight": 0.5,
+      "margin_weight": 0.5,
+      "epa_scale": 1.0,
+      "hfa": 1.5,
+      "mae_vs_close_no_injuries": 2.307
+    },
+    {
+      "half_life_weeks": 16.0,
+      "alpha": 8.0,
+      "carryover": 1.0,
+      "market_weight": 0.5,
+      "margin_weight": 0.5,
+      "epa_scale": 1.0,
+      "hfa": 1.5,
+      "mae_vs_close_no_injuries": 2.3077
+    },
+    {
+      "half_life_weeks": 8.0,
+      "alpha": 8.0,
+      "carryover": 1.0,
+      "market_weight": 0.5,
+      "margin_weight": 0.5,
+      "epa_scale": 1.5,
+      "hfa": 1.5,
+      "mae_vs_close_no_injuries": 2.3151
+    },
+    {
+      "half_life_weeks": 16.0,
+      "alpha": 8.0,
+      "carryover": 0.9,
+      "market_weight": 0.5,
+      "margin_weight": 0.25,
+      "epa_scale": 1.0,
+      "hfa": 1.5,
+      "mae_vs_close_no_injuries": 2.3152
+    }
+  ],
+  "runtime_s": 87.2
+}

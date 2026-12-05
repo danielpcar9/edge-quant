@@ -14,7 +14,12 @@ from curl_cffi import requests as cffi_requests
 
 from config.settings import settings
 from db.database import db_session
-from engine.ridge_ratings import solve_nfl_bayesian_epa
+from engine.ridge_ratings import (
+    nfl_franchise_key,
+    nfl_preseason_prior,
+    solve_nfl_bayesian_epa,
+    solve_nfl_points_ratings,
+)
 from ingestors.team_names import normalize_team_name
 
 logger = logging.getLogger(__name__)
@@ -174,6 +179,83 @@ def compute_nfl_team_metrics(
         )
 
     return records
+
+
+def _nfl_game_epa_sums(pbp_df: pd.DataFrame | pl.DataFrame | None) -> dict[tuple[str, str], float]:
+    """Per (game_id, offense franchise) sum of pass/run EPA from nflverse play-by-play (points scale)."""
+    if pbp_df is None:
+        return {}
+    lf = pbp_df if isinstance(pbp_df, pl.DataFrame) else pl.from_pandas(pbp_df)
+    if lf.is_empty() or not {"game_id", "posteam", "epa", "play_type"}.issubset(set(lf.columns)):
+        return {}
+    plays = lf.filter(
+        pl.col("play_type").is_in(["pass", "run"]) & pl.col("epa").is_not_null() & pl.col("posteam").is_not_null()
+    )
+    return {
+        (str(r["game_id"]), nfl_franchise_key(r["posteam"])): float(r["epa_sum"])
+        for r in plays.group_by(["game_id", "posteam"]).agg(pl.col("epa").sum().alias("epa_sum")).to_dicts()
+    }
+
+
+def _nfl_schedule_rows(schedules_df: pd.DataFrame, season: int) -> list[dict[str, Any]]:
+    sub = schedules_df[schedules_df["season"] == season]
+    rows: list[dict[str, Any]] = []
+    for r in sub.to_dict("records"):
+        hs, as_ = r.get("home_score"), r.get("away_score")
+        completed = hs is not None and as_ is not None and pd.notna(hs) and pd.notna(as_)
+        spread = r.get("spread_line")
+        rows.append(
+            {
+                "game_id": str(r.get("game_id") or ""),
+                "week": r.get("week"),
+                "home_team": nfl_franchise_key(r.get("home_team")),
+                "away_team": nfl_franchise_key(r.get("away_team")),
+                "home_score": float(hs) if completed else None,
+                "away_score": float(as_) if completed else None,
+                "spread_line": float(spread) if spread is not None and pd.notna(spread) else None,
+                "is_neutral": str(r.get("location") or "Home").strip().lower() == "neutral",
+                "completed": completed,
+            }
+        )
+    return rows
+
+
+def compute_nfl_points_ratings(
+    schedules_df: pd.DataFrame | None,
+    pbp_df: pd.DataFrame | pl.DataFrame | None,
+    target_season: int,
+) -> dict[str, float]:
+    """
+    Opponent-adjusted NFL spread power ratings in points (nested-OOS validated, see engine/ridge_ratings.py):
+    ridge on target-season results (0.5 margin + 0.5 * 1.2 * offensive EPA-sum differential, half-life 16 weeks)
+    shrunk toward a preseason prior = 0.9 x previous-season rating (50% margin ridge, 50% closing-spread ridge).
+    Week 1 (no completed games yet) returns the pure preseason prior. Returns {team_name: rating}, {} on failure.
+    """
+    if schedules_df is None or schedules_df.empty:
+        return {}
+    if not {"season", "week", "home_team", "away_team", "home_score", "away_score"}.issubset(schedules_df.columns):
+        return {}
+    try:
+        prev_rows = [r for r in _nfl_schedule_rows(schedules_df, target_season - 1) if r["completed"]]
+        cur_rows = [r for r in _nfl_schedule_rows(schedules_df, target_season) if r["completed"]]
+        epa = _nfl_game_epa_sums(pbp_df)
+        for r in cur_rows:
+            r["home_epa_sum"] = epa.get((r["game_id"], r["home_team"]))
+            r["away_epa_sum"] = epa.get((r["game_id"], r["away_team"]))
+        prior = nfl_preseason_prior(prev_rows)
+        if not cur_rows and not prior:
+            return {}
+        target_week = max((int(r["week"]) for r in cur_rows), default=0) + 1
+        ratings = solve_nfl_points_ratings(cur_rows, prior, target_week=target_week)
+    except Exception as exc:  # pragma: no cover - defensive: legacy EPA spread formula takes over
+        logger.warning("NFL points ridge failed (falling back to EPA spread formula): %s", exc)
+        return {}
+    out: dict[str, float] = {}
+    for abbr, val in ratings.items():
+        name = normalize_team_name("NFL", abbr)
+        if name:
+            out[name] = round(float(val), 3)
+    return out
 
 
 def compute_nfl_half_profiles(pbp_df: pd.DataFrame | pl.DataFrame) -> list[dict[str, Any]]:
@@ -533,7 +615,8 @@ def ingest_nfl_stats(season: int | None = None, db_path: Path | None = None) -> 
     for candidate in (target_season, target_season - 1):
         pbp_data = _fetch_nflverse_pbp_parquet(candidate)
         if pbp_data is not None and not pbp_data.is_empty():
-            schedules_df = _fetch_nflverse_schedules(candidate, include_prior=True)
+            # Always the TARGET season (+ prior) so week 1 still gets the preseason prior from the previous season
+            schedules_df = _fetch_nflverse_schedules(target_season, include_prior=True)
             break
 
         try:
@@ -544,7 +627,7 @@ def ingest_nfl_stats(season: int | None = None, db_path: Path | None = None) -> 
             if pbp_df is not None and not pbp_df.empty:
                 pbp_data = pbp_df
                 try:
-                    schedules_df = nfl.import_schedules([candidate - 1, candidate])
+                    schedules_df = nfl.import_schedules([target_season - 1, target_season])
                 except Exception:
                     pass
                 break
@@ -558,6 +641,10 @@ def ingest_nfl_stats(season: int | None = None, db_path: Path | None = None) -> 
     records = compute_nfl_team_metrics(pbp_data, schedules_df=schedules_df)
     if not records:
         return 0
+    # Spread power rating in points (off/def EPA above still feed the totals formula unchanged)
+    power = compute_nfl_points_ratings(schedules_df, pbp_data, target_season)
+    for rec in records:
+        rec["power_rating"] = power.get(rec["team"])
     half_profiles = compute_nfl_half_profiles(pbp_data)
     recent_games = extract_nfl_recent_games(schedules_df, limit=10)
 
@@ -566,10 +653,10 @@ def ingest_nfl_stats(season: int | None = None, db_path: Path | None = None) -> 
             """
             INSERT INTO team_stats (
                 sport, team, updated_at, off_metric, def_metric,
-                pace_or_tempo, rest_days, injury_flag, net_metric, success_rate
+                pace_or_tempo, rest_days, injury_flag, net_metric, success_rate, power_rating
             ) VALUES (
                 :sport, :team, :updated_at, :off_metric, :def_metric,
-                :pace_or_tempo, :rest_days, :injury_flag, :net_metric, :success_rate
+                :pace_or_tempo, :rest_days, :injury_flag, :net_metric, :success_rate, :power_rating
             )
             """,
             records,
@@ -606,8 +693,10 @@ def ingest_nfl_stats(season: int | None = None, db_path: Path | None = None) -> 
             )
 
     logger.info(
-        "Inserted %d live NFL team_stats + %d team_half_profiles + %d recent games rows (season %s).",
+        "Inserted %d live NFL team_stats (%d with points-ridge power_rating) + %d team_half_profiles + "
+        "%d recent games rows (season %s).",
         len(records),
+        sum(1 for r in records if r.get("power_rating") is not None),
         len(half_profiles),
         len(recent_games),
         target_season,

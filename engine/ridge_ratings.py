@@ -428,3 +428,145 @@ def solve_nhl_bayesian_goal_ratings(
         team: (round(float(off_vals[i]), 3), round(float(def_vals[i]), 3))
         for i, team in enumerate(teams)
     }
+
+
+# NFL points-ridge spread ratings (nested walk-forward OOS 2021-2026, scripts/eval_nfl_ratings_oos.py,
+# validation/nfl_ratings_oos_results.json): chosen by MAE vs the closing spread, pooled weeks >= 3
+# MAE vs close 3.06 -> 2.19 (6/6 seasons), MSE vs final margin improved, compression slope 0.57 -> 0.85.
+NFL_POINTS_RIDGE_ALPHA = 8.0  # prior precision: the preseason prior weighs like ~8 games of evidence
+NFL_POINTS_RIDGE_HALF_LIFE_WEEKS = 16.0  # recency applied ONCE (exponential half-life in weeks)
+NFL_POINTS_MARGIN_WEIGHT = 0.5  # target = 0.5 * points margin + 0.5 * EPA_SCALE * offensive EPA sum differential
+NFL_POINTS_EPA_SCALE = 1.2  # EPA -> points scale on the per-game offensive EPA sum differential
+NFL_POINTS_HFA = 1.5  # home-field advantage in points (0.0 on neutral sites)
+NFL_PRESEASON_CARRYOVER = 0.9  # preseason prior = 0.9 x previous-season rating
+NFL_PRESEASON_MARKET_WEIGHT = 0.5  # previous-season rating = 50% margin ridge + 50% closing-spread ridge
+
+# Relocated NFL franchises: nflverse games.csv keeps the historical abbreviation (OAK/SD/STL) while play-by-play
+# already uses the current one, so carry-over priors must map them to a single franchise key.
+NFL_FRANCHISE_ALIASES: dict[str, str] = {"OAK": "LV", "SD": "LAC", "STL": "LA"}
+
+
+def nfl_franchise_key(abbr: object) -> str:
+    key = str(abbr or "").strip().upper()
+    return NFL_FRANCHISE_ALIASES.get(key, key)
+
+
+def _nfl_float(value: object) -> float | None:
+    try:
+        out = float(value)  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        return None
+    return out if np.isfinite(out) else None
+
+
+def solve_nfl_points_ratings(
+    games: list[dict[str, object]],
+    prior: dict[str, float] | None = None,
+    alpha: float = NFL_POINTS_RIDGE_ALPHA,
+    half_life_weeks: float | None = NFL_POINTS_RIDGE_HALF_LIFE_WEEKS,
+    margin_weight: float = NFL_POINTS_MARGIN_WEIGHT,
+    epa_scale: float = NFL_POINTS_EPA_SCALE,
+    hfa: float = NFL_POINTS_HFA,
+    target_week: int | None = None,
+    target: str = "margin",
+) -> dict[str, float]:
+    """
+    Opponent-adjusted NFL power rating in POINTS via weighted Bayesian ridge on game margins:
+
+        y_g - hfa * (1 - is_neutral) = r_home - r_away + eps
+        y_g = margin_weight * (home_score - away_score)
+              + (1 - margin_weight) * epa_scale * (home_off_epa_sum - away_off_epa_sum)      (target="margin")
+        y_g = spread_line (closing expected home margin, nflverse sign: + = home favored)    (target="spread")
+
+    Prior: ridge penalty alpha * sum_t (r_t - prior_t)^2, i.e. the preseason prior acts like `alpha` games of
+    evidence and fades naturally as the season accumulates games. Recency is applied ONCE, as an exponential
+    half-life in weeks relative to `target_week` (weight 0.5 ** ((target_week - 1 - week) / half_life_weeks));
+    `None` weights every game equally. Rows missing EPA sums fall back to the plain margin. Ratings are
+    centered to mean zero (only differences matter).
+    """
+    rows: list[tuple[str, str, int, float, bool]] = []
+    for g in games:
+        ht = nfl_franchise_key(g.get("home_team"))
+        at = nfl_franchise_key(g.get("away_team"))
+        wk = _nfl_float(g.get("week"))
+        if not ht or not at or ht == at or wk is None:
+            continue
+        if target == "spread":
+            y = _nfl_float(g.get("spread_line"))
+            if y is None:
+                continue
+        else:
+            hs = _nfl_float(g.get("home_score"))
+            as_ = _nfl_float(g.get("away_score"))
+            if hs is None or as_ is None:
+                continue
+            y = hs - as_
+            h_epa = _nfl_float(g.get("home_epa_sum"))
+            a_epa = _nfl_float(g.get("away_epa_sum"))
+            if margin_weight < 1.0 and h_epa is not None and a_epa is not None:
+                y = margin_weight * y + (1.0 - margin_weight) * epa_scale * (h_epa - a_epa)
+        rows.append((ht, at, int(wk), float(y), bool(g.get("is_neutral") or False)))
+
+    prior_c: dict[str, float] = {}
+    if prior:
+        vals = {nfl_franchise_key(k): float(v) for k, v in prior.items() if _nfl_float(v) is not None}
+        if vals:
+            mu = float(np.mean(list(vals.values())))
+            prior_c = {k: v - mu for k, v in vals.items()}
+
+    teams = sorted({r[0] for r in rows} | {r[1] for r in rows} | set(prior_c))
+    if len(teams) < 2 or (not rows and not prior_c):
+        return {}
+    idx = {t: i for i, t in enumerate(teams)}
+    n = len(teams)
+    tw = int(target_week) if target_week is not None else (max((r[2] for r in rows), default=0) + 1)
+
+    A = np.eye(n, dtype=np.float64) * float(alpha)
+    b = np.array([float(alpha) * prior_c.get(t, 0.0) for t in teams], dtype=np.float64)
+    for ht, at, wk, y, neutral in rows:
+        if wk >= tw:
+            continue
+        w = 1.0
+        if half_life_weeks is not None and half_life_weeks > 0:
+            w = 0.5 ** (max(0, tw - 1 - wk) / float(half_life_weeks))
+        resid = y - (0.0 if neutral else float(hfa))
+        hi, ai = idx[ht], idx[at]
+        A[hi, hi] += w
+        A[ai, ai] += w
+        A[hi, ai] -= w
+        A[ai, hi] -= w
+        b[hi] += w * resid
+        b[ai] -= w * resid
+    sol = np.linalg.solve(A, b)
+    sol -= float(np.mean(sol))
+    return {t: round(float(sol[i]), 4) for i, t in enumerate(teams)}
+
+
+def nfl_preseason_prior(
+    prev_games: list[dict[str, object]],
+    carryover: float = NFL_PRESEASON_CARRYOVER,
+    market_weight: float = NFL_PRESEASON_MARKET_WEIGHT,
+    alpha: float = NFL_POINTS_RIDGE_ALPHA,
+    half_life_weeks: float | None = NFL_POINTS_RIDGE_HALF_LIFE_WEEKS,
+    hfa: float = NFL_POINTS_HFA,
+) -> dict[str, float]:
+    """
+    Preseason NFL prior from the PREVIOUS season only (nflverse games.csv, no play-by-play needed):
+      carryover * ((1 - market_weight) * end-of-season margin rating + market_weight * closing-spread rating),
+    both fit with `solve_nfl_points_ratings` (zero prior, same recency) at the end of the previous season.
+    """
+    if not prev_games:
+        return {}
+    margin_r = solve_nfl_points_ratings(
+        prev_games, None, alpha=alpha, half_life_weeks=half_life_weeks, margin_weight=1.0, hfa=hfa
+    )
+    market_r = solve_nfl_points_ratings(
+        prev_games, None, alpha=alpha, half_life_weeks=half_life_weeks, hfa=hfa, target="spread"
+    )
+    teams = set(margin_r) | set(market_r)
+    out: dict[str, float] = {}
+    for t in teams:
+        m = margin_r.get(t, 0.0)
+        k = market_r.get(t, m)
+        out[t] = round(float(carryover) * ((1.0 - float(market_weight)) * m + float(market_weight) * k), 4)
+    return out

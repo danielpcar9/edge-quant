@@ -67,7 +67,8 @@ CREATE TABLE IF NOT EXISTS team_stats (
     rest_days INTEGER DEFAULT 2,
     injury_flag INTEGER NOT NULL DEFAULT 0 CHECK (injury_flag IN (0, 1)),
     net_metric REAL,
-    success_rate REAL
+    success_rate REAL,
+    power_rating REAL
 );
 
 CREATE TABLE IF NOT EXISTS team_half_profiles (
@@ -545,7 +546,8 @@ def _migrate_sport_and_market_constraints(conn: sqlite3.Connection) -> None:
                 rest_days INTEGER DEFAULT 2,
                 injury_flag INTEGER NOT NULL DEFAULT 0 CHECK (injury_flag IN (0, 1)),
                 net_metric REAL,
-                success_rate REAL
+                success_rate REAL,
+                power_rating REAL
             )
             """,
             [
@@ -684,6 +686,10 @@ def init_db(db_path: Path | None = None) -> dict[str, object]:
         ):
             if col_name not in sig_cols:
                 conn.execute(f"ALTER TABLE signals_log ADD COLUMN {col_name} {col_def};")
+        ts_cols = {row[1] for row in conn.execute("PRAGMA table_info(team_stats);").fetchall()}
+        if "power_rating" not in ts_cols:
+            # NFL points-ridge spread rating (engine/ridge_ratings.py:solve_nfl_points_ratings); NULL elsewhere
+            conn.execute("ALTER TABLE team_stats ADD COLUMN power_rating REAL;")
         hp_cols = {row[1] for row in conn.execute("PRAGMA table_info(team_half_profiles);").fetchall()}
         for new_col in ("off_sr", "def_sr", "off_explosive", "def_explosive", "rz_td_rate", "def_rz_td_rate"):
             if new_col not in hp_cols:

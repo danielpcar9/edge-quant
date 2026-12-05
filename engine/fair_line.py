@@ -10,6 +10,7 @@ from zoneinfo import ZoneInfo
 
 from config.settings import settings
 from db.database import db_session
+from engine.ridge_ratings import NFL_POINTS_HFA
 from ingestors.game_context import (
     compute_nfl_extreme_weather_total_adj,
     nba_timezone_delta,
@@ -50,7 +51,10 @@ NBA_INJURY_CENTER_MIN = 1.0
 NBA_INJURY_CENTER_MAX = 2.4
 NBA_NUM_TEAMS = 30.0
 
-NFL_EPA_SHRINKAGE = 0.78
+NFL_EPA_SHRINKAGE = 0.78  # legacy EPA spread fallback only (used when team_stats.power_rating is missing)
+# Spread weight on the capped (4.5/team) NFL injury impact for the points-ridge spread: the market prices injuries
+# at about half the estimator's points (nested OOS, validation/nfl_ratings_oos_results.json: gamma 0.5 beat 1.0).
+NFL_INJURY_SPREAD_WEIGHT = 0.5
 NFL_TOTAL_EPA_SHRINKAGE = 0.65
 
 # Empirically calibrated NFL Full-Game Total model (walk-forward Ridge on 2023-2025 nflverse PBP -> 2026 OOS)
@@ -256,7 +260,9 @@ def calculate_nfl_fair_line(
 ) -> FairLineResult:
     """
     NFL Fair Spread & Total formula:
-      - Spread: Net EPA diff regressed toward 0 (0.78x) over (effective_plays / 2.0) + HFA (+1.8, 0.0 neutral) + injury adj
+      - Spread (team_stats.power_rating present): points ridge rating diff + HFA (+1.5, 0.0 neutral)
+          + 0.5 x capped injury diff (nested OOS 2021-2026, validation/nfl_ratings_oos_results.json)
+      - Spread fallback (no power_rating): Net EPA diff x 0.78 x (effective_plays / 2.0) + HFA 1.8 + injury adj
       - Totals (calibrated on 2023-2025 nflverse PBP, validated OOS on 2026):
           43.6 outdoor baseline (+1.9 indoor/roofed)
           + 17.5 * (home_off_epa + away_off_epa) + 6.5 * (home_def_epa + away_def_epa)
@@ -285,17 +291,25 @@ def calculate_nfl_fair_line(
     avg_plays = (home_plays + away_plays) / 2.0
     effective_plays = 0.5 * settings.nfl_avg_plays_per_game + 0.5 * avg_plays
 
-    hfa = 0.0 if is_neutral else settings.nfl_home_field_advantage
-
     h_inj = round(min(max(0.0, home_injury_impact), MAX_NFL_INJURY_CAP), 2)
     a_inj = round(min(max(0.0, away_injury_impact), MAX_NFL_INJURY_CAP), 2)
-    injury_adj = round(a_inj - h_inj, 2)
 
-    expected_margin = (
-        (home_net_epa - away_net_epa) * NFL_EPA_SHRINKAGE * (effective_plays / 2.0)
-        + hfa
-        + injury_adj
-    )
+    home_pr = home_stats.get("power_rating")
+    away_pr = away_stats.get("power_rating")
+    use_points_ridge = home_pr is not None and away_pr is not None
+    if use_points_ridge:
+        # Opponent-adjusted points ridge with preseason prior (ingestors/stats_nfl.py:compute_nfl_points_ratings)
+        hfa = 0.0 if is_neutral else NFL_POINTS_HFA
+        injury_adj = round(NFL_INJURY_SPREAD_WEIGHT * (a_inj - h_inj), 2)
+        expected_margin = float(home_pr) - float(away_pr) + hfa + injury_adj
+    else:
+        hfa = 0.0 if is_neutral else settings.nfl_home_field_advantage
+        injury_adj = round(a_inj - h_inj, 2)
+        expected_margin = (
+            (home_net_epa - away_net_epa) * NFL_EPA_SHRINKAGE * (effective_plays / 2.0)
+            + hfa
+            + injury_adj
+        )
     fair_home_spread = round(-expected_margin, 2)
 
     # Calibrated asymmetric NFL Total model (offense weighted ~2.7x stronger than defense)
@@ -356,6 +370,12 @@ def calculate_nfl_fair_line(
         components={
             "home_net_epa": round(home_net_epa, 4),
             "away_net_epa": round(away_net_epa, 4),
+            "points_ridge": 1.0 if use_points_ridge else 0.0,
+            **(
+                {"home_power_rating": round(float(home_pr), 3), "away_power_rating": round(float(away_pr), 3)}
+                if use_points_ridge
+                else {}
+            ),
             "effective_plays": round(effective_plays, 2),
             "hfa": hfa,
             "injury_adj": injury_adj,
