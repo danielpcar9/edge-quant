@@ -683,7 +683,7 @@ export function TopFiveCarousel({
                           htmlFor={`top5-units-${id}`}
                           className="pointer-events-none absolute top-1.5 left-2 text-caption leading-none font-semibold text-[#8B9BB8]"
                         >
-                          {differsFromKelly ? 'Unidades' : 'Kelly'}
+                          Unidades
                         </label>
                         <input
                           id={`top5-units-${id}`}
@@ -781,7 +781,7 @@ export function TopFiveCarousel({
                         onClick={() => commitUnitsValue(kellyUnitsVal)}
                         className="num inline-flex min-h-[44px] items-center text-caption font-bold text-[#C8F135] underline decoration-[#C8F135]/40 underline-offset-2 hover:decoration-[#C8F135]"
                       >
-                        Usar Kelly ({formatUnitPresetLabel(kellyUnitsVal)})
+                        Usar sugerido ({formatUnitPresetLabel(kellyUnitsVal)})
                       </button>
                     )}
 
