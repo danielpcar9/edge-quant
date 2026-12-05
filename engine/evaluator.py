@@ -248,7 +248,7 @@ def evaluate_matchup(
             notes_parts.append(f"Sharp Money +{market.money_diff_pct:.0f}%" if market.money_diff_pct else "Sharp Money confirmed")
         if market.key_number_crossed:
             notes_parts.append(f"Crossed NFL Key #{int(market.key_number_crossed)}")
-    elif stat_edge >= tier2_threshold and not market_moving_against:
+    elif side_markets_allow_tier2_fair_only(sport) and stat_edge >= tier2_threshold and not market_moving_against:
         tier = 2
         stake = settings.tier2_stake_units
         notes_parts.append("Pure Statistical Edge (no adverse market move)")
@@ -310,6 +310,24 @@ def evaluate_matchup(
         side_odds=side_odds,
         opp_odds=opp_odds,
     )
+
+
+NFL_FAIR_ONLY_BLOCK_NOTE = "NFL requiere confirmación de mercado (RLM o Sharp Money): señal solo-modelo 1/3 → Pasar"
+
+
+def side_markets_allow_tier2_fair_only(sport: str) -> bool:
+    """
+    NFL spreads (full-game & 1H) and NFL Moneyline require >=1 market confirmation pillar (RLM or Sharp Money,
+    2/3+) for MAYBE/PICK; a fair-only 1/3 NFL side is always SKIP (never staked or logged to signals_log).
+    - Walk-forward OOS (scripts/eval_calibration_walkforward.py::evaluate_nfl_walkforward, nflverse 2021-2026,
+      weeks >= 3, production 0.65 prior): the model value side covered 47.65% (n=959; 50-55% bin 47.3% n=588,
+      55-60% bin 47.75% n=333) vs the 52.4% breakeven, and model ML Brier 0.2132 / LogLoss 0.6147 was worse than
+      the market's 0.2095 / 0.606 (value side predicted 40.3%, hit 34.4%).
+    - Production (clv.json / clv_1h.json, real-odds grading): NFL stats-only spreads n=3, avg CLV -1.55 pts;
+      NFL 1H spreads n=7, all stats-only, 2-5, -1.56u (ROI -44.8%).
+    NBA and NHL spreads/Moneyline remain unchanged; NFL totals keep their own rule.
+    """
+    return str(sport).upper() != "NFL"
 
 
 def totals_allow_tier2_fair_only(sport: str, is_1h: bool = False) -> bool:
@@ -557,7 +575,12 @@ def evaluate_moneyline_matchup(
     elif lead["score"] == 2:
         tier = 1 if lead["fair_ok"] else 2
         stake = 0.75 if lead["fair_ok"] else 0.5
-    elif lead["fair_ok"] and lead["edge"] >= round(ml_threshold * settings.tier2_edge_multiplier, 1) and not market_against:
+    elif (
+        side_markets_allow_tier2_fair_only(sport)
+        and lead["fair_ok"]
+        and lead["edge"] >= round(ml_threshold * settings.tier2_edge_multiplier, 1)
+        and not market_against
+    ):
         tier, stake = 2, settings.tier2_stake_units
     else:
         return None

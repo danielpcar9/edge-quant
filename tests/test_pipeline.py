@@ -7286,3 +7286,150 @@ def test_nhl_puckline_novig_clv_real_odds_grading_missing_odds_skip_and_ml_clv_e
     live_sig = live["signals"][0]
     assert live_sig["verdict"] == "SKIP" and live_sig["stake_units"] == 0.0 and live_sig["odds_missing"] is True
     assert all(s["pillars"]["fair_line"] is False for s in live_sig["sides"])
+
+
+def test_nfl_spreads_and_moneyline_fair_only_1of3_skip_requires_market_confirmation(tmp_path: Path) -> None:
+    """
+    NFL spreads (full & 1H) and NFL Moneyline: a fair-only 1/3 side is SKIP (never staked/logged); MAYBE/PICK
+    requires >=1 market pillar (RLM or Sharp Money, 2/3+), mirroring the NBA totals guardrail. NBA/NHL unchanged.
+    """
+    import dataclasses
+
+    import api.server as srv
+    from config.settings import settings
+    from engine.evaluator import (
+        NFL_FAIR_ONLY_BLOCK_NOTE,
+        evaluate_moneyline_matchup,
+        side_markets_allow_tier2_fair_only,
+    )
+
+    assert side_markets_allow_tier2_fair_only("NFL") is False
+    assert side_markets_allow_tier2_fair_only("nba") is True and side_markets_allow_tier2_fair_only("NHL") is True
+
+    # --- Evaluator (signals_log path) ---
+    t0 = datetime(2026, 12, 6, 18, 0, tzinfo=timezone.utc)
+    fair_nfl = calculate_nfl_fair_line(
+        {"team": "Buffalo Bills", "off_metric": 0.18, "def_metric": 0.05, "net_metric": 0.13, "pace_or_tempo": 66.0},
+        {"team": "Miami Dolphins", "off_metric": 0.12, "def_metric": 0.08, "net_metric": 0.04, "pace_or_tempo": 65.0},
+    )
+    assert fair_nfl.fair_home_spread < -3.5  # Model likes BUF well beyond a +1.0 market line
+    flat_snaps = [
+        {"timestamp": (t0 - timedelta(hours=6)).isoformat(), "home_line": 1.0, "home_odds": -110.0, "away_odds": -110.0, "is_opening": 1},
+        {"timestamp": (t0 - timedelta(hours=1)).isoformat(), "home_line": 1.0, "home_odds": -110.0, "away_odds": -110.0, "is_opening": 0},
+    ]
+    neutral_split = {"home_bets_pct": 50.0, "away_bets_pct": 50.0, "home_money_pct": 50.0, "away_money_pct": 50.0}
+    mkt_flat = evaluate_market_signals(sport="NFL", snapshots=flat_snaps, latest_split=neutral_split)
+    assert mkt_flat is not None and not mkt_flat.rlm_detected and not mkt_flat.sharp_money_detected
+    game_nfl = {"game_id": "nfl_g", "sport": "NFL", "home_team": "Buffalo Bills", "away_team": "Miami Dolphins", "commence_time": t0.isoformat()}
+
+    # 1/3 fair-only NFL spread (edge > 1.5x threshold, no adverse move) => no signal (was Tier 2 0.5u)
+    assert evaluate_matchup(game_nfl, fair_nfl, mkt_flat) is None
+    # Same fair-only edge in NBA keeps its Tier 2 path (NBA spreads untouched)
+    game_nba_like = dict(game_nfl, sport="NBA")
+    nba_sig = evaluate_matchup(game_nba_like, dataclasses.replace(fair_nfl, fair_home_spread=-6.0), mkt_flat)
+    assert nba_sig is not None and nba_sig.tier == 2 and nba_sig.stake_units == settings.tier2_stake_units
+
+    # 2/3+ NFL spread (fair edge + Sharp money on BUF) => Tier 1 signal still allowed
+    sharp_split = {"home_bets_pct": 40.0, "away_bets_pct": 60.0, "home_money_pct": 62.0, "away_money_pct": 38.0}
+    mkt_sharp = evaluate_market_signals(sport="NFL", snapshots=flat_snaps, latest_split=sharp_split)
+    assert mkt_sharp is not None and mkt_sharp.sharp_money_detected and mkt_sharp.sharp_side == "home"
+    nfl_t1 = evaluate_matchup(game_nfl, fair_nfl, mkt_sharp)
+    assert nfl_t1 is not None and nfl_t1.tier == 1 and nfl_t1.side_key == "home" and nfl_t1.sharp_money_detected
+
+    # 1/3 NFL 1H spread => no signal
+    flat_1h = [dict(s, home_line=1.0) for s in flat_snaps]
+    mkt_1h = evaluate_market_signals(sport="NFL", snapshots=flat_1h, latest_split=neutral_split, period="1h")
+    assert mkt_1h is not None
+    fair_1h = dataclasses.replace(fair_nfl, fair_home_spread=round(fair_nfl.fair_home_spread * 0.53, 2))
+    assert evaluate_matchup(game_nfl, fair_1h, mkt_1h, market_type="spreads_1h") is None
+
+    # 1/3 NFL Moneyline (BUF +110 underdog, model ~52% vs ~46% no-vig market) => no signal; NBA keeps Tier 2
+    ml_mkt = dataclasses.replace(
+        mkt_flat,
+        current_home_prob=no_vig_ml_home_prob(110.0, -130.0),
+        opening_home_prob=no_vig_ml_home_prob(110.0, -130.0),
+        current_home_odds=110.0,
+        current_away_odds=-130.0,
+        prob_move_pct=0.0,
+    )
+    ml_snaps = [
+        {"timestamp": (t0 - timedelta(hours=6)).isoformat(), "home_odds": 110.0, "away_odds": -130.0},
+        {"timestamp": (t0 - timedelta(hours=1)).isoformat(), "home_odds": 110.0, "away_odds": -130.0},
+    ]
+    assert evaluate_moneyline_matchup(game_nfl, fair_nfl, ml_mkt, ml_snaps, spread_market=mkt_flat) is None
+    nba_ml_fair = dataclasses.replace(fair_nfl, fair_home_spread=-3.0, fair_total=222.0)
+    nba_spread_mkt = dataclasses.replace(mkt_flat, current_home_line=1.0)
+    nba_ml = evaluate_moneyline_matchup(game_nba_like, nba_ml_fair, ml_mkt, ml_snaps, spread_market=nba_spread_mkt)
+    assert nba_ml is not None and nba_ml.tier == 2
+
+    # --- Server (/api/signals/active) parity: 1/3 NFL => SKIP, tier 0, stake 0, explicit guardrail note ---
+    db_file = tmp_path / "nfl_guard.db"
+    init_db(db_path=db_file)
+    now_dt = datetime.now(timezone.utc)
+    now_iso = now_dt.isoformat()
+    tip_iso = (now_dt + timedelta(hours=6)).isoformat()
+    with db_session(db_path=db_file) as conn:
+        conn.executemany(
+            "INSERT INTO games (game_id, sport, home_team, away_team, commence_time, status) VALUES (?, 'NFL', ?, ?, ?, 'scheduled')",
+            [
+                ("nfl_1of3", "Buffalo Bills", "Miami Dolphins", tip_iso),
+                ("nfl_2of3", "Kansas City Chiefs", "Denver Broncos", tip_iso),
+            ],
+        )
+        conn.executemany(
+            "INSERT INTO team_stats (sport, team, updated_at, off_metric, def_metric, net_metric, pace_or_tempo, rest_days, injury_flag) VALUES ('NFL', ?, ?, ?, ?, ?, ?, 2, 0)",
+            [
+                ("Buffalo Bills", now_iso, 0.18, 0.05, 0.13, 66.0),
+                ("Miami Dolphins", now_iso, 0.12, 0.08, 0.04, 65.0),
+                ("Kansas City Chiefs", now_iso, 0.18, 0.05, 0.13, 66.0),
+                ("Denver Broncos", now_iso, 0.12, 0.08, 0.04, 65.0),
+            ],
+        )
+        conn.executemany(
+            "INSERT INTO odds_snapshots (game_id, timestamp, bookmaker, market, home_line, home_odds, away_line, away_odds, is_opening, is_closing) VALUES (?, ?, 'consensus', ?, ?, -110, ?, -110, ?, 0)",
+            [
+                ("nfl_1of3", (now_dt - timedelta(hours=2)).isoformat(), "spreads", 1.0, -1.0, 1),
+                ("nfl_1of3", now_iso, "spreads", 1.0, -1.0, 0),
+                ("nfl_1of3", (now_dt - timedelta(hours=2)).isoformat(), "spreads_1h", 1.0, -1.0, 1),
+                ("nfl_1of3", now_iso, "spreads_1h", 1.0, -1.0, 0),
+                ("nfl_2of3", (now_dt - timedelta(hours=2)).isoformat(), "spreads", 1.0, -1.0, 1),
+                ("nfl_2of3", now_iso, "spreads", 1.0, -1.0, 0),
+            ],
+        )
+        conn.executemany(
+            "INSERT INTO moneyline_odds (game_id, timestamp, bookmaker, home_odds, away_odds, is_opening, is_closing) VALUES ('nfl_1of3', ?, 'consensus', 110, -130, ?, 0)",
+            [((now_dt - timedelta(hours=2)).isoformat(), 1), (now_iso, 0)],
+        )
+        conn.executemany(
+            "INSERT INTO public_splits (game_id, timestamp, source, market, home_bets_pct, away_bets_pct, home_money_pct, away_money_pct) VALUES (?, ?, 'action_network', ?, ?, ?, ?, ?)",
+            [
+                ("nfl_1of3", now_iso, "spreads", 50.0, 50.0, 50.0, 50.0),
+                ("nfl_1of3", now_iso, "spreads_1h", 50.0, 50.0, 50.0, 50.0),
+                ("nfl_1of3", now_iso, "moneyline", 50.0, 50.0, 50.0, 50.0),
+                ("nfl_2of3", now_iso, "spreads", 40.0, 60.0, 62.0, 38.0),
+            ],
+        )
+
+    client = TestClient(srv.create_app(db_path=db_file))
+    for market in ("spreads", "spreads_1h", "moneyline"):
+        res = client.get(f"/api/signals/active?sport=NFL&market={market}")
+        assert res.status_code == 200
+        by_gid = {s["game_id"]: s for s in res.json()["signals"]}
+        blocked = by_gid["nfl_1of3"]
+        assert blocked["confluence_score"] == 1 and blocked["confluence_pillars"]["fair_line"] is True, market
+        assert blocked["verdict"] == "SKIP" and blocked["tier"] == 0 and blocked["stake_units"] == 0.0, market
+        assert blocked["verdict_reason"] == NFL_FAIR_ONLY_BLOCK_NOTE, market
+
+    spreads_map = {s["game_id"]: s for s in client.get("/api/signals/active?sport=NFL&market=spreads").json()["signals"]}
+    confirmed = spreads_map["nfl_2of3"]
+    assert confirmed["confluence_score"] >= 2 and confirmed["confluence_pillars"]["sharp_money"] is True
+    assert confirmed["verdict"] in ("PICK", "MAYBE") and confirmed["tier"] == 1 and confirmed["stake_units"] > 0.0
+
+
+def no_vig_ml_home_prob(home_odds: float, away_odds: float) -> float:
+    """Test helper: two-way no-vig home win probability (%) from American odds."""
+    from engine.probability import no_vig_implied_probs
+
+    hp, _ = no_vig_implied_probs(home_odds, away_odds)
+    assert hp is not None
+    return float(hp)

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import hmac
 import logging
 import os
@@ -20,7 +21,11 @@ logger = logging.getLogger(__name__)
 from config.settings import settings
 from db.database import db_session, init_db
 from engine.evaluator import evaluate_matchup, run_signal_evaluation
-from engine.evaluator import totals_allow_tier2_fair_only
+from engine.evaluator import (
+    NFL_FAIR_ONLY_BLOCK_NOTE,
+    side_markets_allow_tier2_fair_only,
+    totals_allow_tier2_fair_only,
+)
 from engine.fair_line import (
     _safe_rest_days,
     calculate_first_half_fair_line,
@@ -727,12 +732,20 @@ def compute_active_signals_for_market(
                 elif lead["score"] == 2:
                     rec_tier = 1 if fair_edge_ok else 2
                     stake_units = 0.75 if fair_edge_ok else 0.5
-                elif fair_edge_ok and stat_edge >= round(ml_threshold * settings.tier2_edge_multiplier, 1) and not market_against:
+                elif (
+                    side_markets_allow_tier2_fair_only(sp)
+                    and fair_edge_ok
+                    and stat_edge >= round(ml_threshold * settings.tier2_edge_multiplier, 1)
+                    and not market_against
+                ):
                     rec_tier = 2
                     stake_units = settings.tier2_stake_units
                 else:
                     rec_tier = 0
                     stake_units = 0.0
+                ml_nfl_fair_only_blocked = (
+                    not side_markets_allow_tier2_fair_only(sp) and fair_edge_ok and lead["score"] == 1
+                )
 
                 ml_opp_signals = " + ".join(opp_labels) if opp_labels else (
                     "movimiento adverso de mercado" if (market_against and not lead["pillars"]["rlm"]) else None
@@ -749,6 +762,8 @@ def compute_active_signals_for_market(
                     opposing_market_team=opp["team"] if ml_opp_signals else None,
                     opposing_signals_label=ml_opp_signals,
                 )
+                if ml_nfl_fair_only_blocked and prob.verdict == "SKIP" and not prob.odds_missing:
+                    prob = dataclasses.replace(prob, verdict_reason=NFL_FAIR_ONLY_BLOCK_NOTE)
                 recommended_side_str = lead["label"]
                 fair_display_line = joint_sim.home_win_prob_pct
                 notes_str = prob.verdict_reason
@@ -951,6 +966,11 @@ def compute_active_signals_for_market(
                         else None
                     ),
                 )
+                sp_nfl_fair_only_blocked = (
+                    not side_markets_allow_tier2_fair_only(sp) and fair_edge_ok and lead["score"] == 1
+                )
+                if sp_nfl_fair_only_blocked and prob.verdict == "SKIP" and not prob.odds_missing:
+                    prob = dataclasses.replace(prob, verdict_reason=NFL_FAIR_ONLY_BLOCK_NOTE)
                 recommended_side_str = lead["label"]
                 fair_display_line = fair_home
                 notes_str = (
