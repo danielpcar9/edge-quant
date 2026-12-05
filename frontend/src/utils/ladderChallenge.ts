@@ -2,12 +2,14 @@ import type {
   ActiveSignal,
   AuditedSignalRow,
   ClvValidationResponse,
+  FinishedGameResult,
   MarketFilter,
   Sport,
 } from '../types';
 import {
   americanToDecimalNet,
   americanToImpliedProb,
+  gradePickAgainstFinalScore,
   roundMoney,
 } from './trackedPicks';
 
@@ -603,36 +605,60 @@ function collectAuditedRows(
 export function reconcileLadderWithAudit(
   state: LadderState,
   clvData: ClvValidationResponse | null,
-  clv1hData: ClvValidationResponse | null
+  clv1hData: ClvValidationResponse | null,
+  finishedGames: FinishedGameResult[] = []
 ): { state: LadderState; changed: boolean } {
-  if (!state.active || state.active.steps.length === 0 || (!clvData && !clv1hData)) {
+  if (
+    !state.active ||
+    state.active.steps.length === 0 ||
+    (!clvData && !clv1hData && finishedGames.length === 0)
+  ) {
     return { state, changed: false };
   }
   const audited = collectAuditedRows(clvData, clv1hData).filter(
     (r) => r.outcome === 'win' || r.outcome === 'loss' || r.outcome === 'push'
   );
-  if (audited.length === 0) return { state, changed: false };
 
   let changed = false;
   const nextSteps = state.active.steps.map((step) => {
     if (step.result_source === 'manual' || step.result !== 'pending') return step;
-    const sideNorm = step.recommended_side.trim().toLowerCase();
-    const match = audited.find((r) => {
-      if (r.game_id !== step.game_id) return false;
-      if (r.market && r.market !== step.market) return false;
-      return r.recommended_side.trim().toLowerCase() === sideNorm;
-    });
-    if (!match || !match.outcome) return step;
-    changed = true;
-    return {
-      ...step,
-      result: match.outcome,
-      result_source: 'auto' as const,
-      final_score:
-        match.away_score != null && match.home_score != null
-          ? `${match.away_score}-${match.home_score}`
-          : null,
-    };
+
+    if (finishedGames.length > 0) {
+      const game = finishedGames.find((g) => g.game_id === step.game_id);
+      const graded = game ? gradePickAgainstFinalScore(step, game) : null;
+      if (graded) {
+        changed = true;
+        return {
+          ...step,
+          result: graded.result,
+          result_source: 'auto' as const,
+          final_score: graded.final_score,
+        };
+      }
+    }
+
+    if (audited.length > 0) {
+      const sideNorm = step.recommended_side.trim().toLowerCase();
+      const match = audited.find((r) => {
+        if (r.game_id !== step.game_id) return false;
+        if (r.market && r.market !== step.market) return false;
+        return r.recommended_side.trim().toLowerCase() === sideNorm;
+      });
+      if (match && match.outcome) {
+        changed = true;
+        return {
+          ...step,
+          result: match.outcome,
+          result_source: 'auto' as const,
+          final_score:
+            match.away_score != null && match.home_score != null
+              ? `${match.away_score}-${match.home_score}`
+              : null,
+        };
+      }
+    }
+
+    return step;
   });
 
   if (!changed) return { state, changed: false };

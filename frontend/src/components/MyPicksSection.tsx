@@ -4,13 +4,17 @@ import {
   Bookmark,
   Calculator,
   Check,
+  Clock,
   Download,
   Flame,
+  Minus,
   Pencil,
   RotateCcw,
+  SlidersHorizontal,
   Sparkles,
   Trash2,
   Upload,
+  X,
 } from 'lucide-react';
 import type { ActiveSignal } from '../types';
 import {
@@ -59,6 +63,7 @@ interface MyPicksSectionProps {
   onAcknowledgeRecentPicks?: () => void;
   onChangeBankroll: (next: BankrollConfig) => void;
   onUpdatePick: (id: string, patch: Partial<TrackedPick>) => void;
+  onResetAutoGrade?: (id: string) => void;
   onRemovePick: (id: string) => void;
   onClearAll: () => void;
   onImportBackup: (
@@ -99,7 +104,7 @@ const RESULT_PILLS: {
   },
   {
     value: 'push',
-    label: 'Empate',
+    label: 'Push',
     activeClass: 'border-amber-300/45 bg-amber-400/14 text-amber-200',
   },
 ];
@@ -129,6 +134,7 @@ export function MyPicksSection({
   onAcknowledgeRecentPicks,
   onChangeBankroll,
   onUpdatePick,
+  onResetAutoGrade,
   onRemovePick,
   onClearAll,
   onImportBackup,
@@ -146,6 +152,7 @@ export function MyPicksSection({
   const [subTab, setSubTab] = useState<MyPicksSubTab>('bankroll');
   const [filter, setFilter] = useState<ResultFilter>('all');
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [correctingId, setCorrectingId] = useState<string | null>(null);
   const [oddsDraftById, setOddsDraftById] = useState<Record<string, string>>({});
   const [backupFeedback, setBackupFeedback] = useState<{
     kind: 'ok' | 'err';
@@ -677,7 +684,7 @@ export function MyPicksSection({
             <p className="mono-nums mt-0.5 text-caption text-[#8B9BB8]">
               {summary.settledRiskMxn > 0
                 ? `Sobre ${formatMxn(summary.settledRiskMxn)} jugados`
-                : 'Marca tus resultados'}
+                : 'Se actualiza al cerrar partidos'}
             </p>
           </div>
 
@@ -835,7 +842,7 @@ export function MyPicksSection({
               })}
             </div>
             <p className="text-caption text-[#9CA3AF]">
-              Los resultados finales se auto-detectan desde Auditoría y siempre puedes editarlos en 1 clic.
+              Resultado y saldo automáticos al terminar cada partido · Usa «Corregir» solo si necesitas ajustar a mano.
             </p>
           </div>
         )}
@@ -850,7 +857,10 @@ export function MyPicksSection({
               const sched = formatGameSchedule(pick.commence_time, nowMs);
               const oddsStr = formatAmericanOdds(pick.side_odds);
               const isEditing = editingId === pick.id;
+              const isCorrecting = correctingId === pick.id;
               const oddsDraft = oddsDraftById[pick.id] ?? oddsStr;
+              const commenceMs = Date.parse(pick.commence_time || '');
+              const hasStarted = Number.isFinite(commenceMs) && commenceMs <= nowMs;
 
               const isSpread =
                 pick.market === 'spreads' || pick.market === 'spreads_1h' || pick.market === 'moneyline';
@@ -933,11 +943,6 @@ export function MyPicksSection({
                           <span className="mono-nums text-small font-normal text-[#9CA3AF]">
                             {pick.sport}
                           </span>
-                          {pick.result_source === 'auto' && res !== 'pending' && (
-                            <span className="mono-nums rounded-full border border-teal-400/40 bg-teal-500/14 px-2 py-0.5 text-caption font-semibold text-teal-300">
-                              Auto{pick.final_score ? ` · ${pick.final_score}` : ''}
-                            </span>
-                          )}
                         </p>
                         <p className="mono-nums mt-0.5 text-small text-[#9CA3AF]">
                           {pick.matchup} · {sched.fullLabel}
@@ -967,7 +972,7 @@ export function MyPicksSection({
                       )}
                       {res === 'push' && (
                         <p className="text-small font-semibold text-amber-200">
-                          Empate · $0 (se devuelve)
+                          Push · $0 (se devuelve)
                         </p>
                       )}
                     </div>
@@ -1017,53 +1022,81 @@ export function MyPicksSection({
                     </div>
                   )}
 
-                  {/* Bottom controls: Result pills + Edit / Remove */}
+                  {/* Bottom row: Automatic Outcome Status + Secondary Manual Correction / Edit / Remove */}
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div
-                      role="group"
-                      aria-label={`Resultado de ${pick.recommended_side}`}
-                      className="flex flex-wrap items-center gap-1.5"
-                    >
-                      {RESULT_PILLS.map((pill) => {
-                        const isActive = res === pill.value;
-                        return (
-                          <button
-                            key={pill.value}
-                            type="button"
-                            aria-pressed={isActive}
-                            onClick={() =>
-                              onUpdatePick(pick.id, {
-                                result: pill.value,
-                                result_source: 'manual',
-                              })
-                            }
-                            className={`inline-flex min-h-[44px] items-center gap-1 rounded-full border px-3 py-1.5 text-small font-semibold transition-colors ${
-                              isActive
-                                ? pill.activeClass
-                                : 'border-white/[0.12] bg-white/[0.03] text-[#9CA3AF] hover:border-white/25 hover:text-[#F3F4F6]'
-                            }`}
-                          >
-                            {pill.value === 'win' && isActive && (
-                              <motion.span
-                                initial={prefersReducedMotion ? false : { scale: 0.55, opacity: 0 }}
-                                animate={{ scale: [0.55, 1.18, 1], opacity: 1 }}
-                                transition={
-                                  prefersReducedMotion
-                                    ? { duration: 0 }
-                                    : { duration: 0.24, ease: [0.16, 1, 0.3, 1] }
-                                }
-                                className="inline-flex items-center"
-                              >
-                                <Check className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                              </motion.span>
-                            )}
-                            <span>{pill.label}</span>
-                          </button>
-                        );
-                      })}
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {res === 'pending' ? (
+                        <span className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full border border-white/[0.12] bg-white/[0.04] px-3 py-1 text-small font-medium text-[#CBD5E1]">
+                          {hasStarted ? (
+                            <span
+                              aria-hidden="true"
+                              className="h-2 w-2 shrink-0 animate-pulse rounded-full bg-amber-300"
+                            />
+                          ) : (
+                            <Clock className="h-3.5 w-3.5 shrink-0 text-[#8B9BB8]" aria-hidden="true" />
+                          )}
+                          <span>
+                            {hasStarted
+                              ? 'Esperando marcador final (automático)'
+                              : 'Automático al terminar'}
+                          </span>
+                        </span>
+                      ) : (
+                        <span
+                          className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-full border px-3 py-1 text-small font-bold ${
+                            res === 'win'
+                              ? 'border-teal-400/50 bg-teal-500/16 text-teal-300'
+                              : res === 'loss'
+                                ? 'border-rose-400/45 bg-rose-500/14 text-rose-300'
+                                : 'border-amber-300/45 bg-amber-400/14 text-amber-200'
+                          }`}
+                        >
+                          {res === 'win' && (
+                            <motion.span
+                              initial={prefersReducedMotion ? false : { scale: 0.55, opacity: 0 }}
+                              animate={{ scale: [0.55, 1.18, 1], opacity: 1 }}
+                              transition={
+                                prefersReducedMotion
+                                  ? { duration: 0 }
+                                  : { duration: 0.24, ease: [0.16, 1, 0.3, 1] }
+                              }
+                              className="inline-flex items-center"
+                            >
+                              <Check className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                            </motion.span>
+                          )}
+                          {res === 'loss' && <X className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />}
+                          {res === 'push' && <Minus className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />}
+                          <span>
+                            {res === 'win' ? 'Ganado' : res === 'loss' ? 'Perdido' : 'Push'}
+                          </span>
+                          {pick.final_score && (
+                            <span className="num font-semibold opacity-85">· {pick.final_score}</span>
+                          )}
+                          <span className="rounded-full border border-current/25 px-1.5 py-0.5 text-caption font-semibold">
+                            {pick.result_source === 'manual' ? 'Manual' : 'Auto'}
+                          </span>
+                        </span>
+                      )}
                     </div>
 
-                    <div className="flex items-center gap-1.5">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <button
+                        type="button"
+                        aria-expanded={isCorrecting}
+                        onClick={() =>
+                          setCorrectingId((cur) => (cur === pick.id ? null : pick.id))
+                        }
+                        className={`inline-flex min-h-[44px] items-center gap-1 rounded-full border px-3 py-1.5 text-small font-medium transition-colors ${
+                          isCorrecting
+                            ? 'border-[#C8F135]/50 bg-[#C8F135]/14 text-[#C8F135]'
+                            : 'border-white/[0.14] bg-white/[0.04] text-[#D1D5DB] hover:border-white/30 hover:text-[#F3F4F6]'
+                        }`}
+                      >
+                        <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>{isCorrecting ? 'Cerrar' : 'Corregir'}</span>
+                      </button>
+
                       <button
                         type="button"
                         onClick={() => {
@@ -1095,6 +1128,59 @@ export function MyPicksSection({
                       </button>
                     </div>
                   </div>
+
+                  {/* Secondary Manual Correction Drawer (only shown on demand via "Corregir") */}
+                  {isCorrecting && (
+                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/[0.10] bg-[#090A0D]/70 px-3 py-2.5">
+                      <div
+                        role="group"
+                        aria-label={`Corrección manual de ${pick.recommended_side}`}
+                        className="flex flex-wrap items-center gap-1.5"
+                      >
+                        <span className="mr-1 text-[11px] font-medium text-[#8B9BB8]">
+                          Corrección manual:
+                        </span>
+                        {RESULT_PILLS.map((pill) => {
+                          const isActive = res === pill.value;
+                          return (
+                            <button
+                              key={pill.value}
+                              type="button"
+                              aria-pressed={isActive}
+                              onClick={() => {
+                                onUpdatePick(pick.id, {
+                                  result: pill.value,
+                                  result_source: 'manual',
+                                });
+                                setCorrectingId(null);
+                              }}
+                              className={`inline-flex min-h-[36px] items-center gap-1 rounded-full border px-3 py-1 text-xs font-semibold transition-colors ${
+                                isActive
+                                  ? pill.activeClass
+                                  : 'border-white/[0.12] bg-white/[0.03] text-[#9CA3AF] hover:border-white/25 hover:text-[#F3F4F6]'
+                              }`}
+                            >
+                              <span>{pill.label}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+
+                      {pick.result_source === 'manual' && onResetAutoGrade && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onResetAutoGrade(pick.id);
+                            setCorrectingId(null);
+                          }}
+                          className="inline-flex min-h-[36px] items-center gap-1 rounded-full border border-teal-400/40 bg-teal-500/12 px-3 py-1 text-[11px] font-semibold text-teal-300 transition-colors hover:bg-teal-500/20"
+                        >
+                          <RotateCcw className="h-3 w-3" aria-hidden="true" />
+                          <span>Volver a automático</span>
+                        </button>
+                      )}
+                    </div>
+                  )}
 
                   {/* Inline 2-field simple editor: Current Book Odds + Amount in MXN */}
                   {isEditing && (

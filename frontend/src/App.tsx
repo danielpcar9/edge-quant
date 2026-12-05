@@ -47,6 +47,8 @@ import type {
   ActiveSignalsResponse,
   BaseMarketFilter,
   ClvValidationResponse,
+  FinishedGameResult,
+  GameResultsResponse,
   MarketFilter,
   PeriodFilter,
   QuinielaResponse,
@@ -76,6 +78,8 @@ import {
   loadTrackedPicks,
   pickStorageId,
   reconcileTrackedPicksWithAudit,
+  roundMoney,
+  roundUnits,
   saveBankrollConfig,
   saveTrackedPicks,
   signalToTrackedPick,
@@ -187,6 +191,7 @@ export default function App() {
   const [clvData, setClvData] = useState<ClvValidationResponse | null>(null);
   const [clv1hData, setClv1hData] = useState<ClvValidationResponse | null>(null);
   const [quinielaData, setQuinielaData] = useState<QuinielaResponse | null>(null);
+  const [finishedGames, setFinishedGames] = useState<FinishedGameResult[]>([]);
   const [staticMode, setStaticMode] = useState<boolean>(FORCE_STATIC);
   const [loading, setLoading] = useState(true);
   const [syncing, setSyncing] = useState(false);
@@ -280,6 +285,21 @@ export default function App() {
     [trackedPicks]
   );
 
+  const trackedPicksById = useMemo(
+    () => new Map(trackedPicks.map((p) => [p.id, p])),
+    [trackedPicks]
+  );
+
+  const latestOutcomesRef = useRef<{
+    clv: ClvValidationResponse | null;
+    clv1h: ClvValidationResponse | null;
+    games: FinishedGameResult[];
+  }>({ clv: null, clv1h: null, games: [] });
+
+  useEffect(() => {
+    latestOutcomesRef.current = { clv: clvData, clv1h: clv1hData, games: finishedGames };
+  }, [clvData, clv1hData, finishedGames]);
+
   const liveBankrollSummary = useMemo(
     () => computeBankrollSummary(trackedPicks, bankroll),
     [trackedPicks, bankroll]
@@ -338,17 +358,34 @@ export default function App() {
     bootstrapUserCloudSync(authUser, latestLocalStateRef.current)
       .then(({ merged, migratedCount, migratedFromLocalAt }) => {
         if (cancelled) return;
+        const { picks: reconciledMergedPicks } = reconcileTrackedPicksWithAudit(
+          merged.trackedPicks,
+          latestOutcomesRef.current.clv,
+          latestOutcomesRef.current.clv1h,
+          latestOutcomesRef.current.games
+        );
+        const { state: reconciledMergedLadder } = reconcileLadderWithAudit(
+          merged.ladderState,
+          latestOutcomesRef.current.clv,
+          latestOutcomesRef.current.clv1h,
+          latestOutcomesRef.current.games
+        );
+        const reconciledAccount = {
+          bankroll: merged.bankroll,
+          trackedPicks: reconciledMergedPicks,
+          ladderState: reconciledMergedLadder,
+        };
         const digest = stableAccountDigest(merged);
         lastSyncedDigestRef.current = digest;
         migratedAtRef.current = migratedFromLocalAt;
         cloudReadyUidRef.current = authUser.uid;
 
-        setBankroll(merged.bankroll);
-        saveBankrollConfig(merged.bankroll);
-        setTrackedPicks(merged.trackedPicks);
-        saveTrackedPicks(merged.trackedPicks);
-        setLadderState(merged.ladderState);
-        saveLadderState(merged.ladderState);
+        setBankroll(reconciledAccount.bankroll);
+        saveBankrollConfig(reconciledAccount.bankroll);
+        setTrackedPicks(reconciledAccount.trackedPicks);
+        saveTrackedPicks(reconciledAccount.trackedPicks);
+        setLadderState(reconciledAccount.ladderState);
+        saveLadderState(reconciledAccount.ladderState);
         setCloudSyncStatus('synced');
 
         if (migratedCount > 0) {
@@ -508,7 +545,7 @@ export default function App() {
   }, []);
 
   const handleToggleTrack = useCallback(
-    (signal: ActiveSignal) => {
+    (signal: ActiveSignal, chosenUnits?: number) => {
       const id = pickStorageId(signal);
       const willRemove = trackedIds.has(id);
       if (willRemove) {
@@ -548,12 +585,13 @@ export default function App() {
           });
           return next;
         }
-        const added = signalToTrackedPick(signal, bankroll, prev);
+        const added = signalToTrackedPick(signal, bankroll, prev, chosenUnits);
         const next = [added, ...prev];
         saveTrackedPicks(next);
-        const mxnText = added.risk_mxn !== undefined ? ` · ${formatMxn(added.risk_mxn)}` : '';
+        const unitText = ` · ${roundUnits(added.stake_units)}u`;
+        const mxnText = added.risk_mxn !== undefined ? ` (${formatMxn(added.risk_mxn)})` : '';
         pushToast({
-          message: `Siguiendo ${added.recommended_side}${mxnText}`,
+          message: `Siguiendo ${added.recommended_side}${unitText}${mxnText}`,
           actionLabel: activeView !== 'mispicks' ? 'Ver Mis picks' : undefined,
           durationMs: 4000,
           onAction: activeView !== 'mispicks' ? () => handleSelectView('mispicks') : undefined,
@@ -564,11 +602,53 @@ export default function App() {
     [activeView, bankroll, handleSelectView, pushToast, trackedIds]
   );
 
+  const handleUpdateTrackedUnits = useCallback(
+    (signal: ActiveSignal, units: number) => {
+      const id = pickStorageId(signal);
+      const cleanUnits = roundUnits(units);
+      if (cleanUnits <= 0) return;
+      setTrackedPicks((prev) => {
+        if (!prev.some((p) => p.id === id)) return prev;
+        const summary = computeBankrollSummary(prev, bankroll);
+        const nextRiskMxn = roundMoney(Math.max(0, summary.oneUnitMxn * cleanUnits));
+        const next = prev.map((p) =>
+          p.id === id ? { ...p, stake_units: cleanUnits, risk_mxn: nextRiskMxn } : p
+        );
+        saveTrackedPicks(next);
+        return next;
+      });
+    },
+    [bankroll]
+  );
+
   const handleUpdateTracked = useCallback((id: string, patch: Partial<TrackedPick>) => {
     setTrackedPicks((prev) => {
       const next = prev.map((p) => (p.id === id ? { ...p, ...patch } : p));
       saveTrackedPicks(next);
       return next;
+    });
+  }, []);
+
+  const handleResetAutoGrade = useCallback((id: string) => {
+    setTrackedPicks((prev) => {
+      const cleared = prev.map((p) =>
+        p.id === id
+          ? {
+              ...p,
+              result: 'pending' as const,
+              result_source: undefined,
+              final_score: null,
+            }
+          : p
+      );
+      const { picks: reconciled } = reconcileTrackedPicksWithAudit(
+        cleared,
+        latestOutcomesRef.current.clv,
+        latestOutcomesRef.current.clv1h,
+        latestOutcomesRef.current.games
+      );
+      saveTrackedPicks(reconciled);
+      return reconciled;
     });
   }, []);
 
@@ -663,28 +743,65 @@ export default function App() {
     []
   );
 
+  const autoSettledToastIdsRef = useRef<Set<string>>(new Set());
+
   const syncAuditOutcomes = useCallback(
-    (nextClv: ClvValidationResponse | null, nextClv1h: ClvValidationResponse | null) => {
+    (
+      nextClv: ClvValidationResponse | null,
+      nextClv1h: ClvValidationResponse | null,
+      nextFinishedGames: FinishedGameResult[] = []
+    ) => {
       setTrackedPicks((prev) => {
-        const { picks: reconciled, changed } = reconcileTrackedPicksWithAudit(
+        const prevPendingIds = new Set(
+          prev.filter((p) => (p.result ?? 'pending') === 'pending').map((p) => p.id)
+        );
+        const { picks: reconciled, changed, newlySettledCount } = reconcileTrackedPicksWithAudit(
           prev,
           nextClv,
-          nextClv1h
+          nextClv1h,
+          nextFinishedGames
         );
         if (changed) {
           saveTrackedPicks(reconciled);
+          if (newlySettledCount > 0) {
+            const newlyClosed = reconciled.filter(
+              (p) =>
+                prevPendingIds.has(p.id) &&
+                (p.result ?? 'pending') !== 'pending' &&
+                !autoSettledToastIdsRef.current.has(p.id)
+            );
+            if (newlyClosed.length > 0) {
+              for (const p of newlyClosed) {
+                autoSettledToastIdsRef.current.add(p.id);
+              }
+              const count = newlyClosed.length;
+              queueMicrotask(() => {
+                pushToast({
+                  message: `Resultado automático: ${count} ${count === 1 ? 'pick cerrado' : 'picks cerrados'}`,
+                  actionLabel: activeView !== 'mispicks' ? 'Ver Mis picks' : undefined,
+                  durationMs: 5000,
+                  onAction: activeView !== 'mispicks' ? () => handleSelectView('mispicks') : undefined,
+                });
+              });
+            }
+          }
         }
         return reconciled;
       });
       setLadderState((prev) => {
-        const { state: reconciled, changed } = reconcileLadderWithAudit(prev, nextClv, nextClv1h);
+        const { state: reconciled, changed } = reconcileLadderWithAudit(
+          prev,
+          nextClv,
+          nextClv1h,
+          nextFinishedGames
+        );
         if (changed) {
           saveLadderState(reconciled);
         }
         return reconciled;
       });
     },
-    []
+    [activeView, handleSelectView, pushToast]
   );
 
   const fetchDashboard = useCallback(
@@ -704,7 +821,8 @@ export default function App() {
         setActiveData(res.active);
         setClvData(res.clv);
         setClv1hData(res.clv1h);
-        syncAuditOutcomes(res.clv, res.clv1h);
+        setFinishedGames(res.results);
+        syncAuditOutcomes(res.clv, res.clv1h, res.results);
         setQuinielaData(res.quiniela);
         setStaticMode(true);
         setLastUpdatedAt(res.exportedAt);
@@ -719,11 +837,12 @@ export default function App() {
         if (sport !== 'ALL') {
           params.set('sport', sport);
         }
-        const [sigResp, clvResp, clv1hResp, quinielaResp] = await Promise.all([
+        const [sigResp, clvResp, clv1hResp, quinielaResp, resultsResp] = await Promise.all([
           fetch(`${API_BASE}/api/signals/active?${params.toString()}`),
           fetch(`${API_BASE}/api/validation/clv?market=spreads`),
           fetch(`${API_BASE}/api/validation/clv?market=spreads_1h`).catch(() => null),
           fetch(`${API_BASE}/api/quiniela/nfl`).catch(() => null),
+          fetch(`${API_BASE}/api/games/results?limit=500`).catch(() => null),
         ]);
         const sigIsJson = (sigResp.headers.get('content-type') ?? '').includes('application/json');
         const clvIsJson = (clvResp.headers.get('content-type') ?? '').includes('application/json');
@@ -739,22 +858,30 @@ export default function App() {
           quinielaResp &&
           quinielaResp.ok &&
           (quinielaResp.headers.get('content-type') ?? '').includes('application/json');
+        const resultsOk =
+          resultsResp &&
+          resultsResp.ok &&
+          (resultsResp.headers.get('content-type') ?? '').includes('application/json');
 
-        const [sigJson, clvJson, clv1hJson, quinielaJson]: [
+        const [sigJson, clvJson, clv1hJson, quinielaJson, resultsJson]: [
           ActiveSignalsResponse,
           ClvValidationResponse,
           ClvValidationResponse | null,
           QuinielaResponse | null,
+          GameResultsResponse | null,
         ] = await Promise.all([
           sigResp.json(),
           clvResp.json(),
           clv1hOk ? clv1hResp.json() : Promise.resolve(null),
           quinielaOk ? quinielaResp.json() : Promise.resolve(null),
+          resultsOk ? resultsResp.json() : Promise.resolve(null),
         ]);
+        const nextGames = Array.isArray(resultsJson?.games) ? resultsJson.games : [];
         setActiveData(sigJson);
         setClvData(clvJson);
         setClv1hData(clv1hJson);
-        syncAuditOutcomes(clvJson, clv1hJson);
+        setFinishedGames(nextGames);
+        syncAuditOutcomes(clvJson, clv1hJson, nextGames);
         setQuinielaData(quinielaJson);
         setStaticMode(false);
         setLastUpdatedAt(new Date().toISOString());
@@ -1629,8 +1756,12 @@ export default function App() {
                 apiBaseUrl={API_BASE}
                 staticMode={staticMode}
                 trackedIds={trackedIds}
+                trackedPicksById={trackedPicksById}
+                bankroll={bankroll}
+                currentBankrollMxn={liveBankrollSummary.currentBankrollMxn}
                 oneUnitMxn={liveBankrollSummary.oneUnitMxn}
                 onToggleTrack={handleToggleTrack}
+                onUpdateTrackedUnits={handleUpdateTrackedUnits}
                 hasActiveFilters={anyNonDefaultFilter}
                 onResetFilters={handleResetFilters}
                 motionPaused={bgPaused}
@@ -1711,6 +1842,7 @@ export default function App() {
                 onAcknowledgeRecentPicks={handleAcknowledgeRecentPicks}
                 onChangeBankroll={handleChangeBankroll}
                 onUpdatePick={handleUpdateTracked}
+                onResetAutoGrade={handleResetAutoGrade}
                 onRemovePick={handleRemoveTracked}
                 onClearAll={handleClearTracked}
                 onImportBackup={handleImportTrackedBackup}
