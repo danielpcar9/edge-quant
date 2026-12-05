@@ -407,10 +407,6 @@ export function TopFiveCarousel({
                   : oneUnitMxn > 0
                     ? roundMoney(oneUnitMxn * chosenUnits)
                     : 0;
-              const ctaStakeLabel =
-                stakeMxnPreview > 0
-                  ? `${stakeStr} (${formatMxn(stakeMxnPreview)})`
-                  : stakeStr;
 
               const commitUnitsValue = (nextVal: number) => {
                 const clamped = roundUnits(Math.min(1000, Math.max(0.01, nextVal)));
@@ -679,116 +675,115 @@ export function TopFiveCarousel({
                   )}
 
                   {/* Free-entry unit input (Kelly default) + Seguir CTA + Detalles / Calc. MX */}
-                  <div className="mt-1.5 space-y-2 sm:mt-2.5">
-                    <div className="navy-inset flex flex-wrap items-center justify-between gap-2 rounded-xl px-2.5 py-1.5">
-                      <div className="flex items-center gap-2">
+                  <div className="mt-1.5 space-y-1.5 sm:mt-2.5 sm:space-y-2">
+                    {/* Units input shares the Seguir row so the CTA clears the 360px bottom nav */}
+                    <div className="flex items-stretch gap-1.5">
+                      <div className="relative w-[84px] shrink-0">
                         <label
                           htmlFor={`top5-units-${id}`}
-                          className="text-caption font-semibold text-[#8B9BB8]"
+                          className="pointer-events-none absolute top-1.5 left-2 text-caption leading-none font-semibold text-[#8B9BB8]"
                         >
-                          Unidades
+                          {differsFromKelly ? 'Unidades' : 'Kelly'}
                         </label>
-                        <div className="relative inline-flex items-center rounded-lg border border-white/[0.14] bg-[#090A0D]/75 focus-within:border-[#C8F135]/60">
-                          <input
-                            id={`top5-units-${id}`}
-                            type="text"
-                            inputMode="decimal"
-                            autoComplete="off"
-                            spellCheck={false}
-                            placeholder={String(kellyUnitsVal)}
-                            aria-label={`Unidades a apostar en ${signal.recommended_side}`}
-                            value={inputDisplayVal}
-                            onFocus={(e) => e.currentTarget.select()}
-                            onChange={(e) => {
-                              const raw = e.target.value.replace(/[^0-9.,]/g, '');
-                              setUnitDraftById((prev) => ({ ...prev, [id]: raw }));
-                              const parsed = Number.parseFloat(raw.replace(',', '.'));
-                              if (
-                                isTracked &&
-                                onUpdateTrackedUnits &&
-                                Number.isFinite(parsed) &&
-                                parsed > 0 &&
-                                parsed <= 1000
-                              ) {
-                                onUpdateTrackedUnits(signal, roundUnits(parsed));
-                              }
-                            }}
-                            onBlur={() => {
-                              const parsed = Number.parseFloat(inputDisplayVal.replace(',', '.'));
-                              if (!Number.isFinite(parsed) || parsed <= 0) {
-                                setUnitDraftById((prev) => {
-                                  const next = { ...prev };
-                                  delete next[id];
-                                  return next;
-                                });
-                              } else {
-                                const clamped = roundUnits(Math.min(1000, Math.max(0.01, parsed)));
-                                setUnitDraftById((prev) => ({ ...prev, [id]: String(clamped) }));
-                              }
-                            }}
-                            className="num h-9 w-20 bg-transparent py-1 pr-6 pl-2.5 text-center text-base font-bold text-[#F8FAFC] focus:outline-none sm:text-small"
-                          />
-                          <span
-                            aria-hidden="true"
-                            className="num pointer-events-none absolute right-2 text-caption font-semibold text-[#8B9BB8]"
-                          >
-                            u
-                          </span>
-                        </div>
-                      </div>
-
-                      {differsFromKelly ? (
-                        <button
-                          type="button"
-                          onClick={() => commitUnitsValue(kellyUnitsVal)}
-                          className="num inline-flex min-h-[34px] items-center rounded-full border border-[#C8F135]/40 bg-[#C8F135]/10 px-2.5 text-caption font-bold text-[#C8F135] transition-colors hover:bg-[#C8F135]/20"
+                        <input
+                          id={`top5-units-${id}`}
+                          type="text"
+                          inputMode="decimal"
+                          autoComplete="off"
+                          spellCheck={false}
+                          placeholder={String(kellyUnitsVal)}
+                          aria-label={`Unidades a apostar en ${signal.recommended_side}`}
+                          value={inputDisplayVal}
+                          onFocus={(e) => e.currentTarget.select()}
+                          onChange={(e) => {
+                            const raw = e.target.value.replace(/[^0-9.,]/g, '');
+                            setUnitDraftById((prev) => ({ ...prev, [id]: raw }));
+                            const parsed = Number.parseFloat(raw.replace(',', '.'));
+                            if (
+                              isTracked &&
+                              onUpdateTrackedUnits &&
+                              Number.isFinite(parsed) &&
+                              parsed > 0 &&
+                              parsed <= 1000
+                            ) {
+                              onUpdateTrackedUnits(signal, roundUnits(parsed));
+                            }
+                          }}
+                          onBlur={() => {
+                            const parsed = Number.parseFloat(inputDisplayVal.replace(',', '.'));
+                            if (!Number.isFinite(parsed) || parsed <= 0) {
+                              setUnitDraftById((prev) => {
+                                const next = { ...prev };
+                                delete next[id];
+                                return next;
+                              });
+                            } else {
+                              const clamped = roundUnits(Math.min(1000, Math.max(0.01, parsed)));
+                              setUnitDraftById((prev) => ({ ...prev, [id]: String(clamped) }));
+                            }
+                          }}
+                          className="num h-[44px] w-full rounded-xl border border-white/[0.14] bg-[#090A0D]/75 pt-3.5 pr-5 pl-2 text-left text-base leading-none font-bold text-[#F8FAFC] focus:border-[#C8F135]/60 focus:outline-none sm:text-small"
+                        />
+                        <span
+                          aria-hidden="true"
+                          className="num pointer-events-none absolute right-2 bottom-2 text-caption font-semibold text-[#8B9BB8]"
                         >
-                          Usar Kelly ({formatUnitPresetLabel(kellyUnitsVal)})
-                        </button>
-                      ) : (
-                        <span className="text-caption text-[#8B9BB8]">
-                          Kelly:{' '}
-                          <strong className="num text-[#C8F135]">
-                            {formatUnitPresetLabel(kellyUnitsVal)}
-                          </strong>
+                          u
                         </span>
-                      )}
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => handleFollowClick(signal, chosenUnits)}
-                      aria-pressed={isTracked}
-                      className={`btn-overshoot mono-nums inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-xl px-3.5 py-2 text-small font-bold transition-colors ${
-                        poppingFollowId === id ? 'btn-overshoot-pop' : ''
-                      } ${
-                        isTracked
-                          ? 'border border-[#C8F135]/60 bg-[#C8F135]/15 text-[#C8F135]'
-                          : isLeadPick
-                            ? 'cta-close-shadow bg-[#C8F135] text-[#080C18] hover:opacity-90'
-                            : 'top5-cta-secondary'
-                      }`}
-                    >
-                      <motion.span
-                        key={isTracked ? 'tracked' : 'untracked'}
-                        initial={prefersReducedMotion ? false : { scale: 0.75 }}
-                        animate={{ scale: 1 }}
-                        transition={
-                          prefersReducedMotion
-                            ? { duration: 0 }
-                            : { type: 'spring', stiffness: 460, damping: 22 }
-                        }
-                        className="inline-flex items-center"
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleFollowClick(signal, chosenUnits)}
+                        aria-pressed={isTracked}
+                        className={`btn-overshoot mono-nums inline-flex min-h-[44px] min-w-0 flex-1 items-center justify-center gap-1.5 rounded-xl px-3 py-1 text-small sm:px-3.5 sm:py-2 font-bold transition-colors ${
+                          poppingFollowId === id ? 'btn-overshoot-pop' : ''
+                        } ${
+                          isTracked
+                            ? 'border border-[#C8F135]/60 bg-[#C8F135]/15 text-[#C8F135]'
+                            : isLeadPick
+                              ? 'cta-close-shadow bg-[#C8F135] text-[#080C18] hover:opacity-90'
+                              : 'top5-cta-secondary'
+                        }`}
                       >
-                        {isTracked ? (
-                          <BookmarkCheck className="h-4 w-4 shrink-0" aria-hidden="true" />
-                        ) : (
-                          <Bookmark className="h-4 w-4 shrink-0" aria-hidden="true" />
-                        )}
-                      </motion.span>
-                      <span className="truncate">
-                        {isTracked ? `Siguiendo · ${ctaStakeLabel}` : `Seguir · ${ctaStakeLabel}`}
-                      </span>
-                    </button>
+                        <motion.span
+                          key={isTracked ? 'tracked' : 'untracked'}
+                          initial={prefersReducedMotion ? false : { scale: 0.75 }}
+                          animate={{ scale: 1 }}
+                          transition={
+                            prefersReducedMotion
+                              ? { duration: 0 }
+                              : { type: 'spring', stiffness: 460, damping: 22 }
+                          }
+                          className="inline-flex items-center"
+                        >
+                          {isTracked ? (
+                            <BookmarkCheck className="h-4 w-4 shrink-0" aria-hidden="true" />
+                          ) : (
+                            <Bookmark className="h-4 w-4 shrink-0" aria-hidden="true" />
+                          )}
+                        </motion.span>
+                        {/* Mobile: MXN amount drops to a 2nd line inside the 44px CTA instead of truncating */}
+                        <span className="flex min-w-0 flex-col items-center leading-tight sm:flex-row sm:gap-1">
+                          <span className="whitespace-nowrap">
+                            {isTracked ? 'Siguiendo' : 'Seguir'} · {stakeStr}
+                          </span>
+                          {stakeMxnPreview > 0 && (
+                            <span className="text-caption font-semibold whitespace-nowrap opacity-85 sm:text-small sm:font-bold sm:opacity-100">
+                              ({formatMxn(stakeMxnPreview)})
+                            </span>
+                          )}
+                        </span>
+                      </button>
+                    </div>
+                    {differsFromKelly && (
+                      <button
+                        type="button"
+                        onClick={() => commitUnitsValue(kellyUnitsVal)}
+                        className="num inline-flex min-h-[44px] items-center text-caption font-bold text-[#C8F135] underline decoration-[#C8F135]/40 underline-offset-2 hover:decoration-[#C8F135]"
+                      >
+                        Usar Kelly ({formatUnitPresetLabel(kellyUnitsVal)})
+                      </button>
+                    )}
 
                     <div className="flex items-center gap-1.5">
                       <button

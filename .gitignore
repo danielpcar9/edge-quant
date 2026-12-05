@@ -26,3 +26,6 @@ frontend/.wrangler/
 
 # OS files
 .DS_Store
+
+# Local CLV report exports (never commit)
+reports/clv_report_*.csv
