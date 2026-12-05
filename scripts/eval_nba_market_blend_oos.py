@@ -50,8 +50,6 @@ if str(_ROOT) not in sys.path:
 import scripts.eval_nba_large_edges_oos as le  # noqa: E402
 from engine.fair_line import (  # noqa: E402
     MAX_NBA_INJURY_CAP,
-    NBA_SPREAD_MODEL_WEIGHT,
-    blend_nba_spread_with_opening,
     calculate_first_half_fair_line,
     calculate_nba_fair_line,
     compute_nba_league_avg_game_injury_from_rows,
@@ -72,6 +70,27 @@ PROD_TOTAL_SHRINK: tuple[float, float, float] = (0.85, 0.88, 1.00)
 le.CURR_SHRINK = PROD_TOTAL_SHRINK
 
 OUT_JSON = _ROOT / "validation" / "nba_market_blend_oos_results.json"
+
+# REJECTED candidate (reverted from production): anchoring the fair spread to the frozen opening line injects
+# 0.70 * (current - open) into the edge measured against the CURRENT line. Kept here only to reproduce the audit.
+NBA_SPREAD_MODEL_WEIGHT = 0.30
+
+
+def blend_nba_spread_with_opening(
+    raw_fair_home_spread: float,
+    opening_home_line: float | None,
+    model_weight: float = NBA_SPREAD_MODEL_WEIGHT,
+) -> float:
+    """fair = opening_home_line + model_weight * (raw - opening_home_line); raw when no finite opening line."""
+    raw_val = float(raw_fair_home_spread)
+    if opening_home_line is None:
+        return round(raw_val, 2)
+    open_val = float(opening_home_line)
+    if not (math.isfinite(raw_val) and math.isfinite(open_val)):
+        return round(raw_val, 2)
+    w = max(0.0, min(1.0, float(model_weight)))
+    return round(open_val + w * (raw_val - open_val), 2)
+
 AN_CACHE_JSON = Path("/tmp/oddslock_audit_cache/an_nba_open_close_event_1h.json")
 AN_SCOREBOARD_URL = (
     "https://api.actionnetwork.com/web/v2/scoreboard/nba"

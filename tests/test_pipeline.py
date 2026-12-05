@@ -189,12 +189,12 @@ def test_step4_fair_line_rlm_sharp_and_injury_shock() -> None:
     ]
     assert detect_nba_injury_shock(shock_snaps) is True
 
-    # Tier 1 confirmation (raw=-10.98, open=-0.5, curr=-1.5 -> blended=-3.64 vs -1.5 => edge 2.14 >= 2.0 + RLM/Sharp)
+    # Tier 1 confirmation
     game = {"game_id": "g1", "sport": "NBA", "home_team": "Oklahoma City Thunder", "away_team": "Denver Nuggets", "commence_time": t0.isoformat()}
     # Real two-way prices are required (missing odds => SKIP, never an assumed -110)
     normal_snaps = [
-        {"timestamp": (t0 - timedelta(hours=5)).isoformat(), "home_line": -0.5, "home_odds": -110.0, "away_odds": -110.0, "is_opening": 1},
-        {"timestamp": t0.isoformat(), "home_line": -1.5, "home_odds": -110.0, "away_odds": -110.0, "is_opening": 0},
+        {"timestamp": (t0 - timedelta(hours=5)).isoformat(), "home_line": -7.0, "home_odds": -110.0, "away_odds": -110.0, "is_opening": 1},
+        {"timestamp": t0.isoformat(), "home_line": -8.5, "home_odds": -110.0, "away_odds": -110.0, "is_opening": 0},
     ]
     market = evaluate_market_signals(
         sport="NBA",
@@ -210,8 +210,7 @@ def test_step4_fair_line_rlm_sharp_and_injury_shock() -> None:
     assert sig is not None
     assert sig.tier == 1
     assert sig.stake_units == 1.0
-    assert sig.fair_home_spread == -3.64
-    assert sig.stat_edge == 2.14
+    assert sig.stat_edge == 2.48
 
 
 def test_step5_clv_calculation(tmp_path: Path) -> None:
@@ -1417,7 +1416,7 @@ def test_nba_model_audit_fixes_clv_injuries_ridge_and_thresholds(tmp_path: Path)
     game_35 = {"game_id": "g_nba_t2", "sport": "NBA", "home_team": "Washington Wizards", "away_team": "Orlando Magic", "commence_time": t_game.isoformat()}
     assert evaluate_matchup(game_35, fair_35, mkt_35) is None
 
-    # With +4.5 market line, blended fair = 4.5 + 0.30*(-0.14 - 4.5) = +3.11 => edge 1.39 < 4.0 => SKIP (false edge filtered)
+    # With +4.5 market line, edge = 4.64 >= 4.0 => Tier 2
     mkt_45 = evaluate_market_signals(
         sport="NBA",
         snapshots=[
@@ -1426,19 +1425,8 @@ def test_nba_model_audit_fixes_clv_injuries_ridge_and_thresholds(tmp_path: Path)
         ],
     )
     assert mkt_45 is not None
-    assert evaluate_matchup(game_35, fair_35, mkt_45) is None
-
-    # With +13.5 market line, blended fair = 13.5 + 0.30*(-0.14 - 13.5) = +9.41 => edge 4.09 >= 4.0 => Tier 2
-    mkt_135 = evaluate_market_signals(
-        sport="NBA",
-        snapshots=[
-            {"timestamp": (t_game - timedelta(hours=6)).isoformat(), "home_line": 13.5, "home_odds": -110.0, "away_odds": -110.0, "is_opening": 1},
-            {"timestamp": (t_game - timedelta(hours=1)).isoformat(), "home_line": 13.5, "home_odds": -110.0, "away_odds": -110.0, "is_opening": 0},
-        ],
-    )
-    assert mkt_135 is not None
-    sig_135 = evaluate_matchup(game_35, fair_35, mkt_135)
-    assert sig_135 is not None and sig_135.tier == 2 and sig_135.stake_units == 0.5
+    sig_45 = evaluate_matchup(game_35, fair_35, mkt_45)
+    assert sig_45 is not None and sig_45.tier == 2 and sig_45.stake_units == 0.5
 
     # Calibrated NBA prior (0.65) + sigma (13.8) keeps EV realistic (not +30% phantom EV)
     cover_p, _, _, ev_pct, _ = simulate_spread_probability(
@@ -2549,13 +2537,11 @@ def test_nba_centered_inj_total_drag_preserves_spreads_and_clamps(tmp_path: Path
     assert len(tot_items) == 1
     assert tot_items[0]["fair_total"] == pytest.approx(fl_with_inj.fair_total, abs=0.05)
 
-    from engine.fair_line import blend_nba_spread_with_opening
-
     resp_sp = client.get("/api/signals/active?sport=NBA&market=spreads")
     assert resp_sp.status_code == 200
     sp_items = resp_sp.json()["signals"]
     assert len(sp_items) == 1
-    assert sp_items[0]["fair_line"] == pytest.approx(blend_nba_spread_with_opening(fl_with_inj.fair_home_spread, -5.5), abs=0.01)
+    assert sp_items[0]["fair_line"] == pytest.approx(fl_with_inj.fair_home_spread, abs=0.01)
 
     # High league injuries: 30 teams * 4.0 (each <= cap 5.0) -> raw = 8.0 -> clamped to 2.4
     with db_session(db_path=db_path, read_only=False) as conn:
@@ -3590,7 +3576,7 @@ def test_p0_b2b_split_brain_parity_nba_nhl_and_zero_rest_fallback(tmp_path: Path
     from fastapi.testclient import TestClient
 
     from api.server import create_app
-    from engine.fair_line import _safe_rest_days, blend_nba_spread_with_opening, compute_fair_line_for_game
+    from engine.fair_line import _safe_rest_days, compute_fair_line_for_game
 
     assert _safe_rest_days(0) == 0
     assert _safe_rest_days(None) == 1
@@ -3704,7 +3690,7 @@ def test_p0_b2b_split_brain_parity_nba_nhl_and_zero_rest_fallback(tmp_path: Path
     assert fair_gid_only.home_rest_days == 1 and fair_gid_only.away_rest_days == 0
     assert nba_api["nba_orl_det"]["home_rest_days"] == 1
     assert nba_api["nba_orl_det"]["away_rest_days"] == 0
-    assert blend_nba_spread_with_opening(fair_eval.fair_home_spread, -3.0) == nba_api["nba_orl_det"]["fair_line"] == -3.06
+    assert fair_eval.fair_home_spread == nba_api["nba_orl_det"]["fair_line"]
     assert fair_eval.rest_adjustment == nba_api["nba_orl_det"]["rest_adjustment"]
     # Equal teams: HCA (-1.7) + away B2B (-1.5) = -3.2 (previously inverted to -0.2 in evaluator: 3.0 pt error!)
     assert fair_eval.fair_home_spread == -3.2
@@ -3717,7 +3703,7 @@ def test_p0_b2b_split_brain_parity_nba_nhl_and_zero_rest_fallback(tmp_path: Path
     assert fair_zero.home_rest_days == 0 and fair_zero.away_rest_days == 2
     assert nba_api["nba_zero_fb"]["home_rest_days"] == 0
     assert nba_api["nba_zero_fb"]["away_rest_days"] == 2
-    assert blend_nba_spread_with_opening(fair_zero.fair_home_spread, -5.5) == nba_api["nba_zero_fb"]["fair_line"]
+    assert fair_zero.fair_home_spread == nba_api["nba_zero_fb"]["fair_line"]
     assert fair_zero.rest_adjustment == nba_api["nba_zero_fb"]["rest_adjustment"]
 
     # Verify NHL tomorrow B2B parity between compute_fair_line_for_game and /api/signals
@@ -4419,9 +4405,9 @@ def test_model_predictions_log_all_verdicts_and_grading(tmp_path: Path) -> None:
             "INSERT INTO odds_snapshots (game_id, timestamp, bookmaker, market, home_line, home_odds, away_line, away_odds, is_opening, is_closing) VALUES (?, ?, 'pinnacle', 'totals', 45.5, -110, 45.5, -110, 1, 0)",
             ("nfl_g1", snap_curr),
         )
-        # NBA spreads: BOS raw fair ~ -9.44, open +4.5 -> blended +0.32, market +4.5 => edge 4.18 >= 4.0 => MAYBE (no sharp/RLM splits)
+        # NBA spreads: BOS fair ~ -9.43, market -5.0 => edge 4.43 >= 4.0 => MAYBE (no sharp/RLM splits)
         conn.execute(
-            "INSERT INTO odds_snapshots (game_id, timestamp, bookmaker, market, home_line, home_odds, away_line, away_odds, is_opening, is_closing) VALUES (?, ?, 'pinnacle', 'spreads', 4.5, -110, -4.5, -110, 1, 0)",
+            "INSERT INTO odds_snapshots (game_id, timestamp, bookmaker, market, home_line, home_odds, away_line, away_odds, is_opening, is_closing) VALUES (?, ?, 'pinnacle', 'spreads', -5.0, -110, 5.0, -110, 1, 0)",
             ("nba_g1", snap_curr),
         )
         # NBA totals near fair (~223) => SKIP
@@ -6707,8 +6693,8 @@ def test_nba_totals_shrinkage_085_088_100_and_option_a_1of3_skip_guardrail(tmp_p
             [
                 ("nba_tot_1of3", (now_dt - timedelta(hours=2)).isoformat(), "totals", 206.5, 206.5, 1),
                 ("nba_tot_1of3", now_iso, "totals", 206.5, 206.5, 0),
-                ("nba_tot_1of3", (now_dt - timedelta(hours=2)).isoformat(), "spreads", 13.5, -13.5, 1),
-                ("nba_tot_1of3", now_iso, "spreads", 13.5, -13.5, 0),
+                ("nba_tot_1of3", (now_dt - timedelta(hours=2)).isoformat(), "spreads", 6.5, -6.5, 1),
+                ("nba_tot_1of3", now_iso, "spreads", 6.5, -6.5, 0),
                 ("nba_tot_2of3", (now_dt - timedelta(hours=2)).isoformat(), "totals", 220.0, 220.0, 1),
                 ("nba_tot_2of3", now_iso, "totals", 222.0, 222.0, 0),  # +2.0 move toward OVER while public on UNDER -> RLM OVER
             ],
@@ -6874,9 +6860,9 @@ def test_nba_1h_totals_scale_050_and_1of3_skip_guardrail(tmp_path: Path) -> None
                 # NBA 1H 1/3 total (fair ~108.5 vs 102.0 -> huge fair edge, no RLM/Sharp)
                 ("nba_1h_1of3", (now_dt - timedelta(hours=2)).isoformat(), "totals_1h", 102.0, 102.0, 1),
                 ("nba_1h_1of3", now_iso, "totals_1h", 102.0, 102.0, 0),
-                # NBA 1H 1/3 spread (raw ~-0.25, open +8.5 -> blended +5.88 vs +8.5 => edge 2.62 >= 2.25, no RLM/Sharp -> must stay MAYBE)
-                ("nba_1h_1of3", (now_dt - timedelta(hours=2)).isoformat(), "spreads_1h", 8.5, -8.5, 1),
-                ("nba_1h_1of3", now_iso, "spreads_1h", 8.5, -8.5, 0),
+                # NBA 1H 1/3 spread (fair ~+0.8 vs +5.5 -> large fair edge, no RLM/Sharp -> must stay MAYBE)
+                ("nba_1h_1of3", (now_dt - timedelta(hours=2)).isoformat(), "spreads_1h", 5.5, -5.5, 1),
+                ("nba_1h_1of3", now_iso, "spreads_1h", 5.5, -5.5, 0),
                 # NBA 1H 2/3 total (fair ~115.8 vs 108.0 -> +1.5 move toward OVER while public on UNDER -> RLM + Sharp)
                 ("nba_1h_2of3", (now_dt - timedelta(hours=2)).isoformat(), "totals_1h", 106.5, 106.5, 1),
                 ("nba_1h_2of3", now_iso, "totals_1h", 108.0, 108.0, 0),
@@ -7257,8 +7243,8 @@ def test_nhl_puckline_novig_clv_real_odds_grading_missing_odds_skip_and_ml_clv_e
     t0 = datetime(2026, 11, 21, 18, 0, tzinfo=timezone.utc)
     split = {"home_bets_pct": 35.0, "away_bets_pct": 65.0, "home_money_pct": 59.0, "away_money_pct": 41.0}
     no_odds_snaps = [
-        {"timestamp": (t0 - timedelta(hours=5)).isoformat(), "home_line": -0.5, "is_opening": 1},
-        {"timestamp": t0.isoformat(), "home_line": -1.5, "is_opening": 0},
+        {"timestamp": (t0 - timedelta(hours=5)).isoformat(), "home_line": -7.0, "is_opening": 1},
+        {"timestamp": t0.isoformat(), "home_line": -8.5, "is_opening": 0},
     ]
     mkt_no_odds = evaluate_market_signals(sport="NBA", snapshots=no_odds_snaps, latest_split=split)
     assert mkt_no_odds is not None and mkt_no_odds.current_home_odds is None
@@ -7343,9 +7329,9 @@ def test_nfl_spreads_and_moneyline_fair_only_1of3_skip_requires_market_confirmat
 
     # 1/3 fair-only NFL spread (edge > 1.5x threshold, no adverse move) => no signal (was Tier 2 0.5u)
     assert evaluate_matchup(game_nfl, fair_nfl, mkt_flat) is None
-    # Same fair-only edge in NBA keeps its Tier 2 path (NBA spreads untouched: open +1.0, raw -13.0 -> blended -3.20 vs +1.0 => edge 4.20 >= 4.0)
+    # Same fair-only edge in NBA keeps its Tier 2 path (NBA spreads untouched)
     game_nba_like = dict(game_nfl, sport="NBA")
-    nba_sig = evaluate_matchup(game_nba_like, dataclasses.replace(fair_nfl, fair_home_spread=-13.0), mkt_flat)
+    nba_sig = evaluate_matchup(game_nba_like, dataclasses.replace(fair_nfl, fair_home_spread=-6.0), mkt_flat)
     assert nba_sig is not None and nba_sig.tier == 2 and nba_sig.stake_units == settings.tier2_stake_units
 
     # 2/3+ NFL spread (fair edge + Sharp money on BUF) => Tier 1 signal still allowed
@@ -7700,252 +7686,173 @@ def test_nfl_points_ridge_preseason_prior_recency_once_and_fair_line(tmp_path: P
     assert row is not None and row["power_rating"] == 4.2
 
 
-def test_nba_opening_market_blend_spreads_parity_no_double_blend_and_oos(tmp_path: Path) -> None:
+def test_nba_spreads_live_line_anchor_no_stale_open_bias(tmp_path: Path, monkeypatch) -> None:
     """
-    NBA Spread Opening-Line Market Blend (validation/nba_market_blend_oos_results.json):
-      1. NBA_SPREAD_MODEL_WEIGHT == 0.30 matches OOS validation artifact & parity 0.0000; nested CIs strictly < 0.0.
-      2. blend_nba_spread_with_opening exact math, None/NaN/inf fallback, and home/away sign symmetry.
-      3. Dec 5 false-edge cases (WAS @ NYK, BOS @ DET) drop < 2.0 pts -> SKIP in evaluate_matchup and /api/signals/active.
-      4. Full-game `spreads` and `spreads_1h` 1:1 parity across evaluator, /api/signals/active, and /api/odds/history
-         (including raw_fair_home_spread & raw_inputs.*), while NBA totals, totals_1h, moneyline, NFL, and NHL stay untouched.
-      5. Zero double-blending parity between backend (`prior_weight=0.0`) and Calc. MX in SignalDetailsPanel.tsx,
-         keeping OPENING_PRIOR_WEIGHT_BY_SPORT == {'NFL': 0.65, 'NBA': 0.65, 'NHL': 0.60}.
-      6. sp_adverse_crash guardrail parity between evaluate_matchup and /api/signals/active.
+    Regression for the reverted opening-anchored NBA spread blend (4ebfc00, w=0.30).
+
+    Anchoring the fair line to the frozen opener while measuring the edge against the live line gives
+    edge = 0.70 * (curr - open) + 0.30 * (curr - raw): every point of injury/steam movement became 0.70 pts of
+    fake edge on the stale side, and dropping the live-line prior inflated cover prob / EV. NBA spreads
+    (full & 1H) must use the raw fair line, the edge vs current_home_line, and the 0.65 prior anchored to the
+    LIVE line, identically in evaluate_matchup, /api/signals/active and Calc. MX. sp_adverse_crash stays 1:1.
     """
-    import json as _json
+    import dataclasses
     import re as _re
+
     import pytest
-    from fastapi.testclient import TestClient
 
+    import api.server as server_mod
+    import engine.evaluator as evaluator_mod
+    import engine.fair_line as fair_line_mod
     from api.server import compute_active_signals_for_market
-    from engine.evaluator import evaluate_matchup
-    from engine.fair_line import (
-        NBA_SPREAD_MODEL_WEIGHT,
-        blend_nba_spread_with_opening,
-        calculate_first_half_fair_line,
-        calculate_nba_fair_line,
-    )
-    from engine.market_signals import evaluate_market_signals
-    from engine.probability import OPENING_PRIOR_WEIGHT_BY_SPORT, simulate_spread_probability
+    from engine.fair_line import calculate_first_half_fair_line
+    from engine.probability import OPENING_PRIOR_WEIGHT_BY_SPORT
 
-    # 1. OOS artifact & production constant parity
-    assert NBA_SPREAD_MODEL_WEIGHT == pytest.approx(0.30)
-    oos = _json.loads(Path("validation/nba_market_blend_oos_results.json").read_text(encoding="utf-8"))
-    assert oos["selected_model_weight"] == pytest.approx(0.30)
-    assert oos["parity_vs_production"]["max_abs_diff"] == 0.0
-    assert oos["parity_vs_production"]["max_abs_diff_1h"] == 0.0
-    assert oos["nested_walk_forward"]["full_pretip_prod"]["pooled_oos"]["paired_vs_raw_close"]["ci_95"][1] < 0.0
-    assert oos["nested_walk_forward"]["preopen_zero_leakage"]["pooled_oos"]["paired_vs_raw_close"]["ci_95"][1] < 0.0
-    assert oos["false_advantages_and_clv"]["preopen_zero_leakage_opening"]["edge_ge_2_0"]["signal_reduction_pct"] > 80.0
+    # 6. No collateral: the blend helper/constant are gone from production, prior weights unchanged.
+    assert not hasattr(fair_line_mod, "blend_nba_spread_with_opening")
+    assert not hasattr(fair_line_mod, "NBA_SPREAD_MODEL_WEIGHT")
+    assert OPENING_PRIOR_WEIGHT_BY_SPORT == {"NFL": 0.65, "NBA": 0.65, "NHL": 0.60}
 
-    # 2. Pure helper arithmetic, fallbacks, and sign symmetry
-    assert blend_nba_spread_with_opening(-7.34, -11.5) == -10.25
-    assert blend_nba_spread_with_opening(1.42, 5.5) == 4.28
-    assert blend_nba_spread_with_opening(-7.34, None) == -7.34
-    assert blend_nba_spread_with_opening(-7.34, float("nan")) == -7.34
-    assert blend_nba_spread_with_opening(-7.34, float("inf")) == -7.34
-    assert blend_nba_spread_with_opening(-7.34, -11.5) == -blend_nba_spread_with_opening(7.34, 11.5)
-
-    # 3. Dec 5 live false-edge unit checks in evaluate_matchup
     t0 = datetime.now(timezone.utc)
     tip_iso = (t0 + timedelta(hours=5)).isoformat()
     open_iso = (t0 - timedelta(hours=4)).isoformat()
     curr_iso = t0.isoformat()
+    eq = {"off_metric": 113.0, "def_metric": 111.0, "net_metric": 2.0, "pace_or_tempo": 100.0, "rest_days": 1}
+    fl = calculate_nba_fair_line({"team": "Orlando Magic", **eq}, {"team": "Miami Heat", **eq})
+    fl_1h = calculate_first_half_fair_line(fl, None, None)
+    assert fl.fair_home_spread == -1.7
+    assert fl_1h.fair_home_spread == -0.92
+    sharp_home = {"home_bets_pct": 35.0, "away_bets_pct": 65.0, "home_money_pct": 70.0, "away_money_pct": 30.0}
 
-    fl_nyk = calculate_nba_fair_line(
-        {"team": "New York Knicks", "off_metric": 116.0, "def_metric": 110.0, "net_metric": 6.0, "pace_or_tempo": 100.0, "rest_days": 1},
-        {"team": "Washington Wizards", "off_metric": 110.0, "def_metric": 111.25, "net_metric": -1.25, "pace_or_tempo": 100.0, "rest_days": 1},
-    )
-    assert fl_nyk.fair_home_spread == -7.34
-    mkt_nyk = evaluate_market_signals(
-        sport="NBA",
-        snapshots=[
-            {"timestamp": open_iso, "home_line": -11.5, "is_opening": 1, "home_odds": -110, "away_odds": -110},
-            {"timestamp": curr_iso, "home_line": -11.5, "is_opening": 0, "home_odds": -110, "away_odds": -110},
-        ],
-    )
-    assert mkt_nyk is not None
-    g_nyk = {"game_id": "dec5_nyk_was", "sport": "NBA", "home_team": "New York Knicks", "away_team": "Washington Wizards", "commence_time": tip_iso}
-    assert evaluate_matchup(g_nyk, fl_nyk, mkt_nyk) is None  # blended -10.25 vs -11.5 -> edge 1.25 < 2.0 -> SKIP
+    def _mkt(open_line: float, curr_line: float, period: str = "full", sport: str = "NBA"):
+        m = evaluate_market_signals(
+            sport=sport,
+            snapshots=[
+                {"timestamp": open_iso, "home_line": open_line, "is_opening": 1, "home_odds": -110, "away_odds": -110},
+                {"timestamp": curr_iso, "home_line": curr_line, "is_opening": 0, "home_odds": -110, "away_odds": -110},
+            ],
+            latest_split=sharp_home,
+            period=period,
+        )
+        assert m is not None and m.sharp_money_detected and m.sharp_side == "home" and not m.rlm_detected
+        return m
 
-    fl_det = calculate_nba_fair_line(
-        {"team": "Detroit Pistons", "off_metric": 112.0, "def_metric": 112.01, "net_metric": -0.01, "pace_or_tempo": 100.0, "rest_days": 1},
-        {"team": "Boston Celtics", "off_metric": 114.0, "def_metric": 110.0, "net_metric": 4.0, "pace_or_tempo": 100.0, "rest_days": 1},
-    )
-    assert fl_det.fair_home_spread == 1.42
-    mkt_det = evaluate_market_signals(
-        sport="NBA",
-        snapshots=[
-            {"timestamp": open_iso, "home_line": 5.5, "is_opening": 1, "home_odds": -110, "away_odds": -110},
-            {"timestamp": curr_iso, "home_line": 5.5, "is_opening": 0, "home_odds": -110, "away_odds": -110},
-        ],
-    )
-    assert mkt_det is not None
-    g_det = {"game_id": "dec5_bos_det", "sport": "NBA", "home_team": "Detroit Pistons", "away_team": "Boston Celtics", "commence_time": tip_iso}
-    assert evaluate_matchup(g_det, fl_det, mkt_det) is None  # blended +4.28 vs +5.5 -> edge 1.22 < 2.0 -> SKIP
+    game = {"game_id": "inj_moved", "sport": "NBA", "home_team": "Orlando Magic", "away_team": "Miami Heat", "commence_time": tip_iso}
 
-    # 4. E2E API parity (/api/signals/active, /api/odds/history, 1H, scope isolation, no double-blend, sp_adverse_crash)
-    db_file = tmp_path / "nba_market_blend_e2e.db"
+    # 1. Injury-moved line: open -5.0 -> curr -1.5, raw -1.70 already prices the injury, sharp on the injured home side.
+    #    Old blend: fair -4.01 -> fake 2.51-pt home edge (2/3 with Sharp). Live anchor: edge 0.20 -> no signal.
+    assert evaluate_matchup(game, fl, _mkt(-5.0, -1.5)) is None
+    #    1H: open -3.5 -> curr -1.0, raw -0.92. Old blend: fair -2.73 -> fake 1.73 >= 1.5 (no crash guard in 1H).
+    assert evaluate_matchup(game, fl_1h, _mkt(-3.5, -1.0, "1h"), market_type="spreads_1h") is None
+
+    # 2. EV not inflated (IND@CHI-like): open -2.5 -> curr +1.5 with raw +1.42 ~ live line.
+    live_cov, _, _, live_ev, _ = simulate_spread_probability("NBA", 1.42, 1.5, -110.0, opening_side_line=1.5)
+    stale_fair = -2.5 + 0.30 * (1.42 - -2.5)
+    stale_cov, _, _, stale_ev, _ = simulate_spread_probability("NBA", stale_fair, 1.5, -110.0, opening_side_line=None, prior_weight=0.0)
+    assert abs(live_cov - 50.0) < 2.5
+    assert live_ev < 0.0
+    assert stale_cov > live_cov + 5.0 and stale_ev > live_ev + 10.0
+
+    # 5. sp_adverse_crash still blocks full-game NBA/NFL sides the market moved >= 1.5 against (no RLM, score 2/3).
+    assert evaluate_matchup(game, fl, _mkt(10.0, 11.5)) is None
+    assert evaluate_matchup(game, fl, _mkt(11.5, 11.5)) is not None  # same pillars, no adverse move -> signal
+    nfl_game = {**game, "game_id": "nfl_crash", "sport": "NFL"}
+    nfl_fl = dataclasses.replace(fl, fair_home_spread=-1.7)
+    assert evaluate_matchup(nfl_game, nfl_fl, _mkt(1.5, 3.5, sport="NFL")) is None
+    assert evaluate_matchup(nfl_game, nfl_fl, _mkt(3.5, 3.5, sport="NFL")) is not None
+
+    # 3. Parity: every NBA spread verdict (evaluator & server) uses the live line as prior anchor and the default 0.65.
+    calls: list[dict] = []
+
+    def _spy(orig):
+        def _wrapped(*args, **kwargs):
+            if kwargs.get("sport") == "NBA":
+                calls.append(dict(kwargs))
+            return orig(*args, **kwargs)
+        return _wrapped
+
+    monkeypatch.setattr(evaluator_mod, "compute_signal_verdict", _spy(evaluator_mod.compute_signal_verdict))
+    monkeypatch.setattr(server_mod, "compute_signal_verdict", _spy(server_mod.compute_signal_verdict))
+
+    db_file = tmp_path / "nba_live_anchor.db"
     init_db(db_path=db_file)
     with db_session(db_path=db_file) as conn:
         conn.executemany(
-            "INSERT INTO games (game_id, sport, home_team, away_team, commence_time, status) VALUES (?, ?, ?, ?, ?, 'scheduled')",
+            "INSERT INTO games (game_id, sport, home_team, away_team, commence_time, status) VALUES (?, 'NBA', ?, ?, ?, 'scheduled')",
             [
-                ("dec5_nyk_was", "NBA", "New York Knicks", "Washington Wizards", tip_iso),
-                ("dec5_bos_det", "NBA", "Detroit Pistons", "Boston Celtics", tip_iso),
-                ("nba_val_g", "NBA", "Oklahoma City Thunder", "Charlotte Hornets", tip_iso),
-                ("nba_crash_g", "NBA", "Orlando Magic", "Miami Heat", tip_iso),
-                ("nfl_untouched", "NFL", "Kansas City Chiefs", "New York Jets", tip_iso),
-                ("nhl_untouched", "NHL", "Edmonton Oilers", "San Jose Sharks", tip_iso),
+                ("inj_moved", "Orlando Magic", "Miami Heat", tip_iso),
+                ("nba_val", "Oklahoma City Thunder", "Charlotte Hornets", tip_iso),
+                ("nba_crash", "Atlanta Hawks", "Chicago Bulls", tip_iso),
             ],
         )
         conn.executemany(
-            "INSERT INTO team_stats (sport, team, updated_at, off_metric, def_metric, net_metric, pace_or_tempo, rest_days, injury_flag) VALUES (?, ?, ?, ?, ?, ?, ?, 1, 0)",
+            "INSERT INTO team_stats (sport, team, updated_at, off_metric, def_metric, net_metric, pace_or_tempo, rest_days, injury_flag) VALUES ('NBA', ?, ?, ?, ?, ?, 100.0, 1, 0)",
             [
-                ("NBA", "New York Knicks", curr_iso, 116.0, 110.0, 6.0, 100.0),
-                ("NBA", "Washington Wizards", curr_iso, 110.0, 111.25, -1.25, 100.0),
-                ("NBA", "Detroit Pistons", curr_iso, 112.0, 112.01, -0.01, 100.0),
-                ("NBA", "Boston Celtics", curr_iso, 114.0, 110.0, 4.0, 100.0),
-                ("NBA", "Oklahoma City Thunder", curr_iso, 119.0, 107.0, 12.0, 100.0),
-                ("NBA", "Charlotte Hornets", curr_iso, 108.0, 113.0, -5.0, 100.0),
-                ("NBA", "Orlando Magic", curr_iso, 113.0, 111.0, 2.0, 100.0),
-                ("NBA", "Miami Heat", curr_iso, 113.0, 111.0, 2.0, 100.0),
-                ("NFL", "Kansas City Chiefs", curr_iso, 0.18, -0.10, 0.28, 65.0),
-                ("NFL", "New York Jets", curr_iso, -0.10, 0.08, -0.18, 62.0),
-                ("NHL", "Edmonton Oilers", curr_iso, 3.45, 2.75, 0.70, 62.0),
-                ("NHL", "San Jose Sharks", curr_iso, 2.65, 3.35, -0.70, 58.0),
+                ("Orlando Magic", curr_iso, 113.0, 111.0, 2.0),
+                ("Miami Heat", curr_iso, 113.0, 111.0, 2.0),
+                ("Atlanta Hawks", curr_iso, 113.0, 111.0, 2.0),
+                ("Chicago Bulls", curr_iso, 113.0, 111.0, 2.0),
+                ("Oklahoma City Thunder", curr_iso, 119.0, 107.0, 12.0),
+                ("Charlotte Hornets", curr_iso, 108.0, 113.0, -5.0),
             ],
         )
         conn.executemany(
             "INSERT INTO odds_snapshots (game_id, timestamp, bookmaker, market, home_line, home_odds, away_line, away_odds, is_opening, is_closing) VALUES (?, ?, 'consensus', ?, ?, -110, ?, -110, ?, 0)",
             [
-                ("dec5_nyk_was", open_iso, "spreads", -11.5, 11.5, 1),
-                ("dec5_nyk_was", curr_iso, "spreads", -11.5, 11.5, 0),
-                ("dec5_nyk_was", open_iso, "spreads_1h", -6.0, 6.0, 1),
-                ("dec5_nyk_was", curr_iso, "spreads_1h", -6.0, 6.0, 0),
-                ("dec5_nyk_was", open_iso, "totals", 226.5, 226.5, 1),
-                ("dec5_nyk_was", curr_iso, "totals", 226.5, 226.5, 0),
-                ("dec5_bos_det", open_iso, "spreads", 5.5, -5.5, 1),
-                ("dec5_bos_det", curr_iso, "spreads", 5.5, -5.5, 0),
-                # Genuine Tier 2 MAYBE even after w=0.30 blend: raw ~ -14.96, open = -1.0 -> blended = -5.19, edge 4.19 >= 4.0
-                ("nba_val_g", open_iso, "spreads", -1.0, 1.0, 1),
-                ("nba_val_g", curr_iso, "spreads", -1.0, 1.0, 0),
-                # Adverse market crash on home: raw -1.70, open +10.0, curr +11.5 (line_move=+1.5 >= 1.5, no RLM, score=1<3)
-                ("nba_crash_g", open_iso, "spreads", 10.0, -10.0, 1),
-                ("nba_crash_g", curr_iso, "spreads", 11.5, -11.5, 0),
-                # NFL untouched check
-                ("nfl_untouched", open_iso, "spreads", -2.5, 2.5, 1),
-                ("nfl_untouched", curr_iso, "spreads", -2.5, 2.5, 0),
+                ("inj_moved", open_iso, "spreads", -5.0, 5.0, 1),
+                ("inj_moved", curr_iso, "spreads", -1.5, 1.5, 0),
+                ("inj_moved", open_iso, "spreads_1h", -3.5, 3.5, 1),
+                ("inj_moved", curr_iso, "spreads_1h", -1.0, 1.0, 0),
+                ("nba_val", open_iso, "spreads", -10.5, 10.5, 1),
+                ("nba_val", curr_iso, "spreads", -10.5, 10.5, 0),
+                ("nba_crash", open_iso, "spreads", 10.0, -10.0, 1),
+                ("nba_crash", curr_iso, "spreads", 11.5, -11.5, 0),
             ],
         )
-        conn.execute(
-            "INSERT INTO odds_snapshots (game_id, timestamp, bookmaker, market, home_line, home_odds, away_line, away_odds, is_opening, is_closing) VALUES ('nhl_untouched', ?, 'consensus', 'spreads', -1.5, 165, 1.5, -195, 1, 0)",
-            (open_iso,),
-        )
-        conn.execute(
-            "INSERT INTO moneyline_odds (game_id, timestamp, bookmaker, home_odds, away_odds, is_opening, is_closing) VALUES ('dec5_nyk_was', ?, 'consensus', -600, 450, 1, 0)",
-            (open_iso,),
+        conn.executemany(
+            "INSERT INTO public_splits (game_id, timestamp, source, market, home_bets_pct, away_bets_pct, home_money_pct, away_money_pct) VALUES (?, ?, 'action_network', ?, 35.0, 65.0, 70.0, 30.0)",
+            [
+                ("inj_moved", curr_iso, "spreads"),
+                ("inj_moved", curr_iso, "spreads_1h"),
+                ("nba_crash", curr_iso, "spreads"),
+            ],
         )
 
     client = TestClient(create_app(db_path=db_file))
-    sp_res = client.get("/api/signals/active?sport=NBA&market=spreads").json()
-    sp_by_id = {s["game_id"]: s for s in sp_res["signals"]}
-    assert "raw_inputs" not in sp_by_id["dec5_nyk_was"]
+    sp = {s["game_id"]: s for s in client.get("/api/signals/active?sport=NBA&market=spreads").json()["signals"]}
+    s1h = {s["game_id"]: s for s in client.get("/api/signals/active?sport=NBA&market=spreads_1h").json()["signals"]}
+    raw = {
+        s["game_id"]: s
+        for s in compute_active_signals_for_market(db_file, sport="NBA", market="spreads", include_raw_inputs=True)["signals"]
+    }
 
-    sp_raw_res = compute_active_signals_for_market(db_file, sport="NBA", market="spreads", include_raw_inputs=True)
-    sp_raw_by_id = {s["game_id"]: s for s in sp_raw_res["signals"]}
+    assert sp["inj_moved"]["verdict"] == "SKIP"
+    assert sp["inj_moved"]["fair_line"] == pytest.approx(-1.7, abs=0.01)
+    assert sp["inj_moved"]["stat_edge"] == pytest.approx(0.2, abs=0.02)
+    assert s1h["inj_moved"]["verdict"] == "SKIP"
+    assert s1h["inj_moved"]["fair_line"] == pytest.approx(-0.92, abs=0.01)
+    assert sp["nba_crash"]["verdict"] == "SKIP"
 
-    # Dec 5 false-edge games are now SKIP (not MAYBE)
-    assert sp_by_id["dec5_nyk_was"]["verdict"] == "SKIP"
-    assert sp_by_id["dec5_nyk_was"]["fair_line"] == pytest.approx(-10.25, abs=0.01)
-    assert sp_by_id["dec5_nyk_was"]["stat_edge"] == pytest.approx(1.25, abs=0.02)
-    assert sp_raw_by_id["dec5_nyk_was"]["raw_inputs"]["raw_fair_spread"] == pytest.approx(-7.34, abs=0.01)
-    assert sp_raw_by_id["dec5_nyk_was"]["raw_inputs"]["prior_weight_used"] == pytest.approx(0.7, abs=1e-4)
-    assert sp_raw_by_id["dec5_nyk_was"]["raw_inputs"]["nba_spread_model_weight"] == pytest.approx(0.3, abs=1e-4)
-
-    assert sp_by_id["dec5_bos_det"]["verdict"] == "SKIP"
-    assert sp_by_id["dec5_bos_det"]["fair_line"] == pytest.approx(4.28, abs=0.01)
-    assert sp_by_id["dec5_bos_det"]["stat_edge"] == pytest.approx(1.22, abs=0.02)
-
-    # /api/odds/history parity matches /api/signals/active and exposes raw_fair_home_spread
-    hist_nyk = client.get("/api/odds/history/dec5_nyk_was?market=spreads").json()
-    assert hist_nyk["fair_home_spread"] == pytest.approx(-10.25, abs=0.01)
-    assert hist_nyk["raw_fair_home_spread"] == pytest.approx(-7.34, abs=0.01)
-
-    # 1H NBA spread also uses opening line as base
-    fl_nyk_1h = calculate_first_half_fair_line(fl_nyk, None, None)
-    s1h_res = client.get("/api/signals/active?sport=NBA&market=spreads_1h").json()
-    s1h_nyk = next(s for s in s1h_res["signals"] if s["game_id"] == "dec5_nyk_was")
-    expected_1h_blend = blend_nba_spread_with_opening(fl_nyk_1h.fair_home_spread, -6.0)
-    assert s1h_nyk["fair_line"] == pytest.approx(expected_1h_blend, abs=0.01)
-    assert s1h_nyk["verdict"] == "SKIP"
-    hist_1h = client.get("/api/odds/history/dec5_nyk_was?market=spreads_1h").json()
-    assert hist_1h["fair_home_spread"] == pytest.approx(expected_1h_blend, abs=0.01)
-    assert hist_1h["raw_fair_home_spread"] == pytest.approx(fl_nyk_1h.fair_home_spread, abs=0.01)
-
-    # Genuine MAYBE survives and uses ZERO double-blending in cover_prob_pct / ev_pct
-    val_sig = sp_by_id["nba_val_g"]
-    assert val_sig["verdict"] == "MAYBE"
-    assert val_sig["tier"] == 2
-    cov_no_double, _, _, ev_no_double, _ = simulate_spread_probability(
-        "NBA",
-        side_fair_line=val_sig["side_fair_line"],
-        side_market_line=val_sig["side_market_line"],
-        side_odds=val_sig["side_odds"],
-        opening_side_line=None,
-        prior_weight=0.0,
+    val = sp["nba_val"]
+    assert val["verdict"] == "MAYBE" and val["tier"] == 2
+    assert val["fair_line"] == pytest.approx(raw["nba_val"]["raw_inputs"]["raw_fair_spread"], abs=0.01)
+    assert raw["nba_val"]["raw_inputs"]["prior_weight_used"] == pytest.approx(0.65)
+    assert "nba_spread_model_weight" not in raw["nba_val"]["raw_inputs"]
+    live_val_cov, _, _, _, _ = simulate_spread_probability(
+        "NBA", val["side_fair_line"], val["side_market_line"], val["side_odds"], opening_side_line=val["side_market_line"]
     )
-    cov_with_double, _, _, _, _ = simulate_spread_probability(
-        "NBA",
-        side_fair_line=val_sig["side_fair_line"],
-        side_market_line=val_sig["side_market_line"],
-        side_odds=val_sig["side_odds"],
-        opening_side_line=-1.0,
-        prior_weight=0.65,
-    )
-    assert val_sig["cover_prob_pct"] == pytest.approx(cov_no_double, abs=0.02)
-    assert val_sig["ev_pct"] == pytest.approx(ev_no_double, abs=0.02)
-    assert val_sig["cover_prob_pct"] > cov_with_double + 2.0
+    assert val["cover_prob_pct"] == pytest.approx(live_val_cov, abs=0.05)
 
-    # sp_adverse_crash parity between evaluate_matchup and /api/signals/active
-    fl_orl = calculate_nba_fair_line(
-        {"team": "Orlando Magic", "off_metric": 113.0, "def_metric": 111.0, "net_metric": 2.0, "pace_or_tempo": 100.0, "rest_days": 1},
-        {"team": "Miami Heat", "off_metric": 113.0, "def_metric": 111.0, "net_metric": 2.0, "pace_or_tempo": 100.0, "rest_days": 1},
-    )
-    mkt_crash = evaluate_market_signals(
-        sport="NBA",
-        snapshots=[
-            {"timestamp": open_iso, "home_line": 10.0, "is_opening": 1, "home_odds": -110, "away_odds": -110},
-            {"timestamp": curr_iso, "home_line": 11.5, "is_opening": 0, "home_odds": -110, "away_odds": -110},
-        ],
-    )
-    assert mkt_crash is not None
-    assert evaluate_matchup(
-        {"game_id": "nba_crash_g", "sport": "NBA", "home_team": "Orlando Magic", "away_team": "Miami Heat", "commence_time": tip_iso},
-        fl_orl,
-        mkt_crash,
-    ) is None
-    assert sp_by_id["nba_crash_g"]["verdict"] == "SKIP"
-    assert sp_by_id["nba_crash_g"]["tier"] == 0
+    hist = client.get("/api/odds/history/inj_moved?market=spreads").json()
+    assert hist["fair_home_spread"] == pytest.approx(-1.7, abs=0.01)
+    assert "raw_fair_home_spread" not in hist
 
-    # Scope isolation: NBA totals, NFL spreads, NHL spreads untouched
-    tot_nyk = client.get("/api/signals/active?sport=NBA&market=totals").json()["signals"][0]
-    assert tot_nyk["fair_total"] == pytest.approx(fl_nyk.fair_total, abs=0.05)
+    assert calls, "expected NBA spread verdicts to be computed"
+    for kw in calls:
+        assert kw.get("prior_weight") is None
+        assert kw["opening_side_line"] == kw["side_market_line"]
 
-    fl_nfl = calculate_nfl_fair_line(
-        {"team": "Kansas City Chiefs", "off_metric": 0.18, "def_metric": -0.10, "net_metric": 0.28, "pace_or_tempo": 65.0, "rest_days": 1},
-        {"team": "New York Jets", "off_metric": -0.10, "def_metric": 0.08, "net_metric": -0.18, "pace_or_tempo": 62.0, "rest_days": 1},
-    )
-    nfl_sig = compute_active_signals_for_market(db_file, sport="NFL", market="spreads", include_raw_inputs=True)["signals"][0]
-    assert nfl_sig["fair_line"] == pytest.approx(fl_nfl.fair_home_spread, abs=0.01)
-    assert nfl_sig["raw_inputs"]["prior_weight_used"] == pytest.approx(0.65, abs=1e-4)
-
-    nhl_sig = compute_active_signals_for_market(db_file, sport="NHL", market="spreads", include_raw_inputs=True)["signals"][0]
-    assert nhl_sig["raw_inputs"]["prior_weight_used"] == pytest.approx(0.60, abs=1e-4)
-
-    # 5. Frontend Calc. MX zero double-blending parity & preserved OPENING_PRIOR_WEIGHT_BY_SPORT
-    assert OPENING_PRIOR_WEIGHT_BY_SPORT == {"NFL": 0.65, "NBA": 0.65, "NHL": 0.60}
-    sdp_src = Path("frontend/src/components/SignalDetailsPanel.tsx").read_text(encoding="utf-8")
-    assert _re.search(r"OPENING_PRIOR_WEIGHT_BY_SPORT\s*:\s*Record<Sport,\s*number>\s*=\s*\{\s*NFL:\s*0\.65,\s*NBA:\s*0\.65,\s*NHL:\s*0\.60", sdp_src)
-    assert "sport === 'NBA' && !isTotals && !isMoneyline" in sdp_src
-    assert _re.search(r"sport === 'NBA' && !isTotals && !isMoneyline\s*\?\s*0", sdp_src)
+    # 4. Calc. MX keeps the per-sport live-line prior (no NBA spread zeroing).
+    panel = Path("frontend/src/components/SignalDetailsPanel.tsx").read_text(encoding="utf-8")
+    assert "const priorWeight = OPENING_PRIOR_WEIGHT_BY_SPORT[sport] ?? 0.15;" in panel
+    assert not _re.search(r"sport === 'NBA' && !isTotals && !isMoneyline", panel)

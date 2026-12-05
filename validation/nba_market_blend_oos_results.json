@@ -1,4 +1,9 @@
 {
+  "rejected_note": {
+    "status": "rejected",
+    "rejected_on": "2026-12-05",
+    "summary": "w=0.30 opening-anchored NBA spread blend (commit 4ebfc00) was reverted from production. Live edge vs current line became 0.70*(curr-open)+0.30*(curr-raw) (stale-open bias) and the live-line prior was dropped (inflated cover prob/EV). This artifact itself does not support w=0.30: the zero-leakage nested walk-forward selected w=0.15; pinned w=0.30 vs opener at close -0.0092 [-0.052, +0.033] (n.s.), |close|>=9 +0.110 [+0.036, +0.186] (worse), 1H vs opener +0.081 [+0.059, +0.104] (worse, no nested 1H run). Kept only as history; see validation/nba_spread_anchor_oos_results.json for the zero-leakage revalidation of the live-line anchor."
+  },
   "description": "Walk-forward OOS validation of blending NBA statistical spread with market opening spread as base: fair = opening_home_line + w * (raw_fair_home_spread - opening_home_line). Applies to NBA spreads and spreads_1h only; NBA totals, totals_1h, moneyline, NFL, and NHL untouched.",
   "selected_model_weight": 0.3,
   "formula": "opening_home_line + w * (raw_fair_home_spread - opening_home_line)",
