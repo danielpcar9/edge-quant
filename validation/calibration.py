@@ -510,7 +510,13 @@ def grade_model_predictions(
     Grade started/finished rows in `model_predictions_log` with closing lines, CLV, and actual outcome.
     Enforces strict pre-game guard (timestamp < commence_time).
     """
-    from validation.clv_tracker import compute_no_vig_closing_line
+    from validation.clv_tracker import (
+        CLV_METHOD_LINE,
+        CLV_METHOD_ML,
+        compute_nhl_puckline_clv,
+        compute_no_vig_closing_line,
+        find_signal_time_odds,
+    )
 
     init_db(db_path=db_path)
     ref_dt = now or datetime.now(timezone.utc)
@@ -525,7 +531,11 @@ def grade_model_predictions(
                    g.home_score_1h, g.away_score_1h
             FROM model_predictions_log p
             JOIN games g ON g.game_id = p.game_id
-            WHERE (p.outcome IS NULL OR p.closing_line IS NULL)
+            WHERE (
+                    p.outcome IS NULL
+                 OR p.closing_line IS NULL
+                 OR (p.sport = 'NHL' AND p.market = 'spreads' AND p.clv_method IS NULL)
+              )
               AND g.commence_time <= ?
             """,
             (ref_iso,),
@@ -544,9 +554,36 @@ def grade_model_predictions(
             new_close = row["closing_line"]
             new_clv = row["clv_points"]
             new_outcome = row["outcome"]
+            new_method = row["clv_method"]
+            # NHL puck-line CLV is graded in same-line no-vig cover probability (pp); legacy goal-based rows recompute
+            needs_pl_recompute = sport == "NHL" and mkt == "spreads" and row["clv_method"] is None
 
-            if new_close is None:
-                if mkt == "moneyline":
+            if new_close is None or needs_pl_recompute:
+                if sport == "NHL" and mkt == "spreads":
+                    taken_line = float(row["market_line"])
+                    taken_prob = float(row["no_vig_prob_pct"]) if row["no_vig_prob_pct"] is not None else None
+                    if taken_prob is None:
+                        s_odds_t, o_odds_t = find_signal_time_odds(
+                            conn,
+                            str(row["game_id"]),
+                            "spreads",
+                            side_key,
+                            taken_line,
+                            str(row["timestamp"]),
+                            preferred_book=str(row["bookmaker"] or "") or None,
+                        )
+                        hp_t, _ = no_vig_implied_probs(s_odds_t, o_odds_t)
+                        taken_prob = round(float(hp_t), 2) if hp_t is not None else None
+                    pl = (
+                        compute_nhl_puckline_clv(conn, str(row["game_id"]), side_key, taken_line, taken_prob)
+                        if taken_prob is not None
+                        else None
+                    )
+                    if pl is not None:
+                        new_close, _close_prob, new_clv, new_method = pl
+                    else:
+                        new_close, new_clv, new_method = None, None, None
+                elif mkt == "moneyline":
                     closing_ml = None
                     for book in _BOOK_PRIORITY:
                         closing_ml = conn.execute(
@@ -565,6 +602,7 @@ def grade_model_predictions(
                         if c_hp is not None and c_ap is not None:
                             new_close = round(c_hp if side_key == "home" else c_ap, 2)
                             new_clv = round(new_close - float(row["market_line"]), 2)
+                            new_method = CLV_METHOD_ML
                 else:
                     closing = None
                     for book in _BOOK_PRIORITY:
@@ -589,6 +627,7 @@ def grade_model_predictions(
                             )
                             taken = float(row["market_line"])
                             new_clv = round((new_close - taken) if is_over else (taken - new_close), 2)
+                            new_method = CLV_METHOD_LINE
                         else:
                             if side_key == "home":
                                 raw_close = float(closing["home_line"])
@@ -602,6 +641,7 @@ def grade_model_predictions(
                                 s_odds, o_odds = closing["away_odds"], closing["home_odds"]
                             new_close = compute_no_vig_closing_line(raw_close, s_odds, o_odds, sport=sport)
                             new_clv = round(float(row["market_line"]) - new_close, 2)
+                            new_method = CLV_METHOD_LINE
 
             if new_outcome is None and str(row["status"]) == "final":
                 is_1h = mkt.endswith("_1h")
@@ -629,16 +669,17 @@ def grade_model_predictions(
                 new_close != row["closing_line"]
                 or new_clv != row["clv_points"]
                 or new_outcome != row["outcome"]
+                or new_method != row["clv_method"]
             )
             if changed:
                 graded_at = ref_iso if new_outcome is not None else row["graded_at"]
                 conn.execute(
                     """
                     UPDATE model_predictions_log
-                    SET closing_line = ?, clv_points = ?, outcome = ?, graded_at = ?
+                    SET closing_line = ?, clv_points = ?, clv_method = ?, outcome = ?, graded_at = ?
                     WHERE id = ?
                     """,
-                    (new_close, new_clv, new_outcome, graded_at, row["id"]),
+                    (new_close, new_clv, new_method, new_outcome, graded_at, row["id"]),
                 )
                 updated += 1
 

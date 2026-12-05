@@ -4,16 +4,247 @@ from __future__ import annotations
 
 import csv
 import logging
+import re
+import sqlite3
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+import numpy as np
+
 from config.settings import settings
 from db.database import db_session
-from engine.probability import no_vig_implied_probs
+from engine.probability import (
+    _nhl_lambdas_from_spread_total,
+    no_vig_implied_probs,
+    simulate_nhl_joint_goals,
+)
 from ingestors.odds_api import finalize_closing_lines, parse_utc
 
 logger = logging.getLogger(__name__)
+
+CLOSING_BOOK_PRIORITY: tuple[str, ...] = ("pinnacle", "circa", "consensus", "draftkings", "fanduel")
+
+# CLV methods persisted in signals_log.clv_method / model_predictions_log.clv_method.
+# A NULL method marks a legacy row that update_clv_records recomputes once (e.g. old NHL puck-line goal CLV).
+CLV_METHOD_LINE = "line_novig_v1"  # NFL/NBA spreads + all totals: points/goals vs no-vig closing line
+CLV_METHOD_ML = "ml_novig_prob_v1"  # Moneyline: no-vig win prob (pp) close - taken
+CLV_METHOD_PL_SAME_LINE = "pl_novig_prob_same_line_v1"  # NHL puck line: same side, same line, no-vig cover prob (pp)
+CLV_METHOD_PL_ML_MAPPED = "pl_novig_prob_ml_mapped_v1"  # NHL puck line flipped at close: closing ML/total -> Poisson cover prob
+
+_LINE_EPS = 1e-6
+
+
+def clv_unit_for(sport: str, market: str) -> str:
+    """CLV unit by market: 'pp' (no-vig probability points) for Moneyline and NHL puck lines, else 'pts'."""
+    mkt = str(market or "spreads")
+    if mkt == "moneyline":
+        return "pp"
+    if str(sport).upper() == "NHL" and mkt in ("spreads", "spreads_1h"):
+        return "pp"
+    return "pts"
+
+
+def _book_order(books: list[str], preferred: str | None = None) -> list[str]:
+    """Order bookmakers: preferred book first, then the closing-line priority list, then the rest alphabetically."""
+    pri = {b: i for i, b in enumerate(CLOSING_BOOK_PRIORITY)}
+    return sorted(
+        set(books),
+        key=lambda b: (0 if (preferred and b == preferred) else 1, pri.get(b, len(pri)), b),
+    )
+
+
+def _snapshot_side(row: Any, side_key: str) -> tuple[float | None, float | None, float | None]:
+    """Return (side_line, side_odds, opp_odds) of an odds_snapshots row for side_key home|away|over|under."""
+    home_line = row["home_line"]
+    if side_key == "over":
+        return (float(home_line) if home_line is not None else None), row["home_odds"], row["away_odds"]
+    if side_key == "under":
+        return (float(home_line) if home_line is not None else None), row["away_odds"], row["home_odds"]
+    if side_key == "home":
+        return (float(home_line) if home_line is not None else None), row["home_odds"], row["away_odds"]
+    if row["away_line"] is not None:
+        away_line: float | None = float(row["away_line"])
+    else:
+        away_line = -float(home_line) if home_line is not None else None
+    return away_line, row["away_odds"], row["home_odds"]
+
+
+def side_key_for_signal(market: str, recommended_side: str, home_team: str, away_team: str) -> str:
+    """Resolve home|away (spreads/moneyline) or over|under (totals) from a logged recommended_side label."""
+    if market in ("totals", "totals_1h"):
+        return "over" if str(recommended_side).strip().upper().startswith("OVER") else "under"
+    return "home" if _side_is_home(str(recommended_side), str(home_team), str(away_team)) else "away"
+
+
+def parse_label_american_odds(label: str) -> float | None:
+    """Parse American odds from a Moneyline label like 'Team ML (+140)' or '(-135)'."""
+    m = re.search(r"\(([+-]?\d+)\)", str(label or ""))
+    if not m:
+        return None
+    val = float(m.group(1))
+    return val if val != 0 else None
+
+
+def find_signal_time_odds(
+    conn: sqlite3.Connection,
+    game_id: str,
+    market: str,
+    side_key: str,
+    taken_line: float | None,
+    signal_ts: str,
+    preferred_book: str | None = None,
+) -> tuple[float | None, float | None]:
+    """
+    Recover the real two-way odds (side, opposite) quoted at signal time: latest snapshot at or before the signal
+    timestamp per book (signal's own book first, then closing priority). Spreads/totals require the side line to
+    match the taken line exactly, so an alternate line's price is never used. Returns (None, None) when unknown.
+    """
+    try:
+        sig_dt = parse_utc(str(signal_ts))
+    except Exception:
+        return None, None
+
+    if market == "moneyline":
+        rows = conn.execute(
+            """
+            SELECT bookmaker, timestamp, home_odds, away_odds FROM moneyline_odds
+            WHERE game_id = ? AND home_odds IS NOT NULL AND away_odds IS NOT NULL
+            ORDER BY timestamp ASC, id ASC
+            """,
+            (game_id,),
+        ).fetchall()
+    else:
+        rows = conn.execute(
+            """
+            SELECT bookmaker, timestamp, home_line, home_odds, away_line, away_odds FROM odds_snapshots
+            WHERE game_id = ? AND market = ? AND home_line IS NOT NULL
+            ORDER BY timestamp ASC, id ASC
+            """,
+            (game_id, market),
+        ).fetchall()
+
+    latest_by_book: dict[str, Any] = {}
+    for r in rows:
+        try:
+            if parse_utc(str(r["timestamp"])) > sig_dt:
+                continue
+        except Exception:
+            continue
+        latest_by_book[str(r["bookmaker"])] = r
+
+    for book in _book_order(list(latest_by_book.keys()), preferred_book):
+        r = latest_by_book[book]
+        if market == "moneyline":
+            s_odds = r["home_odds"] if side_key == "home" else r["away_odds"]
+            o_odds = r["away_odds"] if side_key == "home" else r["home_odds"]
+        else:
+            s_line, s_odds, o_odds = _snapshot_side(r, side_key)
+            if taken_line is None or s_line is None or abs(float(s_line) - float(taken_line)) > _LINE_EPS:
+                continue
+        if s_odds is None or o_odds is None or float(s_odds) == 0 or float(o_odds) == 0:
+            continue
+        return float(s_odds), float(o_odds)
+    return None, None
+
+
+def _side_novig_prob(side_odds: float | None, opp_odds: float | None) -> float | None:
+    p_side, _ = no_vig_implied_probs(side_odds, opp_odds)
+    return round(float(p_side), 2) if p_side is not None else None
+
+
+def compute_nhl_puckline_clv(
+    conn: sqlite3.Connection,
+    game_id: str,
+    side_key: str,
+    taken_line: float,
+    taken_novig_prob: float,
+) -> tuple[float, float, float, str] | None:
+    """
+    NHL puck-line CLV in no-vig probability points for the SAME side at the SAME line:
+        clv_pp = closing_no_vig_cover_prob(side, taken_line) - taken_no_vig_cover_prob(side, taken_line)
+    The ±1.5 puck line is never priced near 50%, so converting it to "goals" with a 50%-centred slope created a
+    side artifact (+1.5 always positive, -1.5 always negative). If no closing book still quotes the taken line
+    (rare -1.5 <-> +1.5 flip), the closing cover prob is mapped from the closing no-vig Moneyline + closing total
+    through the market-anchored Poisson+OT/EN engine (prior weight 1.0).
+    Returns (closing_side_line, closing_novig_prob, clv_pp, method) or None when no closing data exists.
+    """
+    closing_rows = conn.execute(
+        """
+        SELECT bookmaker, timestamp, home_line, home_odds, away_line, away_odds FROM odds_snapshots
+        WHERE game_id = ? AND market = 'spreads' AND is_closing = 1 AND home_line IS NOT NULL
+        ORDER BY timestamp DESC, id DESC
+        """,
+        (game_id,),
+    ).fetchall()
+    by_book: dict[str, Any] = {}
+    for r in closing_rows:
+        by_book.setdefault(str(r["bookmaker"]), r)
+    ordered = _book_order(list(by_book.keys()))
+
+    first_close_line: float | None = None
+    for book in ordered:
+        s_line, s_odds, o_odds = _snapshot_side(by_book[book], side_key)
+        if s_line is None:
+            continue
+        if first_close_line is None:
+            first_close_line = float(s_line)
+        if abs(float(s_line) - float(taken_line)) > _LINE_EPS:
+            continue
+        close_prob = _side_novig_prob(s_odds, o_odds)
+        if close_prob is None:
+            continue
+        return float(s_line), close_prob, round(close_prob - float(taken_novig_prob), 2), CLV_METHOD_PL_SAME_LINE
+
+    # Fallback: closing line flipped for every book -> map closing ML + total into same-line cover probability
+    closing_ml = None
+    for book in CLOSING_BOOK_PRIORITY:
+        closing_ml = conn.execute(
+            """
+            SELECT home_odds, away_odds FROM moneyline_odds
+            WHERE game_id = ? AND bookmaker = ? AND is_closing = 1
+              AND home_odds IS NOT NULL AND away_odds IS NOT NULL
+            ORDER BY timestamp DESC, id DESC LIMIT 1
+            """,
+            (game_id, book),
+        ).fetchone()
+        if closing_ml:
+            break
+    if not closing_ml or first_close_line is None:
+        return None
+    ml_hp, ml_ap = no_vig_implied_probs(closing_ml["home_odds"], closing_ml["away_odds"])
+    if ml_hp is None or ml_ap is None:
+        return None
+    side_ml_prob = float(ml_hp if side_key == "home" else ml_ap)
+
+    closing_tot = None
+    for book in CLOSING_BOOK_PRIORITY:
+        closing_tot = conn.execute(
+            """
+            SELECT home_line, home_odds, away_odds FROM odds_snapshots
+            WHERE game_id = ? AND bookmaker = ? AND market = 'totals' AND is_closing = 1
+              AND home_line IS NOT NULL
+            ORDER BY timestamp DESC, id DESC LIMIT 1
+            """,
+            (game_id, book),
+        ).fetchone()
+        if closing_tot:
+            break
+    tot_line = float(closing_tot["home_line"]) if closing_tot else 6.0
+    over_prob = (
+        no_vig_implied_probs(closing_tot["home_odds"], closing_tot["away_odds"])[0] if closing_tot else None
+    )
+    lam_side, lam_opp = _nhl_lambdas_from_spread_total(
+        fair_home_spread=0.0,
+        fair_total=tot_line,
+        opening_total=tot_line,
+        opening_home_ml_prob=side_ml_prob,
+        opening_total_over_prob=over_prob,
+        prior_weight=1.0,
+    )
+    side_goals, opp_goals, _ = simulate_nhl_joint_goals(lam_side, lam_opp)
+    close_prob = round(float(np.mean((side_goals - opp_goals) + float(taken_line) > 0)) * 100.0, 2)
+    return first_close_line, close_prob, round(close_prob - float(taken_novig_prob), 2), CLV_METHOD_PL_ML_MAPPED
 
 
 def american_to_implied_prob(odds: float | None) -> float:
@@ -74,9 +305,12 @@ def _side_is_home(recommended_side: str, home_team: str, away_team: str) -> bool
 
 def update_clv_records(db_path: Path | None = None, now: datetime | None = None) -> int:
     """
-    Match started/final games' signals_log rows with Pinnacle (or sharp fallback) closing lines,
-    compute no-vig closing line and CLV in points:
-        CLV (points) = market_line_at_signal - no_vig_closing_line
+    Match started/final games' signals_log rows with Pinnacle (or sharp fallback) closing lines and compute CLV:
+      - NFL/NBA spreads & all totals (pts/goals): CLV = market_line_at_signal - no_vig_closing_line
+      - Moneyline (pp): closing no-vig win prob - taken no-vig win prob
+      - NHL puck line (pp): closing no-vig cover prob - taken no-vig cover prob, same side and same line
+    Also backfills the real side/opposite odds quoted at signal time (side_odds/opp_odds) so ROI is graded at the
+    actual price instead of -110. Legacy rows (clv_method IS NULL) are recomputed once.
     """
     ref_dt = now or datetime.now(timezone.utc)
     ref_iso = ref_dt.isoformat()
@@ -86,12 +320,13 @@ def update_clv_records(db_path: Path | None = None, now: datetime | None = None)
     with db_session(db_path=db_path) as conn:
         pending = conn.execute(
             """
-            SELECT s.id, s.game_id, s.timestamp, s.market_line_at_signal, s.recommended_side,
+            SELECT s.id, s.game_id, s.timestamp, s.market_line_at_signal, s.recommended_side, s.bookmaker,
+                   s.side_odds, s.opp_odds, s.clv_points, s.clv_method,
                    COALESCE(s.market, 'spreads') AS market,
                    g.sport, g.home_team, g.away_team, g.commence_time
             FROM signals_log s
             JOIN games g ON g.game_id = s.game_id
-            WHERE s.clv_points IS NULL
+            WHERE (s.clv_points IS NULL OR s.clv_method IS NULL)
               AND s.injury_shock_blocked = 0
               AND s.stake_units > 0
               AND g.commence_time <= ?
@@ -107,10 +342,41 @@ def update_clv_records(db_path: Path | None = None, now: datetime | None = None)
             except Exception:
                 continue
             sig_market = str(sig["market"] or "spreads")
-            # Moneyline CLV: closing no-vig win probability (%) minus taken no-vig win probability (%)
+            sport = str(sig["sport"]).upper()
+            side_key = side_key_for_signal(sig_market, sig["recommended_side"], sig["home_team"], sig["away_team"])
+            taken = float(sig["market_line_at_signal"])
+
+            # Real odds at signal time (persisted by the evaluator; backfilled from snapshots for legacy rows)
+            side_odds = float(sig["side_odds"]) if sig["side_odds"] is not None else None
+            opp_odds = float(sig["opp_odds"]) if sig["opp_odds"] is not None else None
+            if side_odds is None or opp_odds is None:
+                snap_side, snap_opp = find_signal_time_odds(
+                    conn,
+                    str(sig["game_id"]),
+                    sig_market,
+                    side_key,
+                    None if sig_market == "moneyline" else taken,
+                    str(sig["timestamp"]),
+                    preferred_book=str(sig["bookmaker"] or "") or None,
+                )
+                if sig_market == "moneyline":
+                    label_odds = parse_label_american_odds(sig["recommended_side"])
+                    if label_odds is not None:
+                        snap_side = label_odds
+                side_odds = side_odds if side_odds is not None else snap_side
+                opp_odds = opp_odds if opp_odds is not None else snap_opp
+                if side_odds is not None or opp_odds is not None:
+                    conn.execute(
+                        "UPDATE signals_log SET side_odds = ?, opp_odds = ? WHERE id = ?",
+                        (side_odds, opp_odds, sig["id"]),
+                    )
+
+            taken_prob: float | None = None
+            close_prob: float | None = None
+            method: str
             if sig_market == "moneyline":
                 closing_ml = None
-                for book in ("pinnacle", "circa", "consensus", "draftkings", "fanduel"):
+                for book in CLOSING_BOOK_PRIORITY:
                     closing_ml = conn.execute(
                         """
                         SELECT home_odds, away_odds
@@ -129,13 +395,35 @@ def update_clv_records(db_path: Path | None = None, now: datetime | None = None)
                 close_hp, close_ap = no_vig_implied_probs(closing_ml["home_odds"], closing_ml["away_odds"])
                 if close_hp is None or close_ap is None:
                     continue
-                is_home = _side_is_home(sig["recommended_side"], sig["home_team"], sig["away_team"])
-                no_vig_close = round(close_hp if is_home else close_ap, 2)
-                clv_points = round(no_vig_close - float(sig["market_line_at_signal"]), 2)
+                no_vig_close = round(close_hp if side_key == "home" else close_ap, 2)
+                taken_prob = taken
+                close_prob = no_vig_close
+                clv_points = round(no_vig_close - taken, 2)
+                method = CLV_METHOD_ML
+            elif sport == "NHL" and sig_market == "spreads":
+                taken_prob = _side_novig_prob(side_odds, opp_odds)
+                if taken_prob is None:
+                    # Legacy goal-based CLV is biased by side; without real signal-time odds it cannot be fixed
+                    if sig["clv_points"] is not None:
+                        conn.execute(
+                            """
+                            UPDATE signals_log
+                            SET closing_line = NULL, clv_points = NULL, taken_novig_prob = NULL,
+                                closing_novig_prob = NULL, clv_method = NULL
+                            WHERE id = ?
+                            """,
+                            (sig["id"],),
+                        )
+                        updated += 1
+                    continue
+                pl = compute_nhl_puckline_clv(conn, str(sig["game_id"]), side_key, taken, taken_prob)
+                if pl is None:
+                    continue
+                no_vig_close, close_prob, clv_points, method = pl
             else:
                 # Prefer Pinnacle closing line as absolute market truth, fallback to Circa/Consensus/retail
                 closing = None
-                for book in ("pinnacle", "circa", "consensus", "draftkings", "fanduel"):
+                for book in CLOSING_BOOK_PRIORITY:
                     closing = conn.execute(
                         """
                         SELECT home_line, home_odds, away_line, away_odds
@@ -152,49 +440,41 @@ def update_clv_records(db_path: Path | None = None, now: datetime | None = None)
                 if not closing:
                     continue
 
+                method = CLV_METHOD_LINE
                 if sig_market in ("totals", "totals_1h"):
-                    is_over = str(sig["recommended_side"]).strip().upper().startswith("OVER")
+                    is_over = side_key == "over"
                     raw_close = float(closing["home_line"])
-                    side_odds = closing["home_odds"] if is_over else closing["away_odds"]
-                    opp_odds = closing["away_odds"] if is_over else closing["home_odds"]
+                    c_side_odds = closing["home_odds"] if is_over else closing["away_odds"]
+                    c_opp_odds = closing["away_odds"] if is_over else closing["home_odds"]
                     no_vig_close = compute_no_vig_closing_line(
                         raw_close,
-                        side_odds,
-                        opp_odds,
-                        sport=sig["sport"],
+                        c_side_odds,
+                        c_opp_odds,
+                        sport=sport,
                         is_total=True,
                         is_over=is_over,
                     )
                     # OVER benefits when closing total rises; UNDER benefits when closing total drops
-                    taken = float(sig["market_line_at_signal"])
                     clv_points = round((no_vig_close - taken) if is_over else (taken - no_vig_close), 2)
                 else:
-                    is_home = _side_is_home(sig["recommended_side"], sig["home_team"], sig["away_team"])
-                    if is_home:
-                        raw_close = float(closing["home_line"])
-                        no_vig_close = compute_no_vig_closing_line(
-                            raw_close,
-                            closing["home_odds"],
-                            closing["away_odds"],
-                            sport=sig["sport"],
-                        )
-                    else:
-                        raw_close = float(closing["away_line"]) if closing["away_line"] is not None else -float(closing["home_line"])
-                        no_vig_close = compute_no_vig_closing_line(
-                            raw_close,
-                            closing["away_odds"],
-                            closing["home_odds"],
-                            sport=sig["sport"],
-                        )
-                    clv_points = round(float(sig["market_line_at_signal"]) - no_vig_close, 2)
+                    raw_close, c_side_odds, c_opp_odds = _snapshot_side(closing, side_key)
+                    if raw_close is None:
+                        continue
+                    no_vig_close = compute_no_vig_closing_line(
+                        float(raw_close),
+                        c_side_odds,
+                        c_opp_odds,
+                        sport=sport,
+                    )
+                    clv_points = round(taken - no_vig_close, 2)
 
             conn.execute(
                 """
                 UPDATE signals_log
-                SET closing_line = ?, clv_points = ?
+                SET closing_line = ?, clv_points = ?, taken_novig_prob = ?, closing_novig_prob = ?, clv_method = ?
                 WHERE id = ?
                 """,
-                (no_vig_close, clv_points, sig["id"]),
+                (no_vig_close, clv_points, taken_prob, close_prob, method, sig["id"]),
             )
             updated += 1
 
@@ -203,6 +483,45 @@ def update_clv_records(db_path: Path | None = None, now: datetime | None = None)
 
     grade_model_predictions(db_path=db_path, now=ref_dt)
     return updated
+
+
+def clv_bucket_stats(subset: list[dict[str, Any]], market: str) -> dict[str, Any]:
+    """
+    Unit-aware CLV aggregation (raw, unrounded). Positive-CLV share is unit-free; average CLV never mixes units:
+    when a bucket mixes NFL/NBA points with NHL puck-line probability points, `avg_clv_points` averages only the
+    'pts' rows and `avg_clv_prob_pct` the 'pp' rows. MAE excludes NHL puck lines (a goal-margin fair line vs ±1.5
+    is meaningless); Moneyline MAE stays in win-probability points.
+    """
+    n = len(subset)
+    units = [clv_unit_for(str(r.get("sport") or ""), market) for r in subset]
+    pts_vals = [float(r["clv_points"]) for r, u in zip(subset, units) if u == "pts"]
+    pp_vals = [float(r["clv_points"]) for r, u in zip(subset, units) if u == "pp"]
+    if pts_vals and pp_vals:
+        unit = "mixed"
+    elif pp_vals:
+        unit = "pp"
+    else:
+        unit = "pts"
+    primary = pts_vals if unit in ("pts", "mixed") else pp_vals
+    mae_rows = [
+        r for r, u in zip(subset, units) if u == "pts" or market == "moneyline"
+    ]
+    m = len(mae_rows)
+    return {
+        "count": n,
+        "clv_unit": unit,
+        "positive_clv_pct": (sum(1 for r in subset if float(r["clv_points"]) > 0) / n * 100.0) if n else 0.0,
+        "avg_clv_points": (sum(primary) / len(primary)) if primary else 0.0,
+        "avg_clv_prob_pct": (sum(pp_vals) / len(pp_vals)) if pp_vals else None,
+        "total_clv_points": sum(primary) if primary else 0.0,
+        "mae_count": m,
+        "mae_vs_opening": (
+            sum(abs(float(r["fair_line"]) - float(r["opening_line"])) for r in mae_rows) / m if m else 0.0
+        ),
+        "mae_vs_closing": (
+            sum(abs(float(r["fair_line"]) - float(r["closing_line"])) for r in mae_rows) / m if m else 0.0
+        ),
+    }
 
 
 def compute_clv_summary(db_path: Path | None = None, market: str = "spreads") -> dict[str, Any]:
@@ -241,28 +560,16 @@ def compute_clv_summary(db_path: Path | None = None, market: str = "spreads") ->
             records.append(d)
 
     def _agg(subset: list[dict[str, Any]]) -> dict[str, Any]:
-        n = len(subset)
-        if n == 0:
-            return {
-                "count": 0,
-                "positive_clv_pct": 0.0,
-                "avg_clv_points": 0.0,
-                "total_clv_points": 0.0,
-                "mae_vs_opening": 0.0,
-                "mae_vs_closing": 0.0,
-            }
-        pos = sum(1 for r in subset if float(r["clv_points"]) > 0)
-        avg = sum(float(r["clv_points"]) for r in subset) / n
-        total = sum(float(r["clv_points"]) for r in subset)
-        mae_open = sum(abs(float(r["fair_line"]) - float(r["opening_line"])) for r in subset) / n
-        mae_close = sum(abs(float(r["fair_line"]) - float(r["closing_line"])) for r in subset) / n
+        st = clv_bucket_stats(subset, market)
         return {
-            "count": n,
-            "positive_clv_pct": round((pos / n) * 100.0, 2),
-            "avg_clv_points": round(avg, 3),
-            "total_clv_points": round(total, 2),
-            "mae_vs_opening": round(mae_open, 2),
-            "mae_vs_closing": round(mae_close, 2),
+            "count": st["count"],
+            "clv_unit": st["clv_unit"],
+            "positive_clv_pct": round(st["positive_clv_pct"], 2),
+            "avg_clv_points": round(st["avg_clv_points"], 3),
+            "avg_clv_prob_pct": round(st["avg_clv_prob_pct"], 3) if st["avg_clv_prob_pct"] is not None else None,
+            "total_clv_points": round(st["total_clv_points"], 2),
+            "mae_vs_opening": round(st["mae_vs_opening"], 2),
+            "mae_vs_closing": round(st["mae_vs_closing"], 2),
         }
 
     nfl_rows = [r for r in records if r["sport"] == "NFL"]
@@ -287,7 +594,7 @@ def compute_clv_summary(db_path: Path | None = None, market: str = "spreads") ->
             "positive_clv_pct_target": 55.0,
             "nfl_avg_clv_target": 0.5,
             "nba_avg_clv_target": 0.7,
-            "nhl_avg_clv_target": 0.15,
+            "nhl_avg_clv_target": 1.0 if clv_unit_for("NHL", market) == "pp" else 0.15,
         },
         "records": records,
     }
@@ -319,6 +626,11 @@ def export_weekly_clv_report(
         "market_line_at_signal",
         "closing_line",
         "clv_points",
+        "clv_method",
+        "side_odds",
+        "opp_odds",
+        "taken_novig_prob",
+        "closing_novig_prob",
         "stat_edge",
         "rlm_detected",
         "sharp_money_detected",

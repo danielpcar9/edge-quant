@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -190,9 +191,10 @@ def test_step4_fair_line_rlm_sharp_and_injury_shock() -> None:
 
     # Tier 1 confirmation
     game = {"game_id": "g1", "sport": "NBA", "home_team": "Oklahoma City Thunder", "away_team": "Denver Nuggets", "commence_time": t0.isoformat()}
+    # Real two-way prices are required (missing odds => SKIP, never an assumed -110)
     normal_snaps = [
-        {"timestamp": (t0 - timedelta(hours=5)).isoformat(), "home_line": -7.0, "is_opening": 1},
-        {"timestamp": t0.isoformat(), "home_line": -8.5, "is_opening": 0},
+        {"timestamp": (t0 - timedelta(hours=5)).isoformat(), "home_line": -7.0, "home_odds": -110.0, "away_odds": -110.0, "is_opening": 1},
+        {"timestamp": t0.isoformat(), "home_line": -8.5, "home_odds": -110.0, "away_odds": -110.0, "is_opening": 0},
     ]
     market = evaluate_market_signals(
         sport="NBA",
@@ -1418,8 +1420,8 @@ def test_nba_model_audit_fixes_clv_injuries_ridge_and_thresholds(tmp_path: Path)
     mkt_45 = evaluate_market_signals(
         sport="NBA",
         snapshots=[
-            {"timestamp": (t_game - timedelta(hours=6)).isoformat(), "home_line": 4.5, "is_opening": 1},
-            {"timestamp": (t_game - timedelta(hours=1)).isoformat(), "home_line": 4.5, "is_opening": 0},
+            {"timestamp": (t_game - timedelta(hours=6)).isoformat(), "home_line": 4.5, "home_odds": -110.0, "away_odds": -110.0, "is_opening": 1},
+            {"timestamp": (t_game - timedelta(hours=1)).isoformat(), "home_line": 4.5, "home_odds": -110.0, "away_odds": -110.0, "is_opening": 0},
         ],
     )
     assert mkt_45 is not None
@@ -7047,3 +7049,240 @@ def test_nba_cloud_espn_results_ridge_sos_ramp_sync_and_net_only(tmp_path: Path)
     assert fl_a.fair_total == fl_b.fair_total
     assert fl_a.fair_home_spread != fl_b.fair_home_spread
     assert sn.apply_nba_cloud_ridge(recs, []) == 0
+
+
+def test_nhl_puckline_novig_clv_real_odds_grading_missing_odds_skip_and_ml_clv_export(tmp_path: Path) -> None:
+    """
+    NHL measurement fix:
+      1. Puck-line CLV = closing no-vig cover prob - taken no-vig cover prob (pp), same side & same line, so a
+         +1.5 at -200 that closes unchanged has 0.0 CLV (legacy 50%-centred goal conversion showed ~+0.9 goals).
+      2. Legacy NHL rows (clv_method NULL) are recomputed once, backfilling real signal-time odds from snapshots.
+      3. A flipped closing line (+1.5 -> -1.5 for the side) maps the closing ML/total through the Poisson engine.
+      4. ROI grades at the real side odds stored at signal time (never -110); aggregates never mix pp with pts.
+      5. Moneyline CLV (pp) is exported in clv.json (by_market.moneyline) with its real graded price.
+      6. Missing real odds => SKIP (no -110 assumption) in probability verdicts, evaluator and /api/signals/active.
+    """
+    import dataclasses
+
+    from engine.evaluator import evaluate_moneyline_matchup, persist_signal
+    from engine.probability import compute_moneyline_verdict, compute_signal_verdict, compute_total_verdict
+    from validation.clv_tracker import (
+        CLV_METHOD_LINE,
+        CLV_METHOD_ML,
+        CLV_METHOD_PL_ML_MAPPED,
+        CLV_METHOD_PL_SAME_LINE,
+        compute_clv_summary,
+    )
+
+    db_file = tmp_path / "nhl_clv.db"
+    init_db(db_path=db_file)
+    c = datetime(2026, 12, 4, 0, 0, tzinfo=timezone.utc)
+    t_open, t_sig, t_close = c - timedelta(hours=6), c - timedelta(hours=3), c - timedelta(minutes=5)
+
+    with db_session(db_path=db_file) as conn:
+        conn.executemany(
+            "INSERT INTO games (game_id, sport, home_team, away_team, commence_time, status, home_score, away_score) VALUES (?, ?, ?, ?, ?, 'final', ?, ?)",
+            [
+                ("nhl_dog", "NHL", "Carolina Hurricanes", "Toronto Maple Leafs", c.isoformat(), 3, 2),
+                ("nhl_fav", "NHL", "Boston Bruins", "Buffalo Sabres", c.isoformat(), 4, 1),
+                ("nhl_flip", "NHL", "Vegas Golden Knights", "Winnipeg Jets", c.isoformat(), 2, 3),
+                ("nba_mix", "NBA", "Orlando Magic", "Washington Wizards", c.isoformat(), 110, 105),
+            ],
+        )
+        snap_sql = """
+            INSERT INTO odds_snapshots (game_id, timestamp, bookmaker, market, home_line, home_odds, away_line, away_odds, is_opening, is_closing)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """
+        conn.executemany(
+            snap_sql,
+            [
+                # nhl_dog: TOR +1.5 at -200 / CAR -1.5 at +170, unchanged into the close
+                ("nhl_dog", t_open.isoformat(), "consensus", "spreads", -1.5, 170.0, 1.5, -200.0, 1, 0),
+                ("nhl_dog", t_close.isoformat(), "consensus", "spreads", -1.5, 170.0, 1.5, -200.0, 0, 1),
+                # nhl_fav: BOS -1.5 taken at +160 (stored on the signal), closes at +140 (our side got stronger)
+                ("nhl_fav", t_open.isoformat(), "consensus", "spreads", -1.5, 160.0, 1.5, -190.0, 1, 0),
+                ("nhl_fav", t_close.isoformat(), "consensus", "spreads", -1.5, 140.0, 1.5, -165.0, 0, 1),
+                # nhl_flip: WPG +1.5 taken at -150; at the close every book has WPG -1.5 (Vegas +1.5)
+                ("nhl_flip", t_open.isoformat(), "consensus", "spreads", -1.5, 125.0, 1.5, -150.0, 1, 0),
+                ("nhl_flip", t_close.isoformat(), "consensus", "spreads", 1.5, -190.0, -1.5, 160.0, 0, 1),
+                ("nhl_flip", t_close.isoformat(), "consensus", "totals", 6.0, -110.0, 6.0, -110.0, 0, 1),
+                # nba_mix: ORL -3.0 at -105, closes -4.0 at -110/-110
+                ("nba_mix", t_open.isoformat(), "consensus", "spreads", -3.0, -105.0, 3.0, -115.0, 1, 0),
+                ("nba_mix", t_close.isoformat(), "consensus", "spreads", -4.0, -110.0, 4.0, -110.0, 0, 1),
+            ],
+        )
+        conn.executemany(
+            "INSERT INTO moneyline_odds (game_id, timestamp, bookmaker, home_odds, away_odds, is_opening, is_closing) VALUES (?, ?, 'consensus', ?, ?, ?, ?)",
+            [
+                ("nhl_flip", t_close.isoformat(), 130.0, -155.0, 0, 1),
+                ("nhl_fav", t_open.isoformat(), -150.0, 130.0, 1, 0),
+                ("nhl_fav", t_close.isoformat(), -170.0, 145.0, 0, 1),
+            ],
+        )
+        sig_sql = """
+            INSERT INTO signals_log (
+                game_id, timestamp, fair_line, market_line_at_signal, stat_edge, rlm_detected, sharp_money_detected,
+                recommended_side, stake_units, tier, bookmaker, injury_shock_blocked, market,
+                side_odds, opp_odds, closing_line, clv_points, clv_method
+            ) VALUES (?, ?, ?, ?, ?, 0, 0, ?, ?, 2, 'consensus', 0, ?, ?, ?, ?, ?, NULL)
+        """
+        conn.executemany(
+            sig_sql,
+            [
+                # Legacy artifact row: goal-based CLV +0.88 with no stored odds (must be recomputed to 0.0 pp)
+                ("nhl_dog", t_sig.isoformat(), 0.8, 1.5, 4.0, "Toronto Maple Leafs +1.5", 0.5, "spreads", None, None, 0.62, 0.88),
+                ("nhl_fav", t_sig.isoformat(), -1.9, -1.5, 4.0, "Boston Bruins -1.5", 1.0, "spreads", 160.0, -190.0, None, None),
+                ("nhl_flip", t_sig.isoformat(), 0.9, 1.5, 4.0, "Winnipeg Jets +1.5", 0.5, "spreads", -150.0, 125.0, None, None),
+                ("nba_mix", t_sig.isoformat(), -7.0, -3.0, 4.0, "Orlando Magic -3.0", 1.0, "spreads", -105.0, -115.0, None, None),
+                ("nhl_fav", t_sig.isoformat(), 64.0, 58.97, 5.0, "Boston Bruins ML (-150)", 0.5, "moneyline", None, None, None, None),
+            ],
+        )
+
+    # Legacy conversion is the artifact: an unchanged +1.5 at -200 looked like ~+0.9 goals of CLV
+    assert compute_no_vig_closing_line(1.5, -200.0, 170.0, sport="NHL") < 0.7
+
+    updated = update_clv_records(db_path=db_file, now=c + timedelta(hours=4))
+    assert updated == 5
+    with db_session(db_path=db_file) as conn:
+        rows = {
+            (r["game_id"], r["market"]): dict(r)
+            for r in conn.execute("SELECT * FROM signals_log").fetchall()
+        }
+
+    dog = rows[("nhl_dog", "spreads")]
+    assert dog["side_odds"] == -200.0 and dog["opp_odds"] == 170.0  # backfilled from the signal-time snapshot
+    assert dog["clv_method"] == CLV_METHOD_PL_SAME_LINE
+    assert dog["clv_points"] == 0.0 and dog["taken_novig_prob"] == dog["closing_novig_prob"] == 64.29
+    assert dog["closing_line"] == 1.5
+
+    fav = rows[("nhl_fav", "spreads")]
+    assert fav["clv_method"] == CLV_METHOD_PL_SAME_LINE
+    assert fav["taken_novig_prob"] == 36.99 and fav["closing_novig_prob"] == 40.09
+    assert fav["clv_points"] == 3.1
+
+    flip = rows[("nhl_flip", "spreads")]
+    assert flip["clv_method"] == CLV_METHOD_PL_ML_MAPPED
+    assert flip["closing_line"] == -1.5
+    assert flip["clv_points"] > 10.0  # WPG became the ML favourite: +1.5 is far more likely than the ~58% taken
+
+    nba = rows[("nba_mix", "spreads")]
+    assert nba["clv_method"] == CLV_METHOD_LINE and nba["clv_points"] == 1.0  # points unit unchanged for NBA
+
+    ml = rows[("nhl_fav", "moneyline")]
+    assert ml["clv_method"] == CLV_METHOD_ML and ml["side_odds"] == -150.0
+    assert ml["closing_novig_prob"] == 60.67 and ml["clv_points"] == round(60.67 - 58.97, 2)
+
+    # Idempotent: a second pass has nothing left to recompute
+    assert update_clv_records(db_path=db_file, now=c + timedelta(hours=5)) == 0
+
+    clv_api = TestClient(create_app(db_path=db_file)).get("/api/validation/clv?market=spreads").json()
+    nhl_b = clv_api["by_sport"]["NHL"]
+    assert nhl_b["count"] == 3 and nhl_b["clv_unit"] == "pp"
+    assert nhl_b["win_rate_pct"] == 100.0
+    # Real prices: 0.5u@-200 -> +0.25, 1.0u@+160 -> +1.60, 0.5u@-150 -> +0.333 (never 0.909u per unit at -110)
+    assert nhl_b["net_units"] == round(0.25 + 1.6 + 0.333, 2)
+    assert nhl_b["roi_pct"] == round((0.25 + 1.6 + 0.333) / 2.0 * 100.0, 1)
+    assert nhl_b["mae_vs_opening"] == 0.0 and nhl_b["mae_vs_closing"] == 0.0  # puck lines excluded from MAE
+    nba_b = clv_api["by_sport"]["NBA"]
+    assert nba_b["clv_unit"] == "pts" and nba_b["net_units"] == round(100.0 / 105.0, 2)
+    overall = clv_api["overall"]
+    assert overall["clv_unit"] == "mixed" and overall["count"] == 4
+    assert overall["avg_clv_points"] == 1.0  # pts rows only (NBA)
+    assert overall["avg_clv_prob_pct"] == round((0.0 + 3.1 + flip["clv_points"]) / 3.0, 2)
+    assert clv_api["targets"]["nhl_avg_clv_target"] == 1.0
+    rec_nhl = next(r for r in clv_api["recent_signals"] if r["game_id"] == "nhl_dog")
+    assert rec_nhl["clv_unit"] == "pp" and rec_nhl["side_odds"] == -200.0 and rec_nhl["profit_units"] == 0.25
+
+    summary = compute_clv_summary(db_path=db_file, market="spreads")
+    assert summary["by_sport"]["NHL"]["clv_unit"] == "pp" and summary["overall"]["clv_unit"] == "mixed"
+
+    # Moneyline CLV (pp) is part of clv.json via by_market.moneyline, graded at its real price
+    ml_mkt = clv_api["by_market"]["moneyline"]
+    assert ml_mkt["overall"]["count"] == 1 and ml_mkt["overall"]["clv_unit"] == "pp"
+    assert ml_mkt["recent_signals"][0]["side_odds"] == -150.0
+    assert ml_mkt["overall"]["net_units"] == round(0.5 * 100.0 / 150.0, 2)
+    out_dir = tmp_path / "static_clv"
+    export_static_json(db_path=db_file, out_dir=out_dir)
+    clv_json = json.loads((out_dir / "clv.json").read_text(encoding="utf-8"))
+    assert clv_json["by_market"]["moneyline"]["overall"]["count"] == 1
+    assert clv_json["by_market"]["moneyline"]["recent_signals"][0]["clv_unit"] == "pp"
+    assert clv_json["by_sport"]["NHL"]["clv_unit"] == "pp"
+
+    # 6. Missing odds => SKIP, never priced at -110
+    v_sp = compute_signal_verdict(
+        sport="NBA", side_fair_line=-8.0, side_market_line=-3.0, side_odds=None, tier=1,
+        injury_shock=False, recommended_side_injured=False, rlm_detected=True, sharp_money_detected=True,
+        fair_edge_ok=True,
+    )
+    assert v_sp.verdict == "SKIP" and v_sp.odds_missing is True and v_sp.kelly_units == 0.0
+    v_tot = compute_total_verdict(
+        sport="NBA", fair_total=230.0, market_total=220.0, side="over", side_odds=None, tier=1,
+        fair_edge_ok=True, injury_shock=False, any_team_injured=False, rlm_detected=True, sharp_money_detected=True,
+    )
+    assert v_tot.verdict == "SKIP" and v_tot.odds_missing is True
+    v_ml = compute_moneyline_verdict(
+        win_prob_pct=60.0, side_odds=None, tier=1, fair_edge_ok=True, injury_shock=False,
+        recommended_side_injured=False, rlm_detected=True, sharp_money_detected=True,
+    )
+    assert v_ml.verdict == "SKIP" and v_ml.odds_missing is True
+    assert compute_signal_verdict(
+        sport="NBA", side_fair_line=-8.0, side_market_line=-3.0, side_odds=-110.0, tier=1,
+        injury_shock=False, recommended_side_injured=False, rlm_detected=True, sharp_money_detected=True,
+        fair_edge_ok=True,
+    ).verdict == "PICK"
+
+    fair_nba = calculate_nba_fair_line(
+        {"team": "Oklahoma City Thunder", "off_metric": 119.0, "def_metric": 106.0, "net_metric": 13.0, "pace_or_tempo": 100.0, "rest_days": 2},
+        {"team": "Denver Nuggets", "off_metric": 117.0, "def_metric": 114.0, "net_metric": 3.0, "pace_or_tempo": 100.0, "rest_days": 0},
+    )
+    t0 = datetime(2026, 11, 21, 18, 0, tzinfo=timezone.utc)
+    split = {"home_bets_pct": 35.0, "away_bets_pct": 65.0, "home_money_pct": 59.0, "away_money_pct": 41.0}
+    no_odds_snaps = [
+        {"timestamp": (t0 - timedelta(hours=5)).isoformat(), "home_line": -7.0, "is_opening": 1},
+        {"timestamp": t0.isoformat(), "home_line": -8.5, "is_opening": 0},
+    ]
+    mkt_no_odds = evaluate_market_signals(sport="NBA", snapshots=no_odds_snaps, latest_split=split)
+    assert mkt_no_odds is not None and mkt_no_odds.current_home_odds is None
+    game_nba = {"game_id": "g_odds", "sport": "NBA", "home_team": "Oklahoma City Thunder", "away_team": "Denver Nuggets", "commence_time": t0.isoformat()}
+    assert evaluate_matchup(game_nba, fair_nba, mkt_no_odds) is None  # Tier 1 RLM+Sharp, but no real price
+    game_nhl = dict(game_nba, sport="NHL")
+    assert evaluate_matchup(game_nhl, fair_nba, dataclasses.replace(mkt_no_odds, current_home_odds=-200.0)) is None
+    ml_no_odds = dataclasses.replace(mkt_no_odds, current_home_prob=60.0, current_home_odds=-150.0, current_away_odds=None)
+    assert evaluate_moneyline_matchup(game_nba, fair_nba, ml_no_odds, ml_snaps=[]) is None
+
+    # Real odds are persisted with the signal (side + opposite) for graded ROI / no-vig CLV
+    priced_snaps = [dict(s, home_odds=-105.0, away_odds=-115.0) for s in no_odds_snaps]
+    mkt_priced = evaluate_market_signals(sport="NBA", snapshots=priced_snaps, latest_split=split)
+    sig = evaluate_matchup(game_nba, fair_nba, mkt_priced)
+    assert sig is not None and sig.side_key == "home" and sig.side_odds == -105.0 and sig.opp_odds == -115.0
+    with db_session(db_path=db_file) as conn:
+        conn.execute(
+            "INSERT INTO games (game_id, sport, home_team, away_team, commence_time) VALUES ('g_odds', 'NBA', 'Oklahoma City Thunder', 'Denver Nuggets', ?)",
+            (t0.isoformat(),),
+        )
+    row_id = persist_signal(sig, db_path=db_file)
+    with db_session(db_path=db_file) as conn:
+        stored = conn.execute("SELECT side_odds, opp_odds FROM signals_log WHERE id = ?", (row_id,)).fetchone()
+    assert stored["side_odds"] == -105.0 and stored["opp_odds"] == -115.0
+
+    # /api/signals/active: an NHL puck line missing one side's price is SKIP with stake 0 (no -110 fallback)
+    live_db = tmp_path / "nhl_live.db"
+    init_db(db_path=live_db)
+    future = datetime.now(timezone.utc) + timedelta(days=1)
+    with db_session(db_path=live_db) as conn:
+        conn.execute(
+            "INSERT INTO games (game_id, sport, home_team, away_team, commence_time, status) VALUES ('nhl_live', 'NHL', 'Carolina Hurricanes', 'Toronto Maple Leafs', ?, 'scheduled')",
+            (future.isoformat(),),
+        )
+        conn.executemany(
+            snap_sql,
+            [
+                ("nhl_live", (future - timedelta(hours=8)).isoformat(), "consensus", "spreads", -1.5, 170.0, 1.5, None, 1, 0),
+                ("nhl_live", (future - timedelta(hours=7)).isoformat(), "consensus", "spreads", -1.5, 165.0, 1.5, None, 0, 0),
+            ],
+        )
+    live = TestClient(create_app(db_path=live_db)).get("/api/signals/active?sport=NHL&market=spreads").json()
+    assert live["count"] == 1
+    live_sig = live["signals"][0]
+    assert live_sig["verdict"] == "SKIP" and live_sig["stake_units"] == 0.0 and live_sig["odds_missing"] is True
+    assert all(s["pillars"]["fair_line"] is False for s in live_sig["sides"])

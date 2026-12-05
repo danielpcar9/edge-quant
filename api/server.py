@@ -5,7 +5,6 @@ from __future__ import annotations
 import hmac
 import logging
 import os
-import re
 import threading
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -37,6 +36,7 @@ from engine.market_signals import (
     evaluate_total_market_signals,
 )
 from engine.probability import (
+    american_to_decimal_profit,
     OPENING_PRIOR_WEIGHT,
     OPENING_PRIOR_WEIGHT_BY_SPORT,
     compute_moneyline_ev,
@@ -57,7 +57,23 @@ from ingestors.splits_scraper import scrape_public_splits
 from ingestors.stats_nba import ingest_nba_stats
 from ingestors.stats_nhl import fetch_nhl_confirmed_goalies, ingest_nhl_stats
 from ingestors.team_names import get_team_abbr
-from validation.clv_tracker import update_clv_records
+from validation.clv_tracker import (
+    clv_bucket_stats,
+    clv_unit_for,
+    parse_label_american_odds,
+    update_clv_records,
+)
+
+
+def _real_odds(odds: Any) -> float | None:
+    """Return float American odds, or None when missing/zero/invalid (prices are never assumed to be -110)."""
+    if odds is None:
+        return None
+    try:
+        val = float(odds)
+    except (TypeError, ValueError):
+        return None
+    return val if val != 0.0 else None
 
 
 def _side_sort_key(side: dict[str, Any]) -> tuple[int, bool, int, float, int]:
@@ -603,10 +619,14 @@ def compute_active_signals_for_market(
 
                 edge_unit = "prob_pct"
                 ml_threshold = settings.ml_edge_prob_threshold
+                # Never assume -110 / 50% when a real price is missing: the side is forced to SKIP (stake 0)
+                h_odds_raw = _real_odds(mkt.current_home_odds)
+                a_odds_raw = _real_odds(mkt.current_away_odds)
+                ml_odds_missing = mkt.current_home_prob is None or h_odds_raw is None or a_odds_raw is None
                 open_hp = mkt.opening_home_prob if mkt.opening_home_prob is not None else 50.0
                 curr_hp = mkt.current_home_prob if mkt.current_home_prob is not None else 50.0
-                h_odds_cur = mkt.current_home_odds if mkt.current_home_odds is not None else -110.0
-                a_odds_cur = mkt.current_away_odds if mkt.current_away_odds is not None else -110.0
+                h_odds_cur = h_odds_raw if h_odds_raw is not None else -110.0  # display placeholder only
+                a_odds_cur = a_odds_raw if a_odds_raw is not None else -110.0  # display placeholder only
 
                 def _fmt_am(o: float) -> str:
                     r = int(round(o))
@@ -620,8 +640,8 @@ def compute_active_signals_for_market(
                     f_prob = joint_sim.home_win_prob_pct if is_h else joint_sim.away_win_prob_pct
                     s_odds = h_odds_cur if is_h else a_odds_cur
                     edge_prob = round(f_prob - m_prob, 1)
-                    ev_p = compute_moneyline_ev(f_prob, s_odds) or 0.0
-                    fair_ok = (edge_prob >= ml_threshold) and (ev_p > 0.0)
+                    ev_p = 0.0 if ml_odds_missing else (compute_moneyline_ev(f_prob, s_odds) or 0.0)
+                    fair_ok = (not ml_odds_missing) and (edge_prob >= ml_threshold) and (ev_p > 0.0)
                     sharp_ok = bool(mkt.sharp_money_detected and mkt.sharp_side == s_key)
                     rlm_ok = bool(mkt.rlm_detected and mkt.rlm_side == s_key)
                     return {
@@ -647,6 +667,7 @@ def compute_active_signals_for_market(
                         "market_score": int(sharp_ok) + int(rlm_ok),
                         "cover_prob_pct": f_prob,
                         "ev_pct": ev_p,
+                        "odds_missing": ml_odds_missing,
                         "injured": bool(fair and (fair.home_injury_flag if is_h else fair.away_injury_flag)),
                     }
 
@@ -658,7 +679,7 @@ def compute_active_signals_for_market(
                 rec_team = lead["team"]
                 rec_line = lead["market_line"]
                 rec_fair = lead["fair_line"]
-                side_odds = lead["odds"]
+                side_odds = None if lead["odds_missing"] else lead["odds"]
                 stat_edge = round(lead["edge_pts"], 1)
                 fair_edge_ok = lead["pillars"]["fair_line"]
                 rec_side_injured = lead["injured"]
@@ -785,7 +806,12 @@ def compute_active_signals_for_market(
                     m_line = mkt.current_home_line if is_h else round(-mkt.current_home_line, 2)
                     open_side = mkt.opening_home_line if is_h else round(-mkt.opening_home_line, 2)
                     f_line = fair_home if is_h else round(-fair_home, 2)
-                    s_odds = latest_snap.get("home_odds") if is_h else latest_snap.get("away_odds")
+                    s_odds = _real_odds(latest_snap.get("home_odds") if is_h else latest_snap.get("away_odds"))
+                    o_odds = _real_odds(latest_snap.get("away_odds") if is_h else latest_snap.get("home_odds"))
+                    # Puck lines need BOTH real prices (no-vig market prob); spreads need the side price for EV.
+                    s_odds_missing = s_odds is None or (
+                        is_nhl_pl and (o_odds is None or mkt.current_home_prob is None)
+                    )
                     curr_side_ml_p = (
                         (nhl_curr_ml_hp if is_h else (100.0 - nhl_curr_ml_hp))
                         if (is_nhl_pl and nhl_curr_ml_hp is not None)
@@ -803,16 +829,18 @@ def compute_active_signals_for_market(
                         lambda_opp=(lam_a if is_h else lam_h) if is_nhl_pl else None,
                         opening_side_ml_prob=curr_side_ml_p,
                     )
+                    if s_odds_missing:
+                        ev_p = 0.0
                     if is_nhl_pl:
-                        m_prob = round(curr_hp_pl if is_h else (100.0 - curr_hp_pl), 1)
+                        m_prob = None if s_odds_missing else round(curr_hp_pl if is_h else (100.0 - curr_hp_pl), 1)
                         o_prob = round(open_hp_pl if is_h else (100.0 - open_hp_pl), 1)
-                        edge_pts = round(cover_p - m_prob, 1)
-                        fair_ok = (edge_pts >= edge_threshold) and (ev_p > 0.0)
+                        edge_pts = 0.0 if m_prob is None else round(cover_p - m_prob, 1)
+                        fair_ok = (not s_odds_missing) and (edge_pts >= edge_threshold) and (ev_p > 0.0)
                     else:
                         m_prob = None
                         o_prob = None
                         edge_pts = round(m_line - f_line, 2)
-                        fair_ok = edge_pts >= edge_threshold
+                        fair_ok = (not s_odds_missing) and edge_pts >= edge_threshold
                     sharp_ok = bool(mkt.sharp_money_detected and mkt.sharp_side == s_key)
                     rlm_ok = bool(mkt.rlm_detected and mkt.rlm_side == s_key)
                     side_dict: dict[str, Any] = {
@@ -822,7 +850,8 @@ def compute_active_signals_for_market(
                         "market_line": m_line,
                         "opening_line": open_side,
                         "fair_line": f_line,
-                        "odds": float(s_odds) if s_odds is not None else -110.0,
+                        "odds": float(s_odds) if s_odds is not None else -110.0,  # display placeholder only
+                        "odds_missing": s_odds_missing,
                         "edge_pts": edge_pts,
                         "bets_pct": mkt.home_bets_pct if is_h else mkt.away_bets_pct,
                         "money_pct": mkt.home_money_pct if is_h else mkt.away_money_pct,
@@ -855,7 +884,7 @@ def compute_active_signals_for_market(
                 rec_team = lead["team"]
                 rec_line = lead["market_line"]
                 rec_fair = lead["fair_line"]
-                side_odds = lead["odds"]
+                side_odds = None if lead["odds_missing"] else lead["odds"]
                 stat_edge = round(lead["edge_pts"], 2)
                 fair_edge_ok = lead["pillars"]["fair_line"]
                 rec_side_injured = lead["injured"]
@@ -982,9 +1011,10 @@ def compute_active_signals_for_market(
                     is_ov = s_key == "over"
                     lbl = "OVER" if is_ov else "UNDER"
                     m_line = mkt.current_home_line
-                    s_odds = latest_snap.get("home_odds") if is_ov else latest_snap.get("away_odds")
+                    s_odds = _real_odds(latest_snap.get("home_odds") if is_ov else latest_snap.get("away_odds"))
+                    s_odds_missing = s_odds is None
                     edge_pts = round(fair_tot - m_line, 2) if is_ov else round(m_line - fair_tot, 2)
-                    fair_ok = edge_pts >= tot_threshold
+                    fair_ok = (not s_odds_missing) and edge_pts >= tot_threshold
                     sharp_ok = bool(mkt.sharp_money_detected and mkt.sharp_side == s_key)
                     rlm_ok = bool(mkt.rlm_detected and mkt.rlm_side == s_key)
                     cover_p, _, _, ev_p, _ = simulate_total_probability(
@@ -999,13 +1029,16 @@ def compute_active_signals_for_market(
                         lambda_away=lam_a,
                         opening_total_over_prob=tot_over_novig if sp == "NHL" else None,
                     )
+                    if s_odds_missing:
+                        ev_p = 0.0
                     return {
                         "key": s_key,
                         "team": lbl,
                         "label": f"{lbl} {m_line:.1f}",
                         "market_line": m_line,
                         "fair_line": fair_tot,
-                        "odds": float(s_odds) if s_odds is not None else -110.0,
+                        "odds": float(s_odds) if s_odds is not None else -110.0,  # display placeholder only
+                        "odds_missing": s_odds_missing,
                         "edge_pts": edge_pts,
                         "bets_pct": mkt.home_bets_pct if is_ov else mkt.away_bets_pct,
                         "money_pct": mkt.home_money_pct if is_ov else mkt.away_money_pct,
@@ -1032,7 +1065,7 @@ def compute_active_signals_for_market(
                 rec_team = lead["team"]
                 rec_line = lead["market_line"]
                 rec_fair = lead["fair_line"]
-                side_odds = lead["odds"]
+                side_odds = None if lead["odds_missing"] else lead["odds"]
                 stat_edge = round(lead["edge_pts"], 2)
                 fair_edge_ok = lead["pillars"]["fair_line"]
                 rlm_confirms = lead["pillars"]["rlm"]
@@ -1158,6 +1191,11 @@ def compute_active_signals_for_market(
                 else (mkt.opening_home_odds if is_primary_side else mkt.opening_away_odds)
             )
 
+            if prob.odds_missing:
+                # No real side price -> never staked or logged as a pick (no -110 assumption)
+                rec_tier = 0
+                stake_units = 0.0
+
             item_payload: dict[str, Any] = {
                 "game_id": gid,
                 "market": market,
@@ -1183,6 +1221,7 @@ def compute_active_signals_for_market(
                 "side_fair_line": rec_fair,
                 "side_market_line": rec_line,
                 "side_odds": prob.side_odds,
+                "odds_missing": bool(prob.odds_missing),
                 "side_opening_odds": side_opening_odds,
                 "simulations": prob.simulations,
                 "cover_prob_pct": prob.cover_prob_pct,
@@ -1844,8 +1883,21 @@ def create_app(db_path: Path | None = None) -> FastAPI:
                 d["opening_line"] = float(d["market_line_at_signal"])
                 records.append(d)
 
-            def _evaluate_bet_outcome(r: dict[str, Any]) -> tuple[str | None, float]:
-                """Compute win/loss/push and unit profit across spreads, totals, and moneyline."""
+            def _graded_side_odds(r: dict[str, Any]) -> float | None:
+                """Real American odds taken at signal time (signals_log.side_odds); ML falls back to its label."""
+                raw = r.get("side_odds")
+                if raw is not None and float(raw) != 0.0:
+                    return float(raw)
+                if is_ml_mkt:
+                    return parse_label_american_odds(str(r["recommended_side"]))
+                return None
+
+            def _evaluate_bet_outcome(r: dict[str, Any]) -> tuple[str | None, float | None]:
+                """
+                Compute win/loss/push and unit profit across spreads, totals, and moneyline at the REAL side odds
+                stored at signal time (puck lines at -200/+170 etc.), never at an assumed -110.
+                Profit is None when the outcome is known but the taken price is not (excluded from ROI).
+                """
                 hs, as_ = r.get("home_score"), r.get("away_score")
                 if hs is None or as_ is None:
                     return None, 0.0
@@ -1853,6 +1905,8 @@ def create_app(db_path: Path | None = None) -> FastAPI:
                 rec_str = str(r["recommended_side"])
                 rec_upper = rec_str.strip().upper()
                 rec_lower = rec_str.lower()
+                odds = _graded_side_odds(r)
+                win_profit = round(stake * american_to_decimal_profit(odds), 3) if odds is not None else None
 
                 if is_tot_mkt:
                     total_pts = int(hs) + int(as_)
@@ -1860,7 +1914,7 @@ def create_app(db_path: Path | None = None) -> FastAPI:
                     is_over = rec_upper.startswith("OVER")
                     diff = (total_pts - line) if is_over else (line - total_pts)
                     if diff > 0:
-                        return "win", round(stake * (100.0 / 110.0), 3)
+                        return "win", win_profit
                     if diff < 0:
                         return "loss", round(-stake, 3)
                     return "push", 0.0
@@ -1876,20 +1930,12 @@ def create_app(db_path: Path | None = None) -> FastAPI:
                         return "push", 0.0
                     if margin < 0:
                         return "loss", round(-stake, 3)
-                    # Parse exact American odds from e.g. 'Team ML (+140)' or '(-135)'
-                    m_odds = re.search(r"\(([+-]?\d+)\)", rec_str)
-                    if m_odds:
-                        am = float(m_odds.group(1))
-                        b = (am / 100.0) if am > 0 else (100.0 / abs(am))
-                    else:
-                        p_taken = max(1.0, min(99.0, float(r["market_line_at_signal"]))) / 100.0
-                        b = (1.0 - p_taken) / p_taken
-                    return "win", round(stake * b, 3)
+                    return "win", win_profit
 
                 margin = (int(hs) - int(as_)) if is_home else (int(as_) - int(hs))
                 adjusted = margin + float(r["market_line_at_signal"])
                 if adjusted > 0:
-                    return "win", round(stake * (100.0 / 110.0), 3)
+                    return "win", win_profit
                 if adjusted < 0:
                     return "loss", round(-stake, 3)
                 return "push", 0.0
@@ -1899,39 +1945,48 @@ def create_app(db_path: Path | None = None) -> FastAPI:
                 if n == 0:
                     return {
                         "count": 0,
+                        "clv_unit": "pp" if is_ml_mkt else "pts",
                         "positive_clv_pct": 0.0,
                         "avg_clv_points": 0.0,
+                        "avg_clv_prob_pct": None,
                         "win_rate_pct": 0.0,
                         "roi_pct": 0.0,
                         "net_units": 0.0,
+                        "graded_odds_missing": 0,
                         "mae_vs_opening": 0.0,
                         "mae_vs_closing": 0.0,
                     }
-                pos = sum(1 for r in subset if float(r["clv_points"]) > 0)
-                avg_clv = sum(float(r["clv_points"]) for r in subset) / n
-                mae_open = sum(abs(float(r["fair_line"]) - float(r["opening_line"])) for r in subset) / n
-                mae_close = sum(abs(float(r["fair_line"]) - float(r["closing_line"])) for r in subset) / n
+                st = clv_bucket_stats(subset, target_market)
                 wins = losses = 0
+                odds_missing = 0
                 risked = net = 0.0
                 for r in subset:
                     outcome, profit = _evaluate_bet_outcome(r)
                     if outcome in ("win", "loss"):
-                        risked += float(r["stake_units"])
-                        net += profit
                         if outcome == "win":
                             wins += 1
                         else:
                             losses += 1
+                        if profit is None:
+                            odds_missing += 1
+                            continue
+                        risked += float(r["stake_units"])
+                        net += profit
                 decided = wins + losses
                 return {
                     "count": n,
-                    "positive_clv_pct": round((pos / n) * 100.0, 1),
-                    "avg_clv_points": round(avg_clv, 2),
+                    "clv_unit": st["clv_unit"],
+                    "positive_clv_pct": round(st["positive_clv_pct"], 1),
+                    "avg_clv_points": round(st["avg_clv_points"], 2),
+                    "avg_clv_prob_pct": (
+                        round(st["avg_clv_prob_pct"], 2) if st["avg_clv_prob_pct"] is not None else None
+                    ),
                     "win_rate_pct": round((wins / decided) * 100.0, 1) if decided else 0.0,
                     "roi_pct": round((net / risked) * 100.0, 1) if risked > 0 else 0.0,
                     "net_units": round(net, 2),
-                    "mae_vs_opening": round(mae_open, 2),
-                    "mae_vs_closing": round(mae_close, 2),
+                    "graded_odds_missing": odds_missing,
+                    "mae_vs_opening": round(st["mae_vs_opening"], 2),
+                    "mae_vs_closing": round(st["mae_vs_closing"], 2),
                 }
 
             nfl_rows = [r for r in records if r["sport"] == "NFL"]
@@ -1950,6 +2005,11 @@ def create_app(db_path: Path | None = None) -> FastAPI:
                 outcome, profit = _evaluate_bet_outcome(r)
                 recent_signals_payload.append(
                     {
+                        "clv_unit": clv_unit_for(str(r["sport"]), target_market),
+                        "side_odds": _graded_side_odds(r),
+                        "taken_novig_prob": r.get("taken_novig_prob"),
+                        "closing_novig_prob": r.get("closing_novig_prob"),
+                        "clv_method": r.get("clv_method"),
                         "id": r["id"],
                         "sport": r["sport"],
                         "market": target_market,
@@ -1968,7 +2028,8 @@ def create_app(db_path: Path | None = None) -> FastAPI:
                         "home_score": r.get("home_score"),
                         "away_score": r.get("away_score"),
                         "outcome": outcome,
-                        "profit_units": round(profit, 2),
+                        "profit_units": round(profit, 2) if profit is not None else 0.0,
+                        "odds_missing": outcome in ("win", "loss") and profit is None,
                         "commence_time": r.get("commence_time"),
                         "timestamp": r["timestamp"],
                     }
@@ -1991,7 +2052,7 @@ def create_app(db_path: Path | None = None) -> FastAPI:
                     "positive_clv_pct_target": 55.0,
                     "nfl_avg_clv_target": 1.0 if is_ml_mkt else 0.5,
                     "nba_avg_clv_target": 1.0 if is_ml_mkt else 0.7,
-                    "nhl_avg_clv_target": 1.0 if is_ml_mkt else 0.15,
+                    "nhl_avg_clv_target": 1.0 if (is_ml_mkt or clv_unit_for("NHL", target_market) == "pp") else 0.15,
                 },
                 "recent_signals": recent_signals_payload,
             }

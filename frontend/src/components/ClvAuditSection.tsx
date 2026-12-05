@@ -107,7 +107,9 @@ function getModelHealthSummary(
   }
 
   const isMoneyline = market === 'moneyline';
-  const unitSuffix = isMoneyline ? '%' : ' pts';
+  // NHL puck-line CLV is graded in no-vig probability points (pp), like Moneyline
+  const unitSuffix = isMoneyline || bucket.clv_unit === 'pp' ? '%' : ' pts';
+  const maeUnitSuffix = isMoneyline ? '%' : ' pts';
   const avgTarget = isMoneyline
     ? 1.0
     : sportFilter === 'NFL'
@@ -161,6 +163,7 @@ function getModelHealthSummary(
     posCount,
     avgTarget,
     unitSuffix,
+    maeUnitSuffix,
     isMoneyline,
     minSample,
     remaining,
@@ -389,6 +392,13 @@ export function ClvAuditSection({
     stats_only: sportRows.filter((r) => !r.sharp_money_detected && !r.rlm_detected).length,
   };
 
+  // Never chart probability points (NHL puck line) and points together: pp rows only chart on their own
+  const allConfirmRowsPp =
+    confirmRows.length > 0 && confirmRows.every((r) => r.clv_unit === 'pp');
+  const chartUnit: 'pts' | '%' = isMoneyline || allConfirmRowsPp ? '%' : clvUnit;
+  const chartRows =
+    chartUnit === '%' ? confirmRows : confirmRows.filter((r) => r.clv_unit !== 'pp');
+
   const nflBucket = activeClvData?.by_sport.NFL ?? null;
   const nbaBucket = activeClvData?.by_sport.NBA ?? null;
   const nhlBucket = activeClvData?.by_sport.NHL ?? null;
@@ -554,7 +564,7 @@ export function ClvAuditSection({
                   health.maeConverges ? 'text-teal-300' : 'text-[#F3F4F6]'
                 }`}
               >
-                {health.maeOpen.toFixed(2)} → {health.maeClose.toFixed(2)}{health.unitSuffix}
+                {health.maeOpen.toFixed(2)} → {health.maeClose.toFixed(2)}{health.maeUnitSuffix}
               </p>
               <p className="mt-1.5 text-small text-[#9CA3AF]">
                 {health.maeConverges
@@ -620,7 +630,8 @@ export function ClvAuditSection({
                         bucket.avg_clv_points >= 0 ? 'text-teal-300' : 'text-rose-400'
                       }`}
                     >
-                      {formatSpread(bucket.avg_clv_points, 2)}{clvUnitSuffix}
+                      {formatSpread(bucket.avg_clv_points, 2)}
+                      {bucket.clv_unit === 'pp' ? '%' : clvUnitSuffix}
                     </span>
                     <span className="text-[#9CA3AF]">·</span>
                     <span className="text-[#E5E7EB]">{bucket.positive_clv_pct.toFixed(1)}% le ganó al cierre</span>
@@ -637,7 +648,7 @@ export function ClvAuditSection({
           </div>
 
           {/* Cumulative CLV SVG Chart + Median + % Positive CLV */}
-          <CumulativeClvChart rows={confirmRows} unit={clvUnit} />
+          <CumulativeClvChart rows={chartRows} unit={chartUnit} />
         </div>
       ) : (
         <DashedTeaserCard
@@ -879,7 +890,7 @@ export function ClvAuditSection({
                 const clvFlat = Math.abs(row.clv_points) < 0.01;
                 const dateLabel = formatShortDate(row.commence_time ?? row.timestamp);
                 const matchupTeams = isTotals ? parseMatchupTeams(row.matchup) : null;
-                const rowClvUnit = isMoneyline
+                const rowClvUnit = isMoneyline || row.clv_unit === 'pp'
                   ? '%'
                   : isTotals && row.sport === 'NHL'
                     ? ' g'

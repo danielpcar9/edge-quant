@@ -113,6 +113,11 @@ CREATE TABLE IF NOT EXISTS signals_log (
     injury_shock_blocked INTEGER NOT NULL DEFAULT 0 CHECK (injury_shock_blocked IN (0, 1)),
     notes TEXT,
     market TEXT NOT NULL DEFAULT 'spreads',
+    side_odds REAL,
+    opp_odds REAL,
+    taken_novig_prob REAL,
+    closing_novig_prob REAL,
+    clv_method TEXT,
     FOREIGN KEY (game_id) REFERENCES games(game_id) ON DELETE CASCADE
 );
 
@@ -249,6 +254,7 @@ CREATE TABLE IF NOT EXISTS model_predictions_log (
     raw_inputs_json TEXT,
     closing_line REAL,
     clv_points REAL,
+    clv_method TEXT,
     outcome TEXT,
     graded_at TEXT,
     UNIQUE(game_id, market),
@@ -669,6 +675,15 @@ def init_db(db_path: Path | None = None) -> dict[str, object]:
         sig_cols = {row[1] for row in conn.execute("PRAGMA table_info(signals_log);").fetchall()}
         if "market" not in sig_cols:
             conn.execute("ALTER TABLE signals_log ADD COLUMN market TEXT NOT NULL DEFAULT 'spreads';")
+        for col_name, col_def in (
+            ("side_odds", "REAL"),
+            ("opp_odds", "REAL"),
+            ("taken_novig_prob", "REAL"),
+            ("closing_novig_prob", "REAL"),
+            ("clv_method", "TEXT"),
+        ):
+            if col_name not in sig_cols:
+                conn.execute(f"ALTER TABLE signals_log ADD COLUMN {col_name} {col_def};")
         hp_cols = {row[1] for row in conn.execute("PRAGMA table_info(team_half_profiles);").fetchall()}
         for new_col in ("off_sr", "def_sr", "off_explosive", "def_explosive", "rz_td_rate", "def_rz_td_rate"):
             if new_col not in hp_cols:
@@ -676,6 +691,8 @@ def init_db(db_path: Path | None = None) -> dict[str, object]:
         pred_cols = {row[1] for row in conn.execute("PRAGMA table_info(model_predictions_log);").fetchall()}
         if "raw_inputs_json" not in pred_cols:
             conn.execute("ALTER TABLE model_predictions_log ADD COLUMN raw_inputs_json TEXT;")
+        if "clv_method" not in pred_cols:
+            conn.execute("ALTER TABLE model_predictions_log ADD COLUMN clv_method TEXT;")
         snap_cols = {row[1] for row in conn.execute("PRAGMA table_info(nba_injury_snapshots);").fetchall()}
         for col_name, col_def in (
             ("espn_athlete_id", "TEXT"),

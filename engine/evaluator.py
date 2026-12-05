@@ -59,6 +59,19 @@ class EvaluatedSignal:
     injury_shock_blocked: bool
     notes: str
     market: str = "spreads"
+    side_odds: float | None = None  # Real American odds of the recommended side at signal time (graded ROI)
+    opp_odds: float | None = None  # Real American odds of the opposite side at signal time (no-vig CLV)
+
+
+def _valid_odds(odds: float | None) -> float | None:
+    """Return float American odds, or None when missing/zero (never assume -110 for missing prices)."""
+    if odds is None:
+        return None
+    try:
+        val = float(odds)
+    except (TypeError, ValueError):
+        return None
+    return val if val != 0.0 else None
 
 
 def evaluate_matchup(
@@ -85,6 +98,7 @@ def evaluate_matchup(
     lam_opp: float | None = None
     open_side_ml_p: float | None = None
     side_odds: float | None = None
+    opp_odds: float | None = None
     fair_edge_ok = False
 
     if sport == "NHL":
@@ -94,11 +108,15 @@ def evaluate_matchup(
         threshold = settings.nhl_puckline_edge_prob_threshold
         home_m_line = market.current_home_line
         away_m_line = round(-home_m_line, 2)
-        h_odds = market.current_home_odds if market.current_home_odds is not None else -110.0
-        a_odds = market.current_away_odds if market.current_away_odds is not None else -110.0
+        h_odds_raw = _valid_odds(market.current_home_odds)
+        a_odds_raw = _valid_odds(market.current_away_odds)
+        if h_odds_raw is None or a_odds_raw is None:
+            # Never assume -110 on a puck line: without both real prices there is no no-vig market prob -> SKIP
+            return None
+        h_odds, a_odds = h_odds_raw, a_odds_raw
         mkt_hp, mkt_ap = no_vig_implied_probs(h_odds, a_odds)
         if mkt_hp is None or mkt_ap is None:
-            mkt_hp, mkt_ap = 50.0, 50.0
+            return None
 
         open_h_ml_p = current_home_ml_prob
         open_a_ml_p = (100.0 - current_home_ml_prob) if current_home_ml_prob is not None else None
@@ -122,6 +140,7 @@ def evaluate_matchup(
             side_fair_line = fair.fair_home_spread
             stat_edge = h_edge
             side_odds = h_odds
+            opp_odds = a_odds
             lam_side, lam_opp = lam_h, lam_a
             open_side_ml_p = open_h_ml_p
             fair_edge_ok = (stat_edge >= threshold) and (h_ev > 0.0)
@@ -133,6 +152,7 @@ def evaluate_matchup(
             side_fair_line = round(-fair.fair_home_spread, 2)
             stat_edge = a_edge
             side_odds = a_odds
+            opp_odds = h_odds
             lam_side, lam_opp = lam_a, lam_h
             open_side_ml_p = open_a_ml_p
             fair_edge_ok = (stat_edge >= threshold) and (a_ev > 0.0)
@@ -159,14 +179,16 @@ def evaluate_matchup(
             side_team = str(game["home_team"])
             side_market_line = market.current_home_line
             side_fair_line = fair.fair_home_spread
-            side_odds = market.current_home_odds
+            side_odds = _valid_odds(market.current_home_odds)
+            opp_odds = _valid_odds(market.current_away_odds)
             market_moving_against = market.line_move >= adverse_move_limit  # Moving away from home
         else:
             side_key = "away"
             side_team = str(game["away_team"])
             side_market_line = round(-market.current_home_line, 2)
             side_fair_line = round(-fair.fair_home_spread, 2)
-            side_odds = market.current_away_odds
+            side_odds = _valid_odds(market.current_away_odds)
+            opp_odds = _valid_odds(market.current_home_odds)
             market_moving_against = market.line_move <= -adverse_move_limit  # Moving toward home (against away)
 
     rlm_confirms = market.rlm_detected and market.rlm_side == side_key
@@ -203,6 +225,8 @@ def evaluate_matchup(
             injury_shock_blocked=True,
             notes="Blocked: NBA Injury Shock (>2.5 pts move within 15 min)",
             market=market_type,
+            side_odds=side_odds,
+            opp_odds=opp_odds,
         )
 
     tier = 0
@@ -283,6 +307,8 @@ def evaluate_matchup(
         injury_shock_blocked=False,
         notes="; ".join(notes_parts),
         market=market_type,
+        side_odds=side_odds,
+        opp_odds=opp_odds,
     )
 
 
@@ -343,7 +369,7 @@ def evaluate_total_matchup(
             "rlm_ok": rlm_ok,
             "score": int(fair_ok) + int(sharp_ok) + int(rlm_ok),
             "market_score": int(sharp_ok) + int(rlm_ok),
-            "odds": float(s_odds) if s_odds is not None else -110.0,
+            "odds": _valid_odds(s_odds),
         }
 
     sides = sorted(
@@ -423,6 +449,8 @@ def evaluate_total_matchup(
         injury_shock_blocked=False,
         notes=prob.verdict_reason,
         market=market_type,
+        side_odds=lead["odds"],
+        opp_odds=opp["odds"],
     )
 
 
@@ -459,9 +487,13 @@ def evaluate_moneyline_matchup(
         opening_total_over_prob=tot_over_novig,
     )
 
-    curr_hp = ml_market.current_home_prob if ml_market.current_home_prob is not None else 50.0
-    h_odds = ml_market.current_home_odds if ml_market.current_home_odds is not None else -110.0
-    a_odds = ml_market.current_away_odds if ml_market.current_away_odds is not None else -110.0
+    h_odds_raw = _valid_odds(ml_market.current_home_odds)
+    a_odds_raw = _valid_odds(ml_market.current_away_odds)
+    if ml_market.current_home_prob is None or h_odds_raw is None or a_odds_raw is None:
+        # Never assume -110 / 50%: a Moneyline without both real prices cannot be priced -> SKIP
+        return None
+    curr_hp = float(ml_market.current_home_prob)
+    h_odds, a_odds = h_odds_raw, a_odds_raw
     ml_threshold = settings.ml_edge_prob_threshold
 
     def _fmt_am(o: float) -> str:
@@ -564,6 +596,8 @@ def evaluate_moneyline_matchup(
         injury_shock_blocked=False,
         notes=prob.verdict_reason,
         market="moneyline",
+        side_odds=lead["odds"],
+        opp_odds=opp["odds"],
     )
 
 
@@ -652,8 +686,8 @@ def persist_signal(signal: EvaluatedSignal, db_path: Path | None = None) -> int 
                 game_id, timestamp, fair_line, market_line_at_signal,
                 stat_edge, rlm_detected, sharp_money_detected,
                 recommended_side, stake_units, tier, bookmaker,
-                injury_shock_blocked, notes, market
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                injury_shock_blocked, notes, market, side_odds, opp_odds
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 signal.game_id,
@@ -670,6 +704,8 @@ def persist_signal(signal: EvaluatedSignal, db_path: Path | None = None) -> int 
                 1 if signal.injury_shock_blocked else 0,
                 signal.notes,
                 mkt,
+                signal.side_odds,
+                signal.opp_odds,
             ),
         )
         return int(cur.lastrowid)

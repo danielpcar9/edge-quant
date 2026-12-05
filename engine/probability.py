@@ -180,6 +180,7 @@ class ProbabilityMetrics:
     confidence_label: str
     verdict: str  # 'PICK' | 'MAYBE' | 'SKIP'
     verdict_reason: str
+    odds_missing: bool = False  # True when the side had no real market price (forced SKIP, never -110)
 
 
 def american_to_decimal_profit(odds: float) -> float:
@@ -631,6 +632,7 @@ def _evaluate_confluence_and_verdict(
     opposing_market_team: str | None,
     opposing_signals_label: str | None,
     n_sims: int,
+    odds_missing: bool = False,
 ) -> ProbabilityMetrics:
     pillars = {
         "fair_line": bool(fair_edge_ok),
@@ -640,7 +642,17 @@ def _evaluate_confluence_and_verdict(
     score = int(pillars["fair_line"]) + int(pillars["sharp_money"]) + int(pillars["rlm"])
     pos_ev = max(0.0, float(ev_pct))
 
-    if injury_shock:
+    if odds_missing:
+        # Never price a pick at an assumed -110: without the real side price EV/Kelly are unknown -> SKIP
+        verdict = "SKIP"
+        confidence_tier = "low"
+        confidence_score = 0
+        confidence_label = "Sin momio"
+        label = f"{score}/3 · Sin momio real"
+        reason = "Sin momio real del lado en el mercado (no se asume -110) · Pasar"
+        ev_pct = 0.0
+        kelly_u = 0.0
+    elif injury_shock:
         verdict = "SKIP"
         confidence_tier = "low"
         confidence_score = 0
@@ -736,6 +748,7 @@ def _evaluate_confluence_and_verdict(
         confidence_label=confidence_label,
         verdict=verdict,
         verdict_reason=reason,
+        odds_missing=bool(odds_missing),
     )
 
 
@@ -762,6 +775,8 @@ def compute_signal_verdict(
     prior_weight: float | None = None,
 ) -> ProbabilityMetrics:
     """Compute spread/puck-line probability, 3-pillar confluence (3/3, 2/3, 1/3), and PICK/MAYBE/SKIP verdict."""
+    odds_missing = side_odds is None or side_odds == 0
+    # Placeholder only keeps cover-prob math defined; odds_missing forces SKIP (EV/Kelly never use -110)
     odds = float(side_odds) if side_odds is not None and side_odds != 0 else -110.0
     cover_pct, push_pct, implied_pct, ev_pct, kelly_u = simulate_spread_probability(
         sport=sport,
@@ -794,6 +809,7 @@ def compute_signal_verdict(
         opposing_market_team=opposing_market_team,
         opposing_signals_label=opposing_signals_label,
         n_sims=n_sims,
+        odds_missing=odds_missing,
     )
 
 
@@ -820,6 +836,8 @@ def compute_total_verdict(
     prior_weight: float | None = None,
 ) -> ProbabilityMetrics:
     """Compute Over/Under probability, 3-pillar confluence (3/3, 2/3, 1/3), and PICK/MAYBE/SKIP verdict."""
+    odds_missing = side_odds is None or side_odds == 0
+    # Placeholder only keeps cover-prob math defined; odds_missing forces SKIP (EV/Kelly never use -110)
     odds = float(side_odds) if side_odds is not None and side_odds != 0 else -110.0
     cover_pct, push_pct, implied_pct, ev_pct, kelly_u = simulate_total_probability(
         sport=sport,
@@ -851,6 +869,7 @@ def compute_total_verdict(
         opposing_market_team=opposing_side_label,
         opposing_signals_label=opposing_signals_label,
         n_sims=n_sims,
+        odds_missing=odds_missing,
     )
 
 
@@ -868,6 +887,8 @@ def compute_moneyline_verdict(
     n_sims: int = DEFAULT_SIMULATIONS,
 ) -> ProbabilityMetrics:
     """Compute Moneyline EV, 0.25x Kelly, 3-pillar confluence, and PICK/MAYBE/SKIP verdict across NFL/NBA/NHL."""
+    odds_missing = side_odds is None or side_odds == 0
+    # Placeholder only keeps cover-prob math defined; odds_missing forces SKIP (EV/Kelly never use -110)
     odds = float(side_odds) if side_odds is not None and side_odds != 0 else -110.0
     p_win = min(0.99, max(0.01, win_prob_pct / 100.0))
     cover_pct, push_pct, implied_pct, ev_pct, kelly_u = _ev_and_kelly(p_win, 0.0, 1.0 - p_win, odds)
@@ -887,4 +908,5 @@ def compute_moneyline_verdict(
         opposing_market_team=opposing_market_team,
         opposing_signals_label=opposing_signals_label,
         n_sims=n_sims,
+        odds_missing=odds_missing,
     )

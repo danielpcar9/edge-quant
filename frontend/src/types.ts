@@ -222,10 +222,18 @@ export interface OddsHistoryResponse {
   by_bookmaker: Record<string, OddsSnapshotPoint[]>;
 }
 
+/** CLV unit: 'pts' (points/goals), 'pp' (no-vig probability points: Moneyline, NHL puck line), or 'mixed'. */
+export type ClvUnit = 'pts' | 'pp' | 'mixed';
+
 export interface ClvBucket {
   count: number;
+  clv_unit?: ClvUnit;
   positive_clv_pct: number;
   avg_clv_points: number;
+  /** Average CLV of the probability-point (pp) rows when a bucket mixes units (NHL puck line + NFL/NBA). */
+  avg_clv_prob_pct?: number | null;
+  /** Decided picks without a real stored price (excluded from ROI instead of assuming -110). */
+  graded_odds_missing?: number;
   win_rate_pct: number;
   roi_pct: number;
   net_units: number;
@@ -262,6 +270,11 @@ export interface AuditedSignalRow {
   market_line_at_signal: number;
   closing_line: number;
   clv_points: number;
+  clv_unit?: ClvUnit;
+  side_odds?: number | null;
+  taken_novig_prob?: number | null;
+  closing_novig_prob?: number | null;
+  odds_missing?: boolean;
   rlm_detected: boolean;
   sharp_money_detected: boolean;
   tier: number;
