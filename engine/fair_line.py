@@ -33,11 +33,13 @@ NHL_INJURY_TOTAL_CAP = 0.55
 # Standard Bayesian shrinkage toward league average to prevent small-sample 4-10 game noise
 NBA_NET_RATING_SHRINKAGE = 0.78
 NBA_RATING_LEAGUE_AVG = 113.0
-NBA_TOTAL_OFF_SHRINKAGE = 0.72  # Empirically calibrated on 2025-26 -> 2026-27 NBA OOS walk-forward
-NBA_TOTAL_DEF_SHRINKAGE = 0.75
+# Full-game NBA totals shrinkage (nested walk-forward OOS validated in validation/nba_large_edges_oos_results.json:
+# improves all 3 seasons on both closing total -0.31 pts and actual final total -0.10 pts; spreads untouched)
+NBA_TOTAL_OFF_SHRINKAGE = 0.85
+NBA_TOTAL_DEF_SHRINKAGE = 0.88
 NBA_PACE_LEAGUE_AVG = 99.2
 NBA_PACE_SHRINKAGE = 0.75
-NBA_TOTAL_PACE_SHRINKAGE = 0.85  # Pace is far more persistent than 10-game shooting variance
+NBA_TOTAL_PACE_SHRINKAGE = 1.00  # Full-game NBA totals use unshrunk matchup pace (0.85 over-compressed extremes)
 NBA_B2B_TRAVEL_PENALTY = 0.0  # Disabled (OOS 2021-27: home-city TZ delta had 99.7% false positives on road trips)
 NBA_B2B_HOME_TOTAL_PENALTY = 0.0  # Disabled (OOS 2021-27: zeroing B2B total drag improved MAE in 6/6 seasons)
 NBA_B2B_AWAY_TOTAL_PENALTY = 0.0
@@ -126,9 +128,9 @@ def calculate_nba_fair_line(
     """
     NBA Fair Spread & Total formula:
       - Spread: Net Rating diff regressed toward 0 (0.78x) * regressed_pace/100 + HCA (+1.7, 0 neutral) + B2B (±1.5) + injuries (travel_adj = 0.0)
-      - Totals (calibrated on 2021-22..2026-27 NBA OOS):
-          OffRtg (0.72x) & DefRtg (0.75x) regressed toward dynamic league mean rating,
-          Pace regressed toward dynamic league pace (0.85x),
+      - Totals (calibrated on 2024-27 NBA OOS in validation/nba_large_edges_oos_results.json):
+          OffRtg (0.85x) & DefRtg (0.88x) regressed toward dynamic league mean rating,
+          unshrunk matchup Pace (1.00x),
           zero B2B scoring drag (0.0 home / 0.0 away; improves OOS MAE 6/6 seasons), and centered bounded injury drag
           ((h_inj + a_inj - center) * 0.40, clamped to [-1.5, 4.5]), where center is dynamic league_avg_game_injury
           (or 0.0 when omitted, never hardcoded).

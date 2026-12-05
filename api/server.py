@@ -21,6 +21,7 @@ logger = logging.getLogger(__name__)
 from config.settings import settings
 from db.database import db_session, init_db
 from engine.evaluator import evaluate_matchup, run_signal_evaluation
+from engine.evaluator import totals_allow_tier2_fair_only
 from engine.fair_line import (
     _safe_rest_days,
     calculate_first_half_fair_line,
@@ -1062,14 +1063,23 @@ def compute_active_signals_for_market(
                     rec_tier = 1 if fair_edge_ok else 2
                     stake_units = 0.75 if fair_edge_ok else 0.5
                     notes_str = "Total 2/3: Apostar con más cuidado"
-                elif fair_edge_ok and stat_edge >= round(tot_threshold * settings.tier2_edge_multiplier, 2) and not market_against:
+                elif (
+                    totals_allow_tier2_fair_only(sp, is_1h)
+                    and fair_edge_ok
+                    and stat_edge >= round(tot_threshold * settings.tier2_edge_multiplier, 2)
+                    and not market_against
+                ):
                     rec_tier = 2
                     stake_units = settings.tier2_stake_units
                     notes_str = "Total Tier 2 (1/3): Solo Línea Real estadística"
                 else:
                     rec_tier = 0
                     stake_units = 0.0
-                    notes_str = "Watchlist Totals — sin confluencia suficiente"
+                    notes_str = (
+                        "Totales NBA requieren confirmación de mercado (RLM o Sharp Money)"
+                        if (not totals_allow_tier2_fair_only(sp, is_1h) and fair_edge_ok)
+                        else "Watchlist Totals — sin confluencia suficiente"
+                    )
 
                 any_injured = bool(fair and (fair.home_injury_flag or fair.away_injury_flag))
                 prob = compute_total_verdict(

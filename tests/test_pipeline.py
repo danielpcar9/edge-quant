@@ -953,6 +953,7 @@ def test_nfl_calibrated_totals_open_meteo_weather_and_peak_rlm() -> None:
 
 def test_nba_calibrated_totals_shrinkage_b2b_and_star_injury_drag() -> None:
     """NBA totals must regress hot Off/Def streaks toward league mean, discount B2B fatigue, and apply star-injury drag."""
+    import pytest
     from engine.fair_line import calculate_nba_fair_line
 
     hot_home = {"team": "Houston Rockets", "off_metric": 121.0, "def_metric": 115.0, "net_metric": 6.0, "pace_or_tempo": 97.5, "rest_days": 1}
@@ -970,8 +971,9 @@ def test_nba_calibrated_totals_shrinkage_b2b_and_star_injury_drag() -> None:
         league_avg_rtg=113.0,
         league_avg_pace=99.0,
     )
-    # Unshrunk naive total would be ~232.7; Bayesian shrinkage pulls rested total down meaningfully
-    assert healthy_rested.fair_total is not None and healthy_rested.fair_total <= 230.2
+    # Unshrunk naive total would be ~232.7; OOS-calibrated (0.85/0.88/1.00) shrinkage pulls rested total down to 231.1
+    assert healthy_rested.fair_total is not None and healthy_rested.fair_total == pytest.approx(231.1, abs=0.1)
+    assert healthy_rested.fair_total < 232.0
     # Road B2B adds 0.0 total drag (OOS 6/6 seasons); star injury alone (2.4 * 0.40 = -0.96) drops total by ~1.0 pt
     assert b2b_injured.components["b2b_total_drag"] == 0.0
     assert b2b_injured.fair_total is not None and b2b_injured.fair_total <= healthy_rested.fair_total - 0.9
@@ -6542,6 +6544,174 @@ def test_nba_injury_oos_v3_weights_075_015_and_prefetch_cutoff(monkeypatch) -> N
         )
         == 0.0
     )
+
+
+def test_nba_totals_shrinkage_085_088_100_and_option_a_1of3_skip_guardrail(tmp_path: Path, monkeypatch) -> None:
+    """
+    OOS NBA totals calibration & Option A guardrail:
+      1. Full-game NBA totals shrinkage updated to (0.85, 0.88, 1.00); NBA spread shrinkage (0.78 / 0.75) untouched.
+      2. Full-game NBA totals 1/3 (fair-only, no RLM/Sharp) -> SKIP in /api/signals/active AND None in evaluate_total_matchup.
+      3. Full-game NBA totals 2/3 (fair + RLM) -> PICK (not SKIP) in BOTH /api/signals/active AND evaluate_total_matchup.
+      4. NFL 1/3 total, NHL 1/3 total, NBA 1H 1/3 total, and NBA 1/3 spread remain untouched (MAYBE / logged Tier 2).
+    """
+    import pytest
+    from fastapi.testclient import TestClient
+
+    import api.server as srv
+    from engine.evaluator import evaluate_total_matchup, totals_allow_tier2_fair_only
+    from engine.fair_line import (
+        NBA_NET_RATING_SHRINKAGE,
+        NBA_PACE_SHRINKAGE,
+        NBA_TOTAL_DEF_SHRINKAGE,
+        NBA_TOTAL_OFF_SHRINKAGE,
+        NBA_TOTAL_PACE_SHRINKAGE,
+        FairLineResult,
+        calculate_nba_fair_line,
+    )
+    from engine.market_signals import MarketSignalResult
+
+    # 1. Exact named constants & spread invariance
+    assert NBA_TOTAL_OFF_SHRINKAGE == pytest.approx(0.85)
+    assert NBA_TOTAL_DEF_SHRINKAGE == pytest.approx(0.88)
+    assert NBA_TOTAL_PACE_SHRINKAGE == pytest.approx(1.00)
+    assert NBA_NET_RATING_SHRINKAGE == pytest.approx(0.78)
+    assert NBA_PACE_SHRINKAGE == pytest.approx(0.75)
+
+    det = {"team": "Detroit Pistons", "off_metric": 111.72, "def_metric": 108.07, "net_metric": 3.65, "pace_or_tempo": 99.24, "rest_days": 2}
+    bos = {"team": "Boston Celtics", "off_metric": 112.13, "def_metric": 106.87, "net_metric": 5.25, "pace_or_tempo": 98.19, "rest_days": 2}
+    fl_bos_det = calculate_nba_fair_line(
+        det, bos, home_injury_impact=1.89, away_injury_impact=0.0,
+        league_avg_rtg=111.83, league_avg_pace=100.70, league_avg_game_injury=1.35,
+    )
+    # Spread math unchanged: (3.65 - 5.25) * 0.78 * ((0.75*98.715 + 0.25*99.2)/100) + 1.7 - 1.89 = -1.42 -> +1.42
+    assert fl_bos_det.fair_home_spread == pytest.approx(1.42, abs=0.02)
+    # Total drops from 218.1 (old 0.72/0.75/0.85) to 216.9 (new 0.85/0.88/1.00)
+    assert fl_bos_det.fair_total == pytest.approx(216.9, abs=0.1)
+
+    # 2. Shared helper parity
+    assert totals_allow_tier2_fair_only("NBA", is_1h=False) is False
+    assert totals_allow_tier2_fair_only("NBA", is_1h=True) is True
+    assert totals_allow_tier2_fair_only("NFL", is_1h=False) is True
+    assert totals_allow_tier2_fair_only("NHL", is_1h=False) is True
+
+    def _mk_mkt(line: float, rlm: bool = False, rlm_side: str | None = None) -> MarketSignalResult:
+        return MarketSignalResult(
+            bookmaker="consensus",
+            opening_home_line=line,
+            current_home_line=line,
+            line_move=0.0,
+            rlm_detected=rlm,
+            rlm_side=rlm_side,
+            sharp_money_detected=False,
+            sharp_side=None,
+            home_bets_pct=50.0,
+            away_bets_pct=50.0,
+            home_money_pct=50.0,
+            away_money_pct=50.0,
+            money_diff_pct=0.0,
+            injury_shock=False,
+            key_number_crossed=None,
+            current_home_odds=-110.0,
+            current_away_odds=-110.0,
+        )
+
+    def _mk_fair(sport: str, fair_tot: float, lam_h: float | None = None, lam_a: float | None = None) -> FairLineResult:
+        comps = {"lambda_home": lam_h, "lambda_away": lam_a} if sport == "NHL" else {}
+        return FairLineResult(
+            sport=sport,
+            home_team="Home",
+            away_team="Away",
+            fair_home_spread=-2.0,
+            expected_home_margin=2.0,
+            fair_total=fair_tot,
+            home_rest_days=2,
+            away_rest_days=2,
+            rest_adjustment=0.0,
+            home_injury_flag=False,
+            away_injury_flag=False,
+            components=comps,
+        )
+
+    # 3. engine/evaluator.py: NBA full-game 1/3 total -> None; 2/3 (fair+RLM) -> logged; NFL/NHL/NBA-1H 1/3 -> logged
+    nba_game = {"game_id": "nba_1", "sport": "NBA", "home_team": "Detroit Pistons", "away_team": "Boston Celtics", "commence_time": "2026-12-06T00:30:00+00:00"}
+    assert evaluate_total_matchup(nba_game, _mk_fair("NBA", 216.9), _mk_mkt(206.5), market_type="totals") is None
+    sig_2of3 = evaluate_total_matchup(
+        nba_game, _mk_fair("NBA", 216.9), _mk_mkt(206.5, rlm=True, rlm_side="over"), market_type="totals"
+    )
+    assert sig_2of3 is not None and sig_2of3.tier == 1
+
+    sig_nba_1h = evaluate_total_matchup(nba_game, _mk_fair("NBA", 112.0), _mk_mkt(104.0), market_type="totals_1h")
+    assert sig_nba_1h is not None and sig_nba_1h.tier == 2
+
+    nfl_game = {"game_id": "nfl_1", "sport": "NFL", "home_team": "Buffalo Bills", "away_team": "Miami Dolphins", "commence_time": "2026-12-06T18:00:00+00:00"}
+    sig_nfl = evaluate_total_matchup(nfl_game, _mk_fair("NFL", 49.0), _mk_mkt(43.0), market_type="totals")
+    assert sig_nfl is not None and sig_nfl.tier == 2
+
+    nhl_game = {"game_id": "nhl_1", "sport": "NHL", "home_team": "Boston Bruins", "away_team": "Toronto Maple Leafs", "commence_time": "2026-12-06T00:00:00+00:00"}
+    sig_nhl = evaluate_total_matchup(nhl_game, _mk_fair("NHL", 6.9, lam_h=3.6, lam_a=3.3), _mk_mkt(5.5), market_type="totals")
+    assert sig_nhl is not None and sig_nhl.tier == 2
+
+    # 4. api/server.py (/api/signals/active): exact parity with evaluator.py on NBA 1/3 total -> SKIP, 2/3 -> PICK, NBA 1/3 spread -> MAYBE
+    db_file = tmp_path / "nba_tot_guard.db"
+    init_db(db_path=db_file)
+    now_dt = datetime.now(timezone.utc)
+    now_iso = now_dt.isoformat()
+    tip_iso = (now_dt + timedelta(hours=6)).isoformat()
+    with db_session(db_path=db_file) as conn:
+        conn.executemany(
+            "INSERT INTO games (game_id, sport, home_team, away_team, commence_time, status) VALUES (?, ?, ?, ?, ?, 'scheduled')",
+            [
+                ("nba_tot_1of3", "NBA", "Detroit Pistons", "Boston Celtics", tip_iso),
+                ("nba_tot_2of3", "NBA", "New York Knicks", "Washington Wizards", tip_iso),
+            ],
+        )
+        conn.executemany(
+            "INSERT INTO team_stats (sport, team, updated_at, off_metric, def_metric, net_metric, pace_or_tempo, rest_days, injury_flag) VALUES ('NBA', ?, ?, ?, ?, ?, ?, 2, 0)",
+            [
+                ("Detroit Pistons", now_iso, 111.72, 108.07, 3.65, 99.24),
+                ("Boston Celtics", now_iso, 112.13, 106.87, 5.25, 98.19),
+                ("New York Knicks", now_iso, 116.0, 114.0, 2.0, 101.0),
+                ("Washington Wizards", now_iso, 115.0, 117.0, -2.0, 102.0),
+            ],
+        )
+        # Totals snapshots: 1of3 has huge +10 pt edge with NO RLM/Sharp; 2of3 has +10 pt edge WITH RLM toward over
+        conn.executemany(
+            "INSERT INTO odds_snapshots (game_id, timestamp, bookmaker, market, home_line, home_odds, away_line, away_odds, is_opening, is_closing) VALUES (?, ?, 'consensus', ?, ?, -110, ?, -110, ?, 0)",
+            [
+                ("nba_tot_1of3", (now_dt - timedelta(hours=2)).isoformat(), "totals", 206.5, 206.5, 1),
+                ("nba_tot_1of3", now_iso, "totals", 206.5, 206.5, 0),
+                ("nba_tot_1of3", (now_dt - timedelta(hours=2)).isoformat(), "spreads", 6.5, -6.5, 1),
+                ("nba_tot_1of3", now_iso, "spreads", 6.5, -6.5, 0),
+                ("nba_tot_2of3", (now_dt - timedelta(hours=2)).isoformat(), "totals", 220.0, 220.0, 1),
+                ("nba_tot_2of3", now_iso, "totals", 222.0, 222.0, 0),  # +2.0 move toward OVER while public on UNDER -> RLM OVER
+            ],
+        )
+        conn.executemany(
+            "INSERT INTO public_splits (game_id, timestamp, source, market, home_bets_pct, away_bets_pct, home_money_pct, away_money_pct) VALUES (?, ?, 'action_network', ?, ?, ?, ?, ?)",
+            [
+                ("nba_tot_1of3", now_iso, "totals", 60.0, 40.0, 58.0, 42.0),
+                ("nba_tot_1of3", now_iso, "spreads", 50.0, 50.0, 50.0, 50.0),
+                ("nba_tot_2of3", now_iso, "totals", 30.0, 70.0, 55.0, 45.0),  # 30% bets / 55% money on OVER -> RLM + Sharp
+            ],
+        )
+
+    client = TestClient(srv.create_app(db_path=db_file))
+    r_tot = client.get("/api/signals/active?sport=NBA&market=totals")
+    assert r_tot.status_code == 200
+    by_gid = {s["game_id"]: s for s in r_tot.json()["signals"]}
+    assert by_gid["nba_tot_1of3"]["verdict"] == "SKIP"
+    assert by_gid["nba_tot_1of3"]["tier"] == 0
+    assert by_gid["nba_tot_1of3"]["stake_units"] == 0.0
+    assert by_gid["nba_tot_2of3"]["verdict"] in ("PICK", "MAYBE")
+    assert by_gid["nba_tot_2of3"]["tier"] == 1
+
+    # NBA 1/3 spread remains unaffected (MAYBE, tier 2)
+    r_sp = client.get("/api/signals/active?sport=NBA&market=spreads")
+    assert r_sp.status_code == 200
+    sp_by_gid = {s["game_id"]: s for s in r_sp.json()["signals"]}
+    assert sp_by_gid["nba_tot_1of3"]["verdict"] == "MAYBE"
+    assert sp_by_gid["nba_tot_1of3"]["tier"] == 2
+
 
 
 
