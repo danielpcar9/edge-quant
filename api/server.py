@@ -22,7 +22,7 @@ from config.settings import settings
 from db.database import db_session, init_db
 from engine.evaluator import evaluate_matchup, run_signal_evaluation
 from engine.evaluator import (
-    NFL_FAIR_ONLY_BLOCK_NOTE,
+    fair_only_block_note,
     side_markets_allow_tier2_fair_only,
     totals_allow_tier2_fair_only,
 )
@@ -743,7 +743,7 @@ def compute_active_signals_for_market(
                 else:
                     rec_tier = 0
                     stake_units = 0.0
-                ml_nfl_fair_only_blocked = (
+                ml_fair_only_blocked = (
                     not side_markets_allow_tier2_fair_only(sp) and fair_edge_ok and lead["score"] == 1
                 )
 
@@ -762,8 +762,8 @@ def compute_active_signals_for_market(
                     opposing_market_team=opp["team"] if ml_opp_signals else None,
                     opposing_signals_label=ml_opp_signals,
                 )
-                if ml_nfl_fair_only_blocked and prob.verdict == "SKIP" and not prob.odds_missing:
-                    prob = dataclasses.replace(prob, verdict_reason=NFL_FAIR_ONLY_BLOCK_NOTE)
+                if ml_fair_only_blocked and prob.verdict == "SKIP" and not prob.odds_missing:
+                    prob = dataclasses.replace(prob, verdict_reason=fair_only_block_note(sp))
                 recommended_side_str = lead["label"]
                 fair_display_line = joint_sim.home_win_prob_pct
                 notes_str = prob.verdict_reason
@@ -966,11 +966,11 @@ def compute_active_signals_for_market(
                         else None
                     ),
                 )
-                sp_nfl_fair_only_blocked = (
+                sp_fair_only_blocked = (
                     not side_markets_allow_tier2_fair_only(sp) and fair_edge_ok and lead["score"] == 1
                 )
-                if sp_nfl_fair_only_blocked and prob.verdict == "SKIP" and not prob.odds_missing:
-                    prob = dataclasses.replace(prob, verdict_reason=NFL_FAIR_ONLY_BLOCK_NOTE)
+                if sp_fair_only_blocked and prob.verdict == "SKIP" and not prob.odds_missing:
+                    prob = dataclasses.replace(prob, verdict_reason=fair_only_block_note(sp))
                 recommended_side_str = lead["label"]
                 fair_display_line = fair_home
                 notes_str = (

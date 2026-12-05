@@ -3871,8 +3871,9 @@ def test_nhl_zero_b2b_travel_tz_penalty_preserves_b2b_rest() -> None:
     assert res_b2b_confirmed_g.rest_adjustment == 0.16  # 0.12 * 1.35 preserved
 
 
-def test_nhl_puckline_flip_does_not_trigger_rlm_or_block_tier2() -> None:
+def test_nhl_puckline_flip_does_not_trigger_rlm_or_block_tier2(monkeypatch) -> None:
     """NHL puck line flips (-1.5 <-> +1.5) must NOT trigger RLM or block Tier 2; genuine same-line prob moves still work."""
+    import engine.evaluator as evaluator_mod
     from engine.evaluator import evaluate_matchup
     from engine.fair_line import calculate_nhl_fair_line
     from engine.market_signals import evaluate_market_signals
@@ -3944,6 +3945,10 @@ def test_nhl_puckline_flip_does_not_trigger_rlm_or_block_tier2() -> None:
         bookmaker="consensus",
     )
     assert mkt_flip_no_sharp is not None and mkt_flip_no_sharp.line_move == 3.0 and mkt_flip_no_sharp.prob_move_pct is None
+    # Production NHL market-confirmation guard: a fair-only 1/3 puck line is SKIP regardless of the flip
+    assert evaluate_matchup(game, fair_home_edge, mkt_flip_no_sharp) is None
+    # Flip invariant (kept for when the NHL walk-forward lifts the guard): the flip itself never blocks Tier 2
+    monkeypatch.setattr(evaluator_mod, "side_markets_allow_tier2_fair_only", lambda sport: True)
     sig_t2 = evaluate_matchup(game, fair_home_edge, mkt_flip_no_sharp)
     assert sig_t2 is not None
     assert sig_t2.side_key == "home"
@@ -7304,7 +7309,7 @@ def test_nfl_spreads_and_moneyline_fair_only_1of3_skip_requires_market_confirmat
     )
 
     assert side_markets_allow_tier2_fair_only("NFL") is False
-    assert side_markets_allow_tier2_fair_only("nba") is True and side_markets_allow_tier2_fair_only("NHL") is True
+    assert side_markets_allow_tier2_fair_only("nba") is True and side_markets_allow_tier2_fair_only("NHL") is False
 
     # --- Evaluator (signals_log path) ---
     t0 = datetime(2026, 12, 6, 18, 0, tzinfo=timezone.utc)
@@ -7424,6 +7429,108 @@ def test_nfl_spreads_and_moneyline_fair_only_1of3_skip_requires_market_confirmat
     confirmed = spreads_map["nfl_2of3"]
     assert confirmed["confluence_score"] >= 2 and confirmed["confluence_pillars"]["sharp_money"] is True
     assert confirmed["verdict"] in ("PICK", "MAYBE") and confirmed["tier"] == 1 and confirmed["stake_units"] > 0.0
+
+
+
+def test_nhl_puckline_and_moneyline_fair_only_1of3_skip_requires_market_confirmation(tmp_path: Path) -> None:
+    """
+    NHL puck lines and NHL Moneyline: a fair-only 1/3 side is SKIP (tier 0, stake 0, NHL guardrail note) in both
+    the evaluator and /api/signals/active; MAYBE/PICK requires >=1 market pillar (2/3+). Edge thresholds unchanged.
+    """
+    import api.server as srv
+    from config.settings import settings
+    from engine.evaluator import NHL_FAIR_ONLY_BLOCK_NOTE, fair_only_block_note, side_markets_allow_tier2_fair_only
+
+    assert side_markets_allow_tier2_fair_only("NHL") is False and side_markets_allow_tier2_fair_only("NBA") is True
+    assert fair_only_block_note("nhl") == NHL_FAIR_ONLY_BLOCK_NOTE
+    # Thresholds are NOT raised here (to be set by the local NHL walk-forward)
+    assert settings.nhl_puckline_edge_prob_threshold == 3.0 and settings.ml_edge_prob_threshold == 3.0
+
+    def _build(name: str, ml: tuple[int, int], pl: tuple[int, int], split_pl: tuple[float, ...], split_ml: tuple[float, ...]):
+        db = tmp_path / f"{name}.db"
+        init_db(db_path=db)
+        now = datetime.now(timezone.utc)
+        now_iso, open_iso = now.isoformat(), (now - timedelta(hours=8)).isoformat()
+        with db_session(db_path=db) as conn:
+            conn.execute(
+                "INSERT INTO games (game_id, sport, home_team, away_team, commence_time, status, is_indoor) VALUES ('g', 'NHL', 'Vegas Golden Knights', 'Montreal Canadiens', ?, 'scheduled', 1)",
+                ((now + timedelta(hours=5)).isoformat(),),
+            )
+            conn.executemany(
+                "INSERT INTO team_stats (sport, team, updated_at, off_metric, def_metric, pace_or_tempo, rest_days, injury_flag, net_metric, success_rate) VALUES ('NHL', ?, ?, ?, ?, ?, 2, 0, ?, 0.5)",
+                [
+                    ("Vegas Golden Knights", now_iso, 3.45, 2.75, 58.0, 0.70),
+                    ("Montreal Canadiens", now_iso, 2.85, 3.30, 60.0, -0.45),
+                ],
+            )
+            conn.executemany(
+                "INSERT INTO moneyline_odds (game_id, timestamp, bookmaker, home_odds, away_odds, is_opening, is_closing) VALUES ('g', ?, 'consensus', ?, ?, ?, 0)",
+                [(open_iso, ml[0], ml[1], 1), (now_iso, ml[0], ml[1], 0)],
+            )
+            conn.executemany(
+                "INSERT INTO odds_snapshots (game_id, timestamp, bookmaker, market, home_line, home_odds, away_line, away_odds, is_opening, is_closing) VALUES ('g', ?, 'consensus', 'spreads', -1.5, ?, 1.5, ?, ?, 0)",
+                [(open_iso, pl[0], pl[1], 1), (now_iso, pl[0], pl[1], 0)],
+            )
+            conn.executemany(
+                "INSERT INTO public_splits (game_id, timestamp, source, market, home_bets_pct, away_bets_pct, home_money_pct, away_money_pct) VALUES ('g', ?, 'action_network', ?, ?, ?, ?, ?)",
+                [(now_iso, "spreads", *split_pl), (now_iso, "moneyline", *split_ml)],
+            )
+        client = TestClient(srv.create_app(db_path=db))
+        return {
+            m: client.get(f"/api/signals/active?sport=NHL&market={m}").json()["signals"][0]
+            for m in ("spreads", "moneyline")
+        }
+
+    neutral = (50.0, 50.0, 50.0, 50.0)
+    sharp_home = (40.0, 60.0, 62.0, 38.0)
+
+    def _assert_blocked(sig: dict) -> None:
+        assert sig["confluence_score"] == 1 and sig["confluence_pillars"]["fair_line"] is True
+        assert sig["verdict"] == "SKIP" and sig["tier"] == 0 and sig["stake_units"] == 0.0
+        assert sig["verdict_reason"] == NHL_FAIR_ONLY_BLOCK_NOTE
+
+    # 1/3 puck line: model VGK -1.5 well above a +230 market (edge >= 1.5x threshold, formerly Tier 2 MAYBE 0.5u)
+    pl_only = _build("pl_1of3", ml=(-150, 130), pl=(230, -290), split_pl=neutral, split_ml=neutral)["spreads"]
+    assert pl_only["recommended_side"] == "Vegas Golden Knights -1.5"
+    assert pl_only["stat_edge"] >= settings.nhl_puckline_edge_prob_threshold * settings.tier2_edge_multiplier
+    _assert_blocked(pl_only)
+
+    # 1/3 Moneyline: model VGK vs a +100 market (edge >= 4.5 pp, formerly Tier 2 MAYBE 0.5u)
+    ml_only = _build("ml_1of3", ml=(100, -120), pl=(200, -250), split_pl=neutral, split_ml=neutral)["moneyline"]
+    assert ml_only["recommended_side"] == "Vegas Golden Knights ML (+100)"
+    assert ml_only["stat_edge"] >= settings.ml_edge_prob_threshold * settings.tier2_edge_multiplier
+    _assert_blocked(ml_only)
+
+    # 2/3 (fair + Sharp Money on VGK) keeps PICK/MAYBE for both the puck line and the Moneyline
+    confirmed = _build("confirmed_2of3", ml=(-110, -110), pl=(230, -290), split_pl=sharp_home, split_ml=sharp_home)
+    for market in ("spreads", "moneyline"):
+        sig = confirmed[market]
+        assert sig["confluence_score"] >= 2 and sig["confluence_pillars"]["sharp_money"] is True, market
+        assert sig["verdict"] in ("PICK", "MAYBE") and sig["tier"] == 1 and sig["stake_units"] > 0.0, market
+
+    # Evaluator (signals_log path) parity: 1/3 puck line => None; with Sharp Money on the side => Tier 1
+    from engine.evaluator import evaluate_matchup
+    from engine.fair_line import calculate_nhl_fair_line
+
+    fair = calculate_nhl_fair_line(
+        {"team": "Vegas Golden Knights", "off_metric": 3.45, "def_metric": 2.75, "net_metric": 0.70, "rest_days": 2},
+        {"team": "Montreal Canadiens", "off_metric": 2.85, "def_metric": 3.30, "net_metric": -0.45, "rest_days": 2},
+        league_avg_goals=3.05,
+    )
+    t0 = datetime(2026, 12, 6, 0, 0, tzinfo=timezone.utc)
+    snaps = [
+        {"timestamp": (t0 - timedelta(hours=8)).isoformat(), "home_line": -1.5, "home_odds": 230, "away_line": 1.5, "away_odds": -290, "is_opening": 1},
+        {"timestamp": (t0 - timedelta(hours=1)).isoformat(), "home_line": -1.5, "home_odds": 230, "away_line": 1.5, "away_odds": -290, "is_opening": 0},
+    ]
+    game = {"game_id": "nhl_eval", "sport": "NHL", "home_team": "Vegas Golden Knights", "away_team": "Montreal Canadiens", "commence_time": t0.isoformat()}
+    split_n = dict(zip(("home_bets_pct", "away_bets_pct", "home_money_pct", "away_money_pct"), neutral))
+    split_s = dict(zip(("home_bets_pct", "away_bets_pct", "home_money_pct", "away_money_pct"), sharp_home))
+    mkt_n = evaluate_market_signals("NHL", snaps, latest_split=split_n, bookmaker="consensus")
+    mkt_s = evaluate_market_signals("NHL", snaps, latest_split=split_s, bookmaker="consensus")
+    assert mkt_n is not None and mkt_s is not None and mkt_s.sharp_money_detected and mkt_s.sharp_side == "home"
+    assert evaluate_matchup(game, fair, mkt_n, current_home_ml_prob=57.0) is None
+    t1 = evaluate_matchup(game, fair, mkt_s, current_home_ml_prob=57.0)
+    assert t1 is not None and t1.tier == 1 and t1.side_key == "home" and t1.sharp_money_detected
 
 
 def no_vig_ml_home_prob(home_odds: float, away_odds: float) -> float:

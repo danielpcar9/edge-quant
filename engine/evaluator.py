@@ -313,21 +313,35 @@ def evaluate_matchup(
 
 
 NFL_FAIR_ONLY_BLOCK_NOTE = "NFL requiere confirmación de mercado (RLM o Sharp Money): señal solo-modelo 1/3 → Pasar"
+NHL_FAIR_ONLY_BLOCK_NOTE = "NHL requiere confirmación de mercado (RLM o Sharp Money): señal solo-modelo 1/3 → Pasar"
+FAIR_ONLY_BLOCKED_SPORTS: tuple[str, ...] = ("NFL", "NHL")
+
+
+def fair_only_block_note(sport: str) -> str:
+    """Explicit SKIP reason for a fair-only 1/3 spread/puck-line/Moneyline side in a market-confirmation sport."""
+    return NHL_FAIR_ONLY_BLOCK_NOTE if str(sport).upper() == "NHL" else NFL_FAIR_ONLY_BLOCK_NOTE
 
 
 def side_markets_allow_tier2_fair_only(sport: str) -> bool:
     """
-    NFL spreads (full-game & 1H) and NFL Moneyline require >=1 market confirmation pillar (RLM or Sharp Money,
-    2/3+) for MAYBE/PICK; a fair-only 1/3 NFL side is always SKIP (never staked or logged to signals_log).
+    NFL spreads (full-game & 1H), NFL Moneyline, NHL puck lines and NHL Moneyline require >=1 market confirmation
+    pillar (RLM or Sharp Money, 2/3+) for MAYBE/PICK; a fair-only 1/3 side is always SKIP (never staked or logged
+    to signals_log). Edge thresholds are unchanged (NHL's are to be set by the local NHL walk-forward).
+    NFL evidence:
     - Walk-forward OOS (scripts/eval_calibration_walkforward.py::evaluate_nfl_walkforward, nflverse 2021-2026,
       weeks >= 3, production 0.65 prior): the model value side covered 47.65% (n=959; 50-55% bin 47.3% n=588,
       55-60% bin 47.75% n=333) vs the 52.4% breakeven, and model ML Brier 0.2132 / LogLoss 0.6147 was worse than
       the market's 0.2095 / 0.606 (value side predicted 40.3%, hit 34.4%).
     - Production (clv.json / clv_1h.json, real-odds grading): NFL stats-only spreads n=3, avg CLV -1.55 pts;
       NFL 1H spreads n=7, all stats-only, 2-5, -1.56u (ROI -44.8%).
-    NBA and NHL spreads/Moneyline remain unchanged; NFL totals keep their own rule.
+    NHL evidence (production, same-line no-vig pp CLV + real-odds grading after 2a8195f):
+    - Stats-only puck lines n=24: avg CLV -0.44 pp, 11-12, ROI -17.3%; stats-only Moneyline n=19: -0.38 pp,
+      6-12, ROI -18.6%.
+    - Live calibration (/api/validation/calibration): NHL spreads n=22 Brier 0.281 (worse than a coin flip),
+      ECE 27.2 pp (65%+ bin predicted 68%, hit 37.5%); NHL Moneyline n=22 Brier 0.243, ECE 21.9 pp.
+    NBA spreads/Moneyline and all totals rules are unchanged.
     """
-    return str(sport).upper() != "NFL"
+    return str(sport).upper() not in FAIR_ONLY_BLOCKED_SPORTS
 
 
 def totals_allow_tier2_fair_only(sport: str, is_1h: bool = False) -> bool:
