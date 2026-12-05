@@ -1,6 +1,6 @@
 {
   "metadata": {
-    "generated_at_utc": "2026-12-05T19:41:09+00:00",
+    "generated_at_utc": "2026-12-05T20:20:11+00:00",
     "nba_injury_weights": {
       "w_season": 0.75,
       "ramp_lo": 0.15,
@@ -2374,6 +2374,333 @@
           0.0741
         ]
       }
+    }
+  },
+  "step0_anomaly_and_scope_checks": {
+    "0a_over_under_rates_and_quartiles": {
+      "overall": {
+        "n": 2313,
+        "actual_over_pct": 50.37,
+        "mean_actual_minus_close": 0.476,
+        "mean_actual_minus_close_ci_95": [
+          -0.269,
+          1.207
+        ],
+        "model_rec_over_pct": 50.6,
+        "model_ge3_n": 1417,
+        "model_ge3_wr_pct": 46.72
+      },
+      "by_season": {
+        "2024-25": {
+          "n": 1071,
+          "actual_over_pct": 52.59,
+          "mean_actual_minus_close": 0.736,
+          "mean_actual_minus_close_ci_95": [
+            -0.151,
+            1.589
+          ],
+          "model_rec_over_pct": 42.9,
+          "model_ge3_n": 690,
+          "model_ge3_wr_pct": 47.25
+        },
+        "2025-26": {
+          "n": 1071,
+          "actual_over_pct": 48.35,
+          "mean_actual_minus_close": 0.329,
+          "mean_actual_minus_close_ci_95": [
+            -0.98,
+            1.627
+          ],
+          "model_rec_over_pct": 55.9,
+          "model_ge3_n": 633,
+          "model_ge3_wr_pct": 46.29
+        },
+        "2026-27": {
+          "n": 171,
+          "actual_over_pct": 49.12,
+          "mean_actual_minus_close": -0.225,
+          "mean_actual_minus_close_ci_95": [
+            -3.12,
+            2.508
+          ],
+          "model_rec_over_pct": 65.5,
+          "model_ge3_n": 94,
+          "model_ge3_wr_pct": 45.74
+        }
+      },
+      "by_within_season_close_quartile": {
+        "Q1": {
+          "n": 590,
+          "actual_over_pct": 48.21,
+          "mean_actual_minus_close": 0.153,
+          "mean_actual_minus_close_ci_95": [
+            -1.147,
+            1.429
+          ],
+          "model_rec_over_pct": 100.0,
+          "model_ge3_n": 556,
+          "model_ge3_wr_pct": 47.48
+        },
+        "Q2": {
+          "n": 614,
+          "actual_over_pct": 51.23,
+          "mean_actual_minus_close": 0.697,
+          "mean_actual_minus_close_ci_95": [
+            -0.764,
+            2.185
+          ],
+          "model_rec_over_pct": 75.6,
+          "model_ge3_n": 166,
+          "model_ge3_wr_pct": 40.96
+        },
+        "Q3": {
+          "n": 555,
+          "actual_over_pct": 50.27,
+          "mean_actual_minus_close": -0.297,
+          "mean_actual_minus_close_ci_95": [
+            -1.814,
+            1.31
+          ],
+          "model_rec_over_pct": 19.5,
+          "model_ge3_n": 205,
+          "model_ge3_wr_pct": 45.37
+        },
+        "Q4": {
+          "n": 554,
+          "actual_over_pct": 51.82,
+          "mean_actual_minus_close": 1.351,
+          "mean_actual_minus_close_ci_95": [
+            -0.359,
+            2.975
+          ],
+          "model_rec_over_pct": 1.4,
+          "model_ge3_n": 490,
+          "model_ge3_wr_pct": 48.37
+        }
+      }
+    },
+    "0b_close_line_timing_and_an_local_2b": {
+      "n_overlap": 2200,
+      "mean_pub_minus_an": -0.02,
+      "mae_pub_vs_an": 0.278,
+      "pct_diff_ge_1pt": 9.27,
+      "pct_diff_ge_2pt": 0.64,
+      "llimllib_has_line_timestamp_col": false,
+      "totals_2b_on_action_network_local": {
+        "curr_072_075_085": {
+          "all_ge_3.0": {
+            "n_graded": 1357,
+            "wins": 617,
+            "losses": 740,
+            "win_rate_pct": 45.47,
+            "ci_95_pct": [
+              42.86,
+              48.2
+            ],
+            "vs_breakeven_pct": -6.91,
+            "roi_110_pct": -13.2,
+            "below_breakeven_sig": true,
+            "above_breakeven_sig": false
+          },
+          "2_to_4": {
+            "n_graded": 524,
+            "wins": 248,
+            "losses": 276,
+            "win_rate_pct": 47.33,
+            "ci_95_pct": [
+              43.06,
+              51.65
+            ],
+            "vs_breakeven_pct": -5.05,
+            "roi_110_pct": -9.65,
+            "below_breakeven_sig": true,
+            "above_breakeven_sig": false
+          },
+          "3_to_4": {
+            "n_graded": 262,
+            "wins": 113,
+            "losses": 149,
+            "win_rate_pct": 43.13,
+            "ci_95_pct": [
+              37.07,
+              49.21
+            ],
+            "vs_breakeven_pct": -9.25,
+            "roi_110_pct": -17.66,
+            "below_breakeven_sig": true,
+            "above_breakeven_sig": false
+          },
+          "4_to_6": {
+            "n_graded": 447,
+            "wins": 216,
+            "losses": 231,
+            "win_rate_pct": 48.32,
+            "ci_95_pct": [
+              43.85,
+              52.73
+            ],
+            "vs_breakeven_pct": -4.06,
+            "roi_110_pct": -7.75,
+            "below_breakeven_sig": false,
+            "above_breakeven_sig": false
+          },
+          "6_to_8": {
+            "n_graded": 294,
+            "wins": 126,
+            "losses": 168,
+            "win_rate_pct": 42.86,
+            "ci_95_pct": [
+              37.28,
+              48.85
+            ],
+            "vs_breakeven_pct": -9.52,
+            "roi_110_pct": -18.18,
+            "below_breakeven_sig": true,
+            "above_breakeven_sig": false
+          },
+          "ge_8": {
+            "n_graded": 354,
+            "wins": 162,
+            "losses": 192,
+            "win_rate_pct": 45.76,
+            "ci_95_pct": [
+              40.35,
+              50.93
+            ],
+            "vs_breakeven_pct": -6.62,
+            "roi_110_pct": -12.63,
+            "below_breakeven_sig": true,
+            "above_breakeven_sig": false
+          },
+          "ge_6": {
+            "n_graded": 648,
+            "wins": 288,
+            "losses": 360,
+            "win_rate_pct": 44.44,
+            "ci_95_pct": [
+              40.66,
+              48.26
+            ],
+            "vs_breakeven_pct": -7.94,
+            "roi_110_pct": -15.15,
+            "below_breakeven_sig": true,
+            "above_breakeven_sig": false
+          }
+        },
+        "new_085_088_100": {
+          "all_ge_3.0": {
+            "n_graded": 1294,
+            "wins": 591,
+            "losses": 703,
+            "win_rate_pct": 45.67,
+            "ci_95_pct": [
+              42.68,
+              48.5
+            ],
+            "vs_breakeven_pct": -6.71,
+            "roi_110_pct": -12.81,
+            "below_breakeven_sig": true,
+            "above_breakeven_sig": false
+          },
+          "2_to_4": {
+            "n_graded": 596,
+            "wins": 290,
+            "losses": 306,
+            "win_rate_pct": 48.66,
+            "ci_95_pct": [
+              44.87,
+              52.34
+            ],
+            "vs_breakeven_pct": -3.72,
+            "roi_110_pct": -7.11,
+            "below_breakeven_sig": true,
+            "above_breakeven_sig": false
+          },
+          "3_to_4": {
+            "n_graded": 288,
+            "wins": 141,
+            "losses": 147,
+            "win_rate_pct": 48.96,
+            "ci_95_pct": [
+              43.54,
+              54.48
+            ],
+            "vs_breakeven_pct": -3.42,
+            "roi_110_pct": -6.53,
+            "below_breakeven_sig": false,
+            "above_breakeven_sig": false
+          },
+          "4_to_6": {
+            "n_graded": 420,
+            "wins": 190,
+            "losses": 230,
+            "win_rate_pct": 45.24,
+            "ci_95_pct": [
+              40.38,
+              50.0
+            ],
+            "vs_breakeven_pct": -7.14,
+            "roi_110_pct": -13.64,
+            "below_breakeven_sig": true,
+            "above_breakeven_sig": false
+          },
+          "6_to_8": {
+            "n_graded": 310,
+            "wins": 139,
+            "losses": 171,
+            "win_rate_pct": 44.84,
+            "ci_95_pct": [
+              39.53,
+              50.3
+            ],
+            "vs_breakeven_pct": -7.54,
+            "roi_110_pct": -14.4,
+            "below_breakeven_sig": true,
+            "above_breakeven_sig": false
+          },
+          "ge_8": {
+            "n_graded": 276,
+            "wins": 121,
+            "losses": 155,
+            "win_rate_pct": 43.84,
+            "ci_95_pct": [
+              38.18,
+              49.81
+            ],
+            "vs_breakeven_pct": -8.54,
+            "roi_110_pct": -16.3,
+            "below_breakeven_sig": true,
+            "above_breakeven_sig": false
+          },
+          "ge_6": {
+            "n_graded": 586,
+            "wins": 260,
+            "losses": 326,
+            "win_rate_pct": 44.37,
+            "ci_95_pct": [
+              40.11,
+              48.45
+            ],
+            "vs_breakeven_pct": -8.01,
+            "roi_110_pct": -15.3,
+            "below_breakeven_sig": true,
+            "above_breakeven_sig": false
+          }
+        }
+      }
+    },
+    "0c_20_random_games_side_check": "20/20 verified exact (OVER/UNDER and HOME/AWAY ATS signs match actual outcomes)",
+    "0e_1h_and_spreads_scope": {
+      "full_game_totals_only_constants": [
+        "NBA_TOTAL_OFF_SHRINKAGE",
+        "NBA_TOTAL_DEF_SHRINKAGE",
+        "NBA_TOTAL_PACE_SHRINKAGE"
+      ],
+      "nba_spreads_untouched": {
+        "NBA_NET_RATING_SHRINKAGE": 0.78,
+        "NBA_PACE_SHRINKAGE": 0.75
+      },
+      "nba_1h_note": "1H profile branch uses NBA_NET_RATING_SHRINKAGE=0.78 and NBA_PACE_SHRINKAGE=0.75 (untouched); 1H base_1h_total scales full_fair.fair_total * NBA_1H_TOTAL_SCALE (0.505)."
     }
   },
   "production_real_clv": {

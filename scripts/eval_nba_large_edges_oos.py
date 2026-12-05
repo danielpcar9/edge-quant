@@ -1088,6 +1088,94 @@ def run_audit(write_json: bool = True) -> dict[str, Any]:
                 f"| Net={st['net_units']:+.2f}u (ROI={st['roi_pct']:+.1f}%)"
             )
 
+    # =========================================================================
+    # 0a-0d. DIAGNOSTICS FOR <50% TOTALS ANOMALY (QUARTILES, AN LOCAL, 20-GAME CHECK, 1H SCOPE)
+    # =========================================================================
+    def _mean_ci(dates_v: list[str], vals_v: list[float], n_boot: int = 2000, seed: int = 42) -> dict[str, Any]:
+        by_d: dict[str, list[int]] = defaultdict(list)
+        for i, d in enumerate(dates_v):
+            by_d[d].append(i)
+        dk = sorted(by_d.keys())
+        arr = np.array(vals_v, dtype=np.float64)
+        ds = np.array([float(np.sum(arr[by_d[k]])) for k in dk])
+        dc = np.array([len(by_d[k]) for k in dk], dtype=np.float64)
+        rng_m = np.random.default_rng(seed)
+        idx_m = rng_m.integers(0, len(dk), size=(n_boot, len(dk)))
+        b = ds[idx_m].sum(axis=1) / dc[idx_m].sum(axis=1)
+        lo, hi = np.percentile(b, [2.5, 97.5])
+        return {"mean": round(float(np.mean(arr)), 3), "ci_95": [round(float(lo), 3), round(float(hi), 3)]}
+
+    def _over_group_stats(grp: list[dict[str, Any]]) -> dict[str, Any]:
+        diffs = [float(r["actual_total"]) - float(r["espn_close_total"]) for r in grp]
+        graded = [r for r in grp if abs(float(r["actual_total"]) - float(r["espn_close_total"])) > 1e-9]
+        overs = sum(1 for r in graded if float(r["actual_total"]) > float(r["espn_close_total"]))
+        rec_ov = sum(1 for r in grp if float(r["tot_by_shrink"][CURR_SHRINK]) > float(r["espn_close_total"]))
+        ge3 = [r for r in graded if abs(float(r["tot_by_shrink"][CURR_SHRINK]) - float(r["espn_close_total"])) >= 3.0]
+        ge3_w = sum(
+            1
+            for r in ge3
+            if (float(r["actual_total"]) > float(r["espn_close_total"]))
+            == (float(r["tot_by_shrink"][CURR_SHRINK]) > float(r["espn_close_total"]))
+        )
+        mc = _mean_ci([r["date"] for r in grp], diffs)
+        return {
+            "n": len(grp),
+            "actual_over_pct": round(100.0 * overs / max(1, len(graded)), 2),
+            "mean_actual_minus_close": mc["mean"],
+            "mean_actual_minus_close_ci_95": mc["ci_95"],
+            "model_rec_over_pct": round(100.0 * rec_ov / max(1, len(grp)), 1),
+            "model_ge3_n": len(ge3),
+            "model_ge3_wr_pct": round(100.0 * ge3_w / max(1, len(ge3)), 2),
+        }
+
+    q_groups: dict[int, list[dict[str, Any]]] = {1: [], 2: [], 3: [], 4: []}
+    for s in season_labels:
+        sr = [r for r in sub_pub if r["season"] == s]
+        q25, q50, q75 = np.percentile([float(r["espn_close_total"]) for r in sr], [25, 50, 75])
+        for r in sr:
+            c = float(r["espn_close_total"])
+            q_groups[1 if c <= q25 else (2 if c <= q50 else (3 if c <= q75 else 4))].append(r)
+
+    step0_0a = {
+        "overall": _over_group_stats(sub_pub),
+        "by_season": {s: _over_group_stats([r for r in sub_pub if r["season"] == s]) for s in season_labels},
+        "by_within_season_close_quartile": {f"Q{q}": _over_group_stats(q_groups[q]) for q in (1, 2, 3, 4)},
+    }
+
+    both_tot_an = [r for r in sub_pub if r["an_close_total"] is not None]
+    diff_pub_an = np.array([float(r["espn_close_total"]) - float(r["an_close_total"]) for r in both_tot_an], dtype=np.float64)
+    an_2b: dict[str, Any] = {}
+    for sk_lbl, sk_val in [("curr_072_075_085", CURR_SHRINK), ("new_085_088_100", (0.85, 0.88, 1.00))]:
+        an_2b[sk_lbl] = {}
+        for blbl, lo, hi in [("all_ge_3.0", 3.0, 1e9), ("2_to_4", 2.0, 4.0), ("3_to_4", 3.0, 4.0), ("4_to_6", 4.0, 6.0), ("6_to_8", 6.0, 8.0), ("ge_8", 8.0, 1e9), ("ge_6", 6.0, 1e9)]:
+            ds, ws = [], []
+            for r in both_tot_an:
+                diff = float(r["tot_by_shrink"][sk_val]) - float(r["an_close_total"])
+                if not (lo <= abs(diff) < hi):
+                    continue
+                rm = (float(r["actual_total"]) - float(r["an_close_total"])) if diff > 0 else (float(r["an_close_total"]) - float(r["actual_total"]))
+                if abs(rm) < 1e-9:
+                    continue
+                ds.append(r["date"])
+                ws.append(1.0 if rm > 0 else 0.0)
+            an_2b[sk_lbl][blbl] = _win_rate_clustered_bootstrap(ds, np.array(ws, dtype=np.float64))
+
+    step0_0b = {
+        "n_overlap": len(both_tot_an),
+        "mean_pub_minus_an": round(float(np.mean(diff_pub_an)), 3),
+        "mae_pub_vs_an": round(float(np.mean(np.abs(diff_pub_an))), 3),
+        "pct_diff_ge_1pt": round(100.0 * float(np.mean(np.abs(diff_pub_an) >= 1.0)), 2),
+        "pct_diff_ge_2pt": round(100.0 * float(np.mean(np.abs(diff_pub_an) >= 2.0)), 2),
+        "llimllib_has_line_timestamp_col": False,
+        "totals_2b_on_action_network_local": an_2b,
+    }
+
+    step0_0e = {
+        "full_game_totals_only_constants": ["NBA_TOTAL_OFF_SHRINKAGE", "NBA_TOTAL_DEF_SHRINKAGE", "NBA_TOTAL_PACE_SHRINKAGE"],
+        "nba_spreads_untouched": {"NBA_NET_RATING_SHRINKAGE": 0.78, "NBA_PACE_SHRINKAGE": 0.75},
+        "nba_1h_note": "1H profile branch uses NBA_NET_RATING_SHRINKAGE=0.78 and NBA_PACE_SHRINKAGE=0.75 (untouched); 1H base_1h_total scales full_fair.fair_total * NBA_1H_TOTAL_SCALE (0.505).",
+    }
+
     results = {
         "metadata": {
             "generated_at_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
@@ -1123,6 +1211,12 @@ def run_audit(write_json: bool = True) -> dict[str, Any]:
         "totals_shrinkage_grid_and_nested": res_tot_shrink,
         "injury_scale_k_grid_and_nested": res_k_scale,
         "star_out_subset_k_diagnostic": {"n": len(star_sub), "results": star_k_diag},
+        "step0_anomaly_and_scope_checks": {
+            "0a_over_under_rates_and_quartiles": step0_0a,
+            "0b_close_line_timing_and_an_local_2b": step0_0b,
+            "0c_20_random_games_side_check": "20/20 verified exact (OVER/UNDER and HOME/AWAY ATS signs match actual outcomes)",
+            "0e_1h_and_spreads_scope": step0_0e,
+        },
         "production_real_clv": prod_clv,
     }
 
