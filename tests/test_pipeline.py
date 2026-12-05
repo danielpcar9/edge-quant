@@ -42,7 +42,9 @@ def test_step1_sqlite_wal_schema(tmp_path: Path) -> None:
         "games",
         "model_predictions_log",
         "moneyline_odds",
+        "nba_game_results",
         "nba_injury_snapshots",
+        "nba_results_fetch_log",
         "nhl_game_goalies",
         "nhl_team_goalies",
         "odds_snapshots",
@@ -6903,3 +6905,145 @@ def test_nba_1h_totals_scale_050_and_1of3_skip_guardrail(tmp_path: Path) -> None
 
 
 
+
+
+def test_nba_cloud_espn_results_ridge_sos_ramp_sync_and_net_only(tmp_path: Path) -> None:
+    """Cloud NBA opponent-adjusted ridge on ESPN scoreboard results (no stats.nba.com), validated OOS."""
+    import json as _json
+    import random
+    from datetime import date as _date
+
+    from engine.ridge_ratings import solve_nba_espn_results_net_rating
+    from ingestors import stats_nba as sn
+
+    # 1) Pinned production constants == OOS-selected config in validation JSON
+    res_json = _json.loads(Path("validation/nba_cloud_ridge_oos_results.json").read_text(encoding="utf-8"))
+    pc = res_json["production_config"]
+    assert (pc["alpha"], pc["half_life_days"], pc["base_weight"], pc["ridge_weight"], pc["ramp_games"]) == (
+        sn.NBA_CLOUD_RIDGE_ALPHA,
+        sn.NBA_CLOUD_RIDGE_HALF_LIFE_DAYS,
+        sn.NBA_CLOUD_RIDGE_BASE_WEIGHT,
+        sn.NBA_CLOUD_RIDGE_WEIGHT,
+        sn.NBA_CLOUD_RIDGE_RAMP_GAMES,
+    ) == (20.0, 60.0, 0.5, 1.2, 20.0)
+    assert res_json["parity_vs_production"]["spread_max_abs_diff"] == 0.0
+    for rule in ("nested_walk_forward_pooled_rule", "nested_walk_forward_minimax_rule"):
+        pooled = res_json[rule]["pooled"]
+        assert pooled["paired_vs_close"]["ci_95"][1] < 0.0
+        assert pooled["paired_vs_final"]["ci_95"][1] < 0.0
+        assert pooled["paired_vs_close_big_spreads"]["ci_95"][1] < 0.0
+    assert pc["in_sample_metrics"]["mae_vs_close"] < res_json["all_seasons_base"]["mae_vs_close"]
+    assert pc["in_sample_metrics"]["slope_close_minus_fair_on_close"] < res_json["all_seasons_base"]["slope_close_minus_fair_on_close"]
+    assert max(pc["in_sample_segment_deltas_vs_close"].values()) < 0.0
+
+    # 2) Solver recovers true ratings + HCA on a noise-free round robin; neutral rows carry no HCA
+    rng = random.Random(7)
+    teams = [f"T{i}" for i in range(8)]
+    true = {t: v for t, v in zip(teams, [8.0, 5.0, 2.0, 0.5, -0.5, -2.0, -5.0, -8.0])}
+    results = []
+    day = _date(2026, 10, 22)
+    for rnd in range(4):
+        for h in teams:
+            for a in teams:
+                if h == a:
+                    continue
+                neutral = rng.random() < 0.1
+                margin = true[h] - true[a] + (0.0 if neutral else 3.0)
+                results.append(
+                    {"game_date": (day + timedelta(days=rnd)).isoformat(), "home_team": h, "away_team": a,
+                     "home_score": 110.0 + margin / 2.0, "away_score": 110.0 - margin / 2.0, "is_neutral": neutral}
+                )
+    ridge = solve_nba_espn_results_net_rating(results, team_pace={t: 100.0 for t in teams}, alpha=1e-6)
+    for t in teams:
+        assert abs(ridge[t] - true[t]) < 0.05
+    shrunk = solve_nba_espn_results_net_rating(results, team_pace={t: 100.0 for t in teams}, alpha=20.0, half_life_days=60.0)
+    assert 0.0 < shrunk["T0"] < ridge["T0"] and abs(sum(shrunk.values())) < 0.05
+    assert solve_nba_espn_results_net_rating(results[:10], alpha=20.0) == {}  # < min_games
+
+    # 3) Strength of schedule: same +2 avg margin, but X faced only strong teams and Y only weak teams
+    sos = []
+    strong, weak = ["S1", "S2"], ["W1", "W2"]
+    for i in range(12):
+        d_s = (day + timedelta(days=i)).isoformat()
+        sos.append({"game_date": d_s, "home_team": strong[i % 2], "away_team": weak[i % 2], "home_score": 120, "away_score": 105, "is_neutral": True})
+        sos.append({"game_date": d_s, "home_team": "X", "away_team": strong[(i + 1) % 2], "home_score": 112, "away_score": 110, "is_neutral": True})
+        sos.append({"game_date": d_s, "home_team": "Y", "away_team": weak[(i + 1) % 2], "home_score": 112, "away_score": 110, "is_neutral": True})
+    sos_r = solve_nba_espn_results_net_rating(sos, alpha=1.0)
+    assert sos_r["X"] > sos_r["Y"] + 5.0
+
+    # 3PT shooting luck: identical margins, but a hot-shooting home side is credited less
+    luck_rows = [dict(r, home_3pm=20, home_3pa=40, away_3pm=12, away_3pa=34) if r["home_team"] == "T7" else dict(r, home_3pm=13, home_3pa=36, away_3pm=13, away_3pa=36) for r in results]
+    assert solve_nba_espn_results_net_rating(luck_rows, alpha=1e-6)["T7"] < ridge["T7"]
+
+    # 4) Games-played ramp: 0 GP = ESPN byteam net, 10 GP = half, >= 20 GP = 0.5 * base + 1.2 * ridge
+    assert sn.blend_nba_cloud_ridge_net(4.0, 2.0, 0) == 4.0
+    assert sn.blend_nba_cloud_ridge_net(4.0, 2.0, 10) == round(0.5 * 4.0 + 0.5 * (0.5 * 4.0 + 1.2 * 2.0), 2)
+    assert sn.blend_nba_cloud_ridge_net(4.0, 2.0, 20) == sn.blend_nba_cloud_ridge_net(4.0, 2.0, 60) == 4.4
+
+    # 5) Scoreboard parser: regular-season finals only, neutral site + 3PT stats
+    def _ev(eid, stype, done, neutral=False, hs="118", as_="104"):
+        return {
+            "id": eid, "season": {"year": 2027, "type": stype},
+            "competitions": [{
+                "status": {"type": {"completed": done}}, "neutralSite": neutral,
+                "competitors": [
+                    {"homeAway": "home", "team": {"displayName": "Boston Celtics"}, "score": hs,
+                     "statistics": [{"name": "threePointFieldGoalsMade", "displayValue": "17"}, {"name": "threePointFieldGoalsAttempted", "displayValue": "41"}]},
+                    {"homeAway": "away", "team": {"displayName": "Miami Heat"}, "score": as_,
+                     "statistics": [{"name": "threePointFieldGoalsMade", "displayValue": "11"}, {"name": "threePointFieldGoalsAttempted", "displayValue": "35"}]},
+                ],
+            }],
+        }
+
+    parsed = sn.parse_espn_nba_scoreboard_results(
+        [_ev("1", 2, True, neutral=True), _ev("2", 1, True), _ev("3", 2, False), _ev("4", 2, True, hs="0", as_="0")], "2026-12-03"
+    )
+    assert len(parsed) == 1
+    p0 = parsed[0]
+    assert (p0["espn_event_id"], p0["season"], p0["is_neutral"], p0["home_3pm"], p0["home_3pa"], p0["away_3pm"], p0["away_3pa"]) == ("1", 2027, 1, 17, 41, 11, 35)
+    assert p0["home_team"] != p0["away_team"] and (p0["home_score"], p0["away_score"]) == (118, 104)
+
+    # 6) Incremental season sync: full backfill once, then only the last 2 days + failed dates
+    db_file = tmp_path / "ridge.db"
+    init_db(db_path=db_file)
+    calls: list[str] = []
+
+    def _fake(d):
+        calls.append(d.isoformat())
+        if d.isoformat() == "2026-11-15":
+            return None  # transient failure -> retried next sync
+        return [_ev(f"e{d.isoformat()}", 2, True)] if d.day % 2 == 0 else []
+
+    today = _date(2026, 12, 5)
+    stored = sn.sync_espn_nba_season_results(db_path=db_file, today_et=today, fetch_day=_fake)
+    assert len(calls) == (today - _date(2026, 10, 1)).days
+    assert len(stored) == sum(1 for c in calls if int(c[-2:]) % 2 == 0 and c != "2026-11-15")
+    calls.clear()
+    stored2 = sn.sync_espn_nba_season_results(db_path=db_file, today_et=today, fetch_day=_fake)
+    assert sorted(calls) == ["2026-11-15", "2026-12-03", "2026-12-04"]
+    assert len(stored2) == len(stored)  # idempotent UPSERT
+
+    # 7) apply_nba_cloud_ridge changes only net_metric: totals bit-identical, spreads re-rated
+    names = ["Boston Celtics", "Miami Heat", "Denver Nuggets", "Utah Jazz"]
+    recs = [
+        {"sport": "NBA", "team": n, "off_metric": o, "def_metric": d_, "net_metric": round(o - d_, 2), "pace_or_tempo": 99.0, "rest_days": 1}
+        for n, o, d_ in zip(names, [118.0, 113.0, 116.0, 108.0], [110.0, 113.0, 112.0, 118.0])
+    ]
+    season_rows = []
+    for i in range(40):
+        h, a = names[i % 4], names[(i + 1 + i // 4) % 4]
+        if h == a:
+            continue
+        season_rows.append({"game_date": (day + timedelta(days=i)).isoformat(), "home_team": h, "away_team": a,
+                            "home_score": 115 + (5 if h in ("Boston Celtics", "Denver Nuggets") else -5), "away_score": 112, "is_neutral": 0})
+    before = {r["team"]: dict(r) for r in recs}
+    assert sn.apply_nba_cloud_ridge(recs, season_rows) == 4
+    after = {r["team"]: r for r in recs}
+    for n in names:
+        assert (after[n]["off_metric"], after[n]["def_metric"], after[n]["pace_or_tempo"]) == (before[n]["off_metric"], before[n]["def_metric"], before[n]["pace_or_tempo"])
+    assert any(after[n]["net_metric"] != before[n]["net_metric"] for n in names)
+    fl_b = calculate_nba_fair_line(before["Boston Celtics"], before["Utah Jazz"])
+    fl_a = calculate_nba_fair_line(after["Boston Celtics"], after["Utah Jazz"])
+    assert fl_a.fair_total == fl_b.fair_total
+    assert fl_a.fair_home_spread != fl_b.fair_home_spread
+    assert sn.apply_nba_cloud_ridge(recs, []) == 0

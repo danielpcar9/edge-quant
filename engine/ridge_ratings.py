@@ -279,6 +279,94 @@ def solve_nba_bayesian_off_def_pace(
     }
 
 
+def solve_nba_espn_results_net_rating(
+    results: list[dict[str, object]],
+    team_pace: dict[str, float] | None = None,
+    alpha: float = 10.0,
+    half_life_days: float | None = None,
+    three_pt_luck_weight: float = 0.60,
+    min_games: int = 30,
+) -> dict[str, float]:
+    """
+    Cloud-safe opponent-adjusted NBA Net Rating (points per 100 possessions) via weighted Bayesian Ridge
+    fit on ESPN scoreboard final scores only (no stats.nba.com dependency):
+
+        100 * (home_pts - away_pts - 3pt_luck) / game_poss = r_home - r_away + hca * (1 - is_neutral)
+
+    `results` rows carry game_date ('YYYY-MM-DD'), home_team, away_team, home_score, away_score, is_neutral and
+    optionally home_3pm/home_3pa/away_3pm/away_3pa (3PT shooting-luck regression at `three_pt_luck_weight`).
+    `game_poss` is the mean of both teams' season pace from `team_pace` (league mean when unknown).
+    Recency: exponential half-life in days relative to the latest game when `half_life_days` is set, else the
+    production step weight (2.0x on the most recent 45% of games). Ratings are centered to sum zero.
+    """
+    rows: list[tuple[str, str, str, float, float, bool, tuple[float, float, float, float] | None]] = []
+    t3m_sum = t3a_sum = 0.0
+    for r in results:
+        try:
+            ht = str(r["home_team"])
+            at = str(r["away_team"])
+            gd = str(r["game_date"])[:10]
+            hs = float(r["home_score"])  # type: ignore[arg-type]
+            as_ = float(r["away_score"])  # type: ignore[arg-type]
+        except (KeyError, TypeError, ValueError):
+            continue
+        if not ht or not at or ht == at or not np.isfinite(hs) or not np.isfinite(as_) or hs + as_ <= 0:
+            continue
+        three: tuple[float, float, float, float] | None = None
+        try:
+            vals = tuple(float(r[k]) for k in ("home_3pm", "home_3pa", "away_3pm", "away_3pa"))  # type: ignore[arg-type]
+            if all(np.isfinite(v) and v >= 0.0 for v in vals):
+                three = vals  # type: ignore[assignment]
+                t3m_sum += vals[0] + vals[2]
+                t3a_sum += vals[1] + vals[3]
+        except (KeyError, TypeError, ValueError):
+            three = None
+        rows.append((gd, ht, at, hs, as_, bool(r.get("is_neutral") or False), three))
+
+    if len(rows) < min_games:
+        return {}
+
+    lg_3p = max(0.30, min(0.42, t3m_sum / t3a_sum)) if t3a_sum > 100.0 else None
+    pace_map = {str(k): float(v) for k, v in (team_pace or {}).items() if v is not None and float(v) > 70.0}
+    lg_pace = float(np.mean(list(pace_map.values()))) if pace_map else 100.0
+
+    rows.sort(key=lambda x: x[0])
+    teams = sorted({x[1] for x in rows} | {x[2] for x in rows})
+    n = len(teams)
+    if n < 4:
+        return {}
+    idx = {t: i for i, t in enumerate(teams)}
+    m = len(rows)
+    X = np.zeros((m, n + 1), dtype=np.float64)
+    y = np.zeros(m, dtype=np.float64)
+    w = np.ones(m, dtype=np.float64)
+
+    last_day = np.datetime64(rows[-1][0])
+    for k, (gd, ht, at, hs, as_, neutral, three) in enumerate(rows):
+        margin = hs - as_
+        if three_pt_luck_weight > 0.0 and lg_3p is not None and three is not None:
+            h3m, h3a, a3m, a3a = three
+            margin -= three_pt_luck_weight * 3.0 * ((h3m - lg_3p * h3a) - (a3m - lg_3p * a3a))
+        poss = (pace_map.get(ht, lg_pace) + pace_map.get(at, lg_pace)) / 2.0
+        X[k, idx[ht]] = 1.0
+        X[k, idx[at]] = -1.0
+        X[k, n] = 0.0 if neutral else 1.0
+        y[k] = 100.0 * margin / poss
+        if half_life_days is not None and half_life_days > 0:
+            age = float((last_day - np.datetime64(gd)) / np.timedelta64(1, "D"))
+            w[k] = 0.5 ** (age / float(half_life_days))
+        else:
+            w[k] = 2.0 if (k / m) >= 0.55 else 1.0
+
+    reg = np.full(n + 1, float(alpha), dtype=np.float64)
+    reg[n] = 1e-6
+    A = (X * w[:, None]).T @ X + np.diag(reg)
+    b = (X * w[:, None]).T @ y
+    beta = np.linalg.solve(A, b)
+    ratings = beta[:n] - float(np.mean(beta[:n]))
+    return {t: round(float(ratings[i]), 2) for i, t in enumerate(teams)}
+
+
 def solve_nhl_bayesian_goal_ratings(
     matchups: list[dict[str, object]],
     alpha: float = 8.0,

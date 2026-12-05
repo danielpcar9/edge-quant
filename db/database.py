@@ -173,6 +173,28 @@ CREATE TABLE IF NOT EXISTS team_recent_games (
     UNIQUE(sport, team, game_date, opponent)
 );
 
+CREATE TABLE IF NOT EXISTS nba_game_results (
+    espn_event_id TEXT PRIMARY KEY,
+    season INTEGER NOT NULL,
+    game_date TEXT NOT NULL,
+    home_team TEXT NOT NULL,
+    away_team TEXT NOT NULL,
+    home_score INTEGER NOT NULL,
+    away_score INTEGER NOT NULL,
+    home_3pm INTEGER,
+    home_3pa INTEGER,
+    away_3pm INTEGER,
+    away_3pa INTEGER,
+    is_neutral INTEGER NOT NULL DEFAULT 0 CHECK (is_neutral IN (0, 1)),
+    updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS nba_results_fetch_log (
+    game_date TEXT PRIMARY KEY,
+    n_final INTEGER NOT NULL,
+    fetched_at TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS nhl_game_goalies (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     game_id TEXT NOT NULL,
@@ -282,6 +304,8 @@ CREATE INDEX IF NOT EXISTS idx_team_def_ctx_sport_team
     ON team_defensive_context (sport, team, rank ASC);
 CREATE INDEX IF NOT EXISTS idx_team_recent_games_lookup
     ON team_recent_games (sport, team, game_date DESC);
+CREATE INDEX IF NOT EXISTS idx_nba_game_results_season_date
+    ON nba_game_results (season, game_date);
 CREATE INDEX IF NOT EXISTS idx_moneyline_game_book_ts
     ON moneyline_odds (game_id, bookmaker, timestamp DESC);
 

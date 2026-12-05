@@ -15,7 +15,11 @@ from curl_cffi import requests as cffi_requests
 
 from config.settings import settings
 from db.database import db_session
-from engine.ridge_ratings import solve_nba_bayesian_net_rating, solve_nba_bayesian_off_def_pace
+from engine.ridge_ratings import (
+    solve_nba_bayesian_net_rating,
+    solve_nba_bayesian_off_def_pace,
+    solve_nba_espn_results_net_rating,
+)
 from ingestors.team_names import normalize_team_name
 
 logger = logging.getLogger(__name__)
@@ -33,6 +37,36 @@ ESPN_NBA_SCOREBOARD_URL = (
 # Blending 25% L10 recency into the cloud ESPN full-season fallback improves BOTH Spread MAE (-0.046)
 # and Total MAE (-0.041) while cutting cloud-vs-local discrepancy by >50% with 0 extra HTTP calls.
 ESPN_FALLBACK_L10_WEIGHT = 0.25
+
+# Cloud opponent-adjusted Net Rating (ESPN scoreboard results ridge; see scripts/eval_nba_cloud_ridge_oos.py and
+# validation/nba_cloud_ridge_oos_results.json). Only `net_metric` (spreads) is re-weighted:
+#   full    = BASE_WEIGHT * espn_byteam_net + RIDGE_WEIGHT * ridge_net
+#   rho     = min(1, team_games_played / RAMP_GAMES)       (early-season ramp: market still anchors on priors)
+#   net     = (1 - rho) * espn_byteam_net + rho * full
+# off_metric/def_metric (totals, full-game & 1H) stay untouched. RIDGE_WEIGHT may exceed 1 because the ridge is a
+# shrunk Bayesian estimate; NBA_NET_RATING_SHRINKAGE (0.78) is applied afterwards in calculate_nba_fair_line.
+NBA_CLOUD_RIDGE_ALPHA = 20.0
+NBA_CLOUD_RIDGE_HALF_LIFE_DAYS: float | None = 60.0
+NBA_CLOUD_RIDGE_BASE_WEIGHT = 0.50
+NBA_CLOUD_RIDGE_WEIGHT = 1.20
+NBA_CLOUD_RIDGE_RAMP_GAMES: float | None = 20.0
+
+
+def blend_nba_cloud_ridge_net(
+    base_net: float,
+    ridge_net: float,
+    games_played: float | None = None,
+    base_weight: float = NBA_CLOUD_RIDGE_BASE_WEIGHT,
+    ridge_weight: float = NBA_CLOUD_RIDGE_WEIGHT,
+    ramp_games: float | None = NBA_CLOUD_RIDGE_RAMP_GAMES,
+) -> float:
+    """Calibrated cloud Net Rating blending ESPN byteam net with the opponent-adjusted ridge (games-played ramp)."""
+    full = base_weight * float(base_net) + ridge_weight * float(ridge_net)
+    if ramp_games is None or ramp_games <= 0:
+        rho = 1.0
+    else:
+        rho = max(0.0, min(1.0, float(games_played or 0.0) / float(ramp_games)))
+    return round((1.0 - rho) * float(base_net) + rho * full, 2)
 
 
 def _fetch_espn_nba_team_stats(
@@ -471,6 +505,200 @@ def blend_nba_stats(
     return records
 
 
+def _espn_nba_season_year(d: date) -> int:
+    """ESPN NBA season year (2027 for 2026-27): seasons roll over in August."""
+    return d.year + 1 if d.month >= 8 else d.year
+
+
+def parse_espn_nba_scoreboard_results(events: list[dict[str, Any]], game_date: str) -> list[dict[str, Any]]:
+    """Completed regular-season (season.type == 2) NBA finals from one ESPN scoreboard day."""
+
+    def _stat(comp: dict[str, Any], name: str) -> int | None:
+        for st in comp.get("statistics") or []:
+            if st.get("name") == name:
+                try:
+                    return int(round(float(str(st.get("displayValue")).replace(",", ""))))
+                except (TypeError, ValueError):
+                    return None
+        return None
+
+    now_iso = datetime.now(timezone.utc).isoformat()
+    out: list[dict[str, Any]] = []
+    for ev in events or []:
+        season = ev.get("season") or {}
+        if int(season.get("type") or 0) != 2:
+            continue
+        comp = (ev.get("competitions") or [{}])[0]
+        if not (comp.get("status") or {}).get("type", {}).get("completed"):
+            continue
+        comps = comp.get("competitors") or []
+        home_c = next((c for c in comps if c.get("homeAway") == "home"), None)
+        away_c = next((c for c in comps if c.get("homeAway") == "away"), None)
+        if len(comps) != 2 or not home_c or not away_c:
+            continue
+        ht = normalize_team_name("NBA", str((home_c.get("team") or {}).get("displayName") or ""))
+        at = normalize_team_name("NBA", str((away_c.get("team") or {}).get("displayName") or ""))
+        if not ht or not at or ht == at:
+            continue
+        try:
+            hs = int(round(float(home_c.get("score"))))
+            as_ = int(round(float(away_c.get("score"))))
+        except (TypeError, ValueError):
+            continue
+        if hs <= 0 or as_ <= 0:
+            continue
+        out.append(
+            {
+                "espn_event_id": str(ev.get("id") or f"{game_date}:{at}@{ht}"),
+                "season": int(season.get("year") or 0),
+                "game_date": game_date,
+                "home_team": ht,
+                "away_team": at,
+                "home_score": hs,
+                "away_score": as_,
+                "home_3pm": _stat(home_c, "threePointFieldGoalsMade"),
+                "home_3pa": _stat(home_c, "threePointFieldGoalsAttempted"),
+                "away_3pm": _stat(away_c, "threePointFieldGoalsMade"),
+                "away_3pa": _stat(away_c, "threePointFieldGoalsAttempted"),
+                "is_neutral": 1 if comp.get("neutralSite") else 0,
+                "updated_at": now_iso,
+            }
+        )
+    return out
+
+
+def _fetch_espn_nba_scoreboard_events(d: date) -> list[dict[str, Any]] | None:
+    """One ESPN scoreboard day; None on HTTP/network failure (so the date is retried next sync)."""
+    try:
+        resp = cffi_requests.get(
+            ESPN_NBA_SCOREBOARD_URL.format(date_str=d.strftime("%Y%m%d")),
+            impersonate="chrome",
+            timeout=10,
+        )
+        if resp.status_code != 200:
+            return None
+        return list(resp.json().get("events") or [])
+    except Exception:
+        return None
+
+
+def sync_espn_nba_season_results(
+    db_path: Path | None = None,
+    today_et: date | None = None,
+    max_dates: int = 120,
+    fetch_day: Any = None,
+) -> list[dict[str, Any]]:
+    """
+    Incrementally persist current-season NBA regular-season finals from the ESPN scoreboard into
+    `nba_game_results` (cloud-safe, no stats.nba.com) and return every stored result for the season.
+    Dates already fetched >= 2 days ago are skipped (`nba_results_fetch_log`), so after the first backfill a daily
+    refresh costs 1-2 scoreboard calls.
+    """
+    et_today = today_et or datetime.now(ZoneInfo("America/New_York")).date()
+    season_year = _espn_nba_season_year(et_today)
+    start = date(season_year - 1, 10, 1)
+    fetcher = fetch_day or _fetch_espn_nba_scoreboard_events
+
+    with db_session(db_path=db_path) as conn:
+        done = {
+            str(r["game_date"])
+            for r in conn.execute(
+                "SELECT game_date FROM nba_results_fetch_log WHERE game_date >= ?", (start.isoformat(),)
+            ).fetchall()
+        }
+    pending: list[date] = []
+    d = et_today - timedelta(days=1)
+    while d >= start and len(pending) < max_dates:
+        if d.isoformat() not in done or (et_today - d).days <= 2:
+            pending.append(d)
+        d -= timedelta(days=1)
+
+    fetched: list[tuple[date, list[dict[str, Any]]]] = []
+    if pending:
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            for day, events in zip(pending, pool.map(fetcher, pending)):
+                if events is not None:
+                    fetched.append((day, parse_espn_nba_scoreboard_results(events, day.isoformat())))
+
+    now_iso = datetime.now(timezone.utc).isoformat()
+    with db_session(db_path=db_path) as conn:
+        for day, rows in fetched:
+            if rows:
+                conn.executemany(
+                    """
+                    INSERT INTO nba_game_results (
+                        espn_event_id, season, game_date, home_team, away_team, home_score, away_score,
+                        home_3pm, home_3pa, away_3pm, away_3pa, is_neutral, updated_at
+                    ) VALUES (
+                        :espn_event_id, :season, :game_date, :home_team, :away_team, :home_score, :away_score,
+                        :home_3pm, :home_3pa, :away_3pm, :away_3pa, :is_neutral, :updated_at
+                    )
+                    ON CONFLICT(espn_event_id) DO UPDATE SET
+                        season = excluded.season, game_date = excluded.game_date,
+                        home_team = excluded.home_team, away_team = excluded.away_team,
+                        home_score = excluded.home_score, away_score = excluded.away_score,
+                        home_3pm = excluded.home_3pm, home_3pa = excluded.home_3pa,
+                        away_3pm = excluded.away_3pm, away_3pa = excluded.away_3pa,
+                        is_neutral = excluded.is_neutral, updated_at = excluded.updated_at
+                    """,
+                    rows,
+                )
+            conn.execute(
+                """
+                INSERT INTO nba_results_fetch_log (game_date, n_final, fetched_at) VALUES (?, ?, ?)
+                ON CONFLICT(game_date) DO UPDATE SET n_final = excluded.n_final, fetched_at = excluded.fetched_at
+                """,
+                (day.isoformat(), len(rows), now_iso),
+            )
+        stored = [
+            dict(r)
+            for r in conn.execute(
+                "SELECT * FROM nba_game_results WHERE season = ? ORDER BY game_date, espn_event_id", (season_year,)
+            ).fetchall()
+        ]
+    logger.info(
+        "ESPN NBA season results: fetched %d/%d dates, %d stored finals for season %d.",
+        len(fetched),
+        len(pending),
+        len(stored),
+        season_year,
+    )
+    return stored
+
+
+def apply_nba_cloud_ridge(records: list[dict[str, Any]], results: list[dict[str, Any]]) -> int:
+    """
+    Re-weight cloud ESPN `net_metric` with the opponent-adjusted ridge fit on ESPN season results (in place).
+    Only net_metric (spreads) changes; off_metric/def_metric (totals) are left untouched. Returns teams adjusted.
+    """
+    if not records or not results:
+        return 0
+    team_pace = {r["team"]: float(r["pace_or_tempo"]) for r in records if r.get("pace_or_tempo") is not None}
+    ridge = solve_nba_espn_results_net_rating(
+        results,
+        team_pace=team_pace,
+        alpha=NBA_CLOUD_RIDGE_ALPHA,
+        half_life_days=NBA_CLOUD_RIDGE_HALF_LIFE_DAYS,
+    )
+    if not ridge:
+        return 0
+    games_played: dict[str, int] = {}
+    for g in results:
+        for side in ("home_team", "away_team"):
+            games_played[str(g[side])] = games_played.get(str(g[side]), 0) + 1
+    adjusted = 0
+    for rec in records:
+        team = rec["team"]
+        if team not in ridge:
+            continue
+        base_net = rec.get("net_metric")
+        if base_net is None:
+            base_net = round(float(rec["off_metric"]) - float(rec["def_metric"]), 2)
+        rec["net_metric"] = blend_nba_cloud_ridge_net(float(base_net), ridge[team], games_played.get(team, 0))
+        adjusted += 1
+    return adjusted
+
+
 def ingest_nba_stats(season: str | None = None, db_path: Path | None = None) -> int:
     """Download NBA stats (nba_api primary + ESPN cloud-safe fallback) and rest days."""
     from nba_api.stats.endpoints import LeagueDashTeamStats, LeagueGameFinder
@@ -550,6 +778,14 @@ def ingest_nba_stats(season: str | None = None, db_path: Path | None = None) -> 
         )
     else:
         records = _fetch_espn_nba_team_stats(rest_map=rest_map, recent_games=recent_games)
+        if records:
+            # Cloud (stats.nba.com blocked): opponent-adjusted ridge on persisted ESPN scoreboard season results
+            try:
+                season_results = sync_espn_nba_season_results(db_path=db_path)
+                n_adj = apply_nba_cloud_ridge(records, season_results)
+                logger.info("Applied cloud NBA ridge net_metric to %d teams (%d results).", n_adj, len(season_results))
+            except Exception as ridge_exc:
+                logger.warning("Cloud NBA ridge skipped (keeping ESPN byteam net_metric): %s", ridge_exc)
     if not records:
         return 0
 
