@@ -4874,3 +4874,58 @@ def test_active_signals_includes_recent_games_l10(tmp_path: Path) -> None:
 
 
 
+def test_active_signals_recent_games_include_first_half_scores(tmp_path: Path) -> None:
+    """L10 recent games carry team-oriented exact 1H scores (pf1/pa1) from final `games` rows."""
+    db_file = tmp_path / "l10_1h_api.db"
+    seed_demo_data(db_path=db_file)
+    now_iso = datetime.now(timezone.utc).isoformat()
+    with db_session(db_path=db_file) as conn:
+        future_game = conn.execute(
+            "SELECT home_team, away_team FROM games WHERE status = 'scheduled' AND sport = 'NBA' LIMIT 1"
+        ).fetchone()
+        assert future_game is not None
+        h_team = str(future_game["home_team"])
+        a_team = str(future_game["away_team"])
+        opp = "Boston Celtics" if "Celtics" not in (h_team + a_team) else "Denver Nuggets"
+        conn.execute("DELETE FROM team_recent_games WHERE sport = 'NBA'")
+        conn.executemany(
+            """
+            INSERT INTO team_recent_games (
+                sport, team, game_date, opponent, is_home, team_score, opp_score, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            [
+                # Home game: 1H stored 60-52 in `games` (home perspective)
+                ("NBA", h_team, "2026-11-01", opp, 1, 118, 110, now_iso),
+                # Road game whose UTC commence_time rolls to the next calendar day
+                ("NBA", h_team, "2026-11-03", opp, 0, 101, 109, now_iso),
+                # No 1H data available -> pf1/pa1 omitted
+                ("NBA", h_team, "2026-11-05", opp, 1, 99, 97, now_iso),
+            ],
+        )
+        conn.executemany(
+            """
+            INSERT INTO games (
+                game_id, sport, home_team, away_team, commence_time, status,
+                home_score, away_score, home_score_1h, away_score_1h
+            ) VALUES (?, 'NBA', ?, ?, ?, 'final', ?, ?, ?, ?)
+            """,
+            [
+                ("l10_1h_a", h_team, opp, "2026-11-01T23:30:00Z", 118, 110, 60, 52),
+                ("l10_1h_b", opp, h_team, "2026-11-04T02:00:00Z", 109, 101, 57, 49),
+                ("l10_1h_c", h_team, opp, "2026-11-06T00:00:00Z", 99, 97, None, None),
+            ],
+        )
+
+    client = TestClient(create_app(db_path=db_file))
+    resp = client.get("/api/signals/active?sport=NBA&market=spreads")
+    assert resp.status_code == 200
+    sigs = resp.json().get("signals") or []
+    first = next((s for s in sigs if s["home_team"] == h_team and s["away_team"] == a_team), None)
+    assert first is not None
+    games = first["home_recent_games"]
+    assert [g["d"] for g in games] == ["11-01", "11-03", "11-05"]
+    assert (games[0]["pf1"], games[0]["pa1"]) == (60, 52)
+    # Road game: team-oriented (away 1H score first), matched across UTC day rollover
+    assert (games[1]["pf1"], games[1]["pa1"]) == (49, 57)
+    assert "pf1" not in games[2] and "pa1" not in games[2]

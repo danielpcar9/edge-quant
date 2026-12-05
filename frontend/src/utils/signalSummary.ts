@@ -1,4 +1,4 @@
-import type { ActiveSignal, EdgeUnit, OddsHistoryResponse } from '../types';
+import type { ActiveSignal, EdgeUnit, OddsHistoryResponse, RecentGameItem } from '../types';
 import { getTeamBranding } from './teamLogos';
 
 export interface BookQuote {
@@ -957,14 +957,25 @@ export interface L10Series {
 }
 
 export function buildL10Series(signal: ActiveSignal): L10Series | null {
-  const homeGames = signal.home_recent_games ?? [];
-  const awayGames = signal.away_recent_games ?? [];
   const awayAbbr =
     getTeamBranding(signal.sport, signal.away_team)?.abbr ?? signal.away_team.slice(0, 3).toUpperCase();
   const homeAbbr =
     getTeamBranding(signal.sport, signal.home_team)?.abbr ?? signal.home_team.slice(0, 3).toUpperCase();
   const isFirstHalf = signal.market === 'spreads_1h' || signal.market === 'totals_1h';
   const isTotals = signal.market === 'totals' || signal.market === 'totals_1h';
+  // Grade every bar against THIS card's bet. 1H markets use the exact 1H score (pf1/pa1);
+  // games without a recorded 1H linescore are skipped instead of falling back to full-game W/L.
+  const toPeriod = (games: RecentGameItem[]) =>
+    isFirstHalf
+      ? games
+          .filter((g) => g.pf1 != null && g.pa1 != null)
+          .map((g) => ({ ...g, fullPf: g.pf, fullPa: g.pa, pf: g.pf1 as number, pa: g.pa1 as number }))
+      : games.map((g) => ({ ...g, fullPf: g.pf, fullPa: g.pa }));
+  const homeGames = toPeriod(signal.home_recent_games ?? []);
+  const awayGames = toPeriod(signal.away_recent_games ?? []);
+  const periodTag = isFirstHalf ? ' 1H' : '';
+  const fullScoreNote = (g: { fullPf: number; fullPa: number }) =>
+    isFirstHalf ? ` · final ${g.fullPf}–${g.fullPa}` : '';
 
   if (isTotals) {
     const awaySlice = awayGames.slice(-5);
@@ -974,50 +985,6 @@ export function buildL10Series(signal: ActiveSignal): L10Series | null {
       ...homeSlice.map((g) => ({ ...g, teamAbbr: homeAbbr, group: 'home' as const })),
     ];
     if (combined.length === 0) return null;
-
-    if (isFirstHalf) {
-      // Never compare full-game totals against a 1H line: display team W/L form cleanly without 1H threshold.
-      let hits = 0;
-      let losses = 0;
-      let pushes = 0;
-      const bars: L10BarPoint[] = combined.map((g) => {
-        const margin = g.pf - g.pa;
-        const outcome: 'hit' | 'miss' | 'push' = margin > 0 ? 'hit' : margin < 0 ? 'miss' : 'push';
-        if (outcome === 'hit') hits += 1;
-        else if (outcome === 'miss') losses += 1;
-        else pushes += 1;
-        const signM = margin > 0 ? `+${margin}` : margin < 0 ? `−${Math.abs(margin)}` : '0';
-        return {
-          label: g.opp,
-          date: g.d,
-          teamAbbr: g.teamAbbr,
-          isHome: g.h === 1,
-          teamScore: g.pf,
-          oppScore: g.pa,
-          value: margin,
-          valueLabel: signM,
-          outcomeLabel: outcome === 'hit' ? 'Ganó' : outcome === 'miss' ? 'Perdió' : 'Empate',
-          outcome,
-          group: g.group,
-          tooltip: `${g.teamAbbr} ${g.h ? 'vs' : '@'} ${g.opp} (${g.d}): ${g.pf}–${g.pa}`,
-        };
-      });
-      return {
-        title: `Forma L${bars.length} (${awaySlice.length}+${homeSlice.length} completo)`,
-        summaryText: pushes > 0 ? `${hits}-${losses}-${pushes}` : `${hits}/${bars.length}`,
-        hits,
-        losses,
-        pushes,
-        total: bars.length,
-        threshold: 0,
-        thresholdLabel: '0',
-        higherIsHit: true,
-        splitIndex: awaySlice.length > 0 && homeSlice.length > 0 ? awaySlice.length : undefined,
-        leftLabel: awayAbbr,
-        rightLabel: homeAbbr,
-        bars,
-      };
-    }
 
     const threshold = signal.side_market_line;
     const isOver = signal.side_key === 'over';
@@ -1047,15 +1014,15 @@ export function buildL10Series(signal: ActiveSignal): L10Series | null {
         teamScore: g.pf,
         oppScore: g.pa,
         value: tot,
-        valueLabel: `${tot} ${totUnit}`,
+        valueLabel: `${tot} ${totUnit}${periodTag}`,
         outcomeLabel,
         outcome,
         group: g.group,
-        tooltip: `${g.teamAbbr} ${g.h ? 'vs' : '@'} ${g.opp} (${g.d}): ${g.pf}–${g.pa} (Total ${tot})`,
+        tooltip: `${g.teamAbbr} ${g.h ? 'vs' : '@'} ${g.opp} (${g.d}): ${isFirstHalf ? '1H ' : ''}${g.pf}–${g.pa} (Total${periodTag} ${tot})${fullScoreNote(g)}`,
       };
     });
     return {
-      title: `L${bars.length} totales (${awaySlice.length}+${homeSlice.length}) vs ${threshold.toFixed(1)}`,
+      title: `L${bars.length} totales${periodTag} (${awaySlice.length}+${homeSlice.length}) vs ${threshold.toFixed(1)}`,
       summaryText: pushes > 0 ? `${hits}-${losses}-${pushes}` : `${hits}/${bars.length}`,
       hits,
       losses,
@@ -1077,9 +1044,9 @@ export function buildL10Series(signal: ActiveSignal): L10Series | null {
   if (recGames.length === 0) return null;
   const recAbbr = isHomeSide ? homeAbbr : awayAbbr;
 
-  const isMlOr1H = signal.market === 'moneyline' || isFirstHalf;
-  // Margin needed to clear current spread: margin + side_market_line > 0  <=>  margin > -side_market_line
-  const threshold = isMlOr1H ? 0 : -signal.side_market_line;
+  const isMl = signal.market === 'moneyline';
+  // Margin needed to clear current spread (full game or 1H): margin + side_market_line > 0  <=>  margin > -side_market_line
+  const threshold = isMl ? 0 : -signal.side_market_line;
   const lineStr = formatSpread(signal.side_market_line);
   let hits = 0;
   let losses = 0;
@@ -1097,7 +1064,7 @@ export function buildL10Series(signal: ActiveSignal): L10Series | null {
     const outcomeLabel =
       outcome === 'push'
         ? 'Empate'
-        : isMlOr1H
+        : isMl
           ? outcome === 'hit'
             ? 'Ganó'
             : 'Perdió'
@@ -1112,21 +1079,19 @@ export function buildL10Series(signal: ActiveSignal): L10Series | null {
       teamScore: g.pf,
       oppScore: g.pa,
       value: margin,
-      valueLabel: signM,
+      valueLabel: `${signM}${periodTag}`,
       outcomeLabel,
       outcome,
-      tooltip: `${recAbbr} ${g.h ? 'vs' : '@'} ${g.opp} (${g.d}): ${g.pf}–${g.pa} (${margin > 0 ? `+${margin}` : margin})`,
+      tooltip: `${recAbbr} ${g.h ? 'vs' : '@'} ${g.opp} (${g.d}): ${isFirstHalf ? '1H ' : ''}${g.pf}–${g.pa} (${margin > 0 ? `+${margin}` : margin})${fullScoreNote(g)}`,
     };
   });
 
   const title =
     signal.market === 'moneyline'
       ? `L${bars.length} ganados · ${recAbbr}`
-      : isFirstHalf
-        ? `Forma L${bars.length} ${recAbbr} (completo)`
-        : `L${bars.length} ${recAbbr} vs ${lineStr}`;
+      : `L${bars.length} ${recAbbr}${periodTag} vs ${lineStr}`;
 
-  const thresholdLabel = isMlOr1H
+  const thresholdLabel = isMl
     ? '0'
     : threshold > 0
       ? `+${threshold.toFixed(1)}`

@@ -131,24 +131,54 @@ def _get_team_recent_games_ro(conn: Any, sport: str, team: str, limit: int = 10)
         sp_u = sport.upper()
         rows = conn.execute(
             """
-            SELECT game_date, opponent, is_home, team_score, opp_score
-            FROM team_recent_games
-            WHERE sport = ? AND team = ?
-            ORDER BY game_date DESC, id DESC
+            SELECT
+                t.game_date, t.opponent, t.is_home, t.team_score, t.opp_score,
+                (
+                    -- Exact 1H score from the final `games` row (Action Network linescore).
+                    -- UTC commence_time can roll to the next calendar day for night games.
+                    SELECT CASE WHEN t.is_home = 1 THEN g.home_score_1h ELSE g.away_score_1h END
+                    FROM games g
+                    WHERE g.sport = t.sport
+                      AND g.status = 'final'
+                      AND g.home_score_1h IS NOT NULL AND g.away_score_1h IS NOT NULL
+                      AND g.home_team = CASE WHEN t.is_home = 1 THEN t.team ELSE t.opponent END
+                      AND g.away_team = CASE WHEN t.is_home = 1 THEN t.opponent ELSE t.team END
+                      AND substr(g.commence_time, 1, 10) BETWEEN t.game_date AND date(t.game_date, '+1 day')
+                    ORDER BY substr(g.commence_time, 1, 10) ASC
+                    LIMIT 1
+                ) AS team_score_1h,
+                (
+                    SELECT CASE WHEN t.is_home = 1 THEN g.away_score_1h ELSE g.home_score_1h END
+                    FROM games g
+                    WHERE g.sport = t.sport
+                      AND g.status = 'final'
+                      AND g.home_score_1h IS NOT NULL AND g.away_score_1h IS NOT NULL
+                      AND g.home_team = CASE WHEN t.is_home = 1 THEN t.team ELSE t.opponent END
+                      AND g.away_team = CASE WHEN t.is_home = 1 THEN t.opponent ELSE t.team END
+                      AND substr(g.commence_time, 1, 10) BETWEEN t.game_date AND date(t.game_date, '+1 day')
+                    ORDER BY substr(g.commence_time, 1, 10) ASC
+                    LIMIT 1
+                ) AS opp_score_1h
+            FROM team_recent_games t
+            WHERE t.sport = ? AND t.team = ?
+            ORDER BY t.game_date DESC, t.id DESC
             LIMIT ?
             """,
             (sp_u, team, int(limit)),
         ).fetchall()
-        out = [
-            {
+        out: list[dict[str, Any]] = []
+        for r in reversed(rows):
+            item: dict[str, Any] = {
                 "d": str(r["game_date"])[5:],
                 "opp": get_team_abbr(sp_u, str(r["opponent"])),
                 "h": int(r["is_home"]),
                 "pf": int(r["team_score"]),
                 "pa": int(r["opp_score"]),
             }
-            for r in reversed(rows)
-        ]
+            if r["team_score_1h"] is not None and r["opp_score_1h"] is not None:
+                item["pf1"] = int(r["team_score_1h"])
+                item["pa1"] = int(r["opp_score_1h"])
+            out.append(item)
         return out
     except Exception:
         return []

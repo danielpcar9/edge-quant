@@ -30,6 +30,9 @@ export interface RecentGameItem {
   h: number;
   pf: number;
   pa: number;
+  /** Exact 1H points for/against (team-oriented); absent when no 1H linescore was recorded. */
+  pf1?: number;
+  pa1?: number;
 }
 
 export interface SideComparison {
