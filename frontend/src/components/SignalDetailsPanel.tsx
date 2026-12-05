@@ -365,7 +365,12 @@ function evaluateLineOdds(params: {
     });
   }
 
-  const priorWeight = OPENING_PRIOR_WEIGHT_BY_SPORT[sport] ?? 0.15;
+  // NBA spreads (full & 1H) arrive already blended with the market opening line from the backend;
+  // avoid applying a second market prior on top of calcFair (NBA totals still apply 0.65).
+  const priorWeight =
+    sport === 'NBA' && !isTotals && !isMoneyline
+      ? 0
+      : (OPENING_PRIOR_WEIGHT_BY_SPORT[sport] ?? 0.15);
   const df = STUDENT_T_DF_BY_SPORT[sport as 'NFL' | 'NBA'] ?? 10;
   const effectiveFair =
     openingLine !== undefined && openingLine !== null && Number.isFinite(openingLine)

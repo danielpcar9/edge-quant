@@ -14,6 +14,7 @@ from config.settings import settings
 from db.database import db_session
 from engine.fair_line import (
     FairLineResult,
+    blend_nba_spread_with_opening,
     calculate_first_half_fair_line,
     compute_fair_line_for_game,
     get_latest_team_half_profile,
@@ -100,6 +101,7 @@ def evaluate_matchup(
     side_odds: float | None = None
     opp_odds: float | None = None
     fair_edge_ok = False
+    effective_fair_home = fair.fair_home_spread
 
     if sport == "NHL":
         # NHL Puck Line (±1.5): evaluate edge in no-vig probability % (model cover prob - no-vig market prob)
@@ -168,7 +170,12 @@ def evaluate_matchup(
             threshold = settings.nfl_edge_threshold if sport == "NFL" else settings.nba_edge_threshold
             adverse_move_limit = 1.0
 
-        diff = market.current_home_line - fair.fair_home_spread
+        effective_fair_home = (
+            blend_nba_spread_with_opening(fair.fair_home_spread, market.opening_home_line)
+            if sport == "NBA"
+            else fair.fair_home_spread
+        )
+        diff = market.current_home_line - effective_fair_home
         stat_edge = round(abs(diff), 2)
         if stat_edge < threshold:
             return None
@@ -178,7 +185,7 @@ def evaluate_matchup(
             side_key = "home"
             side_team = str(game["home_team"])
             side_market_line = market.current_home_line
-            side_fair_line = fair.fair_home_spread
+            side_fair_line = effective_fair_home
             side_odds = _valid_odds(market.current_home_odds)
             opp_odds = _valid_odds(market.current_away_odds)
             market_moving_against = market.line_move >= adverse_move_limit  # Moving away from home
@@ -186,7 +193,7 @@ def evaluate_matchup(
             side_key = "away"
             side_team = str(game["away_team"])
             side_market_line = round(-market.current_home_line, 2)
-            side_fair_line = round(-fair.fair_home_spread, 2)
+            side_fair_line = round(-effective_fair_home, 2)
             side_odds = _valid_odds(market.current_away_odds)
             opp_odds = _valid_odds(market.current_home_odds)
             market_moving_against = market.line_move <= -adverse_move_limit  # Moving toward home (against away)
@@ -212,7 +219,7 @@ def evaluate_matchup(
             commence_time=str(game["commence_time"]),
             fair_line=side_fair_line,
             market_line_at_signal=side_market_line,
-            fair_home_spread=fair.fair_home_spread,
+            fair_home_spread=effective_fair_home,
             market_home_line=market.current_home_line,
             stat_edge=stat_edge,
             rlm_detected=rlm_confirms,
@@ -228,6 +235,19 @@ def evaluate_matchup(
             side_odds=side_odds,
             opp_odds=opp_odds,
         )
+
+    score = int(fair_edge_ok) + int(rlm_confirms) + int(sharp_confirms)
+    sp_adverse_crash = (
+        sport != "NHL"
+        and not is_1h
+        and not rlm_confirms
+        and (
+            (side_key == "home" and market.line_move >= 1.5)
+            or (side_key == "away" and market.line_move <= -1.5)
+        )
+    )
+    if sp_adverse_crash and score < 3:
+        return None
 
     tier = 0
     stake = 0.0
@@ -269,12 +289,13 @@ def evaluate_matchup(
         rlm_detected=rlm_confirms,
         sharp_money_detected=sharp_confirms,
         fair_edge_ok=fair_edge_ok,
-        opening_side_line=side_market_line if sport != "NHL" else None,
+        opening_side_line=side_market_line if sport == "NFL" else None,
         period="1h" if is_1h else "full",
         fair_total=fair.fair_total if sport == "NHL" else None,
         lambda_side=lam_side if sport == "NHL" else None,
         lambda_opp=lam_opp if sport == "NHL" else None,
         opening_side_ml_prob=open_side_ml_p if sport == "NHL" else None,
+        prior_weight=0.0 if sport == "NBA" else None,
     )
     if prob.verdict == "SKIP":
         return None
@@ -294,7 +315,7 @@ def evaluate_matchup(
         commence_time=str(game["commence_time"]),
         fair_line=side_fair_line,
         market_line_at_signal=side_market_line,
-        fair_home_spread=fair.fair_home_spread,
+        fair_home_spread=effective_fair_home,
         market_home_line=market.current_home_line,
         stat_edge=stat_edge,
         rlm_detected=rlm_confirms,

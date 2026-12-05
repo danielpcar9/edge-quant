@@ -27,7 +27,9 @@ from engine.evaluator import (
     totals_allow_tier2_fair_only,
 )
 from engine.fair_line import (
+    NBA_SPREAD_MODEL_WEIGHT,
     _safe_rest_days,
+    blend_nba_spread_with_opening,
     calculate_first_half_fair_line,
     calculate_nba_fair_line,
     calculate_nfl_fair_line,
@@ -803,7 +805,12 @@ def compute_active_signals_for_market(
                     if fair
                     else None
                 )
-                fair_home = fair.fair_home_spread if fair else mkt.current_home_line
+                raw_fair_home = fair.fair_home_spread if fair else mkt.current_home_line
+                fair_home = (
+                    blend_nba_spread_with_opening(raw_fair_home, mkt.opening_home_line)
+                    if (sp == "NBA" and fair is not None)
+                    else raw_fair_home
+                )
                 edge_unit = "prob_pct" if is_nhl_pl else "pts"
                 if is_nhl_pl:
                     edge_threshold = settings.nhl_puckline_edge_prob_threshold
@@ -837,12 +844,13 @@ def compute_active_signals_for_market(
                         f_line,
                         m_line,
                         s_odds,
-                        opening_side_line=m_line if not is_nhl_pl else None,
+                        opening_side_line=m_line if sp == "NFL" else None,
                         period=period,
                         fair_total=fair_tot_val if is_nhl_pl else None,
                         lambda_side=(lam_h if is_h else lam_a) if is_nhl_pl else None,
                         lambda_opp=(lam_a if is_h else lam_h) if is_nhl_pl else None,
                         opening_side_ml_prob=curr_side_ml_p,
+                        prior_weight=0.0 if sp == "NBA" else None,
                     )
                     if s_odds_missing:
                         ev_p = 0.0
@@ -949,7 +957,7 @@ def compute_active_signals_for_market(
                     side_odds=side_odds,
                     tier=rec_tier,
                     fair_edge_ok=fair_edge_ok,
-                    opening_side_line=rec_line if not is_nhl_pl else None,
+                    opening_side_line=rec_line if sp == "NFL" else None,
                     injury_shock=bool(mkt.injury_shock),
                     recommended_side_injured=rec_side_injured,
                     rlm_detected=lead["pillars"]["rlm"],
@@ -965,6 +973,7 @@ def compute_active_signals_for_market(
                         if (is_nhl_pl and nhl_curr_ml_hp is not None)
                         else None
                     ),
+                    prior_weight=0.0 if sp == "NBA" else None,
                 )
                 sp_fair_only_blocked = (
                     not side_markets_allow_tier2_fair_only(sp) and fair_edge_ok and lead["score"] == 1
@@ -1297,8 +1306,14 @@ def compute_active_signals_for_market(
                 ml_prob_for_raw = mkt.current_home_prob if is_moneyline_market else curr_ml_hp
                 item_payload["raw_inputs"] = {
                     "period": period,
-                    "prior_weight_used": OPENING_PRIOR_WEIGHT_BY_SPORT.get(sp, OPENING_PRIOR_WEIGHT),
+                    "prior_weight_used": (
+                        round(1.0 - NBA_SPREAD_MODEL_WEIGHT, 4)
+                        if (sp == "NBA" and is_spread_market)
+                        else OPENING_PRIOR_WEIGHT_BY_SPORT.get(sp, OPENING_PRIOR_WEIGHT)
+                    ),
                     "raw_fair_spread": round(float(fair.fair_home_spread), 4) if fair else None,
+                    "opening_home_spread": float(mkt.opening_home_line) if is_spread_market else None,
+                    "nba_spread_model_weight": NBA_SPREAD_MODEL_WEIGHT if (sp == "NBA" and is_spread_market) else None,
                     "raw_fair_total": round(float(fair.fair_total), 4) if (fair and fair.fair_total is not None) else None,
                     "raw_lambda_home": round(float(lam_h), 4) if lam_h is not None else None,
                     "raw_lambda_away": round(float(lam_a), 4) if lam_a is not None else None,
@@ -1704,9 +1719,18 @@ def create_app(db_path: Path | None = None) -> FastAPI:
                 game_id=game_id,
             )
 
-        opening_line = primary_snaps[0]["home_line"] if primary_snaps else None
+        open_snap = next(
+            (s for s in primary_snaps if s.get("is_opening") and s.get("home_line") is not None),
+            primary_snaps[0] if primary_snaps else None,
+        )
+        opening_line = open_snap["home_line"] if open_snap else None
         current_line = primary_snaps[-1]["home_line"] if primary_snaps else None
         closing_snap = next((s for s in reversed(primary_snaps) if s.get("is_closing")), None)
+        hist_fair_spread = (
+            blend_nba_spread_with_opening(fair.fair_home_spread, opening_line)
+            if (fair and str(game["sport"]).upper() == "NBA" and market in ("spreads", "spreads_1h") and opening_line is not None)
+            else (fair.fair_home_spread if fair else None)
+        )
 
         by_bookmaker: dict[str, list[dict[str, Any]]] = {}
         for r in all_snaps:
@@ -1718,7 +1742,8 @@ def create_app(db_path: Path | None = None) -> FastAPI:
         return {
             "game": game,
             "primary_bookmaker": primary_book,
-            "fair_home_spread": fair.fair_home_spread if fair else None,
+            "fair_home_spread": hist_fair_spread,
+            "raw_fair_home_spread": fair.fair_home_spread if fair else None,
             "fair_total": fair.fair_total if fair else None,
             "fair_components": fair.components if fair else {},
             "home_injury_flag": bool(fair.home_injury_flag) if fair else False,

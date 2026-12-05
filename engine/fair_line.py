@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime
+import math
 from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -32,6 +33,12 @@ NHL_INJURY_TOTAL_CAP = 0.55
 
 # Standard Bayesian shrinkage toward league average to prevent small-sample 4-10 game noise
 NBA_NET_RATING_SHRINKAGE = 0.78
+# Nested walk-forward OOS calibrated NBA spread market-model blend
+# (scripts/eval_nba_market_blend_oos.py, validation/nba_market_blend_oos_results.json):
+# Market opening spread is the base; the statistical model adjusts it by 30% of the gap:
+#   fair_blended = opening_home_line + NBA_SPREAD_MODEL_WEIGHT * (raw_fair_home_spread - opening_home_line)
+# Applied to NBA full-game & 1H spreads only; totals, moneyline, NFL, and NHL stay untouched.
+NBA_SPREAD_MODEL_WEIGHT = 0.30
 NBA_RATING_LEAGUE_AVG = 113.0
 # Full-game NBA totals shrinkage (nested walk-forward OOS validated in validation/nba_large_edges_oos_results.json:
 # improves all 3 seasons on both closing total -0.31 pts and actual final total -0.10 pts; spreads untouched)
@@ -113,6 +120,26 @@ class FairLineResult:
     is_neutral: bool = False
     travel_adjustment: float = 0.0
     weather_total_adjustment: float = 0.0
+
+
+def blend_nba_spread_with_opening(
+    raw_fair_home_spread: float,
+    opening_home_line: float | None,
+    model_weight: float = NBA_SPREAD_MODEL_WEIGHT,
+) -> float:
+    """
+    Blend raw NBA statistical spread with the market opening line as base:
+        fair = opening_home_line + model_weight * (raw_fair_home_spread - opening_home_line)
+    Falls back to raw_fair_home_spread when no finite opening line is available.
+    """
+    raw_val = float(raw_fair_home_spread)
+    if opening_home_line is None:
+        return round(raw_val, 2)
+    open_val = float(opening_home_line)
+    if not (math.isfinite(raw_val) and math.isfinite(open_val)):
+        return round(raw_val, 2)
+    w = max(0.0, min(1.0, float(model_weight)))
+    return round(open_val + w * (raw_val - open_val), 2)
 
 
 def calculate_nba_fair_line(
