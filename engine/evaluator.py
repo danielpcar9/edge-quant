@@ -288,12 +288,16 @@ def evaluate_matchup(
 
 def totals_allow_tier2_fair_only(sport: str, is_1h: bool = False) -> bool:
     """
-    Full-game NBA totals require >=1 market confirmation pillar (RLM or Sharp Money, 2/3+) for MAYBE/PICK.
-    OOS audit (validation/nba_large_edges_oos_results.json, n=2,313) showed fair-only 1/3 full-game NBA totals
-    lose against closing lines across all 3 seasons (46.7% WR overall, 44.1% on >=6 pt edges).
-    Spreads, 1H totals, NFL, and NHL remain unchanged.
+    NBA totals (both full-game and 1H) require >=1 market confirmation pillar (RLM or Sharp Money, 2/3+) for MAYBE/PICK.
+    - Full-game OOS audit (validation/nba_large_edges_oos_results.json, n=2,313) showed fair-only 1/3 NBA totals
+      lose against closing lines across all 3 seasons (46.7% WR overall, 44.1% on >=6 pt edges).
+    - 1H audit (validation/nba_1h_totals_oos_results.json): on Render (no NBA team_half_profiles), 1H totals are
+      strictly full_fair.fair_total * NBA_1H_TOTAL_SCALE, and production 1H CLV (n=20, 90% OVER, 50% +CLV,
+      MAE vs closing 6.36 pts) shows no 1/3 fair-only edge.
+    Spreads (full & 1H), NFL (full & 1H), and NHL remain unchanged.
     """
-    return not (sport.upper() == "NBA" and not is_1h)
+    _ = is_1h
+    return sport.upper() != "NBA"
 
 
 def evaluate_total_matchup(

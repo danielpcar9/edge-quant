@@ -564,7 +564,10 @@ def get_team_injury_impact(sport: str, team: str, db_path: Path | None = None) -
 NFL_1H_SPREAD_SCALE = 0.53
 NFL_1H_TOTAL_SCALE = 0.49
 NBA_1H_SPREAD_SCALE = 0.54
-NBA_1H_TOTAL_SCALE = 0.51
+# Calibrated via nested walk-forward OOS (validation/nba_1h_totals_oos_results.json, n=2,313, 2024-27):
+# 0.500 improves 3/3 seasons vs 0.510 (-0.129 pts overall, nested OOS -0.160 [-0.246, -0.083]) and removes
+# the -1.86 pt systematic OVER bias (matching empirical NBA 1H/Full scoring share 0.5010).
+NBA_1H_TOTAL_SCALE = 0.50
 FIRST_HALF_PROFILE_WEIGHT = 0.30  # Conservative 30% blend of team's actual 1H profile vs scaled full-game anchor
 
 

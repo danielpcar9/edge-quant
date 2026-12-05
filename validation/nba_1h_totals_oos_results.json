@@ -1,0 +1,1179 @@
+{
+  "metadata": {
+    "generated_at_utc": "2026-12-05T21:21:56+00:00",
+    "n_games": 2313,
+    "baseline_scale": 0.51,
+    "scale_grid": [
+      0.49,
+      0.495,
+      0.5,
+      0.505,
+      0.51
+    ],
+    "parity_check": {
+      "games_checked": 2313,
+      "current_code_scale": 0.5,
+      "total_1h_max_abs_diff": 0.0
+    },
+    "1h_closing_lines_available_in_oos_parquet": false
+  },
+  "scale_grid_results": [
+    {
+      "scale": 0.49,
+      "mae": 9.8594,
+      "dmae_vs_0510": 0.0861,
+      "dmae_ci_95": [
+        -0.1049,
+        0.2732
+      ],
+      "dmae_significant": false,
+      "bias_actual_minus_fair": 2.7147,
+      "bias_ci_95": [
+        2.2098,
+        3.2157
+      ],
+      "by_season": {
+        "2024-25": {
+          "n": 1071,
+          "mae": 9.8427,
+          "dmae_vs_0510": 0.1901,
+          "dmae_ci_95": [
+            -0.0576,
+            0.4512
+          ],
+          "bias_actual_minus_fair": 2.9913,
+          "bias_ci_95": [
+            2.3349,
+            3.6842
+          ]
+        },
+        "2025-26": {
+          "n": 1071,
+          "mae": 9.9725,
+          "dmae_vs_0510": 0.1055,
+          "dmae_ci_95": [
+            -0.189,
+            0.396
+          ],
+          "bias_actual_minus_fair": 2.7291,
+          "bias_ci_95": [
+            1.9617,
+            3.5196
+          ]
+        },
+        "2026-27": {
+          "n": 171,
+          "mae": 9.2561,
+          "dmae_vs_0510": -0.6865,
+          "dmae_ci_95": [
+            -1.2704,
+            -0.1293
+          ],
+          "bias_actual_minus_fair": 0.8912,
+          "bias_ci_95": [
+            -0.7914,
+            2.6053
+          ]
+        }
+      },
+      "by_games_played": {
+        "early_lt_25": {
+          "n": 616,
+          "mae": 9.7208,
+          "dmae_vs_0510": -0.0865,
+          "dmae_ci_95": [
+            -0.4346,
+            0.2667
+          ],
+          "bias_actual_minus_fair": 1.9526,
+          "bias_ci_95": [
+            0.98,
+            2.8776
+          ],
+          "by_season": {
+            "2024-25": {
+              "n": 225,
+              "mae": 10.404,
+              "dmae_vs_0510": 0.4102,
+              "dmae_ci_95": [
+                -0.1396,
+                0.94
+              ],
+              "bias_actual_minus_fair": 2.7622,
+              "bias_ci_95": [
+                1.4378,
+                4.1204
+              ]
+            },
+            "2025-26": {
+              "n": 220,
+              "mae": 9.3832,
+              "dmae_vs_0510": -0.1282,
+              "dmae_ci_95": [
+                -0.8124,
+                0.5274
+              ],
+              "bias_actual_minus_fair": 1.9495,
+              "bias_ci_95": [
+                0.0792,
+                3.7275
+              ]
+            },
+            "2026-27": {
+              "n": 171,
+              "mae": 9.2561,
+              "dmae_vs_0510": -0.6865,
+              "dmae_ci_95": [
+                -1.2704,
+                -0.1293
+              ],
+              "bias_actual_minus_fair": 0.8912,
+              "bias_ci_95": [
+                -0.7914,
+                2.6053
+              ]
+            }
+          }
+        },
+        "mid_late_ge_25": {
+          "n": 1697,
+          "mae": 9.9097,
+          "dmae_vs_0510": 0.1488,
+          "dmae_ci_95": [
+            -0.0664,
+            0.3674
+          ],
+          "bias_actual_minus_fair": 2.9913,
+          "bias_ci_95": [
+            2.4196,
+            3.5775
+          ],
+          "by_season": {
+            "2024-25": {
+              "n": 846,
+              "mae": 9.6934,
+              "dmae_vs_0510": 0.1316,
+              "dmae_ci_95": [
+                -0.1435,
+                0.4351
+              ],
+              "bias_actual_minus_fair": 3.0522,
+              "bias_ci_95": [
+                2.265,
+                3.8459
+              ]
+            },
+            "2025-26": {
+              "n": 851,
+              "mae": 10.1248,
+              "dmae_vs_0510": 0.1659,
+              "dmae_ci_95": [
+                -0.1589,
+                0.4754
+              ],
+              "bias_actual_minus_fair": 2.9307,
+              "bias_ci_95": [
+                2.0594,
+                3.7684
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "scale": 0.495,
+      "mae": 9.7061,
+      "dmae_vs_0510": -0.0672,
+      "dmae_ci_95": [
+        -0.2143,
+        0.0776
+      ],
+      "dmae_significant": false,
+      "bias_actual_minus_fair": 1.5719,
+      "bias_ci_95": [
+        1.0668,
+        2.073
+      ],
+      "by_season": {
+        "2024-25": {
+          "n": 1071,
+          "mae": 9.6606,
+          "dmae_vs_0510": 0.008,
+          "dmae_ci_95": [
+            -0.1822,
+            0.2057
+          ],
+          "bias_actual_minus_fair": 1.8585,
+          "bias_ci_95": [
+            1.2009,
+            2.5514
+          ]
+        },
+        "2025-26": {
+          "n": 1071,
+          "mae": 9.8148,
+          "dmae_vs_0510": -0.0522,
+          "dmae_ci_95": [
+            -0.2766,
+            0.1744
+          ],
+          "bias_actual_minus_fair": 1.575,
+          "bias_ci_95": [
+            0.8061,
+            2.3677
+          ]
+        },
+        "2026-27": {
+          "n": 171,
+          "mae": 9.3099,
+          "dmae_vs_0510": -0.6327,
+          "dmae_ci_95": [
+            -1.0641,
+            -0.2077
+          ],
+          "bias_actual_minus_fair": -0.2433,
+          "bias_ci_95": [
+            -1.9249,
+            1.4709
+          ]
+        }
+      },
+      "by_games_played": {
+        "early_lt_25": {
+          "n": 616,
+          "mae": 9.6244,
+          "dmae_vs_0510": -0.183,
+          "dmae_ci_95": [
+            -0.4525,
+            0.0909
+          ],
+          "bias_actual_minus_fair": 0.8091,
+          "bias_ci_95": [
+            -0.1587,
+            1.7353
+          ],
+          "by_season": {
+            "2024-25": {
+              "n": 225,
+              "mae": 10.2013,
+              "dmae_vs_0510": 0.2076,
+              "dmae_ci_95": [
+                -0.2115,
+                0.6129
+              ],
+              "bias_actual_minus_fair": 1.6333,
+              "bias_ci_95": [
+                0.3069,
+                2.9938
+              ]
+            },
+            "2025-26": {
+              "n": 220,
+              "mae": 9.2786,
+              "dmae_vs_0510": -0.2327,
+              "dmae_ci_95": [
+                -0.7584,
+                0.2823
+              ],
+              "bias_actual_minus_fair": 0.7841,
+              "bias_ci_95": [
+                -1.083,
+                2.5624
+              ]
+            },
+            "2026-27": {
+              "n": 171,
+              "mae": 9.3099,
+              "dmae_vs_0510": -0.6327,
+              "dmae_ci_95": [
+                -1.0641,
+                -0.2077
+              ],
+              "bias_actual_minus_fair": -0.2433,
+              "bias_ci_95": [
+                -1.9249,
+                1.4709
+              ]
+            }
+          }
+        },
+        "mid_late_ge_25": {
+          "n": 1697,
+          "mae": 9.7357,
+          "dmae_vs_0510": -0.0252,
+          "dmae_ci_95": [
+            -0.1914,
+            0.1415
+          ],
+          "bias_actual_minus_fair": 1.8487,
+          "bias_ci_95": [
+            1.2757,
+            2.4367
+          ],
+          "by_season": {
+            "2024-25": {
+              "n": 846,
+              "mae": 9.5168,
+              "dmae_vs_0510": -0.045,
+              "dmae_ci_95": [
+                -0.2591,
+                0.1883
+              ],
+              "bias_actual_minus_fair": 1.9184,
+              "bias_ci_95": [
+                1.1324,
+                2.712
+              ]
+            },
+            "2025-26": {
+              "n": 851,
+              "mae": 9.9533,
+              "dmae_vs_0510": -0.0055,
+              "dmae_ci_95": [
+                -0.2516,
+                0.2355
+              ],
+              "bias_actual_minus_fair": 1.7794,
+              "bias_ci_95": [
+                0.9086,
+                2.6158
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "scale": 0.5,
+      "mae": 9.6442,
+      "dmae_vs_0510": -0.1291,
+      "dmae_ci_95": [
+        -0.2301,
+        -0.0289
+      ],
+      "dmae_significant": true,
+      "bias_actual_minus_fair": 0.4293,
+      "bias_ci_95": [
+        -0.0749,
+        0.9314
+      ],
+      "by_season": {
+        "2024-25": {
+          "n": 1071,
+          "mae": 9.5759,
+          "dmae_vs_0510": -0.0767,
+          "dmae_ci_95": [
+            -0.2055,
+            0.0559
+          ],
+          "bias_actual_minus_fair": 0.7287,
+          "bias_ci_95": [
+            0.0718,
+            1.4218
+          ]
+        },
+        "2025-26": {
+          "n": 1071,
+          "mae": 9.7406,
+          "dmae_vs_0510": -0.1263,
+          "dmae_ci_95": [
+            -0.2793,
+            0.0291
+          ],
+          "bias_actual_minus_fair": 0.4168,
+          "bias_ci_95": [
+            -0.3531,
+            1.21
+          ]
+        },
+        "2026-27": {
+          "n": 171,
+          "mae": 9.4678,
+          "dmae_vs_0510": -0.4749,
+          "dmae_ci_95": [
+            -0.7516,
+            -0.1945
+          ],
+          "bias_actual_minus_fair": -1.3673,
+          "bias_ci_95": [
+            -3.0464,
+            0.341
+          ]
+        }
+      },
+      "by_games_played": {
+        "early_lt_25": {
+          "n": 616,
+          "mae": 9.6122,
+          "dmae_vs_0510": -0.1951,
+          "dmae_ci_95": [
+            -0.3723,
+            -0.0094
+          ],
+          "bias_actual_minus_fair": -0.3317,
+          "bias_ci_95": [
+            -1.2952,
+            0.5894
+          ],
+          "by_season": {
+            "2024-25": {
+              "n": 225,
+              "mae": 10.0564,
+              "dmae_vs_0510": 0.0627,
+              "dmae_ci_95": [
+                -0.2163,
+                0.3331
+              ],
+              "bias_actual_minus_fair": 0.5053,
+              "bias_ci_95": [
+                -0.8236,
+                1.8719
+              ]
+            },
+            "2025-26": {
+              "n": 220,
+              "mae": 9.27,
+              "dmae_vs_0510": -0.2414,
+              "dmae_ci_95": [
+                -0.596,
+                0.1154
+              ],
+              "bias_actual_minus_fair": -0.3827,
+              "bias_ci_95": [
+                -2.2541,
+                1.3959
+              ]
+            },
+            "2026-27": {
+              "n": 171,
+              "mae": 9.4678,
+              "dmae_vs_0510": -0.4749,
+              "dmae_ci_95": [
+                -0.7516,
+                -0.1945
+              ],
+              "bias_actual_minus_fair": -1.3673,
+              "bias_ci_95": [
+                -3.0464,
+                0.341
+              ]
+            }
+          }
+        },
+        "mid_late_ge_25": {
+          "n": 1697,
+          "mae": 9.6558,
+          "dmae_vs_0510": -0.1051,
+          "dmae_ci_95": [
+            -0.2178,
+            0.0102
+          ],
+          "bias_actual_minus_fair": 0.7055,
+          "bias_ci_95": [
+            0.1323,
+            1.2941
+          ],
+          "by_season": {
+            "2024-25": {
+              "n": 846,
+              "mae": 9.4481,
+              "dmae_vs_0510": -0.1137,
+              "dmae_ci_95": [
+                -0.2581,
+                0.0416
+              ],
+              "bias_actual_minus_fair": 0.7881,
+              "bias_ci_95": [
+                0.0025,
+                1.5783
+              ]
+            },
+            "2025-26": {
+              "n": 851,
+              "mae": 9.8623,
+              "dmae_vs_0510": -0.0966,
+              "dmae_ci_95": [
+                -0.2639,
+                0.0709
+              ],
+              "bias_actual_minus_fair": 0.6235,
+              "bias_ci_95": [
+                -0.2521,
+                1.4619
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "scale": 0.505,
+      "mae": 9.6665,
+      "dmae_vs_0510": -0.1068,
+      "dmae_ci_95": [
+        -0.1578,
+        -0.0556
+      ],
+      "dmae_significant": true,
+      "bias_actual_minus_fair": -0.7127,
+      "bias_ci_95": [
+        -1.2163,
+        -0.2118
+      ],
+      "by_season": {
+        "2024-25": {
+          "n": 1071,
+          "mae": 9.5747,
+          "dmae_vs_0510": -0.0779,
+          "dmae_ci_95": [
+            -0.1409,
+            -0.013
+          ],
+          "bias_actual_minus_fair": -0.4007,
+          "bias_ci_95": [
+            -1.0558,
+            0.2932
+          ]
+        },
+        "2025-26": {
+          "n": 1071,
+          "mae": 9.7574,
+          "dmae_vs_0510": -0.1095,
+          "dmae_ci_95": [
+            -0.1889,
+            -0.0298
+          ],
+          "bias_actual_minus_fair": -0.7397,
+          "bias_ci_95": [
+            -1.5103,
+            0.0548
+          ]
+        },
+        "2026-27": {
+          "n": 171,
+          "mae": 9.6713,
+          "dmae_vs_0510": -0.2713,
+          "dmae_ci_95": [
+            -0.4095,
+            -0.1321
+          ],
+          "bias_actual_minus_fair": -2.4982,
+          "bias_ci_95": [
+            -4.1737,
+            -0.7934
+          ]
+        }
+      },
+      "by_games_played": {
+        "early_lt_25": {
+          "n": 616,
+          "mae": 9.6794,
+          "dmae_vs_0510": -0.1279,
+          "dmae_ci_95": [
+            -0.2172,
+            -0.0328
+          ],
+          "bias_actual_minus_fair": -1.4732,
+          "bias_ci_95": [
+            -2.433,
+            -0.5557
+          ],
+          "by_season": {
+            "2024-25": {
+              "n": 225,
+              "mae": 9.9938,
+              "dmae_vs_0510": -0.0,
+              "dmae_ci_95": [
+                -0.1398,
+                0.1398
+              ],
+              "bias_actual_minus_fair": -0.6204,
+              "bias_ci_95": [
+                -1.9485,
+                0.7459
+              ]
+            },
+            "2025-26": {
+              "n": 220,
+              "mae": 9.3641,
+              "dmae_vs_0510": -0.1473,
+              "dmae_ci_95": [
+                -0.3236,
+                0.0299
+              ],
+              "bias_actual_minus_fair": -1.5486,
+              "bias_ci_95": [
+                -3.4193,
+                0.2309
+              ]
+            },
+            "2026-27": {
+              "n": 171,
+              "mae": 9.6713,
+              "dmae_vs_0510": -0.2713,
+              "dmae_ci_95": [
+                -0.4095,
+                -0.1321
+              ],
+              "bias_actual_minus_fair": -2.4982,
+              "bias_ci_95": [
+                -4.1737,
+                -0.7934
+              ]
+            }
+          }
+        },
+        "mid_late_ge_25": {
+          "n": 1697,
+          "mae": 9.6618,
+          "dmae_vs_0510": -0.0992,
+          "dmae_ci_95": [
+            -0.1557,
+            -0.0414
+          ],
+          "bias_actual_minus_fair": -0.4367,
+          "bias_ci_95": [
+            -1.0107,
+            0.151
+          ],
+          "by_season": {
+            "2024-25": {
+              "n": 846,
+              "mae": 9.4632,
+              "dmae_vs_0510": -0.0986,
+              "dmae_ci_95": [
+                -0.17,
+                -0.0231
+              ],
+              "bias_actual_minus_fair": -0.3422,
+              "bias_ci_95": [
+                -1.1291,
+                0.4458
+              ]
+            },
+            "2025-26": {
+              "n": 851,
+              "mae": 9.8591,
+              "dmae_vs_0510": -0.0998,
+              "dmae_ci_95": [
+                -0.1851,
+                -0.0157
+              ],
+              "bias_actual_minus_fair": -0.5306,
+              "bias_ci_95": [
+                -1.4072,
+                0.3077
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "scale": 0.51,
+      "mae": 9.7733,
+      "dmae_vs_0510": 0.0,
+      "dmae_ci_95": [
+        0.0,
+        0.0
+      ],
+      "dmae_significant": false,
+      "bias_actual_minus_fair": -1.8555,
+      "bias_ci_95": [
+        -2.3594,
+        -1.3524
+      ],
+      "by_season": {
+        "2024-25": {
+          "n": 1071,
+          "mae": 9.6526,
+          "dmae_vs_0510": 0.0,
+          "dmae_ci_95": [
+            0.0,
+            0.0
+          ],
+          "bias_actual_minus_fair": -1.5334,
+          "bias_ci_95": [
+            -2.1898,
+            -0.8408
+          ]
+        },
+        "2025-26": {
+          "n": 1071,
+          "mae": 9.8669,
+          "dmae_vs_0510": 0.0,
+          "dmae_ci_95": [
+            0.0,
+            0.0
+          ],
+          "bias_actual_minus_fair": -1.8938,
+          "bias_ci_95": [
+            -2.6666,
+            -1.0968
+          ]
+        },
+        "2026-27": {
+          "n": 171,
+          "mae": 9.9427,
+          "dmae_vs_0510": 0.0,
+          "dmae_ci_95": [
+            0.0,
+            0.0
+          ],
+          "bias_actual_minus_fair": -3.6327,
+          "bias_ci_95": [
+            -5.3072,
+            -1.9246
+          ]
+        }
+      },
+      "by_games_played": {
+        "early_lt_25": {
+          "n": 616,
+          "mae": 9.8073,
+          "dmae_vs_0510": 0.0,
+          "dmae_ci_95": [
+            0.0,
+            0.0
+          ],
+          "bias_actual_minus_fair": -2.6167,
+          "bias_ci_95": [
+            -3.5758,
+            -1.6966
+          ],
+          "by_season": {
+            "2024-25": {
+              "n": 225,
+              "mae": 9.9938,
+              "dmae_vs_0510": 0.0,
+              "dmae_ci_95": [
+                0.0,
+                0.0
+              ],
+              "bias_actual_minus_fair": -1.7493,
+              "bias_ci_95": [
+                -3.0801,
+                -0.3807
+              ]
+            },
+            "2025-26": {
+              "n": 220,
+              "mae": 9.5114,
+              "dmae_vs_0510": 0.0,
+              "dmae_ci_95": [
+                0.0,
+                0.0
+              ],
+              "bias_actual_minus_fair": -2.7141,
+              "bias_ci_95": [
+                -4.5825,
+                -0.9341
+              ]
+            },
+            "2026-27": {
+              "n": 171,
+              "mae": 9.9427,
+              "dmae_vs_0510": 0.0,
+              "dmae_ci_95": [
+                0.0,
+                0.0
+              ],
+              "bias_actual_minus_fair": -3.6327,
+              "bias_ci_95": [
+                -5.3072,
+                -1.9246
+              ]
+            }
+          }
+        },
+        "mid_late_ge_25": {
+          "n": 1697,
+          "mae": 9.7609,
+          "dmae_vs_0510": 0.0,
+          "dmae_ci_95": [
+            0.0,
+            0.0
+          ],
+          "bias_actual_minus_fair": -1.5792,
+          "bias_ci_95": [
+            -2.151,
+            -0.9912
+          ],
+          "by_season": {
+            "2024-25": {
+              "n": 846,
+              "mae": 9.5618,
+              "dmae_vs_0510": 0.0,
+              "dmae_ci_95": [
+                0.0,
+                0.0
+              ],
+              "bias_actual_minus_fair": -1.476,
+              "bias_ci_95": [
+                -2.2608,
+                -0.6884
+              ]
+            },
+            "2025-26": {
+              "n": 851,
+              "mae": 9.9589,
+              "dmae_vs_0510": 0.0,
+              "dmae_ci_95": [
+                0.0,
+                0.0
+              ],
+              "bias_actual_minus_fair": -1.6818,
+              "bias_ci_95": [
+                -2.5593,
+                -0.8437
+              ]
+            }
+          }
+        }
+      }
+    }
+  ],
+  "nested_walkforward": {
+    "selection": {
+      "2025-26": {
+        "train_seasons": [
+          "2024-25"
+        ],
+        "train_n": 1071,
+        "selected_scale": 0.505,
+        "train_mae": 9.5747,
+        "all_train_maes": {
+          "0.490": 9.8427,
+          "0.495": 9.6606,
+          "0.500": 9.5759,
+          "0.505": 9.5747,
+          "0.510": 9.6526
+        }
+      },
+      "2026-27": {
+        "train_seasons": [
+          "2024-25",
+          "2025-26"
+        ],
+        "train_n": 2142,
+        "selected_scale": 0.5,
+        "train_mae": 9.6583,
+        "all_train_maes": {
+          "0.490": 9.9076,
+          "0.495": 9.7377,
+          "0.500": 9.6583,
+          "0.505": 9.6661,
+          "0.510": 9.7598
+        }
+      }
+    },
+    "aggregate": {
+      "n": 1242,
+      "mae": 9.7176,
+      "baseline_0510_mae": 9.8774,
+      "dmae_vs_0510": -0.1598,
+      "ci_95": [
+        -0.2458,
+        -0.0831
+      ],
+      "significant": true
+    },
+    "by_season": {
+      "2025-26": {
+        "n": 1071,
+        "selected_scale": 0.505,
+        "mae": 9.7574,
+        "baseline_0510_mae": 9.8669,
+        "dmae_vs_0510": -0.1095,
+        "ci_95": [
+          -0.1889,
+          -0.0298
+        ],
+        "significant": true
+      },
+      "2026-27": {
+        "n": 171,
+        "selected_scale": 0.5,
+        "mae": 9.4678,
+        "baseline_0510_mae": 9.9427,
+        "dmae_vs_0510": -0.4749,
+        "ci_95": [
+          -0.7516,
+          -0.1945
+        ],
+        "significant": true
+      }
+    }
+  },
+  "empirical_1h_shares_and_full_game_bias": {
+    "all": {
+      "n": 2313,
+      "mean_actual_1h": 114.72,
+      "mean_actual_full": 228.98,
+      "mean_full_fair": 228.57,
+      "mean_full_game_bias_actual_minus_fair": 0.408,
+      "full_game_bias_ci_95": [
+        -0.365,
+        1.206
+      ],
+      "ratio_sum_1h_over_sum_full": 0.501,
+      "mean_ratio_1h_over_full": 0.5014,
+      "ratio_sum_1h_over_sum_full_fair": 0.5019,
+      "mean_ratio_1h_over_full_fair": 0.5018
+    },
+    "2024-25": {
+      "n": 1071,
+      "mean_actual_1h": 113.85,
+      "mean_actual_full": 227.82,
+      "mean_full_fair": 226.25,
+      "mean_full_game_bias_actual_minus_fair": 1.573,
+      "full_game_bias_ci_95": [
+        0.675,
+        2.512
+      ],
+      "ratio_sum_1h_over_sum_full": 0.4997,
+      "mean_ratio_1h_over_full": 0.5002,
+      "ratio_sum_1h_over_sum_full_fair": 0.5032,
+      "mean_ratio_1h_over_full_fair": 0.5031
+    },
+    "2025-26": {
+      "n": 1071,
+      "mean_actual_1h": 116.04,
+      "mean_actual_full": 230.88,
+      "mean_full_fair": 231.24,
+      "mean_full_game_bias_actual_minus_fair": -0.358,
+      "full_game_bias_ci_95": [
+        -1.624,
+        1.002
+      ],
+      "ratio_sum_1h_over_sum_full": 0.5026,
+      "mean_ratio_1h_over_full": 0.5031,
+      "ratio_sum_1h_over_sum_full_fair": 0.5018,
+      "mean_ratio_1h_over_full_fair": 0.5017
+    },
+    "2026-27": {
+      "n": 171,
+      "mean_actual_1h": 111.85,
+      "mean_actual_full": 224.35,
+      "mean_full_fair": 226.44,
+      "mean_full_game_bias_actual_minus_fair": -2.087,
+      "full_game_bias_ci_95": [
+        -5.157,
+        0.682
+      ],
+      "ratio_sum_1h_over_sum_full": 0.4985,
+      "mean_ratio_1h_over_full": 0.499,
+      "ratio_sum_1h_over_sum_full_fair": 0.4939,
+      "mean_ratio_1h_over_full_fair": 0.494
+    },
+    "early_lt_25_all": {
+      "n": 616,
+      "mean_actual_1h": 114.03,
+      "mean_actual_full": 228.08,
+      "mean_full_fair": 228.72,
+      "mean_full_game_bias_actual_minus_fair": -0.643,
+      "full_game_bias_ci_95": [
+        -2.188,
+        0.83
+      ],
+      "ratio_sum_1h_over_sum_full": 0.5,
+      "mean_ratio_1h_over_full": 0.5004,
+      "ratio_sum_1h_over_sum_full_fair": 0.4985,
+      "mean_ratio_1h_over_full_fair": 0.4985
+    },
+    "mid_late_ge_25_all": {
+      "n": 1697,
+      "mean_actual_1h": 114.97,
+      "mean_actual_full": 229.31,
+      "mean_full_fair": 228.52,
+      "mean_full_game_bias_actual_minus_fair": 0.79,
+      "full_game_bias_ci_95": [
+        -0.145,
+        1.745
+      ],
+      "ratio_sum_1h_over_sum_full": 0.5014,
+      "mean_ratio_1h_over_full": 0.5018,
+      "ratio_sum_1h_over_sum_full_fair": 0.5031,
+      "mean_ratio_1h_over_full_fair": 0.503
+    },
+    "2024-25_early_lt_25": {
+      "n": 225,
+      "mean_actual_1h": 113.44,
+      "mean_actual_full": 225.8,
+      "mean_full_fair": 225.86,
+      "mean_full_game_bias_actual_minus_fair": -0.054,
+      "full_game_bias_ci_95": [
+        -2.07,
+        1.849
+      ],
+      "ratio_sum_1h_over_sum_full": 0.5024,
+      "mean_ratio_1h_over_full": 0.5027,
+      "ratio_sum_1h_over_sum_full_fair": 0.5022,
+      "mean_ratio_1h_over_full_fair": 0.5021
+    },
+    "2024-25_ge_25": {
+      "n": 846,
+      "mean_actual_1h": 113.96,
+      "mean_actual_full": 228.36,
+      "mean_full_fair": 226.35,
+      "mean_full_game_bias_actual_minus_fair": 2.005,
+      "full_game_bias_ci_95": [
+        0.981,
+        3.014
+      ],
+      "ratio_sum_1h_over_sum_full": 0.4991,
+      "mean_ratio_1h_over_full": 0.4995,
+      "ratio_sum_1h_over_sum_full_fair": 0.5035,
+      "mean_ratio_1h_over_full_fair": 0.5033
+    },
+    "2025-26_early_lt_25": {
+      "n": 220,
+      "mean_actual_1h": 116.33,
+      "mean_actual_full": 233.3,
+      "mean_full_fair": 233.43,
+      "mean_full_game_bias_actual_minus_fair": -0.124,
+      "full_game_bias_ci_95": [
+        -2.987,
+        2.77
+      ],
+      "ratio_sum_1h_over_sum_full": 0.4986,
+      "mean_ratio_1h_over_full": 0.4992,
+      "ratio_sum_1h_over_sum_full_fair": 0.4984,
+      "mean_ratio_1h_over_full_fair": 0.4983
+    },
+    "2025-26_ge_25": {
+      "n": 851,
+      "mean_actual_1h": 115.96,
+      "mean_actual_full": 230.25,
+      "mean_full_fair": 230.67,
+      "mean_full_game_bias_actual_minus_fair": -0.419,
+      "full_game_bias_ci_95": [
+        -1.948,
+        1.074
+      ],
+      "ratio_sum_1h_over_sum_full": 0.5036,
+      "mean_ratio_1h_over_full": 0.5041,
+      "ratio_sum_1h_over_sum_full_fair": 0.5027,
+      "mean_ratio_1h_over_full_fair": 0.5026
+    },
+    "2026-27_early_lt_25": {
+      "n": 171,
+      "mean_actual_1h": 111.85,
+      "mean_actual_full": 224.35,
+      "mean_full_fair": 226.44,
+      "mean_full_game_bias_actual_minus_fair": -2.087,
+      "full_game_bias_ci_95": [
+        -5.157,
+        0.682
+      ],
+      "ratio_sum_1h_over_sum_full": 0.4985,
+      "mean_ratio_1h_over_full": 0.499,
+      "ratio_sum_1h_over_sum_full_fair": 0.4939,
+      "mean_ratio_1h_over_full_fair": 0.494
+    }
+  },
+  "production_clv_1h_and_render_parity": {
+    "available": true,
+    "exported_at": "2026-12-05T21:11:39.067798+00:00",
+    "nba_totals_1h_clv_overall_from_export": {
+      "count": 20,
+      "positive_clv_pct": 50.0,
+      "avg_clv_points": 0.16,
+      "win_rate_pct": 60.0,
+      "roi_pct": 14.6,
+      "net_units": 1.46,
+      "mae_vs_opening": 6.53,
+      "mae_vs_closing": 6.36
+    },
+    "tier_1_of_3_fair_only": {
+      "n": 20,
+      "wins": 12,
+      "losses": 8,
+      "pushes": 0,
+      "win_rate_pct": 60.0,
+      "win_rate_wilson_95_pct": [
+        38.66,
+        78.12
+      ],
+      "avg_clv_points": 0.165,
+      "positive_clv_pct": 50.0,
+      "over_count": 18,
+      "under_count": 2,
+      "over_share_pct": 90.0,
+      "under_share_pct": 10.0,
+      "mean_close_minus_fair": -5.54,
+      "mean_actual_1h_minus_fair": -4.44,
+      "mae_vs_closing": 6.36
+    },
+    "tier_2_of_3_plus_market": {
+      "n": 0,
+      "wins": 0,
+      "losses": 0,
+      "pushes": 0,
+      "win_rate_pct": null,
+      "win_rate_wilson_95_pct": null,
+      "avg_clv_points": null,
+      "positive_clv_pct": null,
+      "over_count": 0,
+      "under_count": 0,
+      "over_share_pct": null,
+      "under_share_pct": null,
+      "mean_close_minus_fair": null,
+      "mean_actual_1h_minus_fair": null,
+      "mae_vs_closing": null
+    },
+    "all_nba_totals_1h": {
+      "n": 20,
+      "wins": 12,
+      "losses": 8,
+      "pushes": 0,
+      "win_rate_pct": 60.0,
+      "win_rate_wilson_95_pct": [
+        38.66,
+        78.12
+      ],
+      "avg_clv_points": 0.165,
+      "positive_clv_pct": 50.0,
+      "over_count": 18,
+      "under_count": 2,
+      "over_share_pct": 90.0,
+      "under_share_pct": 10.0,
+      "mean_close_minus_fair": -5.54,
+      "mean_actual_1h_minus_fair": -4.44,
+      "mae_vs_closing": 6.36
+    },
+    "render_live_1h_parity_check": [
+      {
+        "matchup": "Boston Celtics @ Detroit Pistons",
+        "full_fair": 216.9,
+        "live_1h_fair": 110.6,
+        "expected_full_times_051": 110.6,
+        "abs_diff": 0.0,
+        "current_line_1h": 106.0,
+        "verdict": "MAYBE",
+        "tier": 2,
+        "recommended_side": "OVER 106.0",
+        "stat_edge": 4.6,
+        "rlm_detected": false,
+        "sharp_money_detected": false,
+        "notes": "Total Tier 2 (1/3): Solo L\u00ednea Real estad\u00edstica"
+      },
+      {
+        "matchup": "Memphis Grizzlies @ Portland Trail Blazers",
+        "full_fair": 225.1,
+        "live_1h_fair": 114.8,
+        "expected_full_times_051": 114.8,
+        "abs_diff": 0.0,
+        "current_line_1h": 114.5,
+        "verdict": "SKIP",
+        "tier": 0,
+        "recommended_side": "OVER 114.5",
+        "stat_edge": 0.3,
+        "rlm_detected": false,
+        "sharp_money_detected": false,
+        "notes": "Watchlist Totals \u2014 sin confluencia suficiente"
+      }
+    ]
+  }
+}
