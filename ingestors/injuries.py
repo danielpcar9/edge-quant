@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import re
 import unicodedata
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
@@ -411,6 +412,47 @@ def estimate_nfl_injury_impact(
     return 0.15 if (st in ("Out", "Doubtful") and is_recent) else 0.0
 
 
+# Unambiguous current-game OUT / DOUBTFUL wording in ESPN NBA shortComment
+_NBA_EXPLICIT_OUT_RE = re.compile(
+    r"\b(?:doubtful|won't play|will not play|will sit|not expected to play|unlikely to play|expected to (?:sit|miss))\b"
+)
+# Present-tense "ruled out" / "out for ..." (excludes past-tense recaps such as "was/sat/sitting/being out for...")
+_NBA_RULED_OUT_RE = re.compile(r"(?<!\bwas )(?<!\bbeing )\bruled out\b")
+_NBA_PRESENT_OUT_FOR_RE = re.compile(
+    r"(?<!\bwas )(?<!\bbeen )(?<!\bsat )(?<!\bsitting )(?<!\bbeing )\bout for\b"
+)
+
+
+def _nba_comment_status_flags(comment_lower: str) -> tuple[bool, bool]:
+    """
+    Parse ESPN NBA shortComment into (explicit_comment_out, explicit_comment_questionable):
+      - Recognizes "not expected to play" / "unlikely to play" / "expected to sit/miss" as explicit OUT even when
+        paired with "questionable" (e.g. "listed as questionable but is not expected to play").
+      - Prevents past-tense recaps containing "out for" or "was ruled out" (e.g. "who was out for Tuesday's game,
+        is listed as questionable for Saturday's game") from canceling the questionable override.
+      - Still lets present-tense "out for" / "ruled out" override "questionable" when it follows "questionable"
+        (e.g. "was questionable, now ruled out / out for Saturday's game").
+    """
+    q_idx = comment_lower.rfind("questionable")
+    has_q = q_idx != -1
+
+    if _NBA_EXPLICIT_OUT_RE.search(comment_lower):
+        return True, False
+
+    ruled_matches = list(_NBA_RULED_OUT_RE.finditer(comment_lower))
+    if ruled_matches and (not has_q or ruled_matches[-1].start() > q_idx):
+        return True, False
+
+    out_for_matches = list(_NBA_PRESENT_OUT_FOR_RE.finditer(comment_lower))
+    if out_for_matches and (not has_q or out_for_matches[-1].start() > q_idx):
+        return True, False
+
+    if has_q:
+        return False, True
+
+    return False, False
+
+
 def estimate_nba_injury_impact(
     player_name: str,
     status: str,
@@ -460,14 +502,7 @@ def estimate_nba_injury_impact(
 
     # ESPN often tags NBA Out/Doubtful players as "Day-To-Day" with explicit wording in shortComment,
     # and conversely sometimes leaves stale status="Out" from a prior game after upgrading shortComment to "questionable".
-    explicit_comment_out = any(
-        tok in comment_lower
-        for tok in ("doubtful", "ruled out", "won't play", "will not play", "will sit", "out for")
-    )
-    explicit_comment_questionable = (
-        "questionable" in comment_lower
-        and not explicit_comment_out
-    )
+    explicit_comment_out, explicit_comment_questionable = _nba_comment_status_flags(comment_lower)
     explicit_out = (
         (st in ("Out", "Doubtful") and not explicit_comment_questionable)
         or explicit_comment_out
@@ -483,14 +518,12 @@ def estimate_nba_injury_impact(
         gp = float(stats.get("gp", 0.0))
         gp_val = gp
 
-        # Discount/zero players who have missed most of the season (already baked into Season & L10 ratings)
-        gp_scale = 1.0
+        # Zero players who have missed >75% of the season (already baked into Season & L10 ratings).
+        # Smooth [0.25, 0.85] ramp is applied once in the unified exposure block below (never double-discounted).
         if league_games_played is not None and league_games_played >= 10.0 and gp > 0.0:
             gp_ratio = gp / league_games_played
             if gp_ratio < 0.25:
                 return 0.0
-            if gp_ratio < 0.50:
-                gp_scale = (gp_ratio - 0.25) / 0.25
 
         if mins < 14.0:
             # Deep bench outside top 6-8 rotation -> minimal spread impact
@@ -505,7 +538,6 @@ def estimate_nba_injury_impact(
                 out_value = (mins / 36.0) * (NBA_PTS_FALLBACK_COEFF * pts)
             out_value = min(4.0, max(0.20, out_value))
             base = out_value if is_out else (out_value * 0.42)
-        base *= gp_scale
     else:
         # Fallback only when usage_lookup itself is unavailable (API outage / minimal test)
         base = 0.25 if (is_out and is_recent) else 0.0
@@ -523,27 +555,24 @@ def estimate_nba_injury_impact(
     )
 
     # Game-based remaining-exposure scaling (when season GP sample >= 10 games):
-    # Replaces the abrupt 7d/12d calendar cliff so multi-week regulars whose games still weight heavily
-    # in Season/L10 ratings are not zeroed out prematurely, while daily-refreshed notes for players who
-    # already missed multiple games are discounted symmetrically by their true remaining exposure.
+    #   - Single continuous linear ramp season_exp on [0.25, 0.85] -> [0.0, 1.0] (no low-GP double-discount).
+    #   - For ongoing/multi-week absences, derive L10 exposure directly from actual games missed
+    #     (league_games_played - gp) so ESPN timestamp renewals (report_age_days -> 0) never inflate impact.
+    #   - For acute/daily notes, bound L10 exposure by gp_ratio (1.0 when >=0.85) and also decay if report >3d old.
     if gp_ratio is not None and league_games_played is not None and gp_val is not None:
         if report_age_days is not None and report_age_days >= 45.0:
             return 0.0
-        season_exp = 1.0 if gp_ratio >= 0.85 else min(1.0, gp_ratio)
-        if is_ongoing_absence and report_age_days is not None and report_age_days >= 3.0:
-            total_missed = max(0.0, league_games_played - gp_val)
-            est_missed_from_age = max(0.0, (report_age_days - 1.0) / 2.1)
-            capped_missed = min(total_missed, est_missed_from_age)
-            l10_exp = min(season_exp, max(0.0, 1.0 - capped_missed / 10.0))
-            exposure = 0.55 * season_exp + 0.45 * l10_exp
+        season_exp = min(1.0, max(0.0, (gp_ratio - 0.25) / 0.60))
+        total_missed = max(0.0, league_games_played - gp_val)
+        if is_ongoing_absence:
+            l10_exp = min(season_exp, max(0.0, 1.0 - total_missed / 10.0))
         else:
-            l10_exp = min(1.0, gp_ratio / 0.85)
+            l10_exp = 1.0 if gp_ratio >= 0.85 else min(season_exp, gp_ratio)
             if report_age_days is not None and report_age_days > 3.0:
-                total_missed = max(0.0, league_games_played - gp_val)
                 est_missed_from_age = max(0.0, (report_age_days - 1.0) / 2.1)
                 capped_missed = min(total_missed, est_missed_from_age)
                 l10_exp = min(l10_exp, max(0.0, 1.0 - capped_missed / 10.0))
-            exposure = 0.55 * season_exp + 0.45 * l10_exp
+        exposure = 0.55 * season_exp + 0.45 * l10_exp
         base *= exposure
     else:
         # Early-season (<10 GP) or usage-unavailable fallback: preserve calendar-age decay guardrails
