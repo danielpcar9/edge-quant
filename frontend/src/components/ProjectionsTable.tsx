@@ -17,7 +17,13 @@ import {
 } from '../utils/signalSummary';
 import { getTeamBranding } from '../utils/teamLogos';
 import { formatGameSchedule } from '../utils/timeFormat';
-import { formatMxn, pickStorageId, roundMoney } from '../utils/trackedPicks';
+import {
+  formatMxn,
+  pickStorageId,
+  roundMoney,
+  type BankrollConfig,
+  type TrackedPick,
+} from '../utils/trackedPicks';
 import { DashedTeaserCard } from './DashedTeaserCard';
 import { PillarDots } from './PillarDots';
 import { ShareSignalButton } from './ShareSignalButton';
@@ -32,6 +38,9 @@ interface ProjectionsTableProps {
   apiBaseUrl: string;
   staticMode?: boolean;
   trackedIds: Set<string>;
+  trackedPicksById?: Map<string, TrackedPick>;
+  bankroll?: BankrollConfig;
+  currentBankrollMxn?: number;
   oneUnitMxn?: number;
   newlySyncedPickIds?: Set<string>;
   onToggleTrack: (signal: ActiveSignal) => void;
@@ -179,6 +188,9 @@ export function ProjectionsTable({
   apiBaseUrl,
   staticMode = false,
   trackedIds,
+  trackedPicksById,
+  bankroll,
+  currentBankrollMxn = 0,
   oneUnitMxn = 0,
   newlySyncedPickIds,
   onToggleTrack,
@@ -937,7 +949,16 @@ export function ProjectionsTable({
                                             <span>{isTracked ? 'Siguiendo' : 'Seguir'}</span>
                                           </button>
                                         )}
-                                        <ShareSignalButton signal={signal} compact />
+                                        <ShareSignalButton
+                                          signal={signal}
+                                          compact
+                                          trackedIds={trackedIds}
+                                          trackedPicksById={trackedPicksById}
+                                          bankroll={bankroll}
+                                          currentBankrollMxn={currentBankrollMxn}
+                                          oneUnitMxn={oneUnitMxn}
+                                          nowMs={nowMs}
+                                        />
                                       </div>
                                     </div>
                                   </div>
@@ -1117,7 +1138,16 @@ export function ProjectionsTable({
                             <Calculator className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                             <span>Calc. MX</span>
                           </button>
-                          <ShareSignalButton signal={inspectedSignal} compact />
+                          <ShareSignalButton
+                            signal={inspectedSignal}
+                            compact
+                            trackedIds={trackedIds}
+                            trackedPicksById={trackedPicksById}
+                            bankroll={bankroll}
+                            currentBankrollMxn={currentBankrollMxn}
+                            oneUnitMxn={oneUnitMxn}
+                            nowMs={nowMs}
+                          />
                         </div>
                       </div>
 

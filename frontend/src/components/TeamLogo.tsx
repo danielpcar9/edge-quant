@@ -9,6 +9,7 @@ interface TeamLogoProps {
   lazy?: boolean;
   priority?: 'high' | 'low';
   framed?: boolean;
+  deferLoad?: boolean;
   className?: string;
 }
 
@@ -20,6 +21,7 @@ export function TeamLogo({
   size = 24,
   lazy = false,
   priority,
+  deferLoad = false,
   className = '',
 }: TeamLogoProps) {
   const branding = getTeamBranding(sport, team);
@@ -39,6 +41,7 @@ export function TeamLogo({
         : branding.fallbackUrl;
 
   const handleError = () => {
+    if (deferLoad) return;
     setStageState((prev) => {
       const current: LogoStage = prev.urlKey === branding.svgUrl ? prev.stage : 'svg';
       const next: LogoStage =
@@ -84,9 +87,11 @@ export function TeamLogo({
       className={`inline-flex shrink-0 items-center justify-center ${className}`}
     >
       <img
-        src={src}
+        src={deferLoad ? undefined : src}
         alt=""
         aria-hidden="true"
+        data-logo-sport={sport}
+        data-logo-team={team}
         width={size}
         height={size}
         loading={useLazy ? 'lazy' : undefined}
@@ -106,6 +111,7 @@ interface MatchupLogosProps {
   homeTeam: string;
   size?: number;
   priority?: 'high' | 'low';
+  deferLoad?: boolean;
 }
 
 export function MatchupLogos({
@@ -114,12 +120,13 @@ export function MatchupLogos({
   homeTeam,
   size = 28,
   priority,
+  deferLoad = false,
 }: MatchupLogosProps) {
   return (
     <span aria-hidden="true" className="inline-flex shrink-0 items-center gap-1.5">
-      <TeamLogo sport={sport} team={awayTeam} size={size} priority={priority} />
+      <TeamLogo sport={sport} team={awayTeam} size={size} priority={priority} deferLoad={deferLoad} />
       <span className="text-caption font-semibold text-[#6B7280]">@</span>
-      <TeamLogo sport={sport} team={homeTeam} size={size} priority={priority} />
+      <TeamLogo sport={sport} team={homeTeam} size={size} priority={priority} deferLoad={deferLoad} />
     </span>
   );
 }

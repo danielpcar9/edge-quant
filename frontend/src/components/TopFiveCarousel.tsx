@@ -1,47 +1,22 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import {
-  Bookmark,
-  BookmarkCheck,
   Calculator,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
-  ShieldCheck,
-  TrendingUp,
   X,
 } from 'lucide-react';
 import type { ActiveSignal } from '../types';
 import {
-  buildTopFiveProofLines,
-  computeProbabilityBridgeMetrics,
-  formatCondensedPickHeadline,
-  formatGapPp,
-  getEdgeUnit,
-  getShortTeamMascot,
-  getSignalAxisValues,
-  buildL10Series,
-  displayBookName,
-} from '../utils/signalSummary';
-import { getTeamBranding } from '../utils/teamLogos';
-import { formatGameSchedule } from '../utils/timeFormat';
-import {
-  formatMxn,
-  getDefaultKellyUnitPreset,
   pickStorageId,
-  roundMoney,
-  roundUnits,
   type BankrollConfig,
   type TrackedPick,
 } from '../utils/trackedPicks';
-import { AnimatedNumber } from './AnimatedNumber';
 import { DashedTeaserCard } from './DashedTeaserCard';
-import { LineAxis } from './LineAxis';
-import { MiniL10Bars } from './MiniL10Bars';
-import { PillarDots } from './PillarDots';
 import { ShareSignalButton } from './ShareSignalButton';
 import { SignalDetailsPanel, type DetailTabId } from './SignalDetailsPanel';
-import { MatchupLogos, TeamLogo } from './TeamLogo';
+import { TopFiveCard } from './TopFiveCard';
 
 interface TopFiveCarouselProps {
   signals: ActiveSignal[];
@@ -61,11 +36,6 @@ interface TopFiveCarouselProps {
   onUpdateTrackedUnits?: (signal: ActiveSignal, units: number) => void;
   hasActiveFilters?: boolean;
   onResetFilters?: () => void;
-}
-
-function formatUnitPresetLabel(units: number): string {
-  const rounded = Math.round(units * 100) / 100;
-  return `${rounded}u`;
 }
 
 export function TopFiveCarousel({
@@ -372,421 +342,54 @@ export function TopFiveCarousel({
           >
             {signals.map((signal, idx) => {
               const id = pickStorageId(signal);
-              const isLeadPick = idx === 0 && signal.verdict === 'PICK';
-              const isPick = signal.verdict === 'PICK';
-              const isTracked = trackedIds.has(id);
               const isExpanded = expandedSignalId === id;
-              const isSpreadOrMl =
-                signal.market === 'spreads' ||
-                signal.market === 'spreads_1h' ||
-                signal.market === 'moneyline';
-              const sched = formatGameSchedule(signal.commence_time, nowMs);
-              const kellyDefault = getDefaultKellyUnitPreset(
-                signal,
-                bankroll,
-                currentBankrollMxn,
-                oneUnitMxn
-              );
-              const kellyUnitsVal = roundUnits(
-                kellyDefault.kellyRawUnits > 0 ? kellyDefault.kellyRawUnits : 0.5
-              );
-              const trackedPick = trackedPicksById?.get(id);
-              const fallbackUnits =
-                isTracked && trackedPick ? roundUnits(trackedPick.stake_units) : kellyUnitsVal;
-              const rawDraft = unitDraftById[id];
-              const parsedDraft =
-                rawDraft !== undefined ? Number.parseFloat(rawDraft.replace(',', '.')) : Number.NaN;
-              const hasValidDraft =
-                rawDraft !== undefined && Number.isFinite(parsedDraft) && parsedDraft > 0;
-              const chosenUnits = hasValidDraft ? roundUnits(parsedDraft) : fallbackUnits;
-              const inputDisplayVal = rawDraft !== undefined ? rawDraft : String(fallbackUnits);
-              const differsFromKelly = Math.abs(chosenUnits - kellyUnitsVal) >= 0.01;
-              const stakeStr = formatUnitPresetLabel(chosenUnits);
-              const stakeMxnPreview =
-                !hasValidDraft && isTracked && trackedPick && typeof trackedPick.risk_mxn === 'number'
-                  ? trackedPick.risk_mxn
-                  : oneUnitMxn > 0
-                    ? roundMoney(oneUnitMxn * chosenUnits)
-                    : 0;
 
-              const commitUnitsValue = (nextVal: number) => {
-                const clamped = roundUnits(Math.min(1000, Math.max(0.01, nextVal)));
-                setUnitDraftById((prev) => ({ ...prev, [id]: String(clamped) }));
-                if (isTracked && onUpdateTrackedUnits) {
-                  onUpdateTrackedUnits(signal, clamped);
-                }
-              };
-              const headline = formatCondensedPickHeadline(signal);
-              const edgeUnit = getEdgeUnit(signal);
-              const axis = getSignalAxisValues(signal);
-              // Keep ONLY non-model insight bullets (RLM / Sharp / Injury / Goalie) so we never repeat prob/edge!
-              const contextProof =
-                buildTopFiveProofLines(signal).find((p) => p.kind !== 'model') ?? null;
-              const probBridge = computeProbabilityBridgeMetrics({
-                modelProbPct: signal.cover_prob_pct,
-                impliedProbPct: signal.implied_prob_pct,
-                pushProbPct: signal.push_prob_pct,
-                sideOdds: signal.side_odds,
-              });
-              const rlmConfirms =
-                signal.rlm_detected &&
-                signal.rlm_side !== null &&
-                signal.rlm_side === signal.side_key;
-              const sharpConfirms =
-                signal.sharp_money_detected &&
-                signal.sharp_side !== null &&
-                signal.sharp_side === signal.side_key;
-              const confluenceSubLabel =
-                rlmConfirms && sharpConfirms
-                  ? 'Pro + línea'
-                  : rlmConfirms
-                    ? 'Línea a favor'
-                    : sharpConfirms
-                      ? 'Dinero pro'
-                      : `${signal.confluence_score}/3 señales`;
-              const awayAbbr =
-                getTeamBranding(signal.sport, signal.away_team)?.abbr ??
-                getShortTeamMascot(signal.away_team).slice(0, 3).toUpperCase();
-              const homeAbbr =
-                getTeamBranding(signal.sport, signal.home_team)?.abbr ??
-                getShortTeamMascot(signal.home_team).slice(0, 3).toUpperCase();
-              const hasL10 = (buildL10Series(signal)?.bars.length ?? 0) >= 3;
-              const awayColor =
-                getTeamBranding(signal.sport, signal.away_team)?.color ?? '#38BDF8';
-              const homeColor =
-                getTeamBranding(signal.sport, signal.home_team)?.color ?? '#C8F135';
-              const cardContent = (
-                <>
-                  {/* Dual-team subtle ambient glow on #1 featured card */}
-                  {isLeadPick && (
+              return (
+                <TopFiveCard
+                  key={id}
+                  signal={signal}
+                  rank={idx + 1}
+                  totalSlides={signals.length}
+                  nowMs={nowMs}
+                  trackedIds={trackedIds}
+                  trackedPicksById={trackedPicksById}
+                  bankroll={bankroll}
+                  currentBankrollMxn={currentBankrollMxn}
+                  oneUnitMxn={oneUnitMxn}
+                  unitDraft={unitDraftById[id]}
+                  onUnitDraftChange={(raw) => {
+                    setUnitDraftById((prev) => ({ ...prev, [id]: raw }));
+                  }}
+                  onUnitDraftBlur={(clampedOrNull) => {
+                    if (clampedOrNull === null) {
+                      setUnitDraftById((prev) => {
+                        const next = { ...prev };
+                        delete next[id];
+                        return next;
+                      });
+                    } else {
+                      setUnitDraftById((prev) => ({ ...prev, [id]: String(clampedOrNull) }));
+                    }
+                  }}
+                  onCommitUnits={(nextVal) => {
+                    setUnitDraftById((prev) => ({ ...prev, [id]: String(nextVal) }));
+                    if (trackedIds.has(id) && onUpdateTrackedUnits) {
+                      onUpdateTrackedUnits(signal, nextVal);
+                    }
+                  }}
+                  onFollowClick={handleFollowClick}
+                  onUpdateTrackedUnits={onUpdateTrackedUnits}
+                  isPoppingFollow={poppingFollowId === id}
+                  isLead={idx === 0}
+                  isLeadChanged={isLeadChanged}
+                  hoverSweepCount={hoverSweepCount}
+                  onLeadPointerEnter={handleLeadPointerEnter}
+                  onLeadPointerMove={handleLeadPointerMove}
+                  cardRef={(el) => {
+                    slideRefs.current[idx] = el;
+                  }}
+                  utilityActions={
                     <>
-                      <div
-                        aria-hidden="true"
-                        className="pointer-events-none absolute inset-0 -z-10 opacity-90"
-                        style={{
-                          backgroundImage: `radial-gradient(ellipse 52% 65% at 6% 0%, ${awayColor}26, transparent 70%), radial-gradient(ellipse 52% 65% at 94% 0%, ${homeColor}26, transparent 70%)`,
-                        }}
-                      />
-                      <div className="hero-spotlight-ring" aria-hidden="true" />
-                      {!prefersReducedMotion && leadId && (
-                        <div
-                          key={`${leadId}-${hoverSweepCount}`}
-                          className="hero-light-sweep hero-light-sweep-run"
-                          aria-hidden="true"
-                        />
-                      )}
-                    </>
-                  )}
-
-                  {/* Top row: Logo + Matchup + Badges + Rank # */}
-                  <div className="flex items-start justify-between gap-2.5">
-                    <div className="flex min-w-0 items-center gap-2.5">
-                      {isSpreadOrMl ? (
-                        <TeamLogo
-                          sport={signal.sport}
-                          team={signal.recommended_team}
-                          size={38}
-                          priority={idx === 0 ? 'high' : undefined}
-                        />
-                      ) : (
-                        <MatchupLogos
-                          sport={signal.sport}
-                          awayTeam={signal.away_team}
-                          homeTeam={signal.home_team}
-                          size={30}
-                          priority={idx === 0 ? 'high' : undefined}
-                        />
-                      )}
-                      <div className="min-w-0">
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <span
-                            className={`rounded-full px-2 py-0.5 text-caption font-bold whitespace-nowrap ${
-                              isPick
-                                ? 'bg-[#C8F135] text-[#080C18]'
-                                : 'border border-amber-300/45 bg-amber-400/14 text-amber-200'
-                            }`}
-                          >
-                            {isPick ? (
-                              idx === 0 ? (
-                                <>
-                                  Pick<span className="hidden sm:inline"> destacado</span>
-                                </>
-                              ) : (
-                                'Pick'
-                              )
-                            ) : (
-                              'Valor'
-                            )}
-                          </span>
-                          <span className="mono-nums rounded-full border border-white/[0.14] bg-white/[0.04] px-2 py-0.5 text-caption font-semibold whitespace-nowrap text-[#CBD5E1]">
-                            {signal.sport} · {headline.marketBadge}
-                          </span>
-                          {sched.relativeDay !== 'today' && (
-                            <span
-                              className={`mono-nums rounded-full border px-2 py-0.5 text-caption font-semibold whitespace-nowrap ${
-                                sched.relativeDay === 'tomorrow'
-                                  ? 'border-[#8B5CF6]/45 bg-[#8B5CF6]/18 text-[#DDD6FE]'
-                                  : 'border-white/15 bg-white/[0.05] text-[#CBD5E1]'
-                              }`}
-                            >
-                              {sched.dayTag}
-                            </span>
-                          )}
-                        </div>
-                        <p className="mono-nums mt-1 truncate text-caption text-[#8B9BB8]">
-                          <span className="sm:hidden">
-                            {awayAbbr} @ {homeAbbr} ·{' '}
-                            <span className={sched.isLive ? 'font-semibold text-amber-200' : ''}>
-                              {sched.isLive ? sched.countdownLabel : sched.timeLabel}
-                            </span>
-                          </span>
-                          <span className="hidden sm:inline">
-                            {signal.away_team} @ {signal.home_team} ·{' '}
-                            <span className={sched.isLive ? 'font-semibold text-amber-200' : ''}>
-                              {sched.fullLabel}
-                            </span>
-                          </span>
-                        </p>
-                      </div>
-                    </div>
-
-                    <span
-                      aria-hidden="true"
-                      className="font-display-condensed shrink-0 text-display font-extrabold text-[#8B9BB8]/60"
-                    >
-                      {idx + 1}
-                    </span>
-                  </div>
-
-                  {/* Condensed bi-color sportsbook pick headline */}
-                  <h3 className="font-display-condensed mt-1.5 text-display sm:mt-2 font-extrabold">
-                    <span className={isPick ? 'text-[#C8F135]' : 'text-teal-300'}>
-                      {headline.accent}
-                    </span>{' '}
-                    <span className="text-[#F8FAFC]">{headline.suffix}</span>
-                  </h3>
-
-                  {/* Single non-redundant 3-cell Decision Strip (Prob. modelo · Valor · Señales) */}
-                  <div className="mt-1.5 grid grid-cols-3 gap-1.5 sm:mt-2 sm:gap-2">
-                    <div className="navy-inset min-w-0 rounded-xl px-2 py-1 sm:px-2.5 sm:py-2">
-                      <p className="text-caption font-medium text-[#8B9BB8] whitespace-nowrap">
-                        Prob.<span className="hidden sm:inline"> modelo</span>
-                      </p>
-                      <p className="num mt-0.5 truncate text-small font-bold text-[#F8FAFC] sm:text-body">
-                        {signal.cover_prob_pct.toFixed(1)}%
-                      </p>
-                      <p className="mono-nums mt-0.5 truncate text-caption text-[#8B9BB8]">
-                        {formatGapPp(probBridge.gapPp)}
-                        <span className="hidden sm:inline"> vs casa</span>
-                      </p>
-                    </div>
-
-                    <div className="navy-inset min-w-0 rounded-xl px-2 py-1 sm:px-2.5 sm:py-2">
-                      <p className="text-caption font-medium text-[#8B9BB8]">Valor</p>
-                      <p
-                        className={`num mt-0.5 truncate text-small font-bold sm:text-body ${
-                          signal.ev_pct > 0
-                            ? 'text-[#C8F135]'
-                            : signal.ev_pct < 0
-                              ? 'text-rose-400'
-                              : 'text-[#F8FAFC]'
-                        }`}
-                      >
-                        {idx === 0 ? (
-                          <AnimatedNumber
-                            value={signal.ev_pct}
-                            format={(v) =>
-                              v >= 0 ? `+${v.toFixed(1)}%` : `−${Math.abs(v).toFixed(1)}%`
-                            }
-                            durationMs={220}
-                          />
-                        ) : signal.ev_pct >= 0 ? (
-                          `+${signal.ev_pct.toFixed(1)}%`
-                        ) : (
-                          `−${Math.abs(signal.ev_pct).toFixed(1)}%`
-                        )}
-                      </p>
-                      <p className="mono-nums mt-0.5 truncate text-caption text-[#8B9BB8]">
-                        {displayBookName(signal.bookmaker)}
-                      </p>
-                    </div>
-
-                    <div className="navy-inset flex min-w-0 flex-col justify-between rounded-xl px-2 py-1 sm:px-2.5 sm:py-2">
-                      <p className="text-caption font-medium text-[#8B9BB8]">Señales</p>
-                      <div className="mt-0.5">
-                        <PillarDots
-                          pillars={signal.confluence_pillars}
-                          score={signal.confluence_score}
-                          compact
-                          dense
-                        />
-                      </div>
-                      <p className="mt-0.5 truncate text-caption text-[#CBD5E1]" title={confluenceSubLabel}>
-                        {confluenceSubLabel}
-                      </p>
-                    </div>
-                  </div>
-
-                  {/* Visual 3-marker LineAxis (hideCallout avoids repeating edge/prob!) + MiniL10 */}
-                  <div className="navy-inset mt-1.5 space-y-2 rounded-xl p-2 sm:mt-2 sm:p-3">
-                    <LineAxis
-                      compact
-                      hideCallout
-                      accentTone={isPick ? 'lime' : 'teal'}
-                      openingLine={axis.openingVal}
-                      currentLine={axis.currentVal}
-                      modelLine={axis.modelVal}
-                      edgePts={signal.stat_edge}
-                      edgeUnit={edgeUnit}
-                      bookmaker={displayBookName(signal.bookmaker)}
-                      market={signal.market}
-                      sideLabel={signal.recommended_side}
-                      handicapLine={
-                        signal.sport === 'NHL' && signal.market === 'spreads'
-                          ? signal.side_market_line
-                          : null
-                      }
-                      openingOdds={signal.side_opening_odds ?? null}
-                      currentOdds={signal.side_odds}
-                    />
-                    {/* Empty L10 teaser is desktop-only so the Seguir CTA clears the 360px bottom nav */}
-                    <div
-                      className={`border-t border-white/[0.08] pt-2 ${hasL10 ? '' : 'hidden sm:block'}`}
-                    >
-                      <MiniL10Bars signal={signal} compact />
-                    </div>
-                  </div>
-
-                  {/* Single non-redundant context/market insight (only when RLM/Sharp/Injury exists) */}
-                  {contextProof && (
-                    <p className="mt-1.5 flex items-start gap-1.5 text-caption sm:mt-2 leading-snug text-[#CBD5E1]">
-                      {contextProof.kind === 'market' ? (
-                        <TrendingUp
-                          className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#A78BFA]"
-                          aria-hidden="true"
-                        />
-                      ) : (
-                        <ShieldCheck
-                          className="mt-0.5 h-3.5 w-3.5 shrink-0 text-teal-300"
-                          aria-hidden="true"
-                        />
-                      )}
-                      <span className="min-w-0 line-clamp-2">{contextProof.text}</span>
-                    </p>
-                  )}
-
-                  {/* Free-entry unit input (Kelly default) + Seguir CTA + Detalles / Calc. MX */}
-                  <div className="mt-1.5 space-y-1.5 sm:mt-2.5 sm:space-y-2">
-                    {/* Units input shares the Seguir row so the CTA clears the 360px bottom nav */}
-                    <div className="flex items-stretch gap-1.5">
-                      <div className="relative w-[84px] shrink-0">
-                        <label
-                          htmlFor={`top5-units-${id}`}
-                          className="pointer-events-none absolute top-1.5 left-2 text-caption leading-none font-semibold text-[#8B9BB8]"
-                        >
-                          Unidades
-                        </label>
-                        <input
-                          id={`top5-units-${id}`}
-                          type="text"
-                          inputMode="decimal"
-                          autoComplete="off"
-                          spellCheck={false}
-                          placeholder={String(kellyUnitsVal)}
-                          aria-label={`Unidades a apostar en ${signal.recommended_side}`}
-                          value={inputDisplayVal}
-                          onFocus={(e) => e.currentTarget.select()}
-                          onChange={(e) => {
-                            const raw = e.target.value.replace(/[^0-9.,]/g, '');
-                            setUnitDraftById((prev) => ({ ...prev, [id]: raw }));
-                            const parsed = Number.parseFloat(raw.replace(',', '.'));
-                            if (
-                              isTracked &&
-                              onUpdateTrackedUnits &&
-                              Number.isFinite(parsed) &&
-                              parsed > 0 &&
-                              parsed <= 1000
-                            ) {
-                              onUpdateTrackedUnits(signal, roundUnits(parsed));
-                            }
-                          }}
-                          onBlur={() => {
-                            const parsed = Number.parseFloat(inputDisplayVal.replace(',', '.'));
-                            if (!Number.isFinite(parsed) || parsed <= 0) {
-                              setUnitDraftById((prev) => {
-                                const next = { ...prev };
-                                delete next[id];
-                                return next;
-                              });
-                            } else {
-                              const clamped = roundUnits(Math.min(1000, Math.max(0.01, parsed)));
-                              setUnitDraftById((prev) => ({ ...prev, [id]: String(clamped) }));
-                            }
-                          }}
-                          className="num h-[44px] w-full rounded-xl border border-white/[0.14] bg-[#090A0D]/75 pt-3.5 pr-5 pl-2 text-left text-base leading-none font-bold text-[#F8FAFC] focus:border-[#C8F135]/60 focus:outline-none sm:text-small"
-                        />
-                        <span
-                          aria-hidden="true"
-                          className="num pointer-events-none absolute right-2 bottom-2 text-caption font-semibold text-[#8B9BB8]"
-                        >
-                          u
-                        </span>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => handleFollowClick(signal, chosenUnits)}
-                        aria-pressed={isTracked}
-                        className={`btn-overshoot mono-nums inline-flex min-h-[44px] min-w-0 flex-1 items-center justify-center gap-1.5 rounded-xl px-3 py-1 text-small sm:px-3.5 sm:py-2 font-bold transition-colors ${
-                          poppingFollowId === id ? 'btn-overshoot-pop' : ''
-                        } ${
-                          isTracked
-                            ? 'border border-[#C8F135]/60 bg-[#C8F135]/15 text-[#C8F135]'
-                            : isLeadPick
-                              ? 'cta-close-shadow bg-[#C8F135] text-[#080C18] hover:opacity-90'
-                              : 'top5-cta-secondary'
-                        }`}
-                      >
-                        <motion.span
-                          key={isTracked ? 'tracked' : 'untracked'}
-                          initial={prefersReducedMotion ? false : { scale: 0.75 }}
-                          animate={{ scale: 1 }}
-                          transition={
-                            prefersReducedMotion
-                              ? { duration: 0 }
-                              : { type: 'spring', stiffness: 460, damping: 22 }
-                          }
-                          className="inline-flex items-center"
-                        >
-                          {isTracked ? (
-                            <BookmarkCheck className="h-4 w-4 shrink-0" aria-hidden="true" />
-                          ) : (
-                            <Bookmark className="h-4 w-4 shrink-0" aria-hidden="true" />
-                          )}
-                        </motion.span>
-                        {/* Mobile: MXN amount drops to a 2nd line inside the 44px CTA instead of truncating */}
-                        <span className="flex min-w-0 flex-col items-center leading-tight sm:flex-row sm:gap-1">
-                          <span className="whitespace-nowrap">
-                            {isTracked ? 'Siguiendo' : 'Seguir'} · {stakeStr}
-                          </span>
-                          {stakeMxnPreview > 0 && (
-                            <span className="text-caption font-semibold whitespace-nowrap opacity-85 sm:text-small sm:font-bold sm:opacity-100">
-                              ({formatMxn(stakeMxnPreview)})
-                            </span>
-                          )}
-                        </span>
-                      </button>
-                    </div>
-                    {differsFromKelly && (
-                      <button
-                        type="button"
-                        onClick={() => commitUnitsValue(kellyUnitsVal)}
-                        className="num inline-flex min-h-[44px] items-center text-caption font-bold text-[#C8F135] underline decoration-[#C8F135]/40 underline-offset-2 hover:decoration-[#C8F135]"
-                      >
-                        Usar sugerido ({formatUnitPresetLabel(kellyUnitsVal)})
-                      </button>
-                    )}
-
-                    <div className="flex items-center gap-1.5">
                       <button
                         type="button"
                         onClick={() => {
@@ -836,63 +439,16 @@ export function TopFiveCarousel({
                         <span className="whitespace-nowrap">Calc. MX</span>
                       </button>
 
-                      <ShareSignalButton signal={signal} compact iconOnlyMobile rank={idx + 1} />
-                    </div>
-                  </div>
-                </>
-              );
-
-              if (idx === 0) {
-                return (
-                  <motion.article
-                    key={id}
-                    ref={(el) => {
-                      slideRefs.current[idx] = el;
-                    }}
-                    role="group"
-                    aria-roledescription="slide"
-                    aria-label={`${idx + 1} de ${signals.length}: ${signal.recommended_side}`}
-                    onPointerEnter={isLeadPick ? handleLeadPointerEnter : undefined}
-                    onPointerMove={isLeadPick ? handleLeadPointerMove : undefined}
-                    initial={
-                      isLeadChanged && !prefersReducedMotion
-                        ? { opacity: 0, y: 6, scale: 0.985 }
-                        : false
-                    }
-                    animate={{ opacity: 1, y: 0, scale: 1 }}
-                    transition={
-                      prefersReducedMotion
-                        ? { duration: 0 }
-                        : { duration: 0.22, ease: [0.22, 1, 0.36, 1] }
-                    }
-                    className={`top5-slide elevated-card elevated-card-lift relative flex flex-col justify-between overflow-hidden rounded-2xl px-3.5 pt-3 pb-3.5 sm:p-4 ${
-                      isLeadPick
-                        ? 'elevated-card-close hero-spotlight-card ring-1 ring-[#C8F135]/35'
-                        : isPick
-                          ? 'ring-1 ring-[#C8F135]/30'
-                          : ''
-                    }`}
-                  >
-                    {cardContent}
-                  </motion.article>
-                );
-              }
-
-              return (
-                <article
-                  key={id}
-                  ref={(el) => {
-                    slideRefs.current[idx] = el;
-                  }}
-                  role="group"
-                  aria-roledescription="slide"
-                  aria-label={`${idx + 1} de ${signals.length}: ${signal.recommended_side}`}
-                  className={`top5-slide elevated-card elevated-card-lift relative flex flex-col justify-between overflow-hidden rounded-2xl px-3.5 pt-3 pb-3.5 sm:p-4 ${
-                    isPick ? 'ring-1 ring-[#C8F135]/28' : ''
-                  }`}
-                >
-                  {cardContent}
-                </article>
+                      <ShareSignalButton
+                        signal={signal}
+                        compact
+                        iconOnlyMobile
+                        rank={idx + 1}
+                        getCardNode={() => slideRefs.current[idx]}
+                      />
+                    </>
+                  }
+                />
               );
             })}
           </div>

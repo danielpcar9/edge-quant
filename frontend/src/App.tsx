@@ -1796,6 +1796,9 @@ export default function App() {
                     apiBaseUrl={API_BASE}
                     staticMode={staticMode}
                     trackedIds={trackedIds}
+                    trackedPicksById={trackedPicksById}
+                    bankroll={bankroll}
+                    currentBankrollMxn={liveBankrollSummary.currentBankrollMxn}
                     oneUnitMxn={liveBankrollSummary.oneUnitMxn}
                     newlySyncedPickIds={newlySyncedPickIds}
                     onToggleTrack={handleToggleTrack}

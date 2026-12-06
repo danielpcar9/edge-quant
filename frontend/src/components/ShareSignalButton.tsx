@@ -3,6 +3,15 @@ import { createPortal } from 'react-dom';
 import { Check, ChevronDown, FileText, LayoutTemplate, Loader2, Share2 } from 'lucide-react';
 import type { ActiveSignal } from '../types';
 import { type ShareCardMode, shareOrDownloadSignalCard } from '../utils/shareSignalCard';
+import type { BankrollConfig, TrackedPick } from '../utils/trackedPicks';
+import { TopFiveCard } from './TopFiveCard';
+
+const EMPTY_TRACKED_IDS = new Set<string>();
+const DEFAULT_BANKROLL: BankrollConfig = {
+  bankrollMxn: 10000,
+  unitPct: 1,
+  unitMode: 'pct',
+};
 
 interface ShareSignalButtonProps {
   signal: ActiveSignal;
@@ -10,6 +19,13 @@ interface ShareSignalButtonProps {
   /** Idle label collapses to icon-only below `sm` (aria-label still names the action). */
   iconOnlyMobile?: boolean;
   rank?: number;
+  getCardNode?: () => HTMLElement | null;
+  trackedIds?: Set<string>;
+  trackedPicksById?: Map<string, TrackedPick>;
+  bankroll?: BankrollConfig;
+  currentBankrollMxn?: number;
+  oneUnitMxn?: number;
+  nowMs?: number;
 }
 
 type AnchorCSSProperties = CSSProperties & {
@@ -60,10 +76,22 @@ export function ShareSignalButton({
   compact = false,
   iconOnlyMobile = false,
   rank,
+  getCardNode,
+  trackedIds,
+  trackedPicksById,
+  bankroll,
+  currentBankrollMxn = 0,
+  oneUnitMxn = 0,
+  nowMs,
 }: ShareSignalButtonProps) {
   const [state, setState] = useState<ShareButtonState>('idle');
   const [activeMode, setActiveMode] = useState<ShareCardMode>('card');
   const [isOpen, setIsOpen] = useState(false);
+  const [offscreenCapture, setOffscreenCapture] = useState<{
+    active: boolean;
+    width: number;
+    nowMs: number;
+  }>({ active: false, width: 480, nowMs: 0 });
 
   const rawId = useId();
   const safeId = rawId.replace(/[^a-zA-Z0-9_-]/g, '');
@@ -73,12 +101,28 @@ export function ShareSignalButton({
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const popoverRef = useRef<HTMLDivElement | null>(null);
   const timerRef = useRef<number | null>(null);
+  const offscreenResolverRef = useRef<((node: HTMLElement | null) => void) | null>(null);
+  const offscreenTimerRef = useRef<number | null>(null);
   const hasNativePopover = supportsNativePopover();
 
   useEffect(() => {
     return () => {
       if (timerRef.current !== null) window.clearTimeout(timerRef.current);
+      if (offscreenTimerRef.current !== null) window.clearTimeout(offscreenTimerRef.current);
+      offscreenResolverRef.current?.(null);
+      offscreenResolverRef.current = null;
     };
+  }, []);
+
+  const handleOffscreenRef = useCallback((el: HTMLElement | null) => {
+    if (!el || !offscreenResolverRef.current) return;
+    const resolve = offscreenResolverRef.current;
+    offscreenResolverRef.current = null;
+    if (offscreenTimerRef.current !== null) {
+      window.clearTimeout(offscreenTimerRef.current);
+      offscreenTimerRef.current = null;
+    }
+    window.requestAnimationFrame(() => resolve(el));
   }, []);
 
   // Sync native Popover API open/close state and run viewport-clamped fallback positioning when needed
@@ -153,8 +197,33 @@ export function ShareSignalButton({
     setActiveMode(mode);
     setState('generating');
 
+    const resolveCardNode = (): HTMLElement | null | Promise<HTMLElement | null> => {
+      if (getCardNode) {
+        return getCardNode();
+      }
+      const captureWidth =
+        typeof window !== 'undefined' && window.innerWidth < 640
+          ? Math.min(340, Math.max(296, Math.round(window.innerWidth * 0.88)))
+          : 480;
+      const captureNowMs = nowMs ?? Date.now();
+      return new Promise<HTMLElement | null>((resolve) => {
+        offscreenResolverRef.current = resolve;
+        setOffscreenCapture({ active: true, width: captureWidth, nowMs: captureNowMs });
+        offscreenTimerRef.current = window.setTimeout(() => {
+          if (offscreenResolverRef.current) {
+            offscreenResolverRef.current(null);
+            offscreenResolverRef.current = null;
+          }
+        }, 2000);
+      });
+    };
+
     try {
-      const outcome = await shareOrDownloadSignalCard(signal, { mode, rank });
+      const outcome = await shareOrDownloadSignalCard(signal, {
+        mode,
+        rank,
+        getCardNode: mode === 'card' ? resolveCardNode : undefined,
+      });
       if (outcome === 'cancelled') {
         setState('idle');
         return;
@@ -164,6 +233,13 @@ export function ShareSignalButton({
     } catch {
       setState('error');
       timerRef.current = window.setTimeout(() => setState('idle'), 2200);
+    } finally {
+      if (offscreenTimerRef.current !== null) {
+        window.clearTimeout(offscreenTimerRef.current);
+        offscreenTimerRef.current = null;
+      }
+      offscreenResolverRef.current = null;
+      setOffscreenCapture((prev) => (prev.active ? { ...prev, active: false } : prev));
     }
   };
 
@@ -186,7 +262,7 @@ export function ShareSignalButton({
           <span className="min-w-0">
             <span className="block text-small font-bold">Compartir tarjeta</span>
             <span className="share-popover-sub block text-caption leading-tight">
-              Cuadro compacto estilo Top 5
+              Captura exacta de la tarjeta Top 5
             </span>
           </span>
         </button>
@@ -298,6 +374,37 @@ export function ShareSignalButton({
           document.body
         )
       )}
+
+      {offscreenCapture.active &&
+        !getCardNode &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            aria-hidden="true"
+            style={{
+              position: 'fixed',
+              left: '-10000px',
+              top: 0,
+              pointerEvents: 'none',
+              zIndex: -1,
+              width: `${offscreenCapture.width}px`,
+            }}
+          >
+            <TopFiveCard
+              staticRender
+              signal={signal}
+              rank={rank}
+              nowMs={offscreenCapture.nowMs}
+              trackedIds={trackedIds ?? EMPTY_TRACKED_IDS}
+              trackedPicksById={trackedPicksById}
+              bankroll={bankroll ?? DEFAULT_BANKROLL}
+              currentBankrollMxn={currentBankrollMxn}
+              oneUnitMxn={oneUnitMxn}
+              cardRef={handleOffscreenRef}
+            />
+          </div>,
+          document.body
+        )}
     </>
   );
 }

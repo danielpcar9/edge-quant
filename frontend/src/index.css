@@ -2488,3 +2488,19 @@ th[aria-sort="descending"] .sort-indicator {
     font-size: 4.5rem;
   }
 }
+
+/* Stabilize offscreen DOM clone during html-to-image share capture */
+[data-share-capturing="true"],
+[data-share-capturing="true"] *,
+[data-share-capturing="true"] *::before,
+[data-share-capturing="true"] *::after {
+  animation: none !important;
+  transition: none !important;
+}
+
+[data-share-capturing="true"] {
+  transform: none !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
