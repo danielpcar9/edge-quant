@@ -521,6 +521,10 @@
     "matches_selected_config": true,
     "engine_parity_max_diff": 0.0,
     "gmsc_off_def_engine_parity_max_diff": 0.0,
+    "phi_none_rows": {
+      "n": 0,
+      "note": "replay rows with an empty causal injury pool (phi None); the OOS would use phi = 1.0 there as pre-registered (0 rows, so no OOS effect), while production treats a None phi -- any impact_def NULL row on any team -- as the legacy single drag"
+    },
     "note": "pinned = the nested selection rule (min MAE vs close) applied to all seasons 2024-27; it is also the 2026-27 fold pick (2025-26 fold picked w_def = -0.60). w_off = 0.60 sits at the edge of the pre-registered grid; re-run this script before changing either weight",
     "pinned_config_on_test_seasons_not_nested": {
       "n": 1242,

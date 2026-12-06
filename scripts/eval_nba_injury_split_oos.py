@@ -316,6 +316,7 @@ def run_audit(write_json: bool = True) -> dict[str, Any]:
     parity_split = 0.0
     parity_sos = 0.0
     engine_diff = 0.0
+    phi_none_rows = 0
     for gid, (r, c) in gid_rec.items():
         close = r["espn_close_total"] if r["espn_close_total"] is not None else r["an_close_total"]
         if close is None:
@@ -350,7 +351,12 @@ def run_audit(write_json: bool = True) -> dict[str, Any]:
             row[k] = round(strength - split_drag(h_i + a_i, h_d + a_d, center, phi, wo, wd), 1)
         # Engine parity: production nba_injury_total_drag (pinned weights) and its legacy branch
         eng = split_drag(h_i + a_i, h_d + a_d, center, phi, NBA_INJURY_TOTAL_OFF_WEIGHT, NBA_INJURY_TOTAL_DEF_WEIGHT)
-        engine_diff = max(engine_diff, abs(nba_injury_total_drag(h_i + a_i, center, h_d + a_d, phi) - eng))
+        if phi is not None:
+            engine_diff = max(engine_diff, abs(nba_injury_total_drag(h_i + a_i, center, h_d + a_d, phi) - eng))
+        else:
+            # Empty causal pool in the replay (0 rows in practice); production's phi None = impact_def NULL -> legacy.
+            phi_none_rows += 1
+            engine_diff = max(engine_diff, abs(nba_injury_total_drag(h_i + a_i, center, h_d + a_d, None) - nba_injury_total_drag(h_i + a_i, center)))
         engine_diff = max(engine_diff, abs(round(strength - nba_injury_total_drag(h_i + a_i, center), 1) - base_tot))
         row["pinned"] = round(strength - eng, 1)
         rows.append(row)
@@ -499,6 +505,14 @@ def run_audit(write_json: bool = True) -> dict[str, Any]:
             "matches_selected_config": pinned_key == in_sample_best,
             "engine_parity_max_diff": engine_diff,
             "gmsc_off_def_engine_parity_max_diff": gmsc_diff,
+            "phi_none_rows": {
+                "n": phi_none_rows,
+                "note": (
+                    "replay rows with an empty causal injury pool (phi None); the OOS would use phi = 1.0 there as "
+                    "pre-registered (0 rows, so no OOS effect), while production treats a None phi -- any impact_def "
+                    "NULL row on any team -- as the legacy single drag"
+                ),
+            },
             "note": (
                 "pinned = the nested selection rule (min MAE vs close) applied to all seasons 2024-27; it is also the "
                 "2026-27 fold pick (2025-26 fold picked w_def = -0.60). w_off = 0.60 sits at the edge of the "

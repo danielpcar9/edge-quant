@@ -9492,10 +9492,12 @@ def test_nba_injury_offense_defense_totals_split(tmp_path: Path) -> None:
     assert inj_mod.nba_offensive_share(None) is None
 
     # 2. Drag: legacy branch identical to today, split equals the OOS script, w_off = w_def reproduces legacy
-    for tot, dfn, c, phi in ((3.2, 0.7, 1.8, 0.83), (0.0, 0.0, 2.4, 0.80), (9.0, 1.0, 1.0, None), (2.0, 0.6, None, 0.9)):
+    for tot, dfn, c, phi in ((3.2, 0.7, 1.8, 0.83), (0.0, 0.0, 2.4, 0.80), (9.0, 1.0, 1.0, 0.85), (2.0, 0.6, None, 0.9)):
         cv = c if c is not None else 0.0
         legacy = max(-1.5, min(4.5, (tot - cv) * 0.40))
         assert nba_injury_total_drag(tot, c) == pytest.approx(legacy, abs=1e-12)
+        # phi unknown (any impact_def NULL row in the league pool) -> legacy exactly, phi never imputed as 1.0
+        assert nba_injury_total_drag(tot, c, dfn, None) == legacy
         assert nba_injury_total_drag(tot, c, dfn, phi) == pytest.approx(
             split_drag(tot, dfn, c, phi, NBA_INJURY_TOTAL_OFF_WEIGHT, NBA_INJURY_TOTAL_DEF_WEIGHT), abs=1e-12
         )
@@ -9509,6 +9511,10 @@ def test_nba_injury_offense_defense_totals_split(tmp_path: Path) -> None:
     assert legacy_fl.components["inj_total_drag"] == pytest.approx(round((3.0 - 1.8) * 0.40, 2))
     # A missing defensive part on either team keeps the legacy drag exactly
     assert calculate_nba_fair_line(home, away, 2.5, 0.5, home_injury_def=0.5, league_injury_off_share=0.8, **kw).fair_total == legacy_fl.fair_total
+    no_phi = calculate_nba_fair_line(home, away, 2.5, 0.5, home_injury_def=0.2, away_injury_def=0.1, league_injury_off_share=None, **kw)
+    assert no_phi.components["inj_total_drag_mode"] == "legacy" and no_phi.components["injury_def_total"] is None
+    assert no_phi.fair_total == legacy_fl.fair_total
+    assert no_phi.components["inj_total_drag"] == legacy_fl.components["inj_total_drag"]
     # Same h_inj: a defense-heavy absence raises the total vs an offense-heavy one; spreads/ML untouched
     off_heavy = calculate_nba_fair_line(home, away, 2.5, 0.5, home_injury_def=0.2, away_injury_def=0.1, league_injury_off_share=0.82, **kw)
     def_heavy = calculate_nba_fair_line(home, away, 2.5, 0.5, home_injury_def=1.4, away_injury_def=0.1, league_injury_off_share=0.82, **kw)
@@ -9622,6 +9628,35 @@ def test_nba_injury_offense_defense_totals_split(tmp_path: Path) -> None:
     assert ev_l is not None and srv_l is not None
     assert ev_l.components["inj_total_drag_mode"] == srv_l.components["inj_total_drag_mode"] == "legacy"
     assert ev_l.fair_total == srv_l.fair_total and ev_l.fair_home_spread == ev.fair_home_spread
+
+    # 6b. Regression: both teams carry impact_def but a THIRD team has an impact_def NULL row -> phi unknown ->
+    #     legacy drag exactly (never split with phi = 1.0), identically in evaluator and server
+    with db_session(db_path=db_path, read_only=False) as conn:
+        conn.execute("UPDATE team_injuries SET impact_def = 0.15 WHERE player_name = 'Heat Guard'")
+        conn.execute(
+            "INSERT INTO team_injuries (sport, team, player_name, position, status, impact_points, impact_def, is_recent, updated_at) "
+            "VALUES ('NBA', 'Chicago Bulls', 'Bulls Legacy', 'F', 'Out', 1.3, NULL, 1, ?)",
+            (now_iso,),
+        )
+    ev_3 = compute_fair_line_for_game("NBA", "Boston Celtics", "Miami Heat", db_path=db_path)
+    with db_session(db_path=db_path, read_only=True) as conn:
+        srv_3, *_ = _compute_fair_ro(conn, "NBA", "Boston Celtics", "Miami Heat")
+        bos_rows = conn.execute("SELECT team, impact_points, impact_def FROM team_injuries WHERE team = 'Boston Celtics'").fetchall()
+    assert ev_3 is not None and srv_3 is not None
+    assert compute_nba_team_injury_def_from_rows(bos_rows) is not None  # home DEF known, only phi is missing
+    assert ev_3.components["inj_total_drag_mode"] == srv_3.components["inj_total_drag_mode"] == "legacy"
+    assert ev_3.components["injury_league_off_share"] is None and srv_3.components["injury_league_off_share"] is None
+    hand = calculate_nba_fair_line(
+        {"team": "Boston Celtics", "off_metric": 118.0, "def_metric": 110.0, "net_metric": 8.0, "pace_or_tempo": 99.0, "rest_days": 1},
+        {"team": "Miami Heat", "off_metric": 113.0, "def_metric": 112.0, "net_metric": 1.0, "pace_or_tempo": 98.0, "rest_days": 1},
+        home_injury_impact=ev_3.home_injury_impact,
+        away_injury_impact=ev_3.away_injury_impact,
+        league_avg_game_injury=ev_3.components["injury_total_center"],
+    )
+    assert ev_3.fair_total == srv_3.fair_total == hand.fair_total
+    assert ev_3.components["inj_total_drag"] == pytest.approx(
+        round(max(-1.5, min(4.5, (ev_3.home_injury_impact + ev_3.away_injury_impact - ev_3.components["injury_total_center"]) * 0.40)), 2)
+    )
 
     # 7. Pinned constants match the nested OOS artifact (ship on CLV, beats the single-weight control)
     art = _json.loads((Path(__file__).resolve().parents[1] / "validation" / "nba_injury_split_oos_results.json").read_text())

@@ -185,13 +185,15 @@ def nba_injury_total_drag(
 ) -> float:
     """
     Centered NBA totals injury drag. injury_total = h_inj + a_inj (capped/rounded as the spread), injury_def_total =
-    defensive part of it (None -> legacy single drag), league_injury_off_share = phi (None -> 1.0).
+    defensive part of it, league_injury_off_share = league offensive share phi of the injury pool. If either is None
+    (a team's DEF unknown, or any team_injuries row with impact_def NULL) the legacy single 0.40 drag applies exactly;
+    phi is never imputed.
     """
     c = float(league_avg_game_injury) if league_avg_game_injury is not None else 0.0
-    if injury_def_total is None:
+    if injury_def_total is None or league_injury_off_share is None:
         raw = (injury_total - c) * NBA_INJURY_TOTAL_WEIGHT
     else:
-        phi = float(league_injury_off_share) if league_injury_off_share is not None else 1.0
+        phi = float(league_injury_off_share)
         raw = (injury_total - c) * NBA_INJURY_TOTAL_OFF_WEIGHT
         if NBA_INJURY_TOTAL_DEF_WEIGHT != NBA_INJURY_TOTAL_OFF_WEIGHT:
             raw += (NBA_INJURY_TOTAL_DEF_WEIGHT - NBA_INJURY_TOTAL_OFF_WEIGHT) * (injury_def_total - c * (1.0 - phi))
@@ -220,7 +222,8 @@ def calculate_nba_fair_line(
           zero B2B scoring drag (0.0 home / 0.0 away; improves OOS MAE 6/6 seasons), and centered bounded injury drag
           ((h_inj + a_inj - center) * 0.40, clamped to [-1.5, 4.5]), where center is dynamic league_avg_game_injury
           (or 0.0 when omitted, never hardcoded). When both teams' defensive injury parts are given, the drag is
-          split offense/defense (nba_injury_total_drag, 0.60 offense / 0.0 defense, centered by league share phi);
+          split offense/defense (nba_injury_total_drag, 0.60 offense / 0.0 defense, centered by league share phi;
+          any missing DEF or phi -- e.g. an impact_def NULL row on any team -- keeps the legacy drag exactly);
           spreads/ML always use the full h_inj / a_inj.
     """
     home_team = str(home_stats["team"])
@@ -289,7 +292,7 @@ def calculate_nba_fair_line(
         + (NBA_B2B_AWAY_TOTAL_PENALTY if away_rest == 0 else 0.0)
     )
     inj_center = float(league_avg_game_injury) if league_avg_game_injury is not None else 0.0
-    split_inj = home_injury_def is not None and away_injury_def is not None
+    split_inj = home_injury_def is not None and away_injury_def is not None and league_injury_off_share is not None
     inj_def_total = (
         min(max(0.0, float(home_injury_def)), h_inj) + min(max(0.0, float(away_injury_def)), a_inj)  # type: ignore[arg-type]
         if split_inj
