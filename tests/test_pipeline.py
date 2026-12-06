@@ -9033,3 +9033,30 @@ def test_nhl_special_teams_oos_artifact_pins_production_constants() -> None:
     assert "moneyline.clv_novig_same_line_pp" in gate["ship_metrics"]
     ml = lag1["nested_min_combined_brier"]["pooled_S_vs_baseline"]["moneyline"]["delta_vs_baseline"]["clv_novig_same_line_pp"]
     assert ml["significant"] is True and ml["ci_95"][0] > 0.0
+
+
+def test_nba_preseason_prior_oos_artifact_rejected_and_cloud_ridge_untouched() -> None:
+    """S-1 preseason prior for the cloud NBA ridge was rejected by the nested walk-forward gate
+    (validation/nba_preseason_prior_oos_results.json): closer to the close, but worse vs final and cover Brier/LL.
+    Production keeps the zero-prior ridge (alpha 20, half-life 60d, wb 0.50, wr 1.20, 20-game ramp)."""
+    import inspect
+
+    from engine.ridge_ratings import solve_nba_espn_results_net_rating
+    from ingestors import stats_nba
+
+    report = json.loads((Path(__file__).resolve().parents[1] / "validation" / "nba_preseason_prior_oos_results.json").read_text())
+    assert report["decision"] == "rejected"
+    assert report["selected_constants"] is None
+    assert report["anchor_vs_cloud_ridge_artifact"]["match"] is True
+    assert report["anchor_vs_cloud_ridge_artifact"]["n_rows"] == 2313
+    gate = report["gate"]
+    assert gate["worse_vs_production"]  # rejection is driven by significant harm, not by a missing gain
+    pooled = report["nested_minimax_segment"]["pooled_vs_prod"]
+    assert pooled["mae_vs_close"]["significant"] and pooled["mae_vs_close"]["delta"] < 0.0
+    assert pooled["mae_vs_final"]["significant"] and pooled["mae_vs_final"]["ci_95"][0] > 0.0
+    assert pooled["brier_cover_close"]["significant"] and pooled["brier_cover_close"]["ci_95"][0] > 0.0
+    # Production cloud ridge unchanged: no prior parameter, same constants.
+    assert "prior" not in inspect.signature(solve_nba_espn_results_net_rating).parameters
+    assert (stats_nba.NBA_CLOUD_RIDGE_ALPHA, stats_nba.NBA_CLOUD_RIDGE_HALF_LIFE_DAYS, stats_nba.NBA_CLOUD_RIDGE_BASE_WEIGHT,
+            stats_nba.NBA_CLOUD_RIDGE_WEIGHT, stats_nba.NBA_CLOUD_RIDGE_RAMP_GAMES) == (20.0, 60.0, 0.50, 1.20, 20.0)
+    assert report["production_arm"] == "c=0.0|ramp=20gp|a=20"
