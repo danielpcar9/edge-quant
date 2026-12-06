@@ -136,6 +136,7 @@ CREATE TABLE IF NOT EXISTS team_injuries (
     short_comment TEXT,
     reported_at TEXT,
     impact_points REAL NOT NULL DEFAULT 0.0,
+    impact_def REAL,
     is_recent INTEGER NOT NULL DEFAULT 1 CHECK (is_recent IN (0, 1)),
     updated_at TEXT NOT NULL
 );
@@ -282,6 +283,7 @@ CREATE TABLE IF NOT EXISTS nba_injury_snapshots (
     min REAL,
     pts REAL,
     gmsc REAL,
+    off_share REAL,
     player_gp REAL,
     team_gp REAL,
     league_gp REAL,
@@ -606,6 +608,7 @@ def _migrate_sport_and_market_constraints(conn: sqlite3.Connection) -> None:
                 short_comment TEXT,
                 reported_at TEXT,
                 impact_points REAL NOT NULL DEFAULT 0.0,
+                impact_def REAL,
                 is_recent INTEGER NOT NULL DEFAULT 1 CHECK (is_recent IN (0, 1)),
                 updated_at TEXT NOT NULL
             )
@@ -709,6 +712,10 @@ def init_db(db_path: Path | None = None) -> dict[str, object]:
             conn.execute("ALTER TABLE model_predictions_log ADD COLUMN raw_inputs_json TEXT;")
         if "clv_method" not in pred_cols:
             conn.execute("ALTER TABLE model_predictions_log ADD COLUMN clv_method TEXT;")
+        inj_cols = {row[1] for row in conn.execute("PRAGMA table_info(team_injuries);").fetchall()}
+        if "impact_def" not in inj_cols:
+            # NBA defensive part of impact_points (offense/defense totals drag split); NULL = legacy single drag
+            conn.execute("ALTER TABLE team_injuries ADD COLUMN impact_def REAL;")
         snap_cols = {row[1] for row in conn.execute("PRAGMA table_info(nba_injury_snapshots);").fetchall()}
         for col_name, col_def in (
             ("espn_athlete_id", "TEXT"),
@@ -721,6 +728,7 @@ def init_db(db_path: Path | None = None) -> dict[str, object]:
             ("min", "REAL"),
             ("pts", "REAL"),
             ("gmsc", "REAL"),
+            ("off_share", "REAL"),
             ("player_gp", "REAL"),
             ("team_gp", "REAL"),
             ("league_gp", "REAL"),

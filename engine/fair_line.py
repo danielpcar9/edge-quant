@@ -53,6 +53,12 @@ NBA_B2B_AWAY_TOTAL_PENALTY = 0.0
 NBA_INJURY_TOTAL_WEIGHT = 0.40
 NBA_INJURY_TOTAL_CAP = 4.5
 NBA_INJURY_TOTAL_NEG_CAP = -1.5
+# Offense/defense split of the centered totals injury drag (scripts/eval_nba_injury_split_oos.py,
+# validation/nba_injury_split_oos_results.json): drag = clamp(w_off * (TOT - c) + (w_def - w_off) *
+# (DEF - c * (1 - phi)), -1.5, 4.5) = w_off * (OFF - c * phi) + w_def * (DEF - c * (1 - phi)). Used only when both
+# teams' defensive parts are known; otherwise the legacy single 0.40 drag applies exactly.
+NBA_INJURY_TOTAL_OFF_WEIGHT = 0.60
+NBA_INJURY_TOTAL_DEF_WEIGHT = 0.0
 NBA_INJURY_CENTER_MIN = 1.0
 NBA_INJURY_CENTER_MAX = 2.4
 NBA_NUM_TEAMS = 30.0
@@ -171,6 +177,27 @@ class FairLineResult:
     weather_total_adjustment: float = 0.0
 
 
+def nba_injury_total_drag(
+    injury_total: float,
+    league_avg_game_injury: float | None,
+    injury_def_total: float | None = None,
+    league_injury_off_share: float | None = None,
+) -> float:
+    """
+    Centered NBA totals injury drag. injury_total = h_inj + a_inj (capped/rounded as the spread), injury_def_total =
+    defensive part of it (None -> legacy single drag), league_injury_off_share = phi (None -> 1.0).
+    """
+    c = float(league_avg_game_injury) if league_avg_game_injury is not None else 0.0
+    if injury_def_total is None:
+        raw = (injury_total - c) * NBA_INJURY_TOTAL_WEIGHT
+    else:
+        phi = float(league_injury_off_share) if league_injury_off_share is not None else 1.0
+        raw = (injury_total - c) * NBA_INJURY_TOTAL_OFF_WEIGHT
+        if NBA_INJURY_TOTAL_DEF_WEIGHT != NBA_INJURY_TOTAL_OFF_WEIGHT:
+            raw += (NBA_INJURY_TOTAL_DEF_WEIGHT - NBA_INJURY_TOTAL_OFF_WEIGHT) * (injury_def_total - c * (1.0 - phi))
+    return max(NBA_INJURY_TOTAL_NEG_CAP, min(NBA_INJURY_TOTAL_CAP, raw))
+
+
 def calculate_nba_fair_line(
     home_stats: dict[str, Any],
     away_stats: dict[str, Any],
@@ -180,6 +207,9 @@ def calculate_nba_fair_line(
     league_avg_rtg: float | None = None,
     league_avg_pace: float | None = None,
     league_avg_game_injury: float | None = None,
+    home_injury_def: float | None = None,
+    away_injury_def: float | None = None,
+    league_injury_off_share: float | None = None,
 ) -> FairLineResult:
     """
     NBA Fair Spread & Total formula:
@@ -189,7 +219,9 @@ def calculate_nba_fair_line(
           unshrunk matchup Pace (1.00x),
           zero B2B scoring drag (0.0 home / 0.0 away; improves OOS MAE 6/6 seasons), and centered bounded injury drag
           ((h_inj + a_inj - center) * 0.40, clamped to [-1.5, 4.5]), where center is dynamic league_avg_game_injury
-          (or 0.0 when omitted, never hardcoded).
+          (or 0.0 when omitted, never hardcoded). When both teams' defensive injury parts are given, the drag is
+          split offense/defense (nba_injury_total_drag, 0.60 offense / 0.0 defense, centered by league share phi);
+          spreads/ML always use the full h_inj / a_inj.
     """
     home_team = str(home_stats["team"])
     away_team = str(away_stats["team"])
@@ -257,10 +289,13 @@ def calculate_nba_fair_line(
         + (NBA_B2B_AWAY_TOTAL_PENALTY if away_rest == 0 else 0.0)
     )
     inj_center = float(league_avg_game_injury) if league_avg_game_injury is not None else 0.0
-    inj_total_drag = max(
-        NBA_INJURY_TOTAL_NEG_CAP,
-        min(NBA_INJURY_TOTAL_CAP, (h_inj + a_inj - inj_center) * NBA_INJURY_TOTAL_WEIGHT),
+    split_inj = home_injury_def is not None and away_injury_def is not None
+    inj_def_total = (
+        min(max(0.0, float(home_injury_def)), h_inj) + min(max(0.0, float(away_injury_def)), a_inj)  # type: ignore[arg-type]
+        if split_inj
+        else None
     )
+    inj_total_drag = nba_injury_total_drag(h_inj + a_inj, league_avg_game_injury, inj_def_total, league_injury_off_share)
     fair_total = round(expected_home_pts + expected_away_pts - b2b_total_drag - inj_total_drag, 1)
 
     return FairLineResult(
@@ -293,6 +328,11 @@ def calculate_nba_fair_line(
             "b2b_total_drag": round(b2b_total_drag, 2),
             "inj_total_drag": round(inj_total_drag, 2),
             "injury_total_center": round(inj_center, 3),
+            "inj_total_drag_mode": "split" if split_inj else "legacy",
+            "injury_def_total": round(inj_def_total, 3) if inj_def_total is not None else None,
+            "injury_league_off_share": (
+                round(float(league_injury_off_share), 4) if league_injury_off_share is not None else None
+            ),
         },
     )
 
@@ -879,6 +919,61 @@ def compute_nba_league_avg_game_injury_from_rows(rows: list[Any]) -> float | Non
     return round(max(NBA_INJURY_CENTER_MIN, min(NBA_INJURY_CENTER_MAX, raw_center)), 3)
 
 
+def compute_nba_team_injury_def_from_rows(rows: list[Any]) -> float | None:
+    """
+    Defensive part of a team's capped NBA injury impact: sum(impact_def) rescaled so OFF + DEF equals the
+    capped/rounded team impact. 0.0 with no injuries; None when any row lacks impact_def (legacy rows -> legacy drag).
+    """
+    if not rows:
+        return 0.0
+    if any(r["impact_def"] is None for r in rows):
+        return None
+    raw = sum(max(0.0, float(r["impact_points"] or 0.0)) for r in rows)
+    if raw <= 0.0:
+        return 0.0
+    capped = round(min(raw, MAX_NBA_INJURY_CAP), 2)
+    dfn = sum(max(0.0, float(r["impact_def"])) for r in rows)
+    return dfn * capped / raw
+
+
+def compute_nba_league_injury_off_share_from_rows(rows: list[Any]) -> float | None:
+    """
+    League offensive share phi of the current NBA injury pool (every team's capped impact, defensive parts rescaled
+    as compute_nba_team_injury_def_from_rows). None when the pool is empty or any row lacks impact_def.
+    """
+    by_team: dict[str, list[Any]] = {}
+    for r in rows:
+        by_team.setdefault(str(r["team"]), []).append(r)
+    tot_pool = 0.0
+    def_pool = 0.0
+    for team_rows in by_team.values():
+        d = compute_nba_team_injury_def_from_rows(team_rows)
+        if d is None:
+            return None
+        tot_pool += min(sum(max(0.0, float(r["impact_points"] or 0.0)) for r in team_rows), MAX_NBA_INJURY_CAP)
+        def_pool += d
+    if tot_pool <= 0.0:
+        return None
+    return 1.0 - def_pool / tot_pool
+
+
+def _nba_injury_split_rows(conn: Any, team: str | None = None) -> list[Any]:
+    sql = "SELECT team, impact_points, impact_def FROM team_injuries WHERE sport = 'NBA'"
+    return conn.execute(sql + (" AND team = ?" if team else ""), ((team,) if team else ())).fetchall()
+
+
+def get_team_injury_def(team: str, db_path: Path | None = None) -> float | None:
+    """Defensive part of an NBA team's capped injury impact (None -> legacy single totals drag)."""
+    with db_session(db_path=db_path, read_only=False) as conn:
+        return compute_nba_team_injury_def_from_rows(_nba_injury_split_rows(conn, team))
+
+
+def get_nba_league_injury_off_share(db_path: Path | None = None) -> float | None:
+    """League offensive share phi of the current NBA injury pool from team_injuries."""
+    with db_session(db_path=db_path, read_only=False) as conn:
+        return compute_nba_league_injury_off_share_from_rows(_nba_injury_split_rows(conn))
+
+
 def get_nba_league_avg_game_injury(db_path: Path | None = None) -> float | None:
     """Compute dynamic NBA league-average combined game injury impact from team_injuries, clamped to [1.0, 2.4]."""
     with db_session(db_path=db_path, read_only=False) as conn:
@@ -1089,6 +1184,9 @@ def compute_fair_line_for_game(
     if sport_upper == "NBA":
         lg_rtg, lg_pace = get_nba_league_averages(db_path=db_path)
         lg_inj = get_nba_league_avg_game_injury(db_path=db_path) if apply_injuries else None
+        h_def = get_team_injury_def(home_team, db_path=db_path) if apply_injuries else None
+        a_def = get_team_injury_def(away_team, db_path=db_path) if apply_injuries else None
+        lg_off_share = get_nba_league_injury_off_share(db_path=db_path) if apply_injuries else None
         return calculate_nba_fair_line(
             home_stats,
             away_stats,
@@ -1098,6 +1196,9 @@ def compute_fair_line_for_game(
             league_avg_rtg=lg_rtg,
             league_avg_pace=lg_pace,
             league_avg_game_injury=lg_inj,
+            home_injury_def=h_def,
+            away_injury_def=a_def,
+            league_injury_off_share=lg_off_share,
         )
     if sport_upper == "NHL":
         lg_g = get_nhl_league_average_goals(db_path=db_path)

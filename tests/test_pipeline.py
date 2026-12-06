@@ -9456,3 +9456,186 @@ def test_nfl_injury_quality_oos_artifact_rejected_and_estimator_untouched() -> N
     assert estimate_nfl_injury_impact("CB", "Questionable", "", True) == 0.2
     assert estimate_nfl_injury_impact("QB", "Out", "", True, player_name="Patrick Mahomes", team_qb_usage=usage) == 3.0
     assert estimate_nfl_injury_impact("QB", "Questionable", "", True, player_name="Patrick Mahomes", team_qb_usage=usage) == 1.0
+
+
+def test_nba_injury_offense_defense_totals_split(tmp_path: Path) -> None:
+    """NBA totals injury drag split offense/defense: share formula, legacy parity, ingest, evaluator/server parity, OOS."""
+    import json as _json
+
+    import pytest
+
+    from api.server import _compute_fair_ro
+    from engine.fair_line import (
+        NBA_INJURY_TOTAL_DEF_WEIGHT,
+        NBA_INJURY_TOTAL_OFF_WEIGHT,
+        NBA_INJURY_TOTAL_WEIGHT,
+        compute_fair_line_for_game,
+        compute_nba_league_injury_off_share_from_rows,
+        compute_nba_team_injury_def_from_rows,
+        nba_injury_total_drag,
+    )
+    from ingestors import injuries as inj_mod
+    from scripts.eval_nba_injury_split_oos import split_drag
+
+    # 1. Offensive share: GameScore off/def parts sum to the ESPN GameScore; scorer vs rim protector; fallbacks
+    box = {"pts": 26.0, "fgm": 9.5, "fga": 19.0, "ftm": 5.0, "fta": 6.0, "reb": 5.0, "stl": 1.0, "ast": 6.0, "blk": 0.4, "pf": 2.0, "tov": 3.0}
+    g_off, g_def = inj_mod._compute_nba_gmsc_off_def(**box)
+    assert g_off + g_def == pytest.approx(inj_mod._compute_nba_espn_gmsc(**box))
+    scorer = inj_mod.nba_offensive_share({"gmsc_off": g_off, "gmsc_def": g_def})
+    rim = {"pts": 8.0, "fgm": 3.5, "fga": 5.5, "ftm": 1.0, "fta": 2.0, "reb": 11.0, "stl": 0.8, "ast": 1.0, "blk": 2.8, "pf": 3.0, "tov": 1.0}
+    r_off, r_def = inj_mod._compute_nba_gmsc_off_def(**rim)
+    protector = inj_mod.nba_offensive_share({"gmsc_off": r_off, "gmsc_def": r_def})
+    assert scorer is not None and protector is not None and scorer > 0.85 and protector < 0.65
+    assert inj_mod.nba_offensive_share({"gmsc_off": -1.0, "gmsc_def": 2.0}) == 0.0
+    assert inj_mod.nba_offensive_share({"gmsc_off": -1.0, "gmsc_def": -0.5}) is None
+    assert inj_mod.nba_offensive_share({"min": 30.0, "pts": 20.0, "gp": 10.0}) is None
+    assert inj_mod.nba_offensive_share(None) is None
+
+    # 2. Drag: legacy branch identical to today, split equals the OOS script, w_off = w_def reproduces legacy
+    for tot, dfn, c, phi in ((3.2, 0.7, 1.8, 0.83), (0.0, 0.0, 2.4, 0.80), (9.0, 1.0, 1.0, None), (2.0, 0.6, None, 0.9)):
+        cv = c if c is not None else 0.0
+        legacy = max(-1.5, min(4.5, (tot - cv) * 0.40))
+        assert nba_injury_total_drag(tot, c) == pytest.approx(legacy, abs=1e-12)
+        assert nba_injury_total_drag(tot, c, dfn, phi) == pytest.approx(
+            split_drag(tot, dfn, c, phi, NBA_INJURY_TOTAL_OFF_WEIGHT, NBA_INJURY_TOTAL_DEF_WEIGHT), abs=1e-12
+        )
+        assert split_drag(tot, dfn, c, phi, NBA_INJURY_TOTAL_WEIGHT, NBA_INJURY_TOTAL_WEIGHT) == pytest.approx(legacy, abs=1e-12)
+
+    home = {"team": "Boston Celtics", "off_metric": 118.0, "def_metric": 110.0, "net_metric": 8.0, "pace_or_tempo": 99.0, "rest_days": 1}
+    away = {"team": "Miami Heat", "off_metric": 113.0, "def_metric": 112.0, "net_metric": 1.0, "pace_or_tempo": 98.0, "rest_days": 1}
+    kw = {"league_avg_rtg": 113.0, "league_avg_pace": 99.0, "league_avg_game_injury": 1.8}
+    legacy_fl = calculate_nba_fair_line(home, away, 2.5, 0.5, **kw)
+    assert legacy_fl.components["inj_total_drag_mode"] == "legacy"
+    assert legacy_fl.components["inj_total_drag"] == pytest.approx(round((3.0 - 1.8) * 0.40, 2))
+    # A missing defensive part on either team keeps the legacy drag exactly
+    assert calculate_nba_fair_line(home, away, 2.5, 0.5, home_injury_def=0.5, league_injury_off_share=0.8, **kw).fair_total == legacy_fl.fair_total
+    # Same h_inj: a defense-heavy absence raises the total vs an offense-heavy one; spreads/ML untouched
+    off_heavy = calculate_nba_fair_line(home, away, 2.5, 0.5, home_injury_def=0.2, away_injury_def=0.1, league_injury_off_share=0.82, **kw)
+    def_heavy = calculate_nba_fair_line(home, away, 2.5, 0.5, home_injury_def=1.4, away_injury_def=0.1, league_injury_off_share=0.82, **kw)
+    assert off_heavy.components["inj_total_drag_mode"] == "split"
+    assert (def_heavy.fair_total or 0.0) > (off_heavy.fair_total or 0.0)
+    assert off_heavy.fair_home_spread == def_heavy.fair_home_spread == legacy_fl.fair_home_spread
+    assert off_heavy.expected_home_margin == legacy_fl.expected_home_margin
+    exp_drag = 0.60 * (2.7 - 1.8 * 0.82) + 0.0 * (0.3 - 1.8 * 0.18)
+    assert off_heavy.components["inj_total_drag"] == pytest.approx(round(exp_drag, 2))
+
+    # 3. Team DEF / league phi from rows: cap rescaling, NULL -> legacy, empty -> 0 / None
+    rows = [
+        {"team": "A", "impact_points": 4.0, "impact_def": 1.0},
+        {"team": "A", "impact_points": 2.0, "impact_def": 1.0},
+        {"team": "B", "impact_points": 1.0, "impact_def": 0.25},
+    ]
+    assert compute_nba_team_injury_def_from_rows(rows[:2]) == pytest.approx(2.0 * 5.0 / 6.0)
+    assert compute_nba_team_injury_def_from_rows([]) == 0.0
+    assert compute_nba_team_injury_def_from_rows([{"team": "A", "impact_points": 1.0, "impact_def": None}]) is None
+    assert compute_nba_league_injury_off_share_from_rows(rows) == pytest.approx(1.0 - (2.0 * 5.0 / 6.0 + 0.25) / 6.0)
+    assert compute_nba_league_injury_off_share_from_rows([]) is None
+    assert compute_nba_league_injury_off_share_from_rows(rows + [{"team": "C", "impact_points": 0.5, "impact_def": None}]) is None
+
+    # 4. Ingest: records carry impact_def (player share, league-mean fallback), snapshots carry off_share
+    now = datetime(2026, 12, 1, 15, 0, tzinfo=timezone.utc)
+    payload = {
+        "injuries": [
+            {
+                "displayName": "Boston Celtics",
+                "injuries": [
+                    {"status": "Out", "date": "2026-11-30T18:00Z", "shortComment": "Scorer (ankle) is out.", "details": {"type": "Ankle"}, "athlete": {"displayName": "Star Scorer", "position": {"abbreviation": "G"}}},
+                    {"status": "Out", "date": "2026-11-30T18:00Z", "shortComment": "Rim (knee) is out.", "details": {"type": "Knee"}, "athlete": {"displayName": "Rim Protector", "position": {"abbreviation": "C"}}},
+                    {"status": "Out", "date": "2026-11-30T18:00Z", "shortComment": "Plain (hip) is out.", "details": {"type": "Hip"}, "athlete": {"displayName": "Plain Wing", "position": {"abbreviation": "F"}}},
+                ],
+            }
+        ]
+    }
+    usage = {
+        "starscorer": {"min": 35.0, "pts": 26.0, "gp": 18.0, "team": "Boston Celtics", "gmsc": round(g_off + g_def, 3), "gmsc_off": g_off, "gmsc_def": g_def},
+        "rimprotector": {"min": 30.0, "pts": 8.0, "gp": 18.0, "team": "Boston Celtics", "gmsc": round(r_off + r_def, 3), "gmsc_off": r_off, "gmsc_def": r_def},
+        "plainwing": {"min": 28.0, "pts": 12.0, "gp": 18.0, "team": "Boston Celtics"},
+    }
+    snaps: list[dict] = []
+    recs, _summary = parse_espn_injuries("NBA", payload, usage_lookup=usage, now=now, snapshot_sink=snaps)
+    by_name = {r["player_name"]: r for r in recs}
+    assert set(by_name) == {"Star Scorer", "Rim Protector", "Plain Wing"}
+    assert by_name["Star Scorer"]["impact_def"] == pytest.approx(by_name["Star Scorer"]["impact_points"] * (1 - scorer), abs=1e-4)
+    assert by_name["Rim Protector"]["impact_def"] == pytest.approx(by_name["Rim Protector"]["impact_points"] * (1 - protector), abs=1e-4)
+    known = [(by_name[n]["impact_points"], s) for n, s in (("Star Scorer", scorer), ("Rim Protector", protector))]
+    fb = sum(v * s for v, s in known) / sum(v for v, _ in known)
+    assert by_name["Plain Wing"]["impact_def"] == pytest.approx(by_name["Plain Wing"]["impact_points"] * (1 - fb), abs=1e-4)
+    snap_by = {s["player_name"]: s for s in snaps}
+    assert snap_by["Rim Protector"]["off_share"] == pytest.approx(round(protector, 4))
+    assert snap_by["Plain Wing"]["off_share"] is None
+    assert snap_by["Star Scorer"]["model_version"] == inj_mod.NBA_INJURY_MODEL_VERSION == "v4_offdef_split_060_000"
+    nfl_recs, _ = parse_espn_injuries(
+        "NFL",
+        {"injuries": [{"displayName": "Kansas City Chiefs", "injuries": [{"status": "Out", "date": "2026-11-30T18:00Z", "shortComment": "out", "details": {"type": "Knee"}, "athlete": {"displayName": "Some Receiver", "position": {"abbreviation": "WR"}}}]}]},
+        now=now,
+    )
+    assert nfl_recs and all(r["impact_def"] is None for r in nfl_recs)
+
+    # 5. Migration adds nullable columns to an existing team_injuries / nba_injury_snapshots
+    db_path = tmp_path / "nba_inj_split.db"
+    init_db(db_path)
+    with db_session(db_path=db_path, read_only=False) as conn:
+        assert "impact_def" in {r[1] for r in conn.execute("PRAGMA table_info(team_injuries);")}
+        assert "off_share" in {r[1] for r in conn.execute("PRAGMA table_info(nba_injury_snapshots);")}
+        conn.execute("ALTER TABLE team_injuries DROP COLUMN impact_def;")
+        conn.execute("ALTER TABLE nba_injury_snapshots DROP COLUMN off_share;")
+    init_db(db_path)
+    with db_session(db_path=db_path, read_only=False) as conn:
+        assert "impact_def" in {r[1] for r in conn.execute("PRAGMA table_info(team_injuries);")}
+        assert "off_share" in {r[1] for r in conn.execute("PRAGMA table_info(nba_injury_snapshots);")}
+
+    # 6. Evaluator (compute_fair_line_for_game) and /api/signals/active (_compute_fair_ro) use identical split inputs
+    now_iso = now.isoformat()
+    with db_session(db_path=db_path, read_only=False) as conn:
+        conn.execute(
+            "INSERT INTO team_stats (sport, team, off_metric, def_metric, net_metric, pace_or_tempo, rest_days, injury_flag, updated_at) VALUES "
+            "('NBA', 'Boston Celtics', 118.0, 110.0, 8.0, 99.0, 1, 0, ?), ('NBA', 'Miami Heat', 113.0, 112.0, 1.0, 98.0, 1, 0, ?)",
+            (now_iso, now_iso),
+        )
+        for r in recs:
+            r2 = {**r, "short_comment": r["short_comment"]}
+            conn.execute(
+                "INSERT INTO team_injuries (sport, team, player_name, position, status, injury_type, short_comment, reported_at, impact_points, impact_def, is_recent, updated_at) "
+                "VALUES (:sport, :team, :player_name, :position, :status, :injury_type, :short_comment, :reported_at, :impact_points, :impact_def, :is_recent, :updated_at)",
+                r2,
+            )
+        conn.execute(
+            "INSERT INTO team_injuries (sport, team, player_name, position, status, impact_points, impact_def, is_recent, updated_at) "
+            "VALUES ('NBA', 'Miami Heat', 'Heat Guard', 'G', 'Out', 1.1, 0.15, 1, ?)",
+            (now_iso,),
+        )
+    ev = compute_fair_line_for_game("NBA", "Boston Celtics", "Miami Heat", db_path=db_path)
+    with db_session(db_path=db_path, read_only=True) as conn:
+        srv, _h, _a, _ctx = _compute_fair_ro(conn, "NBA", "Boston Celtics", "Miami Heat")
+    assert ev is not None and srv is not None
+    assert ev.components["inj_total_drag_mode"] == srv.components["inj_total_drag_mode"] == "split"
+    assert ev.fair_total == srv.fair_total and ev.fair_home_spread == srv.fair_home_spread
+    assert ev.components["injury_league_off_share"] == srv.components["injury_league_off_share"]
+    no_inj = compute_fair_line_for_game("NBA", "Boston Celtics", "Miami Heat", db_path=db_path, apply_injuries=False)
+    assert no_inj is not None and no_inj.components["inj_total_drag_mode"] == "legacy"
+    # Legacy rows (impact_def NULL, pre-migration ingest) fall back to the exact single drag in both paths
+    with db_session(db_path=db_path, read_only=False) as conn:
+        conn.execute("UPDATE team_injuries SET impact_def = NULL WHERE player_name = 'Heat Guard'")
+    ev_l = compute_fair_line_for_game("NBA", "Boston Celtics", "Miami Heat", db_path=db_path)
+    with db_session(db_path=db_path, read_only=True) as conn:
+        srv_l, *_ = _compute_fair_ro(conn, "NBA", "Boston Celtics", "Miami Heat")
+    assert ev_l is not None and srv_l is not None
+    assert ev_l.components["inj_total_drag_mode"] == srv_l.components["inj_total_drag_mode"] == "legacy"
+    assert ev_l.fair_total == srv_l.fair_total and ev_l.fair_home_spread == ev.fair_home_spread
+
+    # 7. Pinned constants match the nested OOS artifact (ship on CLV, beats the single-weight control)
+    art = _json.loads((Path(__file__).resolve().parents[1] / "validation" / "nba_injury_split_oos_results.json").read_text())
+    assert art["decision"] == "ship"
+    assert "clv_at_open" in art["gate"]["passing_metrics"] and not art["gate"]["significantly_worse"]
+    for k in ("production_replay",):
+        assert art["parity"][k]["total_max_abs_diff"] == 0.0
+    assert art["parity"]["split_at_production_weights_vs_legacy_drag_max_diff"] == 0.0
+    pc = art["production_constants"]
+    assert pc["NBA_INJURY_TOTAL_OFF_WEIGHT"] == NBA_INJURY_TOTAL_OFF_WEIGHT == 0.60
+    assert pc["NBA_INJURY_TOTAL_DEF_WEIGHT"] == NBA_INJURY_TOTAL_DEF_WEIGHT == 0.0
+    assert pc["legacy_fallback_NBA_INJURY_TOTAL_WEIGHT"] == NBA_INJURY_TOTAL_WEIGHT == 0.40
+    assert pc["NBA_FALLBACK_OFF_SHARE"] == inj_mod.NBA_FALLBACK_OFF_SHARE
+    assert pc["matches_selected_config"] is True and pc["engine_parity_max_diff"] < 1e-12
+    clv = art["nested_pooled_split_vs_production"]["clv_at_open"]
+    assert clv["significant"] and clv["ci_95"][0] > 0.0
+    assert art["nested_pooled_split_vs_control"]["clv_at_open"]["ci_95"][0] > 0.0

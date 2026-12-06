@@ -33,6 +33,8 @@ from engine.fair_line import (
     calculate_nfl_fair_line,
     calculate_nhl_fair_line,
     compute_nba_league_avg_game_injury_from_rows,
+    compute_nba_league_injury_off_share_from_rows,
+    compute_nba_team_injury_def_from_rows,
     get_game_rest_days,
 )
 from engine.market_signals import (
@@ -251,6 +253,19 @@ def _get_nba_league_avg_game_injury_ro(conn: Any) -> float | None:
     ).fetchall()
     return compute_nba_league_avg_game_injury_from_rows(rows)
 
+def _get_nba_injury_split_ro(
+    conn: Any, home_team: str, away_team: str
+) -> tuple[float | None, float | None, float | None]:
+    """(home DEF, away DEF, league offensive share phi) for the NBA totals injury split (parity with evaluator)."""
+    rows = conn.execute(
+        "SELECT team, impact_points, impact_def FROM team_injuries WHERE sport = 'NBA'"
+    ).fetchall()
+    return (
+        compute_nba_team_injury_def_from_rows([r for r in rows if r["team"] == home_team]),
+        compute_nba_team_injury_def_from_rows([r for r in rows if r["team"] == away_team]),
+        compute_nba_league_injury_off_share_from_rows(rows),
+    )
+
 def _get_nhl_league_avg_goals_ro(conn: Any) -> float | None:
     rows = conn.execute(
         """
@@ -355,6 +370,7 @@ def _compute_fair_ro(
         )
         lg_rtg, lg_pace = _get_nba_league_avgs_ro(conn)
         lg_inj = _get_nba_league_avg_game_injury_ro(conn)
+        h_def, a_def, lg_off_share = _get_nba_injury_split_ro(conn, home_team, away_team)
         fair = calculate_nba_fair_line(
             hs,
             as_,
@@ -364,6 +380,9 @@ def _compute_fair_ro(
             league_avg_rtg=lg_rtg,
             league_avg_pace=lg_pace,
             league_avg_game_injury=lg_inj,
+            home_injury_def=h_def,
+            away_injury_def=a_def,
+            league_injury_off_share=lg_off_share,
         )
     elif sport_upper == "NHL":
         hs = dict(hs)

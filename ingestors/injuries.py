@@ -38,7 +38,7 @@ MAX_NHL_TEAM_INJURY_IMPACT = 0.75  # In expected goals (hockey scale)
 NBA_INJURY_SEASON_WEIGHT = 0.75
 NBA_INJURY_RAMP_LO = 0.15
 NBA_INJURY_RAMP_HI = 0.85
-NBA_INJURY_MODEL_VERSION = "v3_oos_075_015"
+NBA_INJURY_MODEL_VERSION = "v4_offdef_split_060_000"
 _NBA_ONGOING_ABSENCE_TOKENS = (
     "more weeks",
     "at least",
@@ -109,6 +109,65 @@ def _compute_nba_espn_gmsc(
         - 0.4 * pf
         - tov
     )
+
+
+# Offensive / defensive GameScore split (scripts/eval_nba_injury_split_oos.py, pre-registered): the 0.40 * REB term
+# is split 25/75 offense/defense so nba_api, ESPN byathlete and the OOS replay stay identical (0 extra calls).
+NBA_GMSC_REB_OFF_SHARE = 0.25
+NBA_FALLBACK_OFF_SHARE = 0.82  # impact-weighted league mean of injured players in the 2024-27 OOS replay (0.825)
+
+
+def _compute_nba_gmsc_off_def(
+    pts: float,
+    fgm: float,
+    fga: float,
+    ftm: float,
+    fta: float,
+    reb: float,
+    stl: float,
+    ast: float,
+    blk: float,
+    pf: float,
+    tov: float,
+) -> tuple[float, float]:
+    """(offensive, defensive) parts of the ESPN-compatible GameScore; they sum to `_compute_nba_espn_gmsc`."""
+    off = (
+        pts
+        + 0.4 * fgm
+        - 0.7 * fga
+        - 0.4 * (fta - ftm)
+        + 0.7 * ast
+        - tov
+        + 0.4 * NBA_GMSC_REB_OFF_SHARE * reb
+    )
+    dfn = stl + 0.7 * blk + 0.4 * (1.0 - NBA_GMSC_REB_OFF_SHARE) * reb - 0.4 * pf
+    return off, dfn
+
+
+def nba_offensive_share(stats: dict[str, Any] | None) -> float | None:
+    """
+    Offensive share of a player's GameScore: max(off, 0) / (max(off, 0) + max(def, 0)).
+    None when the usage entry has no off/def split or both parts are <= 0 (callers use the league mean).
+    """
+    if not stats or stats.get("gmsc_off") is None or stats.get("gmsc_def") is None:
+        return None
+    o = max(float(stats["gmsc_off"]), 0.0)
+    d = max(float(stats["gmsc_def"]), 0.0)
+    return o / (o + d) if o + d > 0.0 else None
+
+
+def _fill_nba_injury_def(records: list[dict[str, Any]]) -> None:
+    """
+    Set impact_def = impact * (1 - off_share) on NBA team_injuries records; players without a usable split get the
+    impact-weighted league mean share of this ingest (the OOS replay uses the slate's injured-player mean).
+    """
+    nba = [r for r in records if r.get("sport") == "NBA"]
+    known = [(float(r["impact_points"]), r["off_share"]) for r in nba if r.get("off_share") is not None]
+    w = sum(v for v, _ in known)
+    fallback = (sum(v * s for v, s in known) / w) if w > 0.0 else NBA_FALLBACK_OFF_SHARE
+    for r in nba:
+        share = r["off_share"] if r.get("off_share") is not None else fallback
+        r["impact_def"] = round(float(r["impact_points"]) * (1.0 - float(share)), 4)
 
 
 def _parse_espn_stat(cat_map: dict[str, str], field: str) -> float | None:
@@ -192,6 +251,11 @@ def _fetch_espn_nba_player_usage() -> dict[str, dict[str, Any]]:
                         ),
                         3,
                     )
+                    g_off, g_def = _compute_nba_gmsc_off_def(
+                        pts, fgm, fga, ftm, fta, reb, stl, ast, blk, pf, tov  # type: ignore[arg-type]
+                    )
+                    entry["gmsc_off"] = round(g_off, 3)
+                    entry["gmsc_def"] = round(g_def, 3)
                 lookup[key] = entry
             pagination = data.get("pagination") or {}
             total_pages = int(pagination.get("pages") or 1)
@@ -234,22 +298,23 @@ def _fetch_nba_player_usage(season: str | None = None) -> dict[str, dict[str, An
                 if team_name:
                     entry["team"] = team_name
                 if has_gmsc_cols:
-                    entry["gmsc"] = round(
-                        _compute_nba_espn_gmsc(
-                            pts=pts,
-                            fgm=float(row.get("FGM") or 0.0),
-                            fga=float(row.get("FGA") or 0.0),
-                            ftm=float(row.get("FTM") or 0.0),
-                            fta=float(row.get("FTA") or 0.0),
-                            reb=float(row.get("REB") or 0.0),
-                            stl=float(row.get("STL") or 0.0),
-                            ast=float(row.get("AST") or 0.0),
-                            blk=float(row.get("BLK") or 0.0),
-                            pf=float(row.get("PF") or 0.0),
-                            tov=float(row.get("TOV") or 0.0),
-                        ),
-                        3,
-                    )
+                    box = {
+                        "pts": pts,
+                        "fgm": float(row.get("FGM") or 0.0),
+                        "fga": float(row.get("FGA") or 0.0),
+                        "ftm": float(row.get("FTM") or 0.0),
+                        "fta": float(row.get("FTA") or 0.0),
+                        "reb": float(row.get("REB") or 0.0),
+                        "stl": float(row.get("STL") or 0.0),
+                        "ast": float(row.get("AST") or 0.0),
+                        "blk": float(row.get("BLK") or 0.0),
+                        "pf": float(row.get("PF") or 0.0),
+                        "tov": float(row.get("TOV") or 0.0),
+                    }
+                    entry["gmsc"] = round(_compute_nba_espn_gmsc(**box), 3)
+                    g_off, g_def = _compute_nba_gmsc_off_def(**box)
+                    entry["gmsc_off"] = round(g_off, 3)
+                    entry["gmsc_def"] = round(g_def, 3)
                 lookup[key] = entry
         if lookup:
             logger.info("Loaded NBA player usage metrics for %d players (%s).", len(lookup), target_season)
@@ -1029,6 +1094,7 @@ def _build_nba_injury_snapshot_row(
     mins = float(stats["min"]) if (stats is not None and stats.get("min") is not None) else None
     pts = float(stats["pts"]) if (stats is not None and stats.get("pts") is not None) else None
     gmsc = float(stats["gmsc"]) if (stats is not None and stats.get("gmsc") is not None) else None
+    off_share = nba_offensive_share(stats)
     player_gp = float(stats["gp"]) if (stats is not None and stats.get("gp") is not None) else None
 
     # Mirror estimate_nba_injury_impact's exact L10 exposure source branch
@@ -1069,6 +1135,7 @@ def _build_nba_injury_snapshot_row(
         "min": mins,
         "pts": pts,
         "gmsc": gmsc,
+        "off_share": round(off_share, 4) if off_share is not None else None,
         "player_gp": player_gp,
         "team_gp": float(team_gp) if team_gp is not None else None,
         "league_gp": float(league_gp) if league_gp is not None else None,
@@ -1160,13 +1227,13 @@ def _upsert_nba_injury_snapshots(
         INSERT INTO nba_injury_snapshots (
             snapshot_date_et, captured_at, team, player_name, espn_athlete_id,
             position, status, short_comment, reported_at, report_age_days,
-            game_id, commence_time, min, pts, gmsc, player_gp, team_gp, league_gp,
+            game_id, commence_time, min, pts, gmsc, off_share, player_gp, team_gp, league_gp,
             l10_played, l10_games, l10_source, explicit_out, explicit_questionable,
             is_ongoing_absence, in_usage, impact_points, model_version
         ) VALUES (
             :snapshot_date_et, :captured_at, :team, :player_name, :espn_athlete_id,
             :position, :status, :short_comment, :reported_at, :report_age_days,
-            :game_id, :commence_time, :min, :pts, :gmsc, :player_gp, :team_gp, :league_gp,
+            :game_id, :commence_time, :min, :pts, :gmsc, :off_share, :player_gp, :team_gp, :league_gp,
             :l10_played, :l10_games, :l10_source, :explicit_out, :explicit_questionable,
             :is_ongoing_absence, :in_usage, :impact_points, :model_version
         )
@@ -1183,6 +1250,7 @@ def _upsert_nba_injury_snapshots(
             min = excluded.min,
             pts = excluded.pts,
             gmsc = excluded.gmsc,
+            off_share = excluded.off_share,
             player_gp = excluded.player_gp,
             team_gp = excluded.team_gp,
             league_gp = excluded.league_gp,
@@ -1380,6 +1448,12 @@ def parse_espn_injuries(
                     "short_comment": short_comment[:240],
                     "reported_at": reported_raw or now_iso,
                     "impact_points": round(impact, impact_decimals),
+                    "impact_def": None,
+                    "off_share": (
+                        nba_offensive_share(usage.get(_normalize_player_key(player_name)))
+                        if sport_upper == "NBA"
+                        else None
+                    ),
                     "is_recent": 1 if is_recent else 0,
                     "updated_at": now_iso,
                 }
@@ -1402,6 +1476,8 @@ def parse_espn_injuries(
             "key_count": key_count,
         }
 
+    if sport_upper == "NBA":
+        _fill_nba_injury_def(records)
     return records, team_totals
 
 
@@ -1468,11 +1544,11 @@ def ingest_injuries(
                     INSERT INTO team_injuries (
                         sport, team, player_name, position, status,
                         injury_type, short_comment, reported_at,
-                        impact_points, is_recent, updated_at
+                        impact_points, impact_def, is_recent, updated_at
                     ) VALUES (
                         :sport, :team, :player_name, :position, :status,
                         :injury_type, :short_comment, :reported_at,
-                        :impact_points, :is_recent, :updated_at
+                        :impact_points, :impact_def, :is_recent, :updated_at
                     )
                     """,
                     records,
