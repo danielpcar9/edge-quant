@@ -469,6 +469,17 @@ def _load_game_snapshots_ro(conn: Any, game_id: str, market: str = "spreads") ->
     return chosen, [dict(r) for r in rows if r["bookmaker"] == chosen]
 
 
+def _latest_valid_snapshot_ro(
+    snaps: list[dict[str, Any]],
+    required_keys: tuple[str, ...],
+) -> dict[str, Any] | None:
+    """Return the latest snapshot by parsed UTC timestamp (1:1 with evaluate_*_market_signals)."""
+    valid = [s for s in snaps if all(s.get(k) is not None for k in required_keys)]
+    if not valid:
+        return None
+    return max(valid, key=lambda s: (parse_utc(str(s["timestamp"])), int(s.get("id") or 0)))
+
+
 def compute_active_signals_for_market(
     db_path: Path | None = None,
     sport: str | None = None,
@@ -541,27 +552,23 @@ def compute_active_signals_for_market(
             lam_h = (fair.components.get("lambda_home") if fair else None) if sp == "NHL" else None
             lam_a = (fair.components.get("lambda_away") if fair else None) if sp == "NHL" else None
 
-            # Joint simulation used for Moneyline tab AND for informative moneyline block on Spreads/Totals
+            # Joint simulation used for Moneyline tab AND for informative moneyline block on Spreads/Totals.
+            # Never fall back to pick'em (0.0 / 50/50) when model fair is missing -> SKIP and moneyline=None.
             default_tot = (
                 6.1
                 if sp == "NHL"
                 else ((22.0 if sp == "NFL" else 112.0) if is_1h else (45.0 if sp == "NFL" else 222.0))
             )
-            fair_sp_val = fair.fair_home_spread if fair else 0.0
-            fair_tot_val = fair.fair_total if (fair and fair.fair_total is not None) else default_tot
+            fair_missing = fair is None
+            fair_sp_val: float | None = fair.fair_home_spread if fair is not None else None
+            fair_tot_val = fair.fair_total if (fair is not None and fair.fair_total is not None) else default_tot
 
-            ml_row = conn.execute(
-                """
-                SELECT home_odds, away_odds, bookmaker FROM moneyline_odds
-                WHERE game_id = ? AND home_odds IS NOT NULL AND away_odds IS NOT NULL
-                ORDER BY CASE bookmaker WHEN 'pinnacle' THEN 0 WHEN 'consensus' THEN 1 WHEN 'draftkings' THEN 2 ELSE 3 END,
-                         timestamp DESC, id DESC
-                LIMIT 1
-                """,
-                (gid,),
-            ).fetchone()
-            ml_home_odds = float(ml_row["home_odds"]) if (ml_row and ml_row["home_odds"] is not None) else None
-            ml_away_odds = float(ml_row["away_odds"]) if (ml_row and ml_row["away_odds"] is not None) else None
+            # Unified bookmaker priority (*settings.sharp_bookmakers, *settings.odds_bookmakers) and UTC ordering
+            # so Spreads, Moneyline, Totals, and engine/evaluator.py always share the exact same live market anchors.
+            ml_book_ctx, ml_snaps_ctx = _load_moneyline_snapshots_ro(conn, gid)
+            ml_latest_ctx = _latest_valid_snapshot_ro(ml_snaps_ctx, ("home_odds", "away_odds"))
+            ml_home_odds = float(ml_latest_ctx["home_odds"]) if ml_latest_ctx else None
+            ml_away_odds = float(ml_latest_ctx["away_odds"]) if ml_latest_ctx else None
             curr_ml_hp: float | None = (
                 no_vig_implied_probs(ml_home_odds, ml_away_odds)[0]
                 if (ml_home_odds is not None and ml_away_odds is not None)
@@ -570,38 +577,23 @@ def compute_active_signals_for_market(
 
             sp_mkt_name = "spreads_1h" if is_1h else "spreads"
             tot_mkt_name = "totals_1h" if is_1h else "totals"
-            curr_sp_row = conn.execute(
-                """
-                SELECT home_line FROM odds_snapshots
-                WHERE game_id = ? AND market = ? AND home_line IS NOT NULL
-                ORDER BY CASE bookmaker WHEN 'pinnacle' THEN 0 WHEN 'consensus' THEN 1 WHEN 'draftkings' THEN 2 ELSE 3 END,
-                         timestamp DESC, id DESC
-                LIMIT 1
-                """,
-                (gid, sp_mkt_name),
-            ).fetchone()
-            curr_sp_val = float(curr_sp_row["home_line"]) if (curr_sp_row and curr_sp_row["home_line"] is not None) else None
+            sp_book_ctx, sp_snaps_ctx = _load_game_snapshots_ro(conn, gid, market=sp_mkt_name)
+            curr_sp_snap = _latest_valid_snapshot_ro(sp_snaps_ctx, ("home_line",))
+            curr_sp_val = float(curr_sp_snap["home_line"]) if curr_sp_snap else None
 
-            curr_tot_row = conn.execute(
-                """
-                SELECT home_line, home_odds, away_odds FROM odds_snapshots
-                WHERE game_id = ? AND market = ? AND home_line IS NOT NULL
-                ORDER BY CASE bookmaker WHEN 'pinnacle' THEN 0 WHEN 'consensus' THEN 1 WHEN 'draftkings' THEN 2 ELSE 3 END,
-                         timestamp DESC, id DESC
-                LIMIT 1
-                """,
-                (gid, tot_mkt_name),
-            ).fetchone()
-            curr_tot_val = float(curr_tot_row["home_line"]) if (curr_tot_row and curr_tot_row["home_line"] is not None) else None
+            tot_book_ctx, tot_snaps_ctx = _load_game_snapshots_ro(conn, gid, market=tot_mkt_name)
+            curr_tot_snap = _latest_valid_snapshot_ro(tot_snaps_ctx, ("home_line",))
+            curr_tot_val = float(curr_tot_snap["home_line"]) if curr_tot_snap else None
             curr_tot_over_novig = (
-                no_vig_implied_probs(curr_tot_row["home_odds"], curr_tot_row["away_odds"])[0]
-                if curr_tot_row
+                no_vig_implied_probs(curr_tot_snap.get("home_odds"), curr_tot_snap.get("away_odds"))[0]
+                if curr_tot_snap
                 else None
             )
             tot_over_novig: float | None = curr_tot_over_novig
 
+            joint_sim: Any = None
             if is_moneyline_market:
-                book, ml_snaps = _load_moneyline_snapshots_ro(conn, gid)
+                book, ml_snaps = ml_book_ctx, ml_snaps_ctx
                 if not ml_snaps:
                     continue
                 mkt = evaluate_moneyline_market_signals(
@@ -609,18 +601,26 @@ def compute_active_signals_for_market(
                 )
                 if not mkt:
                     continue
-                _, _, joint_sim = simulate_joint_scores(
-                    sport=sp,
-                    fair_home_spread=fair_sp_val,
-                    fair_total=fair_tot_val,
-                    opening_home_spread=curr_sp_val if sp != "NHL" else None,
-                    opening_total=curr_tot_val,
-                    period="full",
-                    lambda_home=lam_h,
-                    lambda_away=lam_a,
-                    opening_home_ml_prob=mkt.current_home_prob if sp == "NHL" else None,
-                    opening_total_over_prob=curr_tot_over_novig if sp == "NHL" else None,
+                sp_mkt_ml = (
+                    evaluate_market_signals(
+                        sport=sp, snapshots=sp_snaps_ctx, latest_split=None, bookmaker=sp_book_ctx, period="full"
+                    )
+                    if sp_snaps_ctx
+                    else None
                 )
+                if fair_sp_val is not None:
+                    _, _, joint_sim = simulate_joint_scores(
+                        sport=sp,
+                        fair_home_spread=fair_sp_val,
+                        fair_total=fair_tot_val,
+                        opening_home_spread=sp_mkt_ml.current_home_line if (sp_mkt_ml and sp != "NHL") else None,
+                        opening_total=curr_tot_val,
+                        period="full",
+                        lambda_home=lam_h,
+                        lambda_away=lam_a,
+                        opening_home_ml_prob=mkt.current_home_prob if sp == "NHL" else None,
+                        opening_total_over_prob=curr_tot_over_novig if sp == "NHL" else None,
+                    )
 
                 edge_unit = "prob_pct"
                 ml_threshold = settings.ml_edge_prob_threshold
@@ -642,11 +642,18 @@ def compute_active_signals_for_market(
                     team_name = game["home_team"] if is_h else game["away_team"]
                     m_prob = round(curr_hp if is_h else (100.0 - curr_hp), 1)
                     o_prob = round(open_hp if is_h else (100.0 - open_hp), 1)
-                    f_prob = joint_sim.home_win_prob_pct if is_h else joint_sim.away_win_prob_pct
                     s_odds = h_odds_cur if is_h else a_odds_cur
-                    edge_prob = round(f_prob - m_prob, 1)
-                    ev_p = 0.0 if ml_odds_missing else (compute_moneyline_ev(f_prob, s_odds) or 0.0)
-                    fair_ok = (not ml_odds_missing) and (edge_prob >= ml_threshold) and (ev_p > 0.0)
+                    if joint_sim is not None:
+                        f_prob = joint_sim.home_win_prob_pct if is_h else joint_sim.away_win_prob_pct
+                        edge_prob = round(f_prob - m_prob, 1)
+                        ev_p = 0.0 if ml_odds_missing else (compute_moneyline_ev(f_prob, s_odds) or 0.0)
+                        fair_ok = (not ml_odds_missing) and (edge_prob >= ml_threshold) and (ev_p > 0.0)
+                    else:
+                        # No model fair available: never fall back to pick'em 50/50; display market prob with 0 edge & SKIP
+                        f_prob = m_prob
+                        edge_prob = 0.0
+                        ev_p = 0.0
+                        fair_ok = False
                     sharp_ok = bool(mkt.sharp_money_detected and mkt.sharp_side == s_key)
                     rlm_ok = bool(mkt.rlm_detected and mkt.rlm_side == s_key)
                     return {
@@ -698,12 +705,6 @@ def compute_active_signals_for_market(
                     if cond
                 ]
                 # Cross-market anti-trap guard: check spreads shock & sharp intraday moves against our ML side
-                _, sp_snaps_ml = _load_game_snapshots_ro(conn, gid, market="spreads")
-                sp_mkt_ml = (
-                    evaluate_market_signals(sport=sp, snapshots=sp_snaps_ml, latest_split=None, bookmaker=book, period="full")
-                    if sp_snaps_ml
-                    else None
-                )
                 ml_injury_shock = bool(mkt.injury_shock or (sp_mkt_ml and sp_mkt_ml.injury_shock))
 
                 ml_adverse = settings.rlm_ml_prob_min_move
@@ -723,7 +724,7 @@ def compute_active_signals_for_market(
                     or (side_key == "away" and (pm >= ml_adverse or intraday_rise_home >= 3.0 or sp_move <= -sp_adverse_limit))
                 )
 
-                if ml_injury_shock or opp_labels or (market_against and not lead["pillars"]["rlm"]):
+                if fair_missing or ml_injury_shock or opp_labels or (market_against and not lead["pillars"]["rlm"]):
                     rec_tier = 0
                     stake_units = 0.0
                 elif lead["score"] == 3:
@@ -744,7 +745,7 @@ def compute_active_signals_for_market(
                     rec_tier = 0
                     stake_units = 0.0
                 ml_fair_only_blocked = (
-                    not side_markets_allow_tier2_fair_only(sp) and fair_edge_ok and lead["score"] == 1
+                    not fair_missing and not side_markets_allow_tier2_fair_only(sp) and fair_edge_ok and lead["score"] == 1
                 )
 
                 ml_opp_signals = " + ".join(opp_labels) if opp_labels else (
@@ -761,11 +762,12 @@ def compute_active_signals_for_market(
                     sharp_money_detected=lead["pillars"]["sharp_money"],
                     opposing_market_team=opp["team"] if ml_opp_signals else None,
                     opposing_signals_label=ml_opp_signals,
+                    fair_missing=fair_missing,
                 )
-                if ml_fair_only_blocked and prob.verdict == "SKIP" and not prob.odds_missing:
+                if ml_fair_only_blocked and prob.verdict == "SKIP" and not prob.odds_missing and not prob.fair_missing:
                     prob = dataclasses.replace(prob, verdict_reason=fair_only_block_note(sp))
                 recommended_side_str = lead["label"]
-                fair_display_line = joint_sim.home_win_prob_pct
+                fair_display_line = joint_sim.home_win_prob_pct if joint_sim is not None else round(curr_hp, 1)
                 notes_str = prob.verdict_reason
                 sides_payload = [
                     {k: v for k, v in s.items() if k not in ("market_score", "injured")}
@@ -781,7 +783,7 @@ def compute_active_signals_for_market(
                     for s in ml_snaps
                 ]
             elif is_spread_market:
-                book, snaps = _load_game_snapshots_ro(conn, gid, market=market)
+                book, snaps = sp_book_ctx, sp_snaps_ctx
                 if not snaps:
                     continue
                 mkt = evaluate_market_signals(
@@ -803,7 +805,7 @@ def compute_active_signals_for_market(
                     if fair
                     else None
                 )
-                fair_home = fair.fair_home_spread if fair else mkt.current_home_line
+                fair_home = fair_sp_val if fair_sp_val is not None else mkt.current_home_line
                 edge_unit = "prob_pct" if is_nhl_pl else "pts"
                 if is_nhl_pl:
                     edge_threshold = settings.nhl_puckline_edge_prob_threshold
@@ -811,7 +813,7 @@ def compute_active_signals_for_market(
                     edge_threshold = settings.nfl_1h_edge_threshold if sp == "NFL" else settings.nba_1h_edge_threshold
                 else:
                     edge_threshold = settings.nfl_edge_threshold if sp == "NFL" else settings.nba_edge_threshold
-                latest_snap = snaps[-1]
+                latest_snap = _latest_valid_snapshot_ro(snaps, ("home_line",)) or snaps[-1]
                 open_hp_pl = mkt.opening_home_prob if mkt.opening_home_prob is not None else 50.0
                 curr_hp_pl = mkt.current_home_prob if mkt.current_home_prob is not None else 50.0
 
@@ -832,30 +834,44 @@ def compute_active_signals_for_market(
                         if (is_nhl_pl and nhl_curr_ml_hp is not None)
                         else None
                     )
-                    cover_p, _, _, ev_p, _ = simulate_spread_probability(
-                        sp,
-                        f_line,
-                        m_line,
-                        s_odds,
-                        opening_side_line=m_line if not is_nhl_pl else None,
-                        period=period,
-                        fair_total=fair_tot_val if is_nhl_pl else None,
-                        lambda_side=(lam_h if is_h else lam_a) if is_nhl_pl else None,
-                        lambda_opp=(lam_a if is_h else lam_h) if is_nhl_pl else None,
-                        opening_side_ml_prob=curr_side_ml_p,
-                    )
-                    if s_odds_missing:
+                    if fair_missing:
+                        if is_nhl_pl:
+                            m_prob = None if s_odds_missing else round(curr_hp_pl if is_h else (100.0 - curr_hp_pl), 1)
+                            o_prob = round(open_hp_pl if is_h else (100.0 - open_hp_pl), 1)
+                            cover_p = m_prob if m_prob is not None else 0.0
+                        else:
+                            m_prob = None
+                            o_prob = None
+                            b_side = american_to_decimal_profit(float(s_odds) if s_odds is not None else -110.0)
+                            cover_p = round((1.0 / (1.0 + b_side)) * 100.0, 1)
                         ev_p = 0.0
-                    if is_nhl_pl:
-                        m_prob = None if s_odds_missing else round(curr_hp_pl if is_h else (100.0 - curr_hp_pl), 1)
-                        o_prob = round(open_hp_pl if is_h else (100.0 - open_hp_pl), 1)
-                        edge_pts = 0.0 if m_prob is None else round(cover_p - m_prob, 1)
-                        fair_ok = (not s_odds_missing) and (edge_pts >= edge_threshold) and (ev_p > 0.0)
+                        edge_pts = 0.0
+                        fair_ok = False
                     else:
-                        m_prob = None
-                        o_prob = None
-                        edge_pts = round(m_line - f_line, 2)
-                        fair_ok = (not s_odds_missing) and edge_pts >= edge_threshold
+                        cover_p, _, _, ev_p, _ = simulate_spread_probability(
+                            sp,
+                            f_line,
+                            m_line,
+                            s_odds,
+                            opening_side_line=m_line if not is_nhl_pl else None,
+                            period=period,
+                            fair_total=fair_tot_val if is_nhl_pl else None,
+                            lambda_side=(lam_h if is_h else lam_a) if is_nhl_pl else None,
+                            lambda_opp=(lam_a if is_h else lam_h) if is_nhl_pl else None,
+                            opening_side_ml_prob=curr_side_ml_p,
+                        )
+                        if s_odds_missing:
+                            ev_p = 0.0
+                        if is_nhl_pl:
+                            m_prob = None if s_odds_missing else round(curr_hp_pl if is_h else (100.0 - curr_hp_pl), 1)
+                            o_prob = round(open_hp_pl if is_h else (100.0 - open_hp_pl), 1)
+                            edge_pts = 0.0 if m_prob is None else round(cover_p - m_prob, 1)
+                            fair_ok = (not s_odds_missing) and (edge_pts >= edge_threshold) and (ev_p > 0.0)
+                        else:
+                            m_prob = None
+                            o_prob = None
+                            edge_pts = round(m_line - f_line, 2)
+                            fair_ok = (not s_odds_missing) and edge_pts >= edge_threshold
                     sharp_ok = bool(mkt.sharp_money_detected and mkt.sharp_side == s_key)
                     rlm_ok = bool(mkt.rlm_detected and mkt.rlm_side == s_key)
                     side_dict: dict[str, Any] = {
@@ -923,7 +939,7 @@ def compute_active_signals_for_market(
                     )
                 )
 
-                if mkt.injury_shock or (sp_adverse_crash and lead["score"] < 3):
+                if fair_missing or mkt.injury_shock or (sp_adverse_crash and lead["score"] < 3):
                     rec_tier = 0
                     stake_units = 0.0
                 elif lead["score"] == 3:
@@ -965,11 +981,12 @@ def compute_active_signals_for_market(
                         if (is_nhl_pl and nhl_curr_ml_hp is not None)
                         else None
                     ),
+                    fair_missing=fair_missing,
                 )
                 sp_fair_only_blocked = (
-                    not side_markets_allow_tier2_fair_only(sp) and fair_edge_ok and lead["score"] == 1
+                    not fair_missing and not side_markets_allow_tier2_fair_only(sp) and fair_edge_ok and lead["score"] == 1
                 )
-                if sp_fair_only_blocked and prob.verdict == "SKIP" and not prob.odds_missing:
+                if sp_fair_only_blocked and prob.verdict == "SKIP" and not prob.odds_missing and not prob.fair_missing:
                     prob = dataclasses.replace(prob, verdict_reason=fair_only_block_note(sp))
                 recommended_side_str = lead["label"]
                 fair_display_line = fair_home
@@ -991,21 +1008,22 @@ def compute_active_signals_for_market(
                     }
                     for s in snaps
                 ]
-                _, _, joint_sim = simulate_joint_scores(
-                    sport=sp,
-                    fair_home_spread=fair_sp_val if fair else mkt.current_home_line,
-                    fair_total=fair_tot_val,
-                    opening_home_spread=mkt.current_home_line if not is_nhl_pl else None,
-                    opening_total=curr_tot_val,
-                    period=period,
-                    lambda_home=lam_h,
-                    lambda_away=lam_a,
-                    opening_home_ml_prob=nhl_curr_ml_hp if is_nhl_pl else None,
-                    opening_total_over_prob=curr_tot_over_novig if is_nhl_pl else None,
-                )
+                if fair_sp_val is not None:
+                    _, _, joint_sim = simulate_joint_scores(
+                        sport=sp,
+                        fair_home_spread=fair_sp_val,
+                        fair_total=fair_tot_val,
+                        opening_home_spread=mkt.current_home_line if not is_nhl_pl else None,
+                        opening_total=curr_tot_val,
+                        period=period,
+                        lambda_home=lam_h,
+                        lambda_away=lam_a,
+                        opening_home_ml_prob=nhl_curr_ml_hp if is_nhl_pl else None,
+                        opening_total_over_prob=curr_tot_over_novig if is_nhl_pl else None,
+                    )
             else:
                 # Overs / Unders (totals or totals_1h) two-sided evaluation
-                book, snaps = _load_game_snapshots_ro(conn, gid, market=market)
+                book, snaps = tot_book_ctx, tot_snaps_ctx
                 if not snaps:
                     continue
                 mkt = evaluate_total_market_signals(
@@ -1015,14 +1033,15 @@ def compute_active_signals_for_market(
                     continue
 
                 edge_unit = "goals" if sp == "NHL" else "pts"
-                fair_tot = fair.fair_total if (fair and fair.fair_total is not None) else mkt.current_home_line
+                tot_fair_missing = fair is None or fair.fair_total is None
+                fair_tot = float(fair.fair_total) if not tot_fair_missing else mkt.current_home_line
                 if sp == "NHL":
                     tot_threshold = settings.nhl_total_edge_threshold
                 elif is_1h:
                     tot_threshold = settings.nfl_1h_total_edge_threshold if sp == "NFL" else settings.nba_1h_total_edge_threshold
                 else:
                     tot_threshold = settings.nfl_total_edge_threshold if sp == "NFL" else settings.nba_total_edge_threshold
-                latest_snap = snaps[-1]
+                latest_snap = _latest_valid_snapshot_ro(snaps, ("home_line",)) or snaps[-1]
                 tot_over_novig = no_vig_implied_probs(
                     latest_snap.get("home_odds"), latest_snap.get("away_odds")
                 )[0]
@@ -1033,24 +1052,31 @@ def compute_active_signals_for_market(
                     m_line = mkt.current_home_line
                     s_odds = _real_odds(latest_snap.get("home_odds") if is_ov else latest_snap.get("away_odds"))
                     s_odds_missing = s_odds is None
-                    edge_pts = round(fair_tot - m_line, 2) if is_ov else round(m_line - fair_tot, 2)
-                    fair_ok = (not s_odds_missing) and edge_pts >= tot_threshold
+                    if tot_fair_missing:
+                        b_side = american_to_decimal_profit(float(s_odds) if s_odds is not None else -110.0)
+                        cover_p = round((1.0 / (1.0 + b_side)) * 100.0, 1)
+                        ev_p = 0.0
+                        edge_pts = 0.0
+                        fair_ok = False
+                    else:
+                        edge_pts = round(fair_tot - m_line, 2) if is_ov else round(m_line - fair_tot, 2)
+                        fair_ok = (not s_odds_missing) and edge_pts >= tot_threshold
+                        cover_p, _, _, ev_p, _ = simulate_total_probability(
+                            sp,
+                            fair_tot,
+                            m_line,
+                            s_key,
+                            s_odds,
+                            opening_total=m_line,
+                            period=period,
+                            lambda_home=lam_h,
+                            lambda_away=lam_a,
+                            opening_total_over_prob=tot_over_novig if sp == "NHL" else None,
+                        )
+                        if s_odds_missing:
+                            ev_p = 0.0
                     sharp_ok = bool(mkt.sharp_money_detected and mkt.sharp_side == s_key)
                     rlm_ok = bool(mkt.rlm_detected and mkt.rlm_side == s_key)
-                    cover_p, _, _, ev_p, _ = simulate_total_probability(
-                        sp,
-                        fair_tot,
-                        m_line,
-                        s_key,
-                        s_odds,
-                        opening_total=m_line,
-                        period=period,
-                        lambda_home=lam_h,
-                        lambda_away=lam_a,
-                        opening_total_over_prob=tot_over_novig if sp == "NHL" else None,
-                    )
-                    if s_odds_missing:
-                        ev_p = 0.0
                     return {
                         "key": s_key,
                         "team": lbl,
@@ -1104,10 +1130,14 @@ def compute_active_signals_for_market(
                     side_key == "under" and mkt.line_move >= tot_adverse
                 )
 
-                if mkt.injury_shock or opp_labels:
+                if tot_fair_missing or mkt.injury_shock or opp_labels:
                     rec_tier = 0
                     stake_units = 0.0
-                    notes_str = "Bloqueada: Injury Shock o mercado sharp en contra"
+                    notes_str = (
+                        "Sin rating/fair disponible del modelo (no se asume pick'em 50/50) · Pasar"
+                        if tot_fair_missing
+                        else "Bloqueada: Injury Shock o mercado sharp en contra"
+                    )
                 elif lead["score"] == 3:
                     rec_tier = 1
                     stake_units = settings.tier1_stake_units
@@ -1154,6 +1184,7 @@ def compute_active_signals_for_market(
                     lambda_home=lam_h,
                     lambda_away=lam_a,
                     opening_total_over_prob=tot_over_novig if sp == "NHL" else None,
+                    fair_missing=tot_fair_missing,
                 )
                 recommended_side_str = lead["label"]
                 fair_display_line = fair_tot
@@ -1170,32 +1201,37 @@ def compute_active_signals_for_market(
                     }
                     for s in snaps
                 ]
-                _, _, joint_sim = simulate_joint_scores(
-                    sport=sp,
-                    fair_home_spread=fair_sp_val,
-                    fair_total=fair_tot,
-                    opening_home_spread=curr_sp_val if sp != "NHL" else None,
-                    opening_total=mkt.current_home_line,
-                    period=period,
-                    lambda_home=lam_h,
-                    lambda_away=lam_a,
-                    opening_home_ml_prob=curr_ml_hp if sp == "NHL" else None,
-                    opening_total_over_prob=tot_over_novig if sp == "NHL" else None,
-                )
+                if fair_sp_val is not None:
+                    _, _, joint_sim = simulate_joint_scores(
+                        sport=sp,
+                        fair_home_spread=fair_sp_val,
+                        fair_total=fair_tot,
+                        opening_home_spread=curr_sp_val if sp != "NHL" else None,
+                        opening_total=mkt.current_home_line,
+                        period=period,
+                        lambda_home=lam_h,
+                        lambda_away=lam_a,
+                        opening_home_ml_prob=curr_ml_hp if sp == "NHL" else None,
+                        opening_total_over_prob=tot_over_novig if sp == "NHL" else None,
+                    )
 
-            moneyline_payload = {
-                "projected_home_pts": joint_sim.projected_home_pts,
-                "projected_away_pts": joint_sim.projected_away_pts,
-                "home_win_prob_pct": joint_sim.home_win_prob_pct,
-                "away_win_prob_pct": joint_sim.away_win_prob_pct,
-                "home_fair_odds": joint_sim.home_fair_ml_odds,
-                "away_fair_odds": joint_sim.away_fair_ml_odds,
-                "home_market_odds": ml_home_odds,
-                "away_market_odds": ml_away_odds,
-                "home_ev_pct": compute_moneyline_ev(joint_sim.home_win_prob_pct, ml_home_odds),
-                "away_ev_pct": compute_moneyline_ev(joint_sim.away_win_prob_pct, ml_away_odds),
-            }
-            if nhl_ctx is not None:
+            moneyline_payload = (
+                {
+                    "projected_home_pts": joint_sim.projected_home_pts,
+                    "projected_away_pts": joint_sim.projected_away_pts,
+                    "home_win_prob_pct": joint_sim.home_win_prob_pct,
+                    "away_win_prob_pct": joint_sim.away_win_prob_pct,
+                    "home_fair_odds": joint_sim.home_fair_ml_odds,
+                    "away_fair_odds": joint_sim.away_fair_ml_odds,
+                    "home_market_odds": ml_home_odds,
+                    "away_market_odds": ml_away_odds,
+                    "home_ev_pct": compute_moneyline_ev(joint_sim.home_win_prob_pct, ml_home_odds),
+                    "away_ev_pct": compute_moneyline_ev(joint_sim.away_win_prob_pct, ml_away_odds),
+                }
+                if joint_sim is not None
+                else None
+            )
+            if nhl_ctx is not None and joint_sim is not None:
                 nhl_ctx["projected_home_goals"] = joint_sim.projected_home_pts
                 nhl_ctx["projected_away_goals"] = joint_sim.projected_away_pts
 
@@ -1211,8 +1247,8 @@ def compute_active_signals_for_market(
                 else (mkt.opening_home_odds if is_primary_side else mkt.opening_away_odds)
             )
 
-            if prob.odds_missing:
-                # No real side price -> never staked or logged as a pick (no -110 assumption)
+            if prob.odds_missing or prob.fair_missing:
+                # No real side price or no model fair -> never staked or logged as a pick (no -110 / 50/50 fallback)
                 rec_tier = 0
                 stake_units = 0.0
 

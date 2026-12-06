@@ -421,8 +421,14 @@ def log_active_model_predictions(
             except Exception:
                 continue
 
-            open_line, no_vig = _extract_side_opening_and_novig(sig, mkt)
             raw_inputs = sig.get("raw_inputs")
+            # Never log missing-fair placeholder rows into calibration history
+            if isinstance(raw_inputs, dict):
+                if raw_inputs.get("raw_fair_spread") is None:
+                    continue
+                if mkt in ("totals", "totals_1h") and raw_inputs.get("raw_fair_total") is None:
+                    continue
+            open_line, no_vig = _extract_side_opening_and_novig(sig, mkt)
             raw_inputs_json = json.dumps(raw_inputs, sort_keys=True) if raw_inputs is not None else None
             rows_to_upsert.append(
                 {

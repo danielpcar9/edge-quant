@@ -181,6 +181,7 @@ class ProbabilityMetrics:
     verdict: str  # 'PICK' | 'MAYBE' | 'SKIP'
     verdict_reason: str
     odds_missing: bool = False  # True when the side had no real market price (forced SKIP, never -110)
+    fair_missing: bool = False  # True when no model fair line exists (forced SKIP, never pick'em 0.0 / 50/50)
 
 
 def american_to_decimal_profit(odds: float) -> float:
@@ -633,9 +634,10 @@ def _evaluate_confluence_and_verdict(
     opposing_signals_label: str | None,
     n_sims: int,
     odds_missing: bool = False,
+    fair_missing: bool = False,
 ) -> ProbabilityMetrics:
     pillars = {
-        "fair_line": bool(fair_edge_ok),
+        "fair_line": False if fair_missing else bool(fair_edge_ok),
         "sharp_money": bool(sharp_money_detected),
         "rlm": bool(rlm_detected),
     }
@@ -650,6 +652,16 @@ def _evaluate_confluence_and_verdict(
         confidence_label = "Sin momio"
         label = f"{score}/3 · Sin momio real"
         reason = "Sin momio real del lado en el mercado (no se asume -110) · Pasar"
+        ev_pct = 0.0
+        kelly_u = 0.0
+    elif fair_missing:
+        # Never assume pick'em (0.0 / 50/50) when no model fair line is available -> SKIP (EV/Kelly 0)
+        verdict = "SKIP"
+        confidence_tier = "low"
+        confidence_score = 0
+        confidence_label = "Sin línea del modelo"
+        label = f"{score}/3 · Sin línea del modelo"
+        reason = "Sin rating/fair disponible del modelo (no se asume pick'em 50/50) · Pasar"
         ev_pct = 0.0
         kelly_u = 0.0
     elif injury_shock:
@@ -749,6 +761,7 @@ def _evaluate_confluence_and_verdict(
         verdict=verdict,
         verdict_reason=reason,
         odds_missing=bool(odds_missing),
+        fair_missing=bool(fair_missing),
     )
 
 
@@ -773,26 +786,32 @@ def compute_signal_verdict(
     lambda_opp: float | None = None,
     opening_side_ml_prob: float | None = None,
     prior_weight: float | None = None,
+    fair_missing: bool = False,
 ) -> ProbabilityMetrics:
     """Compute spread/puck-line probability, 3-pillar confluence (3/3, 2/3, 1/3), and PICK/MAYBE/SKIP verdict."""
     odds_missing = side_odds is None or side_odds == 0
     # Placeholder only keeps cover-prob math defined; odds_missing forces SKIP (EV/Kelly never use -110)
     odds = float(side_odds) if side_odds is not None and side_odds != 0 else -110.0
-    cover_pct, push_pct, implied_pct, ev_pct, kelly_u = simulate_spread_probability(
-        sport=sport,
-        side_fair_line=side_fair_line,
-        side_market_line=side_market_line,
-        side_odds=odds,
-        opening_side_line=opening_side_line,
-        n_sims=n_sims,
-        period=period,
-        fair_total=fair_total,
-        lambda_side=lambda_side,
-        lambda_opp=lambda_opp,
-        opening_side_ml_prob=opening_side_ml_prob,
-        prior_weight=prior_weight,
-    )
-    edge_ok = fair_edge_ok if fair_edge_ok is not None else (tier in (1, 2))
+    if fair_missing:
+        b = american_to_decimal_profit(odds)
+        implied_pct = round((1.0 / (1.0 + b)) * 100.0, 1)
+        cover_pct, push_pct, ev_pct, kelly_u = implied_pct, 0.0, 0.0, 0.0
+    else:
+        cover_pct, push_pct, implied_pct, ev_pct, kelly_u = simulate_spread_probability(
+            sport=sport,
+            side_fair_line=side_fair_line,
+            side_market_line=side_market_line,
+            side_odds=odds,
+            opening_side_line=opening_side_line,
+            n_sims=n_sims,
+            period=period,
+            fair_total=fair_total,
+            lambda_side=lambda_side,
+            lambda_opp=lambda_opp,
+            opening_side_ml_prob=opening_side_ml_prob,
+            prior_weight=prior_weight,
+        )
+    edge_ok = False if fair_missing else (fair_edge_ok if fair_edge_ok is not None else (tier in (1, 2)))
     return _evaluate_confluence_and_verdict(
         cover_pct=cover_pct,
         push_pct=push_pct,
@@ -810,6 +829,7 @@ def compute_signal_verdict(
         opposing_signals_label=opposing_signals_label,
         n_sims=n_sims,
         odds_missing=odds_missing,
+        fair_missing=fair_missing,
     )
 
 
@@ -834,25 +854,31 @@ def compute_total_verdict(
     lambda_away: float | None = None,
     opening_total_over_prob: float | None = None,
     prior_weight: float | None = None,
+    fair_missing: bool = False,
 ) -> ProbabilityMetrics:
     """Compute Over/Under probability, 3-pillar confluence (3/3, 2/3, 1/3), and PICK/MAYBE/SKIP verdict."""
     odds_missing = side_odds is None or side_odds == 0
     # Placeholder only keeps cover-prob math defined; odds_missing forces SKIP (EV/Kelly never use -110)
     odds = float(side_odds) if side_odds is not None and side_odds != 0 else -110.0
-    cover_pct, push_pct, implied_pct, ev_pct, kelly_u = simulate_total_probability(
-        sport=sport,
-        fair_total=fair_total,
-        market_total=market_total,
-        side=side,
-        side_odds=odds,
-        opening_total=opening_total,
-        n_sims=n_sims,
-        period=period,
-        lambda_home=lambda_home,
-        lambda_away=lambda_away,
-        opening_total_over_prob=opening_total_over_prob,
-        prior_weight=prior_weight,
-    )
+    if fair_missing:
+        b = american_to_decimal_profit(odds)
+        implied_pct = round((1.0 / (1.0 + b)) * 100.0, 1)
+        cover_pct, push_pct, ev_pct, kelly_u = implied_pct, 0.0, 0.0, 0.0
+    else:
+        cover_pct, push_pct, implied_pct, ev_pct, kelly_u = simulate_total_probability(
+            sport=sport,
+            fair_total=fair_total,
+            market_total=market_total,
+            side=side,
+            side_odds=odds,
+            opening_total=opening_total,
+            n_sims=n_sims,
+            period=period,
+            lambda_home=lambda_home,
+            lambda_away=lambda_away,
+            opening_total_over_prob=opening_total_over_prob,
+            prior_weight=prior_weight,
+        )
     return _evaluate_confluence_and_verdict(
         cover_pct=cover_pct,
         push_pct=push_pct,
@@ -861,7 +887,7 @@ def compute_total_verdict(
         kelly_u=kelly_u,
         odds=odds,
         tier=tier,
-        fair_edge_ok=fair_edge_ok,
+        fair_edge_ok=False if fair_missing else fair_edge_ok,
         rlm_detected=rlm_detected,
         sharp_money_detected=sharp_money_detected,
         injury_shock=injury_shock,
@@ -870,6 +896,7 @@ def compute_total_verdict(
         opposing_signals_label=opposing_signals_label,
         n_sims=n_sims,
         odds_missing=odds_missing,
+        fair_missing=fair_missing,
     )
 
 
@@ -885,6 +912,7 @@ def compute_moneyline_verdict(
     opposing_market_team: str | None = None,
     opposing_signals_label: str | None = None,
     n_sims: int = DEFAULT_SIMULATIONS,
+    fair_missing: bool = False,
 ) -> ProbabilityMetrics:
     """Compute Moneyline EV, 0.25x Kelly, 3-pillar confluence, and PICK/MAYBE/SKIP verdict across NFL/NBA/NHL."""
     odds_missing = side_odds is None or side_odds == 0
@@ -900,7 +928,7 @@ def compute_moneyline_verdict(
         kelly_u=kelly_u,
         odds=odds,
         tier=tier,
-        fair_edge_ok=fair_edge_ok,
+        fair_edge_ok=False if fair_missing else fair_edge_ok,
         rlm_detected=rlm_detected,
         sharp_money_detected=sharp_money_detected,
         injury_shock=injury_shock,
@@ -909,4 +937,5 @@ def compute_moneyline_verdict(
         opposing_signals_label=opposing_signals_label,
         n_sims=n_sims,
         odds_missing=odds_missing,
+        fair_missing=fair_missing,
     )

@@ -7891,3 +7891,375 @@ def test_nba_spread_anchor_oos_artifact_keeps_production_thresholds() -> None:
     assert an_full["calibration_entry_open"]["production_live_prior065"]["ece_pp_triggered"] < 3.0
     blend_1h = an_1h["opener_blend_check"]["w_0.30"]["paired_vs_opener_close"]
     assert blend_1h["delta_mae"] > 0.0 and blend_1h["significant"]
+
+
+def test_nfl_moneyline_and_spread_share_points_ridge_fair_margin_1to1(tmp_path: Path) -> None:
+    """
+    Paso 5 NFL (Fix 1): NFL Spread and NFL Moneyline derive strictly from the SAME points-ridge fair margin
+    (pr_h - pr_a + 1.5 + 0.5*(a_inj - h_inj), 0.0 HFA neutral) with no second margin source for ML, and keep
+    1:1 parity between evaluate_matchup / evaluate_moneyline_matchup and /api/signals/active (NFL 1/3 guard intact).
+    """
+    import pytest
+
+    from api.server import compute_active_signals_for_market
+    from engine.evaluator import evaluate_moneyline_matchup
+    from engine.fair_line import compute_fair_line_for_game
+    from engine.market_signals import analyze_game_market, analyze_moneyline_market
+
+    db_file = tmp_path / "nfl_unified_margin.db"
+    init_db(db_path=db_file)
+    now_dt = datetime.now(timezone.utc)
+    open_iso = (now_dt - timedelta(hours=6)).isoformat()
+    curr_iso = (now_dt - timedelta(hours=1)).isoformat()
+    tip_iso = (now_dt + timedelta(hours=8)).isoformat()
+
+    # Deliberately set opposite-sign EPA metrics vs power_rating so any hidden EPA margin source in ML fails immediately.
+    # Home KC pr=+5.0, Away LV pr=-2.0, injuries: KC=1.0, LV=3.0 => margin = 5.0 - (-2.0) + 1.5 + 0.5*(3.0 - 1.0) = +9.5
+    # Neutral game (same teams, is_neutral=1): margin = 5.0 - (-2.0) + 0.0 + 0.5*(3.0 - 1.0) = +8.0
+    with db_session(db_path=db_file) as conn:
+        conn.executemany(
+            """
+            INSERT INTO games (game_id, sport, home_team, away_team, commence_time, status, is_neutral)
+            VALUES (?, 'NFL', ?, ?, ?, 'scheduled', ?)
+            """,
+            [
+                ("nfl_home_2of3", "Kansas City Chiefs", "Las Vegas Raiders", tip_iso, 0),
+                ("nfl_neutral_1of3", "Kansas City Chiefs", "Las Vegas Raiders", tip_iso, 1),
+            ],
+        )
+        conn.executemany(
+            """
+            INSERT INTO team_stats (sport, team, updated_at, off_metric, def_metric, net_metric, pace_or_tempo, rest_days, injury_flag, power_rating)
+            VALUES ('NFL', ?, ?, ?, ?, ?, 63.0, 7, 0, ?)
+            """,
+            [
+                # Legacy EPA strongly favors LV (-0.15 vs +0.15), while points-ridge power_rating strongly favors KC (+5.0 vs -2.0)
+                ("Kansas City Chiefs", curr_iso, -0.10, 0.05, -0.15, 5.0),
+                ("Las Vegas Raiders", curr_iso, 0.10, -0.05, 0.15, -2.0),
+            ],
+        )
+        conn.executemany(
+            """
+            INSERT INTO team_injuries (sport, team, player_name, position, status, injury_type, short_comment, impact_points, updated_at)
+            VALUES ('NFL', ?, ?, 'WR', 'Out', 'Hamstring', 'Out for Sunday', ?, ?)
+            """,
+            [
+                ("Kansas City Chiefs", "KC WR1", 1.0, curr_iso),
+                ("Las Vegas Raiders", "LV QB1", 3.0, curr_iso),
+            ],
+        )
+        for gid in ("nfl_home_2of3", "nfl_neutral_1of3"):
+            conn.executemany(
+                """
+                INSERT INTO odds_snapshots (game_id, timestamp, bookmaker, market, home_line, home_odds, away_line, away_odds, is_opening, is_closing)
+                VALUES (?, ?, 'consensus', ?, ?, -110, ?, -110, ?, 0)
+                """,
+                [
+                    (gid, open_iso, "spreads", -3.0, 3.0, 1),
+                    (gid, curr_iso, "spreads", -3.0, 3.0, 0),
+                    (gid, open_iso, "totals", 44.5, 44.5, 1),
+                    (gid, curr_iso, "totals", 44.5, 44.5, 0),
+                ],
+            )
+            conn.executemany(
+                """
+                INSERT INTO moneyline_odds (game_id, timestamp, bookmaker, home_odds, away_odds, is_opening, is_closing)
+                VALUES (?, ?, 'consensus', ?, ?, ?, 0)
+                """,
+                [(gid, open_iso, -145, 125, 1), (gid, curr_iso, -145, 125, 0)],
+            )
+        # Sharp confirmation on home for nfl_home_2of3; flat splits on nfl_neutral_1of3 (keeps 1/3 -> SKIP)
+        conn.executemany(
+            """
+            INSERT INTO public_splits (game_id, timestamp, source, market, home_bets_pct, away_bets_pct, home_money_pct, away_money_pct)
+            VALUES (?, ?, 'action_network', ?, ?, ?, ?, ?)
+            """,
+            [
+                ("nfl_home_2of3", curr_iso, "spreads", 38.0, 62.0, 66.0, 34.0),
+                ("nfl_home_2of3", curr_iso, "moneyline", 38.0, 62.0, 66.0, 34.0),
+                ("nfl_neutral_1of3", curr_iso, "spreads", 50.0, 50.0, 50.0, 50.0),
+                ("nfl_neutral_1of3", curr_iso, "moneyline", 50.0, 50.0, 50.0, 50.0),
+            ],
+        )
+
+    sp_payload = {
+        s["game_id"]: s
+        for s in compute_active_signals_for_market(db_file, sport="NFL", market="spreads", include_raw_inputs=True)["signals"]
+    }
+    ml_payload = {
+        s["game_id"]: s
+        for s in compute_active_signals_for_market(db_file, sport="NFL", market="moneyline", include_raw_inputs=True)["signals"]
+    }
+    tot_payload = {
+        s["game_id"]: s
+        for s in compute_active_signals_for_market(db_file, sport="NFL", market="totals", include_raw_inputs=True)["signals"]
+    }
+
+    expected_fair_spreads = {"nfl_home_2of3": -9.5, "nfl_neutral_1of3": -8.0}
+    for gid, exp_sp in expected_fair_spreads.items():
+        sp_s, ml_s, tot_s = sp_payload[gid], ml_payload[gid], tot_payload[gid]
+        # Exact same points-ridge fair spread across Spreads, Moneyline, and Totals (never legacy EPA!)
+        assert sp_s["fair_line"] == pytest.approx(exp_sp, abs=1e-6)
+        assert sp_s["raw_inputs"]["raw_fair_spread"] == pytest.approx(exp_sp, abs=1e-6)
+        assert ml_s["raw_inputs"]["raw_fair_spread"] == pytest.approx(exp_sp, abs=1e-6)
+        assert tot_s["raw_inputs"]["raw_fair_spread"] == pytest.approx(exp_sp, abs=1e-6)
+        # Exact same simulated ML win probabilities from that single fair margin + live spread prior
+        _, _, ref_joint = simulate_joint_scores(
+            "NFL", fair_home_spread=exp_sp, fair_total=sp_s["fair_total"], opening_home_spread=-3.0, opening_total=44.5
+        )
+        assert ml_s["fair_line"] == ref_joint.home_win_prob_pct
+        assert ml_s["moneyline"]["home_win_prob_pct"] == ref_joint.home_win_prob_pct
+        assert sp_s["moneyline"]["home_win_prob_pct"] == ref_joint.home_win_prob_pct
+        assert tot_s["moneyline"]["home_win_prob_pct"] == ref_joint.home_win_prob_pct
+        assert ml_s["moneyline"]["home_win_prob_pct"] > 60.0  # Proves KC (+5.0 PR) drives ML, not inverted EPA
+
+        # 1:1 parity with engine/evaluator.py (evaluate_matchup + evaluate_moneyline_matchup)
+        is_neut = gid == "nfl_neutral_1of3"
+        game_dict = {
+            "game_id": gid,
+            "sport": "NFL",
+            "home_team": "Kansas City Chiefs",
+            "away_team": "Las Vegas Raiders",
+            "commence_time": tip_iso,
+            "is_neutral": int(is_neut),
+        }
+        fair_ev = compute_fair_line_for_game(
+            "NFL", "Kansas City Chiefs", "Las Vegas Raiders", db_path=db_file, is_neutral=is_neut
+        )
+        assert fair_ev is not None and fair_ev.fair_home_spread == pytest.approx(exp_sp, abs=1e-6)
+        sp_mkt = analyze_game_market(gid, "NFL", db_path=db_file, market="spreads")
+        tot_mkt = analyze_game_market(gid, "NFL", db_path=db_file, market="totals")
+        ml_res = analyze_moneyline_market(gid, "NFL", db_path=db_file)
+        assert sp_mkt is not None and tot_mkt is not None and ml_res is not None
+        ml_mkt, ml_snaps = ml_res
+
+        ev_sp = evaluate_matchup(game_dict, fair_ev, sp_mkt, market_type="spreads")
+        ev_ml = evaluate_moneyline_matchup(game_dict, fair_ev, ml_mkt, ml_snaps, spread_market=sp_mkt, total_market=tot_mkt)
+
+        if gid == "nfl_home_2of3":
+            assert ev_sp is not None and ev_sp.side_key == "home" and sp_s["verdict"] == "PICK"
+            assert ev_ml is not None and ev_ml.side_key == "home" and ml_s["verdict"] == "PICK"
+            assert ev_ml.fair_line == ml_s["side_fair_line"] == ref_joint.home_win_prob_pct
+            assert ev_ml.stat_edge == ml_s["stat_edge"]
+            assert ev_ml.tier == ml_s["tier"] == 1 and ev_ml.stake_units == ml_s["stake_units"] == 0.75
+            assert ev_ml.fair_home_spread == ev_sp.fair_home_spread == pytest.approx(exp_sp, abs=1e-6)
+        else:
+            # NFL 1/3 -> SKIP guard stays untouched in both evaluator and /api/signals/active
+            assert ev_sp is None and sp_s["verdict"] == "SKIP" and sp_s["tier"] == 0
+            assert ev_ml is None and ml_s["verdict"] == "SKIP" and ml_s["tier"] == 0
+
+
+def test_missing_fair_never_falls_back_to_pickem_skip_and_none_parity(tmp_path: Path) -> None:
+    """
+    Paso 5 NFL (Fix 2): Removing the pick'em (0.0) fallback in api/server.py.
+    When team_stats / fair is missing:
+      - evaluate_matchup / evaluate_moneyline_matchup / evaluate_total_matchup return None.
+      - /api/signals/active returns SKIP (tier 0, stake 0, ev 0, kelly 0, fair_line pillar False, moneyline None)
+        across moneyline, spreads, and totals — NEVER 50/50 pick'em, even with Sharp+RLM or without spread snapshots.
+      - log_active_model_predictions never logs missing-fair rows into model_predictions_log.
+    """
+    from api.server import compute_active_signals_for_market
+    from engine.evaluator import evaluate_moneyline_matchup, evaluate_total_matchup
+    from engine.market_signals import analyze_game_market, analyze_moneyline_market
+    from validation.calibration import log_active_model_predictions
+
+    db_file = tmp_path / "nfl_missing_fair.db"
+    init_db(db_path=db_file)
+    now_dt = datetime.now(timezone.utc)
+    open_iso = (now_dt - timedelta(hours=6)).isoformat()
+    curr_iso = (now_dt - timedelta(hours=1)).isoformat()
+    tip_iso = (now_dt + timedelta(hours=8)).isoformat()
+
+    # Deliberately insert NO team_stats rows so fair is None for both games.
+    # g_no_spread: ML only (-320 / +260 => 73.7% / 26.3%) with Sharp + RLM on away underdog.
+    #   Before fix: fair_sp_val=0.0 + curr_sp_val=None => literal 50.0% / 50.0% pick'em & +23.7pp fake edge -> PICK!
+    # g_with_spread: ML (-320 / +260) + spread (-7.0) + total (45.0) + Sharp + RLM on away/under.
+    #   Before fix: fair_sp_val=0.0 pulled -7.0 -> -4.55 (fake underdog ML edge) and totals emitted fake ML block!
+    with db_session(db_path=db_file) as conn:
+        conn.executemany(
+            "INSERT INTO games (game_id, sport, home_team, away_team, commence_time, status) VALUES (?, 'NFL', ?, ?, ?, 'scheduled')",
+            [
+                ("g_no_spread", "Baltimore Ravens", "New York Jets", tip_iso),
+                ("g_with_spread", "Buffalo Bills", "Carolina Panthers", tip_iso),
+            ],
+        )
+        conn.executemany(
+            """
+            INSERT INTO moneyline_odds (game_id, timestamp, bookmaker, home_odds, away_odds, is_opening, is_closing)
+            VALUES (?, ?, 'consensus', ?, ?, ?, 0)
+            """,
+            [
+                ("g_no_spread", open_iso, -420, 340, 1),
+                ("g_no_spread", curr_iso, -320, 260, 0),
+                ("g_with_spread", open_iso, -420, 340, 1),
+                ("g_with_spread", curr_iso, -320, 260, 0),
+            ],
+        )
+        conn.executemany(
+            """
+            INSERT INTO odds_snapshots (game_id, timestamp, bookmaker, market, home_line, home_odds, away_line, away_odds, is_opening, is_closing)
+            VALUES ('g_with_spread', ?, 'consensus', ?, ?, -110, ?, -110, ?, 0)
+            """,
+            [
+                (open_iso, "spreads", -8.5, 8.5, 1),
+                (curr_iso, "spreads", -7.0, 7.0, 0),
+                (open_iso, "totals", 47.0, 47.0, 1),
+                (curr_iso, "totals", 45.0, 45.0, 0),
+            ],
+        )
+        conn.executemany(
+            """
+            INSERT INTO public_splits (game_id, timestamp, source, market, home_bets_pct, away_bets_pct, home_money_pct, away_money_pct)
+            VALUES (?, ?, 'action_network', ?, 70.0, 30.0, 32.0, 68.0)
+            """,
+            [
+                ("g_no_spread", curr_iso, "moneyline"),
+                ("g_with_spread", curr_iso, "moneyline"),
+                ("g_with_spread", curr_iso, "spreads"),
+                ("g_with_spread", curr_iso, "totals"),
+            ],
+        )
+
+    # 1. Evaluator direct calls with fair=None return None (never crash or emit pick'em)
+    g_dict = {
+        "game_id": "g_with_spread",
+        "sport": "NFL",
+        "home_team": "Buffalo Bills",
+        "away_team": "Carolina Panthers",
+        "commence_time": tip_iso,
+    }
+    sp_mkt = analyze_game_market("g_with_spread", "NFL", db_path=db_file, market="spreads")
+    tot_mkt = analyze_game_market("g_with_spread", "NFL", db_path=db_file, market="totals")
+    ml_res = analyze_moneyline_market("g_with_spread", "NFL", db_path=db_file)
+    assert sp_mkt is not None and tot_mkt is not None and ml_res is not None
+    assert evaluate_matchup(g_dict, None, sp_mkt) is None
+    assert evaluate_total_matchup(g_dict, None, tot_mkt) is None
+    assert evaluate_moneyline_matchup(g_dict, None, ml_res[0], ml_res[1], spread_market=sp_mkt, total_market=tot_mkt) is None
+
+    # 2. /api/signals/active: SKIP across moneyline, spreads, totals — never 50/50 pick'em or Solo Mercado PICK
+    for market in ("moneyline", "spreads", "totals"):
+        payload = compute_active_signals_for_market(db_file, sport="NFL", market=market, include_raw_inputs=True)
+        assert payload["count"] >= 1
+        for sig in payload["signals"]:
+            assert sig["verdict"] == "SKIP", (market, sig["game_id"], sig["verdict"])
+            assert sig["tier"] == 0 and sig["stake_units"] == 0.0
+            assert sig["ev_pct"] == 0.0 and sig["kelly_units"] == 0.0 and sig["stat_edge"] == 0.0
+            assert sig["moneyline"] is None
+            assert sig["confluence_pillars"]["fair_line"] is False
+            assert all(s["pillars"]["fair_line"] is False and s["edge_pts"] == 0.0 and s["ev_pct"] == 0.0 for s in sig["sides"])
+            assert sig["raw_inputs"]["raw_fair_spread"] is None
+            if market == "moneyline":
+                # Never fabricated 50/50 win probabilities on a -320/+260 game
+                assert sig["fair_line"] != 50.0
+                assert all(s["fair_prob"] != 50.0 for s in sig["sides"])
+
+    # 3. Calibration logger skips missing-fair rows completely
+    logged = log_active_model_predictions(db_path=db_file, now=now_dt)
+    assert logged == 0
+
+
+def test_nfl_ml_and_spread_share_sharp_bookmaker_priority_circa_over_consensus(tmp_path: Path) -> None:
+    """
+    Paso 5 NFL (Fix 3): api/server.py must select spread/total/ML anchors using the same sharp-book priority
+    (pinnacle > circa > consensus > draftkings > fanduel) and UTC ordering as engine/market_signals.py and
+    engine/evaluator.py, so ML never anchors to consensus while Spreads and evaluate_moneyline_matchup anchor to circa.
+    """
+    import pytest
+
+    from api.server import compute_active_signals_for_market
+    from engine.evaluator import evaluate_moneyline_matchup
+    from engine.fair_line import compute_fair_line_for_game
+    from engine.market_signals import analyze_game_market, analyze_moneyline_market
+
+    db_file = tmp_path / "nfl_circa_parity.db"
+    init_db(db_path=db_file)
+    now_dt = datetime.now(timezone.utc)
+    open_iso = (now_dt - timedelta(hours=6)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    # Later UTC timestamp formatted with '+00:00' (sorts BEFORE 'Z' lexicographically, after it by parse_utc!)
+    curr_iso = (now_dt - timedelta(hours=1)).isoformat()
+    tip_iso = (now_dt + timedelta(hours=8)).isoformat()
+
+    with db_session(db_path=db_file) as conn:
+        conn.execute(
+            "INSERT INTO games (game_id, sport, home_team, away_team, commence_time, status) VALUES ('nfl_circa', 'NFL', 'Philadelphia Eagles', 'Dallas Cowboys', ?, 'scheduled')",
+            (tip_iso,),
+        )
+        conn.executemany(
+            """
+            INSERT INTO team_stats (sport, team, updated_at, off_metric, def_metric, net_metric, pace_or_tempo, rest_days, injury_flag, power_rating)
+            VALUES ('NFL', ?, ?, 0.05, -0.02, 0.07, 63.0, 7, 0, ?)
+            """,
+            [
+                ("Philadelphia Eagles", curr_iso, 4.0),
+                ("Dallas Cowboys", curr_iso, -1.5),
+            ],
+        )
+        # Circa (sharp #2) has spread -2.5 / total 43.0 / ML -135/+115; consensus has very different -7.5 / 49.0 / -340/+270
+        conn.executemany(
+            """
+            INSERT INTO odds_snapshots (game_id, timestamp, bookmaker, market, home_line, home_odds, away_line, away_odds, is_opening, is_closing)
+            VALUES ('nfl_circa', ?, ?, ?, ?, -110, ?, -110, ?, 0)
+            """,
+            [
+                (open_iso, "circa", "spreads", -3.0, 3.0, 1),
+                (curr_iso, "circa", "spreads", -2.5, 2.5, 0),
+                (open_iso, "consensus", "spreads", -7.5, 7.5, 1),
+                (curr_iso, "consensus", "spreads", -7.5, 7.5, 0),
+                (open_iso, "circa", "totals", 43.0, 43.0, 1),
+                (curr_iso, "circa", "totals", 43.0, 43.0, 0),
+                (open_iso, "consensus", "totals", 49.0, 49.0, 1),
+                (curr_iso, "consensus", "totals", 49.0, 49.0, 0),
+            ],
+        )
+        conn.executemany(
+            """
+            INSERT INTO moneyline_odds (game_id, timestamp, bookmaker, home_odds, away_odds, is_opening, is_closing)
+            VALUES ('nfl_circa', ?, ?, ?, ?, ?, 0)
+            """,
+            [
+                (open_iso, "circa", -135, 115, 1),
+                (curr_iso, "circa", -135, 115, 0),
+                (open_iso, "consensus", -340, 270, 1),
+                (curr_iso, "consensus", -340, 270, 0),
+            ],
+        )
+        conn.execute(
+            """
+            INSERT INTO public_splits (game_id, timestamp, source, market, home_bets_pct, away_bets_pct, home_money_pct, away_money_pct)
+            VALUES ('nfl_circa', ?, 'action_network', 'moneyline', 40.0, 60.0, 66.0, 34.0)
+            """,
+            (curr_iso,),
+        )
+
+    sp_s = compute_active_signals_for_market(db_file, sport="NFL", market="spreads", include_raw_inputs=True)["signals"][0]
+    ml_s = compute_active_signals_for_market(db_file, sport="NFL", market="moneyline", include_raw_inputs=True)["signals"][0]
+    tot_s = compute_active_signals_for_market(db_file, sport="NFL", market="totals", include_raw_inputs=True)["signals"][0]
+
+    # All 3 tabs must pick circa (-2.5 spread, 43.0 total, -135/+115 ML) — never consensus (-7.5 / 49.0 / -340)
+    assert sp_s["bookmaker"] == "circa" and ml_s["bookmaker"] == "circa" and tot_s["bookmaker"] == "circa"
+    assert sp_s["current_line"] == pytest.approx(-2.5, abs=1e-6)
+    assert ml_s["raw_inputs"]["market_home_spread"] == pytest.approx(-2.5, abs=1e-6)
+    assert tot_s["raw_inputs"]["market_home_spread"] == pytest.approx(-2.5, abs=1e-6)
+    assert ml_s["raw_inputs"]["market_total"] == pytest.approx(43.0, abs=1e-6)
+    assert sp_s["moneyline"] == ml_s["moneyline"] == tot_s["moneyline"]
+
+    # 1:1 parity with evaluate_moneyline_matchup
+    fair_ev = compute_fair_line_for_game("NFL", "Philadelphia Eagles", "Dallas Cowboys", db_path=db_file)
+    assert fair_ev is not None and fair_ev.fair_home_spread == pytest.approx(-7.0, abs=1e-6)
+    sp_mkt = analyze_game_market("nfl_circa", "NFL", db_path=db_file, market="spreads")
+    tot_mkt = analyze_game_market("nfl_circa", "NFL", db_path=db_file, market="totals")
+    ml_res = analyze_moneyline_market("nfl_circa", "NFL", db_path=db_file)
+    assert sp_mkt is not None and tot_mkt is not None and ml_res is not None
+    game_dict = {
+        "game_id": "nfl_circa",
+        "sport": "NFL",
+        "home_team": "Philadelphia Eagles",
+        "away_team": "Dallas Cowboys",
+        "commence_time": tip_iso,
+    }
+    ev_ml = evaluate_moneyline_matchup(game_dict, fair_ev, ml_res[0], ml_res[1], spread_market=sp_mkt, total_market=tot_mkt)
+    assert ev_ml is not None and ml_s["verdict"] == "PICK"
+    assert ev_ml.fair_line == ml_s["side_fair_line"]
+    assert ev_ml.stat_edge == ml_s["stat_edge"]
+    assert ev_ml.tier == ml_s["tier"] == 1 and ev_ml.stake_units == ml_s["stake_units"] == 0.75
+    assert ev_ml.recommended_side == ml_s["recommended_side"]

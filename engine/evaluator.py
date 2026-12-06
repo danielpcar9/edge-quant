@@ -76,7 +76,7 @@ def _valid_odds(odds: float | None) -> float | None:
 
 def evaluate_matchup(
     game: dict[str, Any],
-    fair: FairLineResult,
+    fair: FairLineResult | None,
     market: MarketSignalResult,
     market_type: str = "spreads",
     current_home_ml_prob: float | None = None,
@@ -90,6 +90,8 @@ def evaluate_matchup(
       - Tier 1 (1.0u): stat_edge >= threshold AND (rlm on our side OR sharp_money on our side)
       - Tier 2 (0.5u): stat_edge >= threshold * 1.5 AND market NOT moving against our side
     """
+    if fair is None:
+        return None
     sport = str(game["sport"]).upper()
     is_1h = market_type == "spreads_1h"
     lam_h = fair.components.get("lambda_home") if sport == "NHL" else None
@@ -375,7 +377,7 @@ def totals_allow_tier2_fair_only(sport: str, is_1h: bool = False) -> bool:
 
 def evaluate_total_matchup(
     game: dict[str, Any],
-    fair: FairLineResult,
+    fair: FairLineResult | None,
     market: MarketSignalResult,
     market_type: str = "totals",
 ) -> EvaluatedSignal | None:
@@ -384,7 +386,7 @@ def evaluate_total_matchup(
     is_1h = market_type == "totals_1h"
     if sport == "NHL" and is_1h:
         return None
-    if fair.fair_total is None:
+    if fair is None or fair.fair_total is None:
         return None
     period = "1h" if is_1h else "full"
 
@@ -421,7 +423,13 @@ def evaluate_total_matchup(
 
     sides = sorted(
         [_side_info("over"), _side_info("under")],
-        key=lambda s: (1 if s["score"] >= 2 else 0, s["edge"] >= 0, s["score"], s["edge"]),
+        key=lambda s: (
+            s["score"] if s["score"] >= 2 else 0,
+            s["edge"] >= 0.0,
+            s["score"],
+            s["edge"],
+            s["market_score"],
+        ),
         reverse=True,
     )
     lead, opp = sides[0], sides[1]
@@ -503,13 +511,19 @@ def evaluate_total_matchup(
 
 def evaluate_moneyline_matchup(
     game: dict[str, Any],
-    fair: FairLineResult,
+    fair: FairLineResult | None,
     ml_market: MarketSignalResult,
     ml_snaps: list[dict[str, Any]],
     spread_market: MarketSignalResult | None = None,
     total_market: MarketSignalResult | None = None,
 ) -> EvaluatedSignal | None:
-    """Apply the 3-pillar decision matrix to full-game Moneyline (NFL/NBA/NHL) for strict pre-game CLV logging."""
+    """
+    Apply the 3-pillar decision matrix to full-game Moneyline (NFL/NBA/NHL) for strict pre-game CLV logging.
+    Derives strictly from the same `fair.fair_home_spread` (NFL: -(pr_h - pr_a + 1.5 + 0.5*(a_inj - h_inj)))
+    and live spread prior as `evaluate_matchup`; returns None when `fair is None` (never falls back to pick'em).
+    """
+    if fair is None:
+        return None
     sport = str(game["sport"]).upper()
     default_tot = 6.1 if sport == "NHL" else (45.0 if sport == "NFL" else 222.0)
     fair_tot = float(fair.fair_total) if fair.fair_total is not None else default_tot
@@ -574,7 +588,13 @@ def evaluate_moneyline_matchup(
 
     sides = sorted(
         [_ml_side("away"), _ml_side("home")],
-        key=lambda s: (1 if s["score"] >= 2 else 0, s["edge"] >= 0, s["score"], s["edge"]),
+        key=lambda s: (
+            s["score"] if s["score"] >= 2 else 0,
+            s["edge"] >= 0.0,
+            s["score"],
+            s["edge"],
+            int(s["sharp_ok"]) + int(s["rlm_ok"]),
+        ),
         reverse=True,
     )
     lead, opp = sides[0], sides[1]
