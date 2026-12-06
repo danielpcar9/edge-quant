@@ -9060,3 +9060,69 @@ def test_nba_preseason_prior_oos_artifact_rejected_and_cloud_ridge_untouched() -
     assert (stats_nba.NBA_CLOUD_RIDGE_ALPHA, stats_nba.NBA_CLOUD_RIDGE_HALF_LIFE_DAYS, stats_nba.NBA_CLOUD_RIDGE_BASE_WEIGHT,
             stats_nba.NBA_CLOUD_RIDGE_WEIGHT, stats_nba.NBA_CLOUD_RIDGE_RAMP_GAMES) == (20.0, 60.0, 0.50, 1.20, 20.0)
     assert report["production_arm"] == "c=0.0|ramp=20gp|a=20"
+
+
+def test_nfl_rest_categories_adjustments_and_fair_line_wiring() -> None:
+    """NFL rest differential (bye >= 13d, mini 10-12d, short <= 5d) on top of the fair spread/total; 7/7 is a no-op."""
+    import pytest
+
+    from engine.fair_line import (
+        NFL_POINTS_HFA,
+        NFL_REST_COEFS,
+        calculate_first_half_fair_line,
+        calculate_nfl_fair_line,
+        nfl_rest_adjustments,
+        nfl_rest_category,
+    )
+
+    cats = {4: "short", 5: "short", 6: "normal", 7: "normal", 9: "normal", 10: "mini", 12: "mini", 13: "bye", 17: "bye"}
+    for days, cat in cats.items():
+        assert nfl_rest_category(days) == cat, days
+    assert nfl_rest_category(None) == "normal" and nfl_rest_category("x") == "normal" and nfl_rest_category(float("nan")) == "normal"
+
+    c = NFL_REST_COEFS
+    assert nfl_rest_adjustments(7, 7) == (0.0, 0.0)
+    assert nfl_rest_adjustments(None, None) == (0.0, 0.0)
+    assert nfl_rest_adjustments(14, 7) == (round(c["margin_bye"], 3), round(c["total_bye"], 3))
+    assert nfl_rest_adjustments(7, 14) == (round(-c["margin_bye"], 3), round(c["total_bye"], 3))  # symmetric
+    assert nfl_rest_adjustments(4, 4) == (0.0, round(2 * c["total_short"], 3))  # TNF: no side edge
+    m, t = nfl_rest_adjustments(13, 4)
+    assert m == pytest.approx(c["margin_bye"] - c["margin_short"], abs=1e-3)
+    assert t == pytest.approx(c["total_bye"] + c["total_short"], abs=1e-3)
+
+    def _team(name: str, pr: float, rest: int | None) -> dict:
+        return {"team": name, "off_metric": 0.05, "def_metric": -0.02, "net_metric": 0.07, "pace_or_tempo": 62.0,
+                "power_rating": pr, "rest_days": rest}
+
+    base = calculate_nfl_fair_line(_team("Home", 2.0, 7), _team("Away", -1.0, 7))
+    assert base.rest_adjustment == 0.0
+    assert base.expected_home_margin == pytest.approx(2.0 - (-1.0) + NFL_POINTS_HFA, abs=1e-9)
+    assert calculate_nfl_fair_line(_team("Home", 2.0, None), _team("Away", -1.0, None)).expected_home_margin == base.expected_home_margin
+
+    rested = calculate_nfl_fair_line(_team("Home", 2.0, 14), _team("Away", -1.0, 4))
+    assert rested.home_rest_days == 14 and rested.away_rest_days == 4
+    assert rested.rest_adjustment == pytest.approx(c["margin_bye"] - c["margin_short"], abs=1e-3)
+    assert rested.expected_home_margin == pytest.approx(base.expected_home_margin + rested.rest_adjustment, abs=0.011)
+    assert rested.fair_total == pytest.approx(base.fair_total + c["total_bye"] + c["total_short"], abs=0.06)
+    assert rested.components["rest_total_adj"] == pytest.approx(c["total_bye"] + c["total_short"], abs=1e-3)
+    # 1H spread keeps deriving from the full margin (x 0.53), so it inherits the rest term.
+    h1_base = calculate_first_half_fair_line(base)
+    h1_rest = calculate_first_half_fair_line(rested)
+    assert h1_rest.expected_home_margin - h1_base.expected_home_margin == pytest.approx(0.53 * rested.rest_adjustment, abs=0.011)
+
+
+def test_nfl_rest_oos_artifact_pins_production_constants() -> None:
+    """Pin NFL_REST_COEFS to validation/nfl_rest_oos_results.json (nested walk-forward 2021-2026, gate = ship)."""
+    from engine.fair_line import NFL_REST_COEFS
+
+    report = json.loads((Path(__file__).resolve().parents[1] / "validation" / "nfl_rest_oos_results.json").read_text())
+    assert report["decision"] == "ship" and report["selected_arm"] == "B_market"
+    assert report["selected_constants"] == NFL_REST_COEFS
+    assert report["engine_constants_match_selected"] is True
+    assert report["parity"]["production_end_to_end_parity_max_abs_pts"] <= 0.01
+    arm = report["arms"]["B_market"]
+    assert arm["gate"]["passes"] is True and arm["gate"]["worse"] == []
+    sp = arm["pooled_vs_prod"]["spread_mae_vs_close"]
+    assert sp["significant"] is True and sp["ci_95"][1] < 0.0
+    # The outcome-fit arm was rejected (worse vs the close); it must never be the shipped one.
+    assert report["arms"]["A_outcome"]["gate"]["passes"] is False

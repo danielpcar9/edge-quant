@@ -63,6 +63,52 @@ NFL_EPA_SHRINKAGE = 0.78  # legacy EPA spread fallback only (used when team_stat
 NFL_INJURY_SPREAD_WEIGHT = 0.5
 NFL_TOTAL_EPA_SHRINKAGE = 0.65
 
+# NFL rest differential on top of the fair spread/total (nested walk-forward 2021-2026, scripts/eval_nfl_rest_oos.py,
+# validation/nfl_rest_oos_results.json): OLS of the production residual vs the closing line on rest dummies
+# (intercept dropped), fit on 2018-2026. Days since the previous game (nflverse home_rest/away_rest):
+#   bye >= 13, mini 10-12 (after TNF), short <= 5 (TNF), normal 6-9 or unknown (no adjustment).
+#   margin += m_bye (bye_h - bye_a) + m_mini (mini_h - mini_a) + m_short (short_h - short_a)
+#   total  += t_bye (bye_h + bye_a) + t_mini (mini_h + mini_a) + t_short (short_h + short_a)
+NFL_REST_CATEGORIES: tuple[str, ...] = ("bye", "mini", "short")
+NFL_REST_COEFS: dict[str, float] = {
+    "margin_bye": 0.977,
+    "margin_mini": 0.364,
+    "margin_short": -1.084,
+    "total_bye": 0.12,
+    "total_mini": 0.162,
+    "total_short": -0.025,
+}
+
+
+def nfl_rest_category(rest: Any) -> str:
+    """bye (>= 13 days) | mini (10-12) | short (<= 5) | normal (6-9, unknown or invalid)."""
+    if rest is None:
+        return "normal"
+    try:
+        r = float(rest)
+    except (TypeError, ValueError):
+        return "normal"
+    if r != r or r in (float("inf"), float("-inf")):
+        return "normal"
+    if r >= 13:
+        return "bye"
+    if r >= 10:
+        return "mini"
+    if r <= 5:
+        return "short"
+    return "normal"
+
+
+def nfl_rest_adjustments(
+    home_rest: Any, away_rest: Any, coefs: dict[str, float] | None = None
+) -> tuple[float, float]:
+    """(home margin adjustment, total adjustment) in points from both teams' days of rest."""
+    c = NFL_REST_COEFS if coefs is None else coefs
+    ch, ca = nfl_rest_category(home_rest), nfl_rest_category(away_rest)
+    margin = sum(c.get(f"margin_{k}", 0.0) * ((ch == k) - (ca == k)) for k in NFL_REST_CATEGORIES)
+    total = sum(c.get(f"total_{k}", 0.0) * ((ch == k) + (ca == k)) for k in NFL_REST_CATEGORIES)
+    return round(float(margin), 3), round(float(total), 3)
+
 # Empirically calibrated NFL Full-Game Total model (walk-forward Ridge on 2023-2025 nflverse PBP -> 2026 OOS)
 NFL_TOTAL_OUTDOOR_BASE = 43.6
 NFL_TOTAL_INDOOR_BOOST = 1.9
@@ -300,6 +346,10 @@ def calculate_nfl_fair_line(
     h_inj = round(min(max(0.0, home_injury_impact), MAX_NFL_INJURY_CAP), 2)
     a_inj = round(min(max(0.0, away_injury_impact), MAX_NFL_INJURY_CAP), 2)
 
+    home_rest = _safe_rest_days(home_stats.get("rest_days"), 7)
+    away_rest = _safe_rest_days(away_stats.get("rest_days"), 7)
+    rest_margin_adj, rest_total_adj = nfl_rest_adjustments(home_rest, away_rest)
+
     home_pr = home_stats.get("power_rating")
     away_pr = away_stats.get("power_rating")
     use_points_ridge = home_pr is not None and away_pr is not None
@@ -307,7 +357,7 @@ def calculate_nfl_fair_line(
         # Opponent-adjusted points ridge with preseason prior (ingestors/stats_nfl.py:compute_nfl_points_ratings)
         hfa = 0.0 if is_neutral else NFL_POINTS_HFA
         injury_adj = round(NFL_INJURY_SPREAD_WEIGHT * (a_inj - h_inj), 2)
-        expected_margin = float(home_pr) - float(away_pr) + hfa + injury_adj
+        expected_margin = float(home_pr) - float(away_pr) + hfa + injury_adj + rest_margin_adj
     else:
         hfa = 0.0 if is_neutral else settings.nfl_home_field_advantage
         injury_adj = round(a_inj - h_inj, 2)
@@ -315,6 +365,7 @@ def calculate_nfl_fair_line(
             (home_net_epa - away_net_epa) * NFL_EPA_SHRINKAGE * (effective_plays / 2.0)
             + hfa
             + injury_adj
+            + rest_margin_adj
         )
     fair_home_spread = round(-expected_margin, 2)
 
@@ -351,7 +402,8 @@ def calculate_nfl_fair_line(
         + pace_adj
         + rz_adj
         + inj_total_adj
-        + weather_adj,
+        + weather_adj
+        + rest_total_adj,
         1,
     )
 
@@ -362,9 +414,9 @@ def calculate_nfl_fair_line(
         fair_home_spread=fair_home_spread,
         expected_home_margin=round(expected_margin, 2),
         fair_total=fair_total,
-        home_rest_days=int(home_stats.get("rest_days") or 7),
-        away_rest_days=int(away_stats.get("rest_days") or 7),
-        rest_adjustment=0.0,
+        home_rest_days=home_rest,
+        away_rest_days=away_rest,
+        rest_adjustment=rest_margin_adj,
         home_injury_flag=bool(home_stats.get("injury_flag")) or h_inj >= 1.5,
         away_injury_flag=bool(away_stats.get("injury_flag")) or a_inj >= 1.5,
         home_injury_impact=h_inj,
@@ -388,6 +440,8 @@ def calculate_nfl_fair_line(
             "indoor_adj": round(indoor_adj, 2),
             "pace_adj": round(pace_adj, 2),
             "rz_adj": round(rz_adj, 2),
+            "rest_margin_adj": rest_margin_adj,
+            "rest_total_adj": rest_total_adj,
             "inj_total_adj": round(inj_total_adj, 2),
             "weather_adj": round(weather_adj, 2),
         },
