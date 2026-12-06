@@ -19,6 +19,7 @@ from engine.ridge_ratings import (
     solve_nba_bayesian_net_rating,
     solve_nba_bayesian_off_def_pace,
     solve_nba_espn_results_net_rating,
+    solve_nba_espn_results_off_def,
 )
 from ingestors.team_names import normalize_team_name
 
@@ -51,6 +52,17 @@ NBA_CLOUD_RIDGE_BASE_WEIGHT = 0.50
 NBA_CLOUD_RIDGE_WEIGHT = 1.20
 NBA_CLOUD_RIDGE_RAMP_GAMES: float | None = 20.0
 
+# Cloud NBA totals SOS (opponent-adjusted OffRtg/DefRtg ridge on the same ESPN scoreboard results; see
+# scripts/eval_nba_totals_sos_oos.py and validation/nba_totals_sos_oos_results.json). Only off_metric/def_metric
+# (full-game & 1H totals) are re-weighted, net_metric (spreads/ML) is pinned before and never derived from them:
+#   x   = byteam_x + rho * WEIGHT * (ridge_x - byteam_x),   rho = min(1, team_games_played / RAMP_GAMES)
+# HALF_LIFE_DAYS None = production step recency (2x on the most recent 45% of games). Totals shrinkage
+# (0.85/0.88/1.00), the centered injury drag and NBA_1H_TOTAL_SCALE are applied afterwards in calculate_nba_fair_line.
+NBA_CLOUD_TOTAL_RIDGE_ALPHA = 5.0
+NBA_CLOUD_TOTAL_RIDGE_HALF_LIFE_DAYS: float | None = None
+NBA_CLOUD_TOTAL_RIDGE_WEIGHT = 1.0
+NBA_CLOUD_TOTAL_RIDGE_RAMP_GAMES: float | None = 10.0
+
 
 def blend_nba_cloud_ridge_net(
     base_net: float,
@@ -67,6 +79,21 @@ def blend_nba_cloud_ridge_net(
     else:
         rho = max(0.0, min(1.0, float(games_played or 0.0) / float(ramp_games)))
     return round((1.0 - rho) * float(base_net) + rho * full, 2)
+
+
+def blend_nba_cloud_total_rating(
+    base_rating: float,
+    ridge_rating: float,
+    games_played: float | None = None,
+    weight: float = NBA_CLOUD_TOTAL_RIDGE_WEIGHT,
+    ramp_games: float | None = NBA_CLOUD_TOTAL_RIDGE_RAMP_GAMES,
+) -> float:
+    """Cloud OffRtg/DefRtg: ESPN byteam rating moved toward the SOS ridge rating (games-played ramp)."""
+    if ramp_games is None or ramp_games <= 0:
+        rho = 1.0
+    else:
+        rho = max(0.0, min(1.0, float(games_played or 0.0) / float(ramp_games)))
+    return round(float(base_rating) + rho * float(weight) * (float(ridge_rating) - float(base_rating)), 2)
 
 
 def _fetch_espn_nba_team_stats(
@@ -668,34 +695,58 @@ def sync_espn_nba_season_results(
 
 def apply_nba_cloud_ridge(records: list[dict[str, Any]], results: list[dict[str, Any]]) -> int:
     """
-    Re-weight cloud ESPN `net_metric` with the opponent-adjusted ridge fit on ESPN season results (in place).
-    Only net_metric (spreads) changes; off_metric/def_metric (totals) are left untouched. Returns teams adjusted.
+    Re-weight cloud ESPN ratings with opponent-adjusted ridges fit on ESPN season results (in place):
+      * net_metric (spreads/ML): Net Rating ridge blend (`blend_nba_cloud_ridge_net`);
+      * off_metric/def_metric (full-game & 1H totals): SOS OffRtg/DefRtg ridge blend (`blend_nba_cloud_total_rating`).
+    net_metric is pinned from the byteam off/def before they change, so totals SOS never moves spreads. Each ridge
+    falls back independently to the ESPN byteam values when it cannot be fit. Returns teams whose net was adjusted.
     """
     if not records or not results:
         return 0
     team_pace = {r["team"]: float(r["pace_or_tempo"]) for r in records if r.get("pace_or_tempo") is not None}
+    games_played: dict[str, int] = {}
+    for g in results:
+        for side in ("home_team", "away_team"):
+            games_played[str(g[side])] = games_played.get(str(g[side]), 0) + 1
+    for rec in records:
+        if rec.get("net_metric") is None and rec.get("off_metric") is not None and rec.get("def_metric") is not None:
+            rec["net_metric"] = round(float(rec["off_metric"]) - float(rec["def_metric"]), 2)
+
+    adjusted = 0
     ridge = solve_nba_espn_results_net_rating(
         results,
         team_pace=team_pace,
         alpha=NBA_CLOUD_RIDGE_ALPHA,
         half_life_days=NBA_CLOUD_RIDGE_HALF_LIFE_DAYS,
     )
-    if not ridge:
-        return 0
-    games_played: dict[str, int] = {}
-    for g in results:
-        for side in ("home_team", "away_team"):
-            games_played[str(g[side])] = games_played.get(str(g[side]), 0) + 1
-    adjusted = 0
     for rec in records:
         team = rec["team"]
-        if team not in ridge:
+        if team not in ridge or rec.get("net_metric") is None:
             continue
-        base_net = rec.get("net_metric")
-        if base_net is None:
-            base_net = round(float(rec["off_metric"]) - float(rec["def_metric"]), 2)
-        rec["net_metric"] = blend_nba_cloud_ridge_net(float(base_net), ridge[team], games_played.get(team, 0))
+        rec["net_metric"] = blend_nba_cloud_ridge_net(float(rec["net_metric"]), ridge[team], games_played.get(team, 0))
         adjusted += 1
+
+    try:
+        off_def = solve_nba_espn_results_off_def(
+            results,
+            team_pace=team_pace,
+            alpha=NBA_CLOUD_TOTAL_RIDGE_ALPHA,
+            half_life_days=NBA_CLOUD_TOTAL_RIDGE_HALF_LIFE_DAYS,
+        )
+    except Exception as exc:  # pragma: no cover - defensive: keep ESPN byteam off/def
+        logger.warning("Cloud NBA totals SOS ridge failed (keeping ESPN byteam off/def): %s", exc)
+        off_def = {}
+    n_tot = 0
+    for rec in records:
+        rd = off_def.get(rec["team"])
+        if rd is None or rec.get("off_metric") is None or rec.get("def_metric") is None:
+            continue
+        gp = games_played.get(rec["team"], 0)
+        rec["off_metric"] = blend_nba_cloud_total_rating(float(rec["off_metric"]), rd[0], gp)
+        rec["def_metric"] = blend_nba_cloud_total_rating(float(rec["def_metric"]), rd[1], gp)
+        n_tot += 1
+    if n_tot:
+        logger.info("Applied cloud NBA totals SOS ridge off/def to %d teams.", n_tot)
     return adjusted
 
 
@@ -783,7 +834,7 @@ def ingest_nba_stats(season: str | None = None, db_path: Path | None = None) -> 
             try:
                 season_results = sync_espn_nba_season_results(db_path=db_path)
                 n_adj = apply_nba_cloud_ridge(records, season_results)
-                logger.info("Applied cloud NBA ridge net_metric to %d teams (%d results).", n_adj, len(season_results))
+                logger.info("Applied cloud NBA ridge net/off/def to %d teams (%d results).", n_adj, len(season_results))
             except Exception as ridge_exc:
                 logger.warning("Cloud NBA ridge skipped (keeping ESPN byteam net_metric): %s", ridge_exc)
     if not records:

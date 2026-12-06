@@ -6916,13 +6916,13 @@ def test_nba_1h_totals_scale_050_and_1of3_skip_guardrail(tmp_path: Path) -> None
 
 
 
-def test_nba_cloud_espn_results_ridge_sos_ramp_sync_and_net_only(tmp_path: Path) -> None:
+def test_nba_cloud_espn_results_ridge_sos_ramp_sync_and_blend(tmp_path: Path) -> None:
     """Cloud NBA opponent-adjusted ridge on ESPN scoreboard results (no stats.nba.com), validated OOS."""
     import json as _json
     import random
     from datetime import date as _date
 
-    from engine.ridge_ratings import solve_nba_espn_results_net_rating
+    from engine.ridge_ratings import solve_nba_espn_results_net_rating, solve_nba_espn_results_off_def
     from ingestors import stats_nba as sn
 
     # 1) Pinned production constants == OOS-selected config in validation JSON
@@ -7032,7 +7032,8 @@ def test_nba_cloud_espn_results_ridge_sos_ramp_sync_and_net_only(tmp_path: Path)
     assert sorted(calls) == ["2026-11-15", "2026-12-03", "2026-12-04"]
     assert len(stored2) == len(stored)  # idempotent UPSERT
 
-    # 7) apply_nba_cloud_ridge changes only net_metric: totals bit-identical, spreads re-rated
+    # 7) apply_nba_cloud_ridge: net_metric re-rated by the Net ridge only (never derived from the new off/def);
+    #    off_metric/def_metric move toward the totals SOS ridge (fair_total changes); pace untouched
     names = ["Boston Celtics", "Miami Heat", "Denver Nuggets", "Utah Jazz"]
     recs = [
         {"sport": "NBA", "team": n, "off_metric": o, "def_metric": d_, "net_metric": round(o - d_, 2), "pace_or_tempo": 99.0, "rest_days": 1}
@@ -7048,14 +7049,134 @@ def test_nba_cloud_espn_results_ridge_sos_ramp_sync_and_net_only(tmp_path: Path)
     before = {r["team"]: dict(r) for r in recs}
     assert sn.apply_nba_cloud_ridge(recs, season_rows) == 4
     after = {r["team"]: r for r in recs}
+    pace_map = {n: 99.0 for n in names}
+    net_r = solve_nba_espn_results_net_rating(
+        season_rows, team_pace=pace_map, alpha=sn.NBA_CLOUD_RIDGE_ALPHA, half_life_days=sn.NBA_CLOUD_RIDGE_HALF_LIFE_DAYS
+    )
+    od_r = solve_nba_espn_results_off_def(
+        season_rows, team_pace=pace_map, alpha=sn.NBA_CLOUD_TOTAL_RIDGE_ALPHA, half_life_days=sn.NBA_CLOUD_TOTAL_RIDGE_HALF_LIFE_DAYS
+    )
+    gp = {n: sum(1 for g in season_rows if n in (g["home_team"], g["away_team"])) for n in names}
     for n in names:
-        assert (after[n]["off_metric"], after[n]["def_metric"], after[n]["pace_or_tempo"]) == (before[n]["off_metric"], before[n]["def_metric"], before[n]["pace_or_tempo"])
+        assert after[n]["pace_or_tempo"] == before[n]["pace_or_tempo"]
+        assert after[n]["net_metric"] == sn.blend_nba_cloud_ridge_net(before[n]["net_metric"], net_r[n], gp[n])
+        assert after[n]["off_metric"] == sn.blend_nba_cloud_total_rating(before[n]["off_metric"], od_r[n][0], gp[n])
+        assert after[n]["def_metric"] == sn.blend_nba_cloud_total_rating(before[n]["def_metric"], od_r[n][1], gp[n])
     assert any(after[n]["net_metric"] != before[n]["net_metric"] for n in names)
+    assert any(after[n]["off_metric"] != before[n]["off_metric"] for n in names)
     fl_b = calculate_nba_fair_line(before["Boston Celtics"], before["Utah Jazz"])
     fl_a = calculate_nba_fair_line(after["Boston Celtics"], after["Utah Jazz"])
-    assert fl_a.fair_total == fl_b.fair_total
+    assert fl_a.fair_total != fl_b.fair_total
     assert fl_a.fair_home_spread != fl_b.fair_home_spread
+    # The spread only reads net_metric: restoring byteam off/def leaves it bit-identical
+    restored = {n: dict(after[n], off_metric=before[n]["off_metric"], def_metric=before[n]["def_metric"]) for n in names}
+    assert calculate_nba_fair_line(restored["Boston Celtics"], restored["Utah Jazz"]).fair_home_spread == fl_a.fair_home_spread
+    # Totals SOS failure keeps ESPN byteam off/def while the Net ridge still applies
+    recs2 = [dict(r) for r in before.values()]
+    orig_solver = sn.solve_nba_espn_results_off_def
+    sn.solve_nba_espn_results_off_def = lambda *a, **k: {}  # type: ignore[assignment]
+    try:
+        assert sn.apply_nba_cloud_ridge(recs2, season_rows) == 4
+    finally:
+        sn.solve_nba_espn_results_off_def = orig_solver  # type: ignore[assignment]
+    for r in recs2:
+        assert (r["off_metric"], r["def_metric"]) == (before[r["team"]]["off_metric"], before[r["team"]]["def_metric"])
+        assert r["net_metric"] == after[r["team"]]["net_metric"]
     assert sn.apply_nba_cloud_ridge(recs, []) == 0
+
+
+def test_nba_cloud_totals_sos_ridge_solver_blend_and_oos_artifact() -> None:
+    """Cloud NBA totals SOS: opponent-adjusted OffRtg/DefRtg ridge on ESPN finals, ramp blend, nested OOS artifact."""
+    import json as _json
+    import random
+    from datetime import date as _date
+
+    from engine.ridge_ratings import build_nba_off_def_design, fit_nba_off_def_design, solve_nba_espn_results_off_def
+    from ingestors import stats_nba as sn
+
+    # 1) Noise-free unbalanced league: recovers mu + off / mu + def (points per 100); home edge and neutral rows absorbed
+    rng = random.Random(11)
+    teams = [f"T{i}" for i in range(8)]
+    off = dict(zip(teams, [6.0, 4.0, 2.0, 1.0, -1.0, -2.0, -4.0, -6.0]))
+    dfn = dict(zip(teams, [-5.0, 3.0, -1.0, 2.0, 0.0, 4.0, -3.0, 0.0]))
+    mu, h = 112.0, 3.0
+    day = _date(2026, 10, 22)
+    rows = []
+    for k in range(260):
+        a, b = rng.sample(teams, 2)
+        if rng.random() < 0.5 and teams.index(a) < 4:  # unbalanced schedule: strong teams host more often
+            a, b = b, a
+        neutral = rng.random() < 0.1
+        hh = 0.0 if neutral else h / 2.0
+        rows.append({
+            "game_date": (day + timedelta(days=k // 4)).isoformat(), "home_team": a, "away_team": b, "is_neutral": neutral,
+            "home_score": mu + off[a] + dfn[b] + hh, "away_score": mu + off[b] + dfn[a] - hh,
+        })
+    pace = {t: 100.0 for t in teams}
+    exact = solve_nba_espn_results_off_def(rows, team_pace=pace, alpha=1e-6)
+    for t in teams:  # off/def gaps between teams are recovered exactly
+        assert abs((exact[t][0] - exact["T0"][0]) - (off[t] - off["T0"])) < 0.02
+        assert abs((exact[t][1] - exact["T0"][1]) - (dfn[t] - dfn["T0"])) < 0.02
+    # every neutral-site matchup expectation (off_a + def_b) is the truth up to one common level constant
+    lvl = {round(exact[a][0] + exact[b][1] - (mu + off[a] + dfn[b]), 3) for a in teams for b in teams if a != b}
+    assert max(lvl) - min(lvl) < 0.05
+
+    # 2) SOS: X and Y both score 112, but X faced only elite defenses (G allow ~95) and Y only bad ones (B allow ~125)
+    sos_rows = []
+    for i in range(36):
+        d_s = (day + timedelta(days=i)).isoformat()
+        sos_rows.append({"game_date": d_s, "home_team": "G1", "away_team": "B1", "home_score": 125, "away_score": 95, "is_neutral": True})
+        sos_rows.append({"game_date": d_s, "home_team": "X", "away_team": "G1" if i % 2 else "G2", "home_score": 112, "away_score": 112, "is_neutral": True})
+        sos_rows.append({"game_date": d_s, "home_team": "Y", "away_team": "B1" if i % 2 else "B2", "home_score": 112, "away_score": 112, "is_neutral": True})
+        sos_rows.append({"game_date": d_s, "home_team": "G2", "away_team": "B2", "home_score": 124, "away_score": 94, "is_neutral": True})
+    des = build_nba_off_def_design(sos_rows, {})
+    adj = fit_nba_off_def_design(des, alpha=5.0)
+    ctl = fit_nba_off_def_design(des, alpha=5.0, opponent_adjusted=False)
+    assert adj["X"][0] > adj["Y"][0] + 4.0  # opponent-adjusted offense credits X
+    assert abs(ctl["X"][0] - ctl["Y"][0]) < 0.5  # control (no opponent term) cannot tell them apart
+
+    # 3) Recency: a team that improved late is rated closer to its recent level with a short half-life
+    trend = [dict(r) for r in rows]
+    last = max(r["game_date"] for r in trend)
+    for r in trend:
+        if r["home_team"] == "T7" and r["game_date"] >= "2026-11-30":
+            r["home_score"] += 12.0
+    assert solve_nba_espn_results_off_def(trend, pace, alpha=1e-6, half_life_days=10.0)["T7"][0] > solve_nba_espn_results_off_def(trend, pace, alpha=1e-6)["T7"][0]
+    assert last > "2026-11-30"
+    # < min_games finals -> no ratings (byteam fallback); missing 3PT fields never crash
+    assert solve_nba_espn_results_off_def(rows[:20], pace) == {}
+    assert solve_nba_espn_results_off_def([dict(r, home_3pm=None) for r in rows], pace)
+
+    # 4) Ramp blend: 0 GP = ESPN byteam, 5 GP = halfway, >= 10 GP = ridge (weight 1.0)
+    assert sn.blend_nba_cloud_total_rating(115.0, 111.0, 0) == 115.0
+    assert sn.blend_nba_cloud_total_rating(115.0, 111.0, 5) == 113.0
+    assert sn.blend_nba_cloud_total_rating(115.0, 111.0, 10) == sn.blend_nba_cloud_total_rating(115.0, 111.0, 70) == 111.0
+
+    # 5) Pinned production constants == nested-OOS selection; gate evidence
+    res = _json.loads(Path("validation/nba_totals_sos_oos_results.json").read_text(encoding="utf-8"))
+    assert res["decision"] == "ship"
+    pc = res["production_constants"]
+    assert (sn.NBA_CLOUD_TOTAL_RIDGE_ALPHA, sn.NBA_CLOUD_TOTAL_RIDGE_HALF_LIFE_DAYS, sn.NBA_CLOUD_TOTAL_RIDGE_WEIGHT, sn.NBA_CLOUD_TOTAL_RIDGE_RAMP_GAMES) == (
+        pc["NBA_CLOUD_TOTAL_RIDGE_ALPHA"], pc["NBA_CLOUD_TOTAL_RIDGE_HALF_LIFE_DAYS"], pc["NBA_CLOUD_TOTAL_RIDGE_WEIGHT"], pc["NBA_CLOUD_TOTAL_RIDGE_RAMP_GAMES"]
+    ) == (5.0, None, 1.0, 10.0)
+    assert pc["matches_selected_config"] is True
+    assert all(f["selected_sos"] == pc["config_key"] for f in res["folds"])
+    par = res["parity"]
+    assert par["production_replay"]["total_max_abs_diff"] == 0.0
+    assert par["replayed_byteam_rating_max_diff"] == par["league_avg_rtg_max_diff"] == par["mirror_fair_total_max_diff"] == 0.0
+    pooled = res["nested_pooled_sos_vs_production"]
+    for m in ("mae_vs_close", "mae_vs_final", "over_brier", "over_log_loss"):
+        assert pooled[m]["ci_95"][1] < 0.0
+    assert pooled["clv_at_open"]["ci_95"][0] > 0.0
+    assert res["gate"]["significantly_worse"] == []
+    vs_ctl = res["nested_pooled_sos_vs_control"]
+    assert vs_ctl["mae_vs_close"]["ci_95"][1] < 0.0 and vs_ctl["over_brier"]["ci_95"][1] < 0.0
+    for s_ in res["per_test_season"].values():
+        assert s_["sos_vs_base"]["mae_vs_close"]["delta"] < 0.0 and s_["sos_vs_base"]["over_brier"]["delta"] < 0.0
+    # Untouched totals constants, threshold and prior/sigma
+    unt = res["production_constants_untouched"]
+    assert (unt["NBA_TOTAL_OFF_SHRINKAGE"], unt["NBA_TOTAL_DEF_SHRINKAGE"], unt["NBA_TOTAL_PACE_SHRINKAGE"], unt["NBA_1H_TOTAL_SCALE"]) == (0.85, 0.88, 1.0, 0.5)
+    assert (unt["nba_total_edge_threshold"], unt["total_sigma"], unt["prior_weight"]) == (3.0, 19.5, 0.65)
 
 
 def test_nhl_puckline_novig_clv_real_odds_grading_missing_odds_skip_and_ml_clv_export(tmp_path: Path) -> None:

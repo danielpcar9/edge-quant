@@ -369,6 +369,154 @@ def solve_nba_espn_results_net_rating(
     return {t: round(float(ratings[i]), 2) for i, t in enumerate(teams)}
 
 
+def build_nba_off_def_design(
+    results: list[dict[str, object]],
+    team_pace: dict[str, float] | None = None,
+    three_pt_luck_weight: float = 0.60,
+) -> dict[str, object]:
+    """
+    Design of the cloud NBA totals SOS ridge from ESPN scoreboard finals: one row per (game, offense),
+
+        y = 100 * (pts - luck_w * 3 * (3PM - lg_3p * 3PA)) / game_poss,   home = +1/2 (home offense), -1/2 (away),
+
+    with home = 0 at neutral sites and game_poss = mean of both teams' season pace from `team_pace` (league mean when
+    unknown), exactly as `solve_nba_espn_results_net_rating`. Rows lacking valid 3PT fields skip the luck term.
+    Rows are ordered deterministically by (game_date, home_team, away_team).
+    """
+    parsed: list[tuple[str, str, str, float, float, bool, tuple[float, float, float, float] | None]] = []
+    t3m_sum = t3a_sum = 0.0
+    for r in results:
+        try:
+            ht = str(r["home_team"])
+            at = str(r["away_team"])
+            gd = str(r["game_date"])[:10]
+            hs = float(r["home_score"])  # type: ignore[arg-type]
+            as_ = float(r["away_score"])  # type: ignore[arg-type]
+        except (KeyError, TypeError, ValueError):
+            continue
+        if not ht or not at or ht == at or not np.isfinite(hs) or not np.isfinite(as_) or hs + as_ <= 0:
+            continue
+        three: tuple[float, float, float, float] | None = None
+        try:
+            vals = tuple(float(r[k]) for k in ("home_3pm", "home_3pa", "away_3pm", "away_3pa"))  # type: ignore[arg-type]
+            if all(np.isfinite(v) and v >= 0.0 for v in vals):
+                three = vals  # type: ignore[assignment]
+                t3m_sum += vals[0] + vals[2]
+                t3a_sum += vals[1] + vals[3]
+        except (KeyError, TypeError, ValueError):
+            three = None
+        parsed.append((gd, ht, at, hs, as_, bool(r.get("is_neutral") or False), three))
+
+    parsed.sort(key=lambda x: (x[0], x[1], x[2]))
+    lg_3p = max(0.30, min(0.42, t3m_sum / t3a_sum)) if t3a_sum > 100.0 else None
+    pace_map = {str(k): float(v) for k, v in (team_pace or {}).items() if v is not None and float(v) > 70.0}
+    lg_pace = float(np.mean(list(pace_map.values()))) if pace_map else 100.0
+    teams = sorted({x[1] for x in parsed} | {x[2] for x in parsed})
+    idx = {t: i for i, t in enumerate(teams)}
+    m = len(parsed)
+    o_i = np.zeros(2 * m, dtype=np.int64)
+    d_i = np.zeros(2 * m, dtype=np.int64)
+    home = np.zeros(2 * m, dtype=np.float64)
+    y = np.zeros(2 * m, dtype=np.float64)
+    age = np.zeros(2 * m, dtype=np.float64)
+    order = np.zeros(2 * m, dtype=np.float64)
+    last_day = np.datetime64(parsed[-1][0]) if parsed else None
+    for k, (gd, ht, at, hs, as_, neutral, three) in enumerate(parsed):
+        poss = (pace_map.get(ht, lg_pace) + pace_map.get(at, lg_pace)) / 2.0
+        a_days = float((last_day - np.datetime64(gd)) / np.timedelta64(1, "D"))
+        h3m, h3a, a3m, a3a = three if three is not None else (0.0, 0.0, 0.0, 0.0)
+        sides = ((ht, at, hs, h3m, h3a, 0.5), (at, ht, as_, a3m, a3a, -0.5))
+        for j, (o, d, pts, m3, a3, h_sign) in enumerate(sides):
+            q = 2 * k + j
+            adj = pts
+            if three_pt_luck_weight > 0.0 and lg_3p is not None and three is not None:
+                adj -= three_pt_luck_weight * 3.0 * (m3 - lg_3p * a3)
+            o_i[q], d_i[q] = idx[o], idx[d]
+            home[q] = 0.0 if neutral else h_sign
+            y[q] = 100.0 * adj / poss
+            age[q] = a_days
+            order[q] = k / m
+    return {"teams": teams, "o": o_i, "d": d_i, "home": home, "y": y, "age": age, "order": order, "n_games": m}
+
+
+def fit_nba_off_def_design(
+    design: dict[str, object],
+    alpha: float = 5.0,
+    half_life_days: float | None = None,
+    min_games: int = 30,
+    opponent_adjusted: bool = True,
+) -> dict[str, tuple[float, float]]:
+    """
+    Weighted ridge on `build_nba_off_def_design` rows: y = mu + off[o] + def[d] + h * home (off/def shrunk with
+    `alpha`, mu/h ~unpenalized). Recency: exponential half-life in days relative to the latest game when set, else the
+    production step weight (2.0x on the most recent 45% of games). Returns per team (mu + off, mu + def) in points per
+    100 possessions at a neutral venue (the units of ESPN byteam off_metric/def_metric). `opponent_adjusted=False` is
+    the audit control: offense-only and defense-only fits without the opponent term (recency/shrinkage, no SOS).
+    """
+    teams: list[str] = list(design["teams"])  # type: ignore[arg-type]
+    n = len(teams)
+    y = np.asarray(design["y"], dtype=np.float64)
+    q = len(y)
+    if int(design.get("n_games", q // 2)) < min_games or n < 4:  # type: ignore[call-overload]
+        return {}
+    age = np.asarray(design["age"], dtype=np.float64)
+    if half_life_days is not None and half_life_days > 0:
+        w = 0.5 ** (age / float(half_life_days))
+    else:
+        w = np.where(np.asarray(design["order"], dtype=np.float64) >= 0.55, 2.0, 1.0)
+    rows = np.arange(q)
+    home = np.asarray(design["home"], dtype=np.float64)
+
+    def _fit(blocks: list[np.ndarray]) -> np.ndarray:
+        p = 2 + n * len(blocks)
+        X = np.zeros((q, p), dtype=np.float64)
+        X[:, 0] = 1.0
+        for b, ix in enumerate(blocks):
+            X[rows, 1 + b * n + ix] = 1.0
+        X[:, p - 1] = home
+        reg = np.full(p, float(alpha), dtype=np.float64)
+        reg[0] = 1e-6
+        reg[p - 1] = 1e-6
+        Xw = X * w[:, None]
+        return np.linalg.solve(Xw.T @ X + np.diag(reg), Xw.T @ y)
+
+    o_ix = np.asarray(design["o"], dtype=np.int64)
+    d_ix = np.asarray(design["d"], dtype=np.int64)
+    if opponent_adjusted:
+        beta = _fit([o_ix, d_ix])
+        mu = float(beta[0])
+        off = beta[1 : 1 + n]
+        dfn = beta[1 + n : 1 + 2 * n]
+    else:
+        b_o = _fit([o_ix])
+        b_d = _fit([d_ix])
+        mu = 0.5 * float(b_o[0] + b_d[0])
+        off = b_o[1 : 1 + n] + (float(b_o[0]) - mu)
+        dfn = b_d[1 : 1 + n] + (float(b_d[0]) - mu)
+    return {t: (mu + float(off[i]), mu + float(dfn[i])) for i, t in enumerate(teams)}
+
+
+def solve_nba_espn_results_off_def(
+    results: list[dict[str, object]],
+    team_pace: dict[str, float] | None = None,
+    alpha: float = 5.0,
+    half_life_days: float | None = None,
+    three_pt_luck_weight: float = 0.60,
+    min_games: int = 30,
+) -> dict[str, tuple[float, float]]:
+    """
+    Cloud-safe opponent-adjusted (SOS) NBA OffRtg/DefRtg (points per 100, neutral venue) via weighted Bayesian Ridge
+    fit on ESPN scoreboard finals only (scores, 3PM/3PA, neutral flag, date) plus ESPN byteam team pace:
+
+        100 * (pts - 3pt_luck) / game_poss = mu + off[offense] + def[defense] + h * (+1/2 home, -1/2 away)
+
+    Selected by zero-leakage nested walk-forward (scripts/eval_nba_totals_sos_oos.py). Returns {} when there are
+    fewer than `min_games` usable finals.
+    """
+    design = build_nba_off_def_design(results, team_pace=team_pace, three_pt_luck_weight=three_pt_luck_weight)
+    return fit_nba_off_def_design(design, alpha=alpha, half_life_days=half_life_days, min_games=min_games)
+
+
 def solve_nhl_bayesian_goal_ratings(
     matchups: list[dict[str, object]],
     alpha: float = 8.0,

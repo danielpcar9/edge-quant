@@ -1,0 +1,507 @@
+{
+  "description": "Nested walk-forward OOS audit of an opponent-adjusted (SOS) off/def ridge on ESPN scoreboard fields blended into cloud NBA off_metric/def_metric (full & 1H totals only). Baseline = exact production replay.",
+  "parity": {
+    "production_replay": {
+      "games_checked": 2313,
+      "spread_max_abs_diff": 0.0,
+      "total_max_abs_diff": 0.0
+    },
+    "replayed_byteam_rating_max_diff": 0.0,
+    "league_avg_rtg_max_diff": 0.0,
+    "mirror_fair_total_max_diff": 0.0,
+    "over_prob_mirror_max_diff_pp": 0.0464
+  },
+  "n_games": 2313,
+  "n_test_games": 1242,
+  "grid": {
+    "alpha": [
+      5.0,
+      10.0,
+      20.0,
+      40.0
+    ],
+    "half_life_days": [
+      "step",
+      60.0,
+      90.0
+    ],
+    "weight": [
+      0.25,
+      0.5,
+      0.75,
+      1.0
+    ],
+    "ramp_games": [
+      "none",
+      10.0,
+      20.0,
+      30.0
+    ],
+    "n_configs_per_arm": 192,
+    "arms": [
+      "sos (opponent-adjusted)",
+      "ctl (no opponent term, recency/shrinkage only)"
+    ],
+    "selection": "min MAE vs closing total on training seasons (nested)"
+  },
+  "production_constants_untouched": {
+    "NBA_TOTAL_OFF_SHRINKAGE": 0.85,
+    "NBA_TOTAL_DEF_SHRINKAGE": 0.88,
+    "NBA_TOTAL_PACE_SHRINKAGE": 1.0,
+    "NBA_1H_TOTAL_SCALE": 0.5,
+    "nba_total_edge_threshold": 3.0,
+    "total_sigma": 19.5,
+    "prior_weight": 0.65
+  },
+  "folds": [
+    {
+      "test_season": "2025-26",
+      "train_seasons": [
+        "2024-25"
+      ],
+      "selected_sos": "sos|a=5|hl=step|w=1.00|ramp=10gp",
+      "selected_ctl": "ctl|a=5|hl=step|w=1.00|ramp=10gp",
+      "train_mae_vs_close": {
+        "base": 4.4914,
+        "sos": 4.1282,
+        "ctl": 4.153
+      }
+    },
+    {
+      "test_season": "2026-27",
+      "train_seasons": [
+        "2024-25",
+        "2025-26"
+      ],
+      "selected_sos": "sos|a=5|hl=step|w=1.00|ramp=10gp",
+      "selected_ctl": "ctl|a=5|hl=step|w=1.00|ramp=10gp",
+      "train_mae_vs_close": {
+        "base": 4.281,
+        "sos": 3.9537,
+        "ctl": 3.9884
+      }
+    }
+  ],
+  "nested_pooled_sos_vs_production": {
+    "n": 1242,
+    "mae_vs_close": {
+      "delta": -0.30306,
+      "ci_95": [
+        -0.38343,
+        -0.22156
+      ],
+      "significant": true
+    },
+    "mae_vs_final": {
+      "delta": -0.18043,
+      "ci_95": [
+        -0.27056,
+        -0.08578
+      ],
+      "significant": true
+    },
+    "over_brier": {
+      "delta": -0.00102,
+      "ci_95": [
+        -0.0017,
+        -0.00031
+      ],
+      "significant": true,
+      "n": 1232
+    },
+    "over_log_loss": {
+      "delta": -0.00204,
+      "ci_95": [
+        -0.00342,
+        -0.00063
+      ],
+      "significant": true,
+      "n": 1232
+    },
+    "mae_1h_vs_final_1h": {
+      "delta": -0.04376,
+      "ci_95": [
+        -0.0878,
+        -0.00023
+      ],
+      "significant": true,
+      "n": 1242
+    },
+    "clv_at_open": {
+      "n_bets_cand": 540,
+      "n_bets_base": 593,
+      "clv_cand_pts": 0.9481,
+      "clv_base_pts": 0.7015,
+      "hit_cand": 0.5278,
+      "hit_base": 0.5042,
+      "delta_clv_pts": 0.2466,
+      "ci_95": [
+        0.0622,
+        0.4252
+      ],
+      "significant": true
+    }
+  },
+  "nested_pooled_control_vs_production": {
+    "n": 1242,
+    "mae_vs_close": {
+      "delta": -0.25443,
+      "ci_95": [
+        -0.33256,
+        -0.17395
+      ],
+      "significant": true
+    },
+    "mae_vs_final": {
+      "delta": -0.14726,
+      "ci_95": [
+        -0.23322,
+        -0.05839
+      ],
+      "significant": true
+    },
+    "over_brier": {
+      "delta": -0.0008,
+      "ci_95": [
+        -0.00147,
+        -0.00015
+      ],
+      "significant": true,
+      "n": 1232
+    },
+    "over_log_loss": {
+      "delta": -0.00161,
+      "ci_95": [
+        -0.00294,
+        -0.0003
+      ],
+      "significant": true,
+      "n": 1232
+    },
+    "mae_1h_vs_final_1h": {
+      "delta": -0.03973,
+      "ci_95": [
+        -0.08246,
+        0.00205
+      ],
+      "significant": false,
+      "n": 1242
+    },
+    "clv_at_open": {
+      "n_bets_cand": 557,
+      "n_bets_base": 593,
+      "clv_cand_pts": 0.8959,
+      "clv_base_pts": 0.7015,
+      "hit_cand": 0.5242,
+      "hit_base": 0.5042,
+      "delta_clv_pts": 0.1944,
+      "ci_95": [
+        0.0093,
+        0.3723
+      ],
+      "significant": true
+    }
+  },
+  "nested_pooled_sos_vs_control": {
+    "n": 1242,
+    "mae_vs_close": {
+      "delta": -0.04863,
+      "ci_95": [
+        -0.06644,
+        -0.03147
+      ],
+      "significant": true
+    },
+    "mae_vs_final": {
+      "delta": -0.03317,
+      "ci_95": [
+        -0.0543,
+        -0.01243
+      ],
+      "significant": true
+    },
+    "over_brier": {
+      "delta": -0.00021,
+      "ci_95": [
+        -0.00035,
+        -7e-05
+      ],
+      "significant": true,
+      "n": 1232
+    },
+    "over_log_loss": {
+      "delta": -0.00043,
+      "ci_95": [
+        -0.00071,
+        -0.00014
+      ],
+      "significant": true,
+      "n": 1232
+    },
+    "mae_1h_vs_final_1h": {
+      "delta": -0.00403,
+      "ci_95": [
+        -0.01426,
+        0.00576
+      ],
+      "significant": false,
+      "n": 1242
+    },
+    "clv_at_open": {
+      "n_bets_cand": 540,
+      "n_bets_base": 557,
+      "clv_cand_pts": 0.9481,
+      "clv_base_pts": 0.8959,
+      "hit_cand": 0.5278,
+      "hit_base": 0.5242,
+      "delta_clv_pts": 0.0523,
+      "ci_95": [
+        -0.0304,
+        0.1358
+      ],
+      "significant": false
+    }
+  },
+  "per_test_season": {
+    "2025-26": {
+      "n": 1071,
+      "base_mae_vs_close": 4.0706,
+      "sos_vs_base": {
+        "n": 1071,
+        "mae_vs_close": {
+          "delta": -0.29132,
+          "ci_95": [
+            -0.38349,
+            -0.20619
+          ],
+          "significant": true
+        },
+        "mae_vs_final": {
+          "delta": -0.18067,
+          "ci_95": [
+            -0.27914,
+            -0.08127
+          ],
+          "significant": true
+        },
+        "over_brier": {
+          "delta": -0.00113,
+          "ci_95": [
+            -0.00188,
+            -0.00039
+          ],
+          "significant": true,
+          "n": 1061
+        },
+        "over_log_loss": {
+          "delta": -0.00226,
+          "ci_95": [
+            -0.00377,
+            -0.00078
+          ],
+          "significant": true,
+          "n": 1061
+        },
+        "mae_1h_vs_final_1h": {
+          "delta": -0.04132,
+          "ci_95": [
+            -0.09058,
+            0.00922
+          ],
+          "significant": false,
+          "n": 1071
+        },
+        "clv_at_open": {
+          "n_bets_cand": 465,
+          "n_bets_base": 511,
+          "clv_cand_pts": 0.8043,
+          "clv_base_pts": 0.5519,
+          "hit_cand": 0.514,
+          "hit_base": 0.4873,
+          "delta_clv_pts": 0.2524,
+          "ci_95": [
+            0.0622,
+            0.4567
+          ],
+          "significant": true
+        }
+      }
+    },
+    "2026-27": {
+      "n": 171,
+      "base_mae_vs_close": 3.4743,
+      "sos_vs_base": {
+        "n": 171,
+        "mae_vs_close": {
+          "delta": -0.37661,
+          "ci_95": [
+            -0.56906,
+            -0.17831
+          ],
+          "significant": true
+        },
+        "mae_vs_final": {
+          "delta": -0.17895,
+          "ci_95": [
+            -0.44362,
+            0.08312
+          ],
+          "significant": false
+        },
+        "over_brier": {
+          "delta": -0.00032,
+          "ci_95": [
+            -0.00237,
+            0.0017
+          ],
+          "significant": false,
+          "n": 171
+        },
+        "over_log_loss": {
+          "delta": -0.00065,
+          "ci_95": [
+            -0.00476,
+            0.0034
+          ],
+          "significant": false,
+          "n": 171
+        },
+        "mae_1h_vs_final_1h": {
+          "delta": -0.05906,
+          "ci_95": [
+            -0.16089,
+            0.04439
+          ],
+          "significant": false,
+          "n": 171
+        },
+        "clv_at_open": {
+          "n_bets_cand": 75,
+          "n_bets_base": 82,
+          "clv_cand_pts": 1.84,
+          "clv_base_pts": 1.6341,
+          "hit_cand": 0.6133,
+          "hit_base": 0.6098,
+          "delta_clv_pts": 0.2059,
+          "ci_95": [
+            -0.1688,
+            0.5781
+          ],
+          "significant": false
+        }
+      }
+    }
+  },
+  "segments_sos_vs_production": {
+    "early": {
+      "n": 401,
+      "mae_vs_close_delta": -0.2915,
+      "mae_vs_final_delta": -0.0925
+    },
+    "rest": {
+      "n": 841,
+      "mae_vs_close_delta": -0.3086,
+      "mae_vs_final_delta": -0.2224
+    }
+  },
+  "in_sample_diagnostic": {
+    "best_sos": "sos|a=5|hl=step|w=1.00|ramp=10gp",
+    "mae_vs_close": {
+      "base": 4.2213,
+      "best_sos": 3.8904
+    },
+    "top10_sos": [
+      [
+        "sos|a=5|hl=step|w=1.00|ramp=none",
+        3.8904
+      ],
+      [
+        "sos|a=5|hl=step|w=1.00|ramp=10gp",
+        3.8904
+      ],
+      [
+        "sos|a=5|hl=step|w=1.00|ramp=20gp",
+        3.9051
+      ],
+      [
+        "sos|a=5|hl=step|w=1.00|ramp=30gp",
+        3.92
+      ],
+      [
+        "sos|a=5|hl=step|w=0.75|ramp=none",
+        3.9376
+      ],
+      [
+        "sos|a=5|hl=step|w=0.75|ramp=10gp",
+        3.9376
+      ],
+      [
+        "sos|a=5|hl=step|w=0.75|ramp=20gp",
+        3.9531
+      ],
+      [
+        "sos|a=5|hl=60d|w=1.00|ramp=none",
+        3.9682
+      ],
+      [
+        "sos|a=5|hl=60d|w=1.00|ramp=10gp",
+        3.9682
+      ],
+      [
+        "sos|a=5|hl=step|w=0.75|ramp=30gp",
+        3.9689
+      ]
+    ],
+    "top5_ctl": [
+      [
+        "ctl|a=5|hl=step|w=1.00|ramp=none",
+        3.928
+      ],
+      [
+        "ctl|a=5|hl=step|w=1.00|ramp=10gp",
+        3.928
+      ],
+      [
+        "ctl|a=5|hl=step|w=1.00|ramp=20gp",
+        3.9428
+      ],
+      [
+        "ctl|a=5|hl=step|w=1.00|ramp=30gp",
+        3.9561
+      ],
+      [
+        "ctl|a=5|hl=step|w=0.75|ramp=none",
+        3.9696
+      ]
+    ]
+  },
+  "gate": {
+    "rule": "ship iff a pooled nested 95% CI < 0 on total MAE (close or final) or over Brier, or > 0 on CLV; nothing significantly worse (MAE close/final, Brier, LL, 1H MAE, CLV); delta <= 0 in both test seasons on the ship metric; and SOS significantly beats the no-SOS control on that metric",
+    "significant_gains": [
+      "mae_vs_close",
+      "mae_vs_final",
+      "over_brier",
+      "clv_at_open"
+    ],
+    "passing_metrics": [
+      "mae_vs_close",
+      "mae_vs_final",
+      "over_brier"
+    ],
+    "significantly_worse": []
+  },
+  "decision": "ship",
+  "gate_notes": [
+    "clv_at_open: SOS does not significantly beat the no-SOS (recency-only) control"
+  ],
+  "selected_config_all_seasons": "sos|a=5|hl=step|w=1.00|ramp=10gp",
+  "production_constants": {
+    "config_key": "sos|a=5|hl=step|w=1.00|ramp=10gp",
+    "NBA_CLOUD_TOTAL_RIDGE_ALPHA": 5.0,
+    "NBA_CLOUD_TOTAL_RIDGE_HALF_LIFE_DAYS": null,
+    "NBA_CLOUD_TOTAL_RIDGE_WEIGHT": 1.0,
+    "NBA_CLOUD_TOTAL_RIDGE_RAMP_GAMES": 10.0,
+    "matches_selected_config": true,
+    "note": "selected config sits at the edge of the pre-registered grid (lowest alpha, w = 1.0, shortest ramp); the grid was not extended after seeing results"
+  }
+}
