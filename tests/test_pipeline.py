@@ -8482,10 +8482,11 @@ def test_nhl_paso6_fix1_goalie_counted_once_lambdas_spread_injuries_and_ingest(
     init_db(db_path=db_file)
     monkeypatch.setattr(
         stats_nhl,
-        "_fetch_moneypuck_teams",
-        lambda _yr: {
+        "_fetch_moneypuck_teams_for_season",
+        lambda yr: {
             "Seattle Kraken": {
                 "gp": 25.0,
+                "ice_hrs": 25.0,
                 "gf60": 3.00,
                 "ga60": 3.00,
                 "xgf60": 3.00,
@@ -8498,7 +8499,9 @@ def test_nhl_paso6_fix1_goalie_counted_once_lambdas_spread_injuries_and_ingest(
                 "hd_sa_pg": 8.0,
                 "pk_ga60": 6.0,
             }
-        },
+        }
+        if yr == 2026
+        else {},
     )
     monkeypatch.setattr(
         stats_nhl,
@@ -9099,7 +9102,7 @@ def test_ingest_nhl_stats_uses_situational_rates_with_pooled_fallback(monkeypatc
                          gf5=52.0 + 0.5 * i, ga5=55.0, pp_xgf=14.0 + 0.2 * i, pp_gf=15.0 + (i % 5), pk_xga=14.0, pk_ga=12.0 + (i % 3))
         hrs = sum(v["ice"] for v in sits.values()) / 3600.0
         mp[team] = {
-            "gp": 25.0, "gf60": sum(v["gf"] for v in sits.values()) / hrs, "ga60": sum(v["ga"] for v in sits.values()) / hrs,
+            "gp": 45.0, "ice_hrs": hrs, "gf60": sum(v["gf"] for v in sits.values()) / hrs, "ga60": sum(v["ga"] for v in sits.values()) / hrs,
             "xgf60": sum(v["xgf"] for v in sits.values()) / hrs, "xga60": sum(v["xga"] for v in sits.values()) / hrs,
             "xgf_5v5": 2.4, "xga_5v5": 2.4, "sf60": 29.0, "sa60": 29.0, "xg_pct": 0.5, "hd_sa_pg": 8.0, "pk_ga60": 6.0,
             "sits": sits,
@@ -9109,7 +9112,7 @@ def test_ingest_nhl_stats_uses_situational_rates_with_pooled_fallback(monkeypatc
     monkeypatch.setattr(stats_nhl, "_fetch_nhl_recent_games_and_rest", lambda days_back=32: ([], {}))
 
     def _ingest(teams: dict[str, dict], name: str) -> dict[str, tuple[float, float]]:
-        monkeypatch.setattr(stats_nhl, "_fetch_moneypuck_teams", lambda _yr: teams)
+        monkeypatch.setattr(stats_nhl, "_fetch_moneypuck_teams_for_season", lambda yr: teams if yr == 2026 else {})
         db_file = tmp_path / name
         assert stats_nhl.ingest_nhl_stats(season_year=2026, db_path=db_file) == len(teams)
         with db_session(db_path=db_file, read_only=True) as conn:
@@ -9124,11 +9127,12 @@ def test_ingest_nhl_stats_uses_situational_rates_with_pooled_fallback(monkeypatc
         pooled = (0.5 * mp[team]["xgf60"] * ratio + 0.5 * mp[team]["gf60"], 0.5 * mp[team]["xga60"] * ratio + 0.5 * mp[team]["ga60"])
         assert abs(got[team][0] - pooled[0]) > 1e-3 or abs(got[team][1] - pooled[1]) > 1e-3
 
-    # Fallback: without situational totals the pooled all-situations formula is unchanged.
+    # Fallback: without situational totals the pooled all-situations formula is unchanged (iceTime-weighted symmetric league avg).
     no_sits = {t: {k: v for k, v in d.items() if k != "sits"} for t, d in mp.items()}
     got_fb = _ingest(no_sits, "nhl_pooled.db")
-    lg_gf = sum(v["gf60"] for v in no_sits.values()) / len(no_sits)
-    lg_xgf = sum(v["xgf60"] for v in no_sits.values()) / len(no_sits)
+    tot_w = sum(v["ice_hrs"] for v in no_sits.values())
+    lg_gf = sum(0.5 * (v["gf60"] + v["ga60"]) * v["ice_hrs"] for v in no_sits.values()) / tot_w
+    lg_xgf = sum(0.5 * (v["xgf60"] + v["xga60"]) * v["ice_hrs"] for v in no_sits.values()) / tot_w
     xr = lg_gf / max(1.5, lg_xgf)
     t0 = names[0]
     assert got_fb[t0] == pytest.approx((round(0.5 * no_sits[t0]["xgf60"] * xr + 0.5 * no_sits[t0]["gf60"], 3),
@@ -9674,3 +9678,227 @@ def test_nba_injury_offense_defense_totals_split(tmp_path: Path) -> None:
     clv = art["nested_pooled_split_vs_production"]["clv_at_open"]
     assert clv["significant"] and clv["ci_95"][0] > 0.0
     assert art["nested_pooled_split_vs_control"]["clv_at_open"]["ci_95"][0] > 0.0
+
+
+def test_nhl_preseason_prior_lin40_r90_and_sos32_removed_regression(tmp_path: Path, monkeypatch) -> None:
+    """
+    Regression suite for NHL S-1 preseason prior (linear ramp LIN40_r90) + removal of 32-day SOS Ridge blend:
+      1. Pinned constants & 13/13 pre-registered promotion gate (incl. situational d60ef70 composition)
+         and 0.000000 live parity (both pooled and situational) vs validation/nhl_preseason_prior_oos_results.json.
+      2. Day 0 (gp==0): regressed S-1 prior (rho=0.90), NOT raw S-1.
+      3. Day 1-3 (<20 teams played): strict single-season fetch never falls back to S-1; gp>0 blends linearly
+         with stabilized eff_lg while gp==0 teams still emit regressed S-1; legacy _fetch_moneypuck_teams keeps
+         fallback for defensive_context.py.
+      4. Late season (gp>=40): 100% current MoneyPuck (w_cur=1.0), ZERO 32-day SOS Ridge blend even under
+         extreme recent_matchups, while L10 team_recent_games, B2B rest_days, and nhl_team_goalies stay intact.
+      5. Expansion team (absent from S-1) shrinks smoothly to eff_lg; relocated franchise (ARI -> Utah Mammoth)
+         inherits S-1 prior seamlessly through MoneyPuck CSV parsing.
+      6. Degraded NHL API fallback (MoneyPuck mid-season outage cur_mp={} while cur_ns gp>=3) blends cur_ns +
+         prev_ns with LIN40_r90 instead of serving stale prev_mp.
+      7. DO NOT TOUCH invariants (goalies, thresholds, guards, k_m, NHL_REG_SCALE, pw, NHL_SIT_*) verified unchanged.
+    """
+    import pytest
+    import engine.fair_line as fl
+    import ingestors.stats_nhl as stats_nhl
+    from config.settings import settings
+    from db.database import db_session, init_db
+    from engine.evaluator import side_markets_allow_tier2_fair_only
+    from engine.probability import OPENING_PRIOR_WEIGHT_BY_SPORT
+
+    # 1. Pinned constants, 13/13 gate & 0.0 live parity (pooled + situational) against validation JSON
+    report = json.loads(
+        (Path(__file__).resolve().parents[1] / "validation" / "nhl_preseason_prior_oos_results.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    pinned = report["selected_production_constants"]
+    assert stats_nhl.NHL_PRESEASON_PRIOR_RAMP_GAMES == pinned["NHL_PRESEASON_PRIOR_RAMP_GAMES"] == 40.0
+    assert stats_nhl.NHL_PRESEASON_PRIOR_CARRYOVER == pinned["NHL_PRESEASON_PRIOR_CARRYOVER"] == 0.90
+    assert stats_nhl.NHL_LEAGUE_AVG_STABILIZE_TEAM_GAMES == pinned["NHL_LEAGUE_AVG_STABILIZE_TEAM_GAMES"] == 64.0
+    assert stats_nhl.NHL_SOS_RIDGE_WEIGHT == pinned["NHL_SOS_RIDGE_WEIGHT"] == 0.0
+    assert report["promotion_gate"]["passed"] is True
+    assert len(report["promotion_gate"]["checks"]) == 13
+    assert all(report["promotion_gate"]["checks"].values())
+    parity = report["production_parity_check"]
+    assert parity["implemented_in_production"] is True
+    assert parity["max_off_abs_diff"] == 0.0
+    assert parity["max_def_abs_diff"] == 0.0
+    assert parity["max_lambda_abs_diff"] == 0.0
+    assert parity["max_sit_off_abs_diff"] == 0.0
+    assert parity["max_sit_def_abs_diff"] == 0.0
+
+    # DO NOT TOUCH invariants
+    assert fl.NHL_OFF_SHRINKAGE == 0.85
+    assert fl.NHL_DEF_SHRINKAGE == 0.80
+    assert fl.NHL_MARGIN_SKILL_SCALE == 2.0
+    assert fl.NHL_REG_SCALE == 0.953
+    assert OPENING_PRIOR_WEIGHT_BY_SPORT["NHL"] == 0.60
+    assert (stats_nhl.NHL_SIT_W_5V5, stats_nhl.NHL_SIT_K_PP, stats_nhl.NHL_SIT_K_PK) == (0.80, 0.5, 0.5)
+    assert settings.nhl_puckline_edge_prob_threshold == 3.0
+    assert settings.ml_edge_prob_threshold == 3.0
+    assert settings.nhl_total_edge_threshold == 0.35
+    assert side_markets_allow_tier2_fair_only("NHL") is False
+    assert report["unchanged_invariants"]["goalie_prior_changed"] is False
+
+    def _mp_entry(gp: float, gf60: float, ga60: float, xgf60: float | None = None, xga60: float | None = None) -> dict[str, float]:
+        return {
+            "gp": gp,
+            "ice_hrs": gp,
+            "gf60": gf60,
+            "ga60": ga60,
+            "xgf60": gf60 if xgf60 is None else xgf60,
+            "xga60": ga60 if xga60 is None else xga60,
+            "xgf_5v5": 2.40,
+            "xga_5v5": 2.40,
+            "sf60": 30.0,
+            "sa60": 29.0,
+            "xg_pct": 0.54 if gf60 > ga60 else 0.46,
+            "hd_sa_pg": 8.0,
+            "pk_ga60": 6.0,
+        }
+
+    prev_mp = {
+        "Colorado Avalanche": _mp_entry(82.0, 3.60, 2.60),
+        "San Jose Sharks": _mp_entry(82.0, 2.40, 3.40),
+        "Boston Bruins": _mp_entry(82.0, 3.00, 3.00),
+    }  # prev_lg == 3.00 exactly
+
+    # 2. Day 0 (gp==0, cur_mp={}): exact regressed S-1 prior (rho=0.90, NOT raw 3.60/2.60)
+    day0 = {r["team"]: r for r in stats_nhl.compute_nhl_team_ratings(cur_mp={}, prev_mp=prev_mp, xg_w=0.50)}
+    assert set(day0.keys()) == set(prev_mp.keys())
+    assert day0["Colorado Avalanche"]["off_metric"] == pytest.approx(3.00 + 0.90 * (3.60 - 3.00), abs=1e-3)
+    assert day0["Colorado Avalanche"]["def_metric"] == pytest.approx(3.00 + 0.90 * (2.60 - 3.00), abs=1e-3)
+    assert day0["San Jose Sharks"]["off_metric"] == pytest.approx(3.00 + 0.90 * (2.40 - 3.00), abs=1e-3)
+
+    # 3. Day 1-3 (<20 teams played) + Expansion team (no S-1) + gp==0 team included via union
+    cur_early = {
+        "Colorado Avalanche": _mp_entry(2.0, 5.00, 1.00),
+        "Seattle Kraken": _mp_entry(2.0, 4.00, 2.00),
+    }
+    early = {r["team"]: r for r in stats_nhl.compute_nhl_team_ratings(cur_mp=cur_early, prev_mp=prev_mp, xg_w=0.50)}
+    assert set(early.keys()) == {"Colorado Avalanche", "San Jose Sharks", "Boston Bruins", "Seattle Kraken"}
+    assert early["Colorado Avalanche"]["off_metric"] == pytest.approx(0.05 * 5.00 + 0.95 * 3.54, abs=1e-3)
+    assert early["Colorado Avalanche"]["def_metric"] == pytest.approx(0.05 * 1.00 + 0.95 * 2.64, abs=1e-3)
+    assert early["Seattle Kraken"]["off_metric"] == pytest.approx(0.05 * 4.00 + 0.95 * 3.00, abs=1e-3)
+    assert early["Seattle Kraken"]["def_metric"] == pytest.approx(0.05 * 2.00 + 0.95 * 3.00, abs=1e-3)
+    assert early["San Jose Sharks"]["off_metric"] == pytest.approx(2.460, abs=1e-3)
+
+    # 4. Franchise relocation (ARI in S-1 CSV -> Utah Mammoth in S CSV) + strict single-season fetch vs legacy fallback
+    csv_hdr = (
+        "team,situation,games_played,iceTime,goalsFor,goalsAgainst,"
+        "flurryScoreVenueAdjustedxGoalsFor,flurryScoreVenueAdjustedxGoalsAgainst,"
+        "shotsOnGoalFor,shotsOnGoalAgainst,xGoalsPercentage,highDangerShotsAgainst\n"
+    )
+    real_prev_abbrevs = [
+        "ARI", "BOS", "BUF", "CAR", "CBJ", "CGY", "CHI", "COL", "DAL", "DET",
+        "EDM", "FLA", "LAK", "MIN", "MTL", "NJD", "NSH", "NYI", "NYR", "OTT",
+    ]
+    csv_prev = csv_hdr + "\n".join(
+        f"{ab},all,82,{82*3600},{82*(3.50 if ab == 'ARI' else 3.00)},{82*(2.50 if ab == 'ARI' else 3.00)},"
+        f"{82*(3.50 if ab == 'ARI' else 3.00)},{82*(2.50 if ab == 'ARI' else 3.00)},{82*30},{82*29},0.50,650"
+        for ab in real_prev_abbrevs
+    )
+    csv_cur_day1 = (
+        csv_hdr
+        + f"UTA,all,2,{2*3600},{2*4.00},{2*2.00},{2*4.00},{2*2.00},{2*30},{2*29},0.55,16\n"
+        + "BOS,all,0,0,0,0,0,0,0,0,0.50,0\n"
+    )
+
+    class _FakeResp:
+        def __init__(self, text: str, status_code: int = 200) -> None:
+            self.text = text
+            self.status_code = status_code
+
+    def _fake_mp_get(url: str, **_kwargs):
+        if "/2024/" in url:
+            return _FakeResp(csv_cur_day1)
+        if "/2023/" in url:
+            return _FakeResp(csv_prev)
+        return _FakeResp("", status_code=404)
+
+    monkeypatch.setattr(stats_nhl.cffi_requests, "get", _fake_mp_get)
+    strict_cur = stats_nhl._fetch_moneypuck_teams_for_season(2024)
+    strict_prev = stats_nhl._fetch_moneypuck_teams_for_season(2023)
+    assert list(strict_cur.keys()) == ["Utah Mammoth"]
+    assert "Utah Mammoth" in strict_prev and strict_prev["Utah Mammoth"]["gf60"] == pytest.approx(3.50, abs=1e-4)
+    legacy_mp = stats_nhl._fetch_moneypuck_teams(2024)
+    assert len(legacy_mp) == 20 and legacy_mp["Utah Mammoth"]["gp"] == 82.0
+    reloc = {r["team"]: r for r in stats_nhl.compute_nhl_team_ratings(cur_mp=strict_cur, prev_mp=strict_prev, xg_w=0.50)}
+    assert reloc["Utah Mammoth"]["off_metric"] == pytest.approx(0.05 * 4.00 + 0.95 * (3.00 + 0.90 * 0.50), abs=0.005)
+
+    # 5. Late season (gp>=40) via ingest_nhl_stats: 0% SOS 32d blend even with extreme recent_matchups,
+    #    while L10 team_recent_games, rest_days, and nhl_team_goalies stay populated & untouched.
+    db_late = tmp_path / "nhl_prior_late.db"
+    init_db(db_path=db_late)
+    cur_late = {
+        "Colorado Avalanche": _mp_entry(50.0, 3.40, 2.70),
+        "San Jose Sharks": _mp_entry(50.0, 2.60, 3.30),
+    }
+    monkeypatch.setattr(stats_nhl, "_fetch_moneypuck_teams_for_season", lambda yr: cur_late if yr == 2026 else prev_mp)
+    monkeypatch.setattr(
+        stats_nhl,
+        "_fetch_moneypuck_goalies",
+        lambda _yr: [
+            {
+                "team": "Colorado Avalanche",
+                "goalie_name": "Mackenzie Blackwood",
+                "is_starter": 1,
+                "games_played": 35,
+                "icetime_sec": 120000.0,
+                "gsax_per_60": 0.45,
+                "save_pct": 0.918,
+                "updated_at": datetime.now(timezone.utc).isoformat(),
+            }
+        ],
+    )
+    monkeypatch.setattr(stats_nhl, "_fetch_nhl_api_team_summary", lambda _sid: {})
+    extreme_matchups = [
+        {
+            "game_date": f"2026-11-{d:02d}",
+            "home_team": "Colorado Avalanche",
+            "away_team": "San Jose Sharks",
+            "home_goals": 1.0,
+            "away_goals": 9.0,
+            "reg_home_goals": 1.0,
+            "reg_away_goals": 9.0,
+            "is_ot_so": False,
+            "weight": 1.5,
+        }
+        for d in range(10, 26)
+    ]
+    monkeypatch.setattr(
+        stats_nhl,
+        "_fetch_nhl_recent_games_and_rest",
+        lambda days_back=32: (extreme_matchups, {"Colorado Avalanche": 0, "San Jose Sharks": 2}),
+    )
+    assert stats_nhl.ingest_nhl_stats(season_year=2026, db_path=db_late) == 3
+    with db_session(db_path=db_late, read_only=True) as conn:
+        rows_db = {r["team"]: dict(r) for r in conn.execute("SELECT * FROM team_stats WHERE sport='NHL'").fetchall()}
+        l10_cnt = conn.execute("SELECT COUNT(*) FROM team_recent_games WHERE sport='NHL'").fetchone()[0]
+        g_rows = conn.execute("SELECT goalie_name, gsax_per_60 FROM nhl_team_goalies").fetchall()
+    assert rows_db["Colorado Avalanche"]["off_metric"] == pytest.approx(3.40, abs=1e-3)
+    assert rows_db["Colorado Avalanche"]["def_metric"] == pytest.approx(2.70, abs=1e-3)
+    assert rows_db["Colorado Avalanche"]["rest_days"] == 0
+    assert l10_cnt == 20
+    assert len(g_rows) == 1 and g_rows[0]["gsax_per_60"] == pytest.approx(0.45, abs=1e-4)
+
+    # 6. Degraded NHL API fallback during mid-season MoneyPuck outage (cur_mp={}, cur_ns gp=20 >= 3)
+    db_deg = tmp_path / "nhl_prior_degraded.db"
+    init_db(db_path=db_deg)
+    cur_ns = {
+        "Colorado Avalanche": {"gp": 20.0, "gf_pg": 4.00, "ga_pg": 2.00, "sf_pg": 32.0, "sa_pg": 27.0, "pp_pct": 24.0, "pk_pct": 82.0},
+        "San Jose Sharks": {"gp": 20.0, "gf_pg": 2.00, "ga_pg": 4.00, "sf_pg": 26.0, "sa_pg": 33.0, "pp_pct": 18.0, "pk_pct": 76.0},
+    }
+    prev_ns = {
+        "Colorado Avalanche": {"gp": 82.0, "gf_pg": 3.40, "ga_pg": 2.60, "sf_pg": 31.0, "sa_pg": 28.0, "pp_pct": 23.0, "pk_pct": 81.0},
+        "San Jose Sharks": {"gp": 82.0, "gf_pg": 2.60, "ga_pg": 3.40, "sf_pg": 27.0, "sa_pg": 32.0, "pp_pct": 19.0, "pk_pct": 77.0},
+    }
+    monkeypatch.setattr(stats_nhl, "_fetch_moneypuck_teams_for_season", lambda yr: {} if yr == 2026 else prev_mp)
+    monkeypatch.setattr(stats_nhl, "_fetch_nhl_api_team_summary", lambda sid: cur_ns if sid == "20262027" else prev_ns)
+    assert stats_nhl.ingest_nhl_stats(season_year=2026, db_path=db_deg) == 2
+    with db_session(db_path=db_deg, read_only=True) as conn:
+        deg_rows = {r["team"]: dict(r) for r in conn.execute("SELECT * FROM team_stats WHERE sport='NHL'").fetchall()}
+    assert deg_rows["Colorado Avalanche"]["off_metric"] == pytest.approx(3.680, abs=1e-3)
+    assert deg_rows["Colorado Avalanche"]["def_metric"] == pytest.approx(2.320, abs=1e-3)
+
+
