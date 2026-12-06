@@ -8726,3 +8726,193 @@ def test_nhl_paso6_fix3_regulation_only_lambdas_no_ot_en_double_counting(monkeyp
     assert side_markets_allow_tier2_fair_only("NHL") is False
     assert settings.nhl_puckline_edge_prob_threshold == 3.0
     assert settings.ml_edge_prob_threshold == 3.0
+
+
+def test_nhl_lambda_dispersion_pinned_constants_and_dead_inj_drag_removed() -> None:
+    """
+    Pin NHL lambda dispersion constants against validation/nhl_lambda_dispersion_oos_results.json,
+    verify dead NHL_INJURY_TOTAL_* constants are removed (injury total effect lives strictly in
+    the lambdas at -0.10 * sum(inj) before NHL_REG_SCALE), and assert orthogonal margin dispersion.
+    """
+    import pytest
+    import engine.fair_line as fl
+    from engine.probability import OPENING_PRIOR_WEIGHT_BY_SPORT, expected_nhl_final_goals
+
+    report_path = Path(__file__).resolve().parents[1] / "validation" / "nhl_lambda_dispersion_oos_results.json"
+    report = json.loads(report_path.read_text(encoding="utf-8"))
+    pinned = report["selected_production_constants"]
+
+    # 1. Production constants match nested walk-forward OOS report 1:1
+    assert fl.NHL_MARGIN_SKILL_SCALE == pinned["NHL_MARGIN_SKILL_SCALE"] == 2.0
+    assert fl.NHL_OFF_SHRINKAGE == pinned["NHL_OFF_SHRINKAGE"] == 0.85
+    assert fl.NHL_DEF_SHRINKAGE == pinned["NHL_DEF_SHRINKAGE"] == 0.80
+    assert fl.NHL_REG_SCALE == pinned["NHL_REG_SCALE"] == 0.953
+    assert OPENING_PRIOR_WEIGHT_BY_SPORT["NHL"] == pinned["OPENING_PRIOR_WEIGHT_NHL"] == 0.60
+    assert pinned["inj_tot_drag_restored"] is False
+
+    # 2. Dead NHL_INJURY_TOTAL_* constants deleted (candidate b worsened MAE vs close total)
+    assert not hasattr(fl, "NHL_INJURY_TOTAL_WEIGHT")
+    assert not hasattr(fl, "NHL_INJURY_TOTAL_CAP")
+
+    # 3. Live parity & statistical significance recorded in validation JSON
+    parity = report["production_parity_check"]
+    assert parity["selected_k_m_matches_live"] is True
+    assert parity["max_lambda_abs_diff"] == 0.0
+    assert parity["max_fair_total_abs_diff"] == 0.0
+
+    nested = report["nested_walkforward_min_combined_brier"]["pooled_oos_2025_2026"]
+    assert nested["puckline"]["delta_vs_baseline"]["clv_novig_same_line_pp"]["significant"] is True
+    assert nested["puckline"]["delta_vs_baseline"]["clv_novig_same_line_pp"]["delta"] > 0.0
+    assert nested["puckline"]["delta_vs_baseline"]["brier_full_slate"]["significant"] is True
+    assert nested["puckline"]["delta_vs_baseline"]["brier_full_slate"]["delta"] < 0.0
+    assert nested["moneyline"]["delta_vs_baseline"]["clv_novig_same_line_pp"]["significant"] is True
+    assert nested["moneyline"]["delta_vs_baseline"]["clv_novig_same_line_pp"]["delta"] > 0.0
+
+    cands = report["candidates_vs_baseline_full_3seasons"]
+    # Candidate (a) NHL_REG_SCALE=0.99 significantly worsened ML CLV and gave no significant total gain
+    assert cands["cand_a_reg_scale_099_exact_pmf"]["moneyline"]["delta_vs_baseline"]["clv_novig_same_line_pp"]["significant"] is True
+    assert cands["cand_a_reg_scale_099_exact_pmf"]["moneyline"]["delta_vs_baseline"]["clv_novig_same_line_pp"]["delta"] < 0.0
+    assert cands["cand_a_reg_scale_099_exact_pmf"]["totals"]["delta_vs_baseline"]["clv_novig_same_line_pp"]["significant"] is False
+    # Candidate (b) restored inj_tot_drag significantly worsened MAE vs closing total
+    assert cands["cand_b_prod_with_inj_tot_drag"]["totals"]["delta_vs_baseline"]["mae_vs_close_total"]["significant"] is True
+    assert cands["cand_b_prod_with_inj_tot_drag"]["totals"]["delta_vs_baseline"]["mae_vs_close_total"]["delta"] > 0.0
+
+    # 4. Algebraic verification: additive team net-rating margin (not halved) with total sum preserved
+    lg = 3.05
+    h = {"team": "Colorado Avalanche", "off_metric": 3.55, "def_metric": 2.65, "net_metric": 0.90, "rest_days": 2}
+    a = {"team": "San Jose Sharks", "off_metric": 2.65, "def_metric": 3.45, "net_metric": -0.80, "rest_days": 2}
+    fair_clean = fl.calculate_nhl_fair_line(h, a, is_neutral=True, league_avg_goals=lg)
+    h_off = lg + fl.NHL_OFF_SHRINKAGE * (3.55 - lg)
+    h_def = lg + fl.NHL_DEF_SHRINKAGE * (2.65 - lg)
+    a_off = lg + fl.NHL_OFF_SHRINKAGE * (2.65 - lg)
+    a_def = lg + fl.NHL_DEF_SHRINKAGE * (3.45 - lg)
+    expected_sum = ((h_off + a_def + a_off + h_def) / 2.0) * fl.NHL_REG_SCALE
+    expected_margin = ((h_off - h_def) - (a_off - a_def)) * fl.NHL_REG_SCALE
+    lh = fair_clean.components["lambda_home"]
+    la = fair_clean.components["lambda_away"]
+    assert (lh + la) == pytest.approx(expected_sum, abs=0.003)
+    assert (lh - la) == pytest.approx(expected_margin, abs=0.003)
+
+    # 5. Injury effect on NHL totals lives strictly inside the lambdas (-0.10 * (h_inj + a_inj) before NHL_REG_SCALE)
+    fair_inj = fl.calculate_nhl_fair_line(
+        h, a, home_injury_impact=0.50, away_injury_impact=0.40, is_neutral=True, league_avg_goals=lg
+    )
+    lh_i, la_i = fair_inj.components["lambda_home"], fair_inj.components["lambda_away"]
+    assert (lh_i + la_i) == pytest.approx((lh + la) - 0.10 * (0.50 + 0.40) * fl.NHL_REG_SCALE, abs=0.004)
+    assert fair_inj.fair_total == pytest.approx(round(expected_nhl_final_goals(lh_i, la_i), 2), abs=1e-6)
+
+
+def test_nhl_ml_edge_threshold_3pp_boundary_with_1of3_skip_guard(tmp_path: Path) -> None:
+    """
+    Verify exact boundary of ml_edge_prob_threshold=3.0 pp combined with the NHL 1/3 -> SKIP guard
+    across both /api/signals/active and evaluate_moneyline_matchup:
+      - edge < 3.0 pp (even with EV > 0): fair_line=False (0/3 neutral -> SKIP without 1/3 block note;
+        1/3 sharp-only -> SKIP, evaluator None).
+      - 3.0 pp <= edge < 4.5 pp: fair_line=True; 1/3 neutral -> SKIP with NHL_FAIR_ONLY_BLOCK_NOTE
+        (evaluator None); 2/3 with Sharp Money -> Tier 1 PICK/MAYBE in both API and evaluator.
+      - edge >= 4.5 pp (Tier-2-sized): 1/3 neutral STILL blocked to SKIP with NHL_FAIR_ONLY_BLOCK_NOTE.
+    """
+    from fastapi.testclient import TestClient
+    import api.server as srv
+    from config.settings import settings
+    from db.database import db_session, init_db
+    from engine.evaluator import (
+        NHL_FAIR_ONLY_BLOCK_NOTE,
+        evaluate_moneyline_matchup,
+        side_markets_allow_tier2_fair_only,
+    )
+    from engine.fair_line import calculate_nhl_fair_line
+    from engine.market_signals import evaluate_moneyline_market_signals
+
+    assert settings.ml_edge_prob_threshold == 3.0
+    assert side_markets_allow_tier2_fair_only("NHL") is False
+
+    neutral = (50.0, 50.0, 50.0, 50.0)
+    sharp_home = (40.0, 60.0, 62.0, 38.0)
+
+    def _run_case(name: str, ml: tuple[int, int], split_ml: tuple[float, float, float, float]):
+        db = tmp_path / f"{name}.db"
+        init_db(db_path=db)
+        now = datetime.now(timezone.utc)
+        now_iso, open_iso = now.isoformat(), (now - timedelta(hours=8)).isoformat()
+        commence_iso = (now + timedelta(hours=5)).isoformat()
+        with db_session(db_path=db) as conn:
+            conn.execute(
+                "INSERT INTO games (game_id, sport, home_team, away_team, commence_time, status, is_indoor) VALUES ('g', 'NHL', 'Vegas Golden Knights', 'Montreal Canadiens', ?, 'scheduled', 1)",
+                (commence_iso,),
+            )
+            conn.executemany(
+                "INSERT INTO team_stats (sport, team, updated_at, off_metric, def_metric, pace_or_tempo, rest_days, injury_flag, net_metric, success_rate) VALUES ('NHL', ?, ?, ?, ?, ?, 2, 0, ?, 0.5)",
+                [
+                    ("Vegas Golden Knights", now_iso, 3.45, 2.75, 58.0, 0.70),
+                    ("Montreal Canadiens", now_iso, 2.85, 3.30, 60.0, -0.45),
+                ],
+            )
+            conn.executemany(
+                "INSERT INTO moneyline_odds (game_id, timestamp, bookmaker, home_odds, away_odds, is_opening, is_closing) VALUES ('g', ?, 'consensus', ?, ?, ?, 0)",
+                [(open_iso, ml[0], ml[1], 1), (now_iso, ml[0], ml[1], 0)],
+            )
+            conn.execute(
+                "INSERT INTO public_splits (game_id, timestamp, source, market, home_bets_pct, away_bets_pct, home_money_pct, away_money_pct) VALUES ('g', ?, 'action_network', 'moneyline', ?, ?, ?, ?)",
+                (now_iso, *split_ml),
+            )
+        client = TestClient(srv.create_app(db_path=db))
+        api_sig = client.get("/api/signals/active?sport=NHL&market=moneyline").json()["signals"][0]
+
+        fair = calculate_nhl_fair_line(
+            {"team": "Vegas Golden Knights", "off_metric": 3.45, "def_metric": 2.75, "net_metric": 0.70, "rest_days": 2},
+            {"team": "Montreal Canadiens", "off_metric": 2.85, "def_metric": 3.30, "net_metric": -0.45, "rest_days": 2},
+            league_avg_goals=3.05,
+        )
+        ml_snaps = [
+            {"timestamp": open_iso, "home_odds": ml[0], "away_odds": ml[1], "is_opening": 1},
+            {"timestamp": now_iso, "home_odds": ml[0], "away_odds": ml[1], "is_opening": 0},
+        ]
+        split_d = dict(zip(("home_bets_pct", "away_bets_pct", "home_money_pct", "away_money_pct"), split_ml))
+        mkt = evaluate_moneyline_market_signals("NHL", ml_snaps, latest_split=split_d, bookmaker="consensus")
+        assert mkt is not None
+        game = {
+            "game_id": "g",
+            "sport": "NHL",
+            "home_team": "Vegas Golden Knights",
+            "away_team": "Montreal Canadiens",
+            "commence_time": commence_iso,
+        }
+        ev_sig = evaluate_moneyline_matchup(game, fair, mkt, ml_snaps)
+        return api_sig, ev_sig
+
+    # 1. Just BELOW 3.0 pp (-175/+155 -> edge ~2.33 pp < 3.0, EV > 0)
+    below_n, below_n_ev = _run_case("ml_below_3_neutral", (-175, 155), neutral)
+    assert 0.0 < below_n["stat_edge"] < settings.ml_edge_prob_threshold
+    assert below_n["confluence_score"] == 0 and below_n["confluence_pillars"]["fair_line"] is False
+    assert below_n["verdict"] == "SKIP" and below_n["tier"] == 0 and below_n["stake_units"] == 0.0
+    assert below_n["verdict_reason"] != NHL_FAIR_ONLY_BLOCK_NOTE
+    assert below_n_ev is None
+
+    below_s, below_s_ev = _run_case("ml_below_3_sharp", (-175, 155), sharp_home)
+    assert below_s["confluence_score"] == 1
+    assert below_s["confluence_pillars"]["fair_line"] is False and below_s["confluence_pillars"]["sharp_money"] is True
+    assert below_s["verdict"] == "SKIP" and below_s["tier"] == 0 and below_s["stake_units"] == 0.0
+    assert below_s_ev is None
+
+    # 2. Just ABOVE 3.0 pp and strictly below 4.5 pp (-170/+150 -> edge ~3.15 pp >= 3.0)
+    above_n, above_n_ev = _run_case("ml_above_3_neutral", (-170, 150), neutral)
+    assert settings.ml_edge_prob_threshold <= above_n["stat_edge"] < settings.ml_edge_prob_threshold * settings.tier2_edge_multiplier
+    assert above_n["confluence_score"] == 1 and above_n["confluence_pillars"]["fair_line"] is True
+    assert above_n["verdict"] == "SKIP" and above_n["tier"] == 0 and above_n["stake_units"] == 0.0
+    assert above_n["verdict_reason"] == NHL_FAIR_ONLY_BLOCK_NOTE
+    assert above_n_ev is None
+
+    above_s, above_s_ev = _run_case("ml_above_3_sharp", (-170, 150), sharp_home)
+    assert above_s["confluence_score"] == 2
+    assert above_s["confluence_pillars"]["fair_line"] is True and above_s["confluence_pillars"]["sharp_money"] is True
+    assert above_s["verdict"] in ("PICK", "MAYBE") and above_s["tier"] == 1 and above_s["stake_units"] > 0.0
+    assert above_s_ev is not None and above_s_ev.tier == 1 and above_s_ev.side_key == "home"
+
+    # 3. Tier-2-sized edge (>= 4.5 pp, -140/+120 -> edge ~5.80 pp): 1/3 STILL blocked to SKIP
+    tier2_n, tier2_n_ev = _run_case("ml_tier2_neutral", (-140, 120), neutral)
+    assert tier2_n["stat_edge"] >= settings.ml_edge_prob_threshold * settings.tier2_edge_multiplier
+    assert tier2_n["confluence_score"] == 1 and tier2_n["confluence_pillars"]["fair_line"] is True
+    assert tier2_n["verdict"] == "SKIP" and tier2_n["tier"] == 0 and tier2_n["stake_units"] == 0.0
+    assert tier2_n["verdict_reason"] == NHL_FAIR_ONLY_BLOCK_NOTE
+    assert tier2_n_ev is None

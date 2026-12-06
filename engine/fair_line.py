@@ -30,10 +30,12 @@ NHL_DEF_SHRINKAGE = 0.80
 # already embedded in all-situations per-60 team rates so E[final | Poisson+OT/EN(lam_h, lam_a)] == exp_h + exp_a
 # at league average (exact conservation of expected goals; OT and EN are modeled strictly once by Poisson+OT/EN).
 NHL_REG_SCALE = 0.953
+# Additive team net-rating margin scale (nested OOS validated in validation/nhl_lambda_dispersion_oos_results.json):
+# removes the unintended /2.0 halving of ((h_off - h_def) - (a_off - a_def)) while leaving the expected
+# regulation total sum ((h_off + a_def + a_off + h_def) / 2.0), HIA, B2B, goalies, and injuries untouched.
+NHL_MARGIN_SKILL_SCALE = 2.0
 NHL_GOALIE_GSAX_WEIGHT = 0.45
 NHL_GOALIE_ADJ_CAP = 0.35
-NHL_INJURY_TOTAL_WEIGHT = 0.45
-NHL_INJURY_TOTAL_CAP = 0.55
 
 # Standard Bayesian shrinkage toward league average to prevent small-sample 4-10 game noise
 NBA_NET_RATING_SHRINKAGE = 0.78
@@ -490,9 +492,15 @@ def calculate_nhl_fair_line(
     injury_adj = round(a_inj - h_inj, 3)
 
     # Expected regulation goal rates (lambda_home, lambda_away)
-    # Note: positive goalie GSAx REDUCES opponent's expected goals; opponent B2B slightly lifts our scoring (+0.35x)
+    # Orthogonal decomposition: preserve the regulation total sum ((h_off + a_def + a_off + h_def) / 2.0)
+    # while scaling the team net-rating differential by NHL_MARGIN_SKILL_SCALE (2.0 = exact additive
+    # (h_off - h_def) - (a_off - a_def), eliminating the /2.0 halving that under-dispersed NHL lambdas).
+    # Injury effects on NHL totals live strictly in the lambdas (-0.10 * (h_inj + a_inj) before NHL_REG_SCALE);
+    # positive goalie GSAx reduces opponent expected goals and opponent B2B slightly lifts scoring (+0.35x).
+    base_total_reg = (h_off + a_def + a_off + h_def) / 2.0
+    base_margin_skill = NHL_MARGIN_SKILL_SCALE * (((h_off - h_def) - (a_off - a_def)) / 2.0)
     exp_home_reg = (
-        ((h_off + a_def) / 2.0)
+        ((base_total_reg + base_margin_skill) / 2.0)
         + (hia / 2.0)
         - h_b2b_pen
         + (0.35 * a_b2b_pen)
@@ -502,7 +510,7 @@ def calculate_nhl_fair_line(
         + (0.45 * a_inj)
     )
     exp_away_reg = (
-        ((a_off + h_def) / 2.0)
+        ((base_total_reg - base_margin_skill) / 2.0)
         - (hia / 2.0)
         - a_b2b_pen
         + (0.35 * h_b2b_pen)
