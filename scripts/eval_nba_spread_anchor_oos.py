@@ -283,6 +283,11 @@ def _calibration(rows: list[dict[str, Any]], fair_key: str, entry_key: str, open
                 ev_pos += int(ev > 0)
         cal_all = compute_calibration_metrics(recs_all)
         cal_trig = compute_calibration_metrics(recs_trig) if recs_trig else {}
+        nopush = [
+            100.0 * x["cover_prob_pct"] / max(1e-6, 100.0 - x["push_prob_pct"])
+            for x in recs_trig
+            if x["outcome"] != "push"
+        ]
         wins = sum(1 for x in recs_trig if x["outcome"] == "win")
         dec = sum(1 for x in recs_trig if x["outcome"] != "push")
         out[name] = {
@@ -291,7 +296,9 @@ def _calibration(rows: list[dict[str, Any]], fair_key: str, entry_key: str, open
             "ece_pp_all": cal_all.get("ece_pp"),
             "n_triggered": len(recs_trig),
             "ev_pos_triggered": ev_pos,
-            "mean_cover_prob_triggered_pct": round(float(np.mean([x["cover_prob_pct"] for x in recs_trig])), 2) if recs_trig else None,
+            # No-push conditional cover prob (p_cover / (1 - p_push)) so it is comparable to the push-excluded win rate.
+            "mean_cover_prob_triggered_pct": round(float(np.mean(nopush)), 2) if nopush else None,
+            "calibration_gap_pp_triggered": cal_trig.get("calibration_gap_pp"),
             "realized_wr_triggered_pct": round(100.0 * wins / dec, 2) if dec else None,
             "brier_triggered": cal_trig.get("brier_score"),
             "ece_pp_triggered": cal_trig.get("ece_pp"),
@@ -299,14 +306,14 @@ def _calibration(rows: list[dict[str, Any]], fair_key: str, entry_key: str, open
     return out
 
 
-def _w_check(rows: list[dict[str, Any]], fair_key: str, open_key: str, close_key: str) -> dict[str, Any]:
+def _w_check(rows: list[dict[str, Any]], fair_key: str, open_key: str, close_key: str, margin_key: str) -> dict[str, Any]:
     """Opener-anchored blends vs close/final (zero-leakage). Documents why w=0.30 was rejected."""
     preds = {w: np.array([ebl.blend_nba_spread_with_opening(float(r[fair_key]), float(r[open_key]), w) for r in rows])
              for w in W_CHECK}
     out: dict[str, Any] = {}
     for w in W_CHECK:
         k = f"w_{w:.2f}"
-        out[k] = ebl._eval_pred_metrics(rows, preds[w], close_key=close_key, include_slope=False)
+        out[k] = ebl._eval_pred_metrics(rows, preds[w], close_key=close_key, margin_key=margin_key, include_slope=False)
         if w not in (0.0, 1.0):
             out[k]["paired_vs_opener_close"] = ebl._paired_ci(rows, preds[w], preds[0.0], target_key=close_key)
             out[k]["paired_vs_raw_close"] = ebl._paired_ci(rows, preds[w], preds[1.0], target_key=close_key)
@@ -335,7 +342,7 @@ def _track(rows: list[dict[str, Any]], seasons: list[str], *, open_key: str, clo
             "by_threshold": [_threshold_stats(o_close, t, False) for t in grid],
         },
         "calibration_entry_open": _calibration(rows, fair_open, open_key, open_key, margin_key, prod_thr, period),
-        "opener_blend_check": _w_check(rows, fair_open, open_key, close_key),
+        "opener_blend_check": _w_check(rows, fair_open, open_key, close_key, margin_key),
     }
 
 
