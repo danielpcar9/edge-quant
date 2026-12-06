@@ -7856,3 +7856,25 @@ def test_nba_spreads_live_line_anchor_no_stale_open_bias(tmp_path: Path, monkeyp
     panel = Path("frontend/src/components/SignalDetailsPanel.tsx").read_text(encoding="utf-8")
     assert "const priorWeight = OPENING_PRIOR_WEIGHT_BY_SPORT[sport] ?? 0.15;" in panel
     assert not _re.search(r"sport === 'NBA' && !isTotals && !isMoneyline", panel)
+
+
+def test_nba_spread_anchor_oos_artifact_keeps_production_thresholds() -> None:
+    """validation/nba_spread_anchor_oos_results.json (zero-leakage, live-line anchor) backs the production thresholds."""
+    import pytest
+
+    from config.settings import settings
+
+    res = json.loads(Path("validation/nba_spread_anchor_oos_results.json").read_text(encoding="utf-8"))
+    assert res["production"]["nba_edge_threshold"] == settings.nba_edge_threshold == 2.0
+    assert res["production"]["nba_1h_edge_threshold"] == settings.nba_1h_edge_threshold == 1.5
+    for key, dec in res["decision"].items():
+        if not dec["changed"]:
+            assert dec["threshold"] == (1.5 if key.endswith("_1h") else 2.0)
+    espn = res["espn_bet_dk_full_game"]
+    prod = next(x for x in espn["entry_open_zero_leakage"]["by_threshold"] if x["threshold"] == 2.0)
+    assert prod["avg_clv_ci_95"][0] > 0.0  # live-anchored 2.0 signals beat the close OOS
+    cal = espn["calibration_entry_open"]["production_live_prior065"]
+    assert cal["ece_pp_triggered"] < 3.0
+    assert cal["mean_cover_prob_triggered_pct"] == pytest.approx(cal["realized_wr_triggered_pct"], abs=3.0)
+    blend = espn["opener_blend_check"]["w_0.30"]["paired_vs_opener_close"]
+    assert blend["delta_mae"] > 0.0 and blend["significant"]  # opener-anchored w=0.30 is worse than the opener

@@ -60,6 +60,7 @@ from ingestors.injuries import (  # noqa: E402
     _normalize_player_key,
     estimate_nba_injury_impact,
 )
+from ingestors.odds_api import _parse_an_spread  # noqa: E402
 from ingestors.stats_nba import ESPN_FALLBACK_L10_WEIGHT, apply_nba_cloud_ridge  # noqa: E402
 from ingestors.team_names import normalize_team_name  # noqa: E402
 from scripts.eval_nba_injury_oos import SEASONS, _fetch_parquet, _paired_block_bootstrap_ci  # noqa: E402
@@ -138,30 +139,16 @@ def _parse_an_scoreboard_day(data: dict[str, Any], ds: str) -> list[dict[str, An
         mkts = g.get("markets") or {}
 
         def _extract_period(period_key: str) -> tuple[float | None, float | None, float | None, float | None, float | None, float | None]:
-            open_book = mkts.get("30") or {}
-            open_sp_outcomes = ((open_book.get(period_key) or {}).get("spread") or [])
-            o_val = o_h = o_a = None
-            for outc in open_sp_outcomes:
-                if outc.get("side") == "home" and outc.get("value") is not None:
-                    o_val = float(outc["value"])
-                    o_h = float(outc["odds"]) if outc.get("odds") is not None else -110.0
-                elif outc.get("side") == "away" and outc.get("odds") is not None:
-                    o_a = float(outc["odds"])
-
+            # G2 hygiene: production parser (_is_pregame_main_an_outcome + symmetric home/away pair) for open & close.
+            o_val, o_h, _o_al, o_a = _parse_an_spread(mkts.get("30") or {}, period_key)
             c_val = c_h = c_a = None
             for bid in AN_CLOSE_PRIORITY:
-                bk = mkts.get(str(bid)) or {}
-                sp_out = ((bk.get(period_key) or {}).get("spread") or [])
-                hv = hh = aa = None
-                for outc in sp_out:
-                    if outc.get("side") == "home" and outc.get("value") is not None:
-                        hv = float(outc["value"])
-                        hh = float(outc["odds"]) if outc.get("odds") is not None else -110.0
-                    elif outc.get("side") == "away" and outc.get("odds") is not None:
-                        aa = float(outc["odds"])
+                hv, hh, _al, aa = _parse_an_spread(mkts.get(str(bid)) or {}, period_key)
                 if hv is not None:
-                    c_val, c_h, c_a = hv, hh, aa
+                    c_val, c_h, c_a = hv, (hh if hh is not None else -110.0), aa
                     break
+            if o_val is not None and o_h is None:
+                o_h = -110.0
             return o_val, o_h, o_a, c_val, c_h, c_a
 
         o_sp, o_h_odds, o_a_odds, c_sp, c_h_odds, c_a_odds = _extract_period("event")
