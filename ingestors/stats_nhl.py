@@ -5,6 +5,7 @@ from __future__ import annotations
 import csv
 import io
 import logging
+import unicodedata
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
@@ -27,6 +28,7 @@ NHL_TEAM_SUMMARY_URL = (
 )
 NHL_SCORE_BY_DATE_URL = "https://api-web.nhle.com/v1/score/{date_str}"
 NHL_GAMECENTER_LANDING_URL = "https://api-web.nhle.com/v1/gamecenter/{nhl_game_id}/landing"
+NHL_GAMECENTER_BOXSCORE_URL = "https://api-web.nhle.com/v1/gamecenter/{nhl_game_id}/boxscore"
 
 
 def current_nhl_season_year(now: datetime | None = None) -> int:
@@ -48,7 +50,21 @@ def _safe_float(val: Any, default: float = 0.0) -> float:
 
 
 def _normalize_name_key(name: str) -> str:
-    return "".join(ch for ch in name.lower() if ch.isalnum())
+    folded = unicodedata.normalize("NFKD", str(name or ""))
+    stripped = "".join(ch for ch in folded if not unicodedata.combining(ch))
+    return "".join(ch for ch in stripped.lower() if ch.isalnum())
+
+
+def _initial_lastname_key(name: str) -> tuple[str, str] | None:
+    """Return (first_initial, normalized_last_name) for matching abbreviated boxscore names like 'J. Swayman'."""
+    parts = [p for p in str(name or "").strip().split() if p]
+    if len(parts) < 2:
+        return None
+    first_k = _normalize_name_key(parts[0])
+    last_k = _normalize_name_key(parts[-1])
+    if not first_k or not last_k:
+        return None
+    return first_k[0], last_k
 
 
 def _fetch_moneypuck_teams(season_year: int) -> dict[str, dict[str, float]]:
@@ -258,7 +274,20 @@ def _fetch_nhl_recent_games_and_rest(days_back: int = 30) -> tuple[list[dict[str
                 last_played[ht] = d
             if at not in last_played or d > last_played[at]:
                 last_played[at] = d
-            # Recent 12 days get 1.5x weight for SOS Ridge
+            # Recent 12 days get 1.5x weight for SOS Ridge.
+            # Strip the +1 OT/SO deciding goal for regulation-only SOS Ridge inputs so OT/SO is modeled
+            # strictly once by the Poisson+OT/EN engine (keep final home_goals/away_goals for L10 display).
+            last_period = str(
+                (g.get("gameOutcome") or {}).get("lastPeriodType")
+                or (g.get("periodDescriptor") or {}).get("periodType")
+                or "REG"
+            ).upper()
+            is_ot_so = last_period in ("OT", "SO")
+            if is_ot_so and float(hs) != float(as_):
+                reg_tie = float(min(float(hs), float(as_)))
+                reg_hs, reg_as = reg_tie, reg_tie
+            else:
+                reg_hs, reg_as = float(hs), float(as_)
             wt = 1.5 if offset <= 12 else 1.0
             matchups.append(
                 {
@@ -267,6 +296,9 @@ def _fetch_nhl_recent_games_and_rest(days_back: int = 30) -> tuple[list[dict[str
                     "away_team": at,
                     "home_goals": float(hs),
                     "away_goals": float(as_),
+                    "reg_home_goals": reg_hs,
+                    "reg_away_goals": reg_as,
+                    "is_ot_so": is_ot_so,
                     "weight": wt,
                 }
             )
@@ -351,8 +383,9 @@ def fetch_nhl_confirmed_goalies(db_path: Path | None = None) -> int:
     if not sched_rows:
         return 0
 
-    # Map (team, normalized_name) -> goalie stats & team -> starter stats
+    # Map (team, normalized_name) -> goalie stats, (team, first_initial, last_name) -> goalie stats, & team -> starter
     team_goalie_lookup: dict[tuple[str, str], dict[str, Any]] = {}
+    team_initial_last_lookup: dict[tuple[str, str, str], dict[str, Any]] = {}
     team_lastname_lookup: dict[tuple[str, str], dict[str, Any]] = {}
     team_starter: dict[str, dict[str, Any]] = {}
     for gr in goalie_rows:
@@ -360,6 +393,9 @@ def fetch_nhl_confirmed_goalies(db_path: Path | None = None) -> int:
         team = d["team"]
         gname = d["goalie_name"]
         team_goalie_lookup[(team, _normalize_name_key(gname))] = d
+        il_key = _initial_lastname_key(gname)
+        if il_key is not None:
+            team_initial_last_lookup.setdefault((team, il_key[0], il_key[1]), d)
         last = gname.split()[-1] if gname.split() else gname
         team_lastname_lookup.setdefault((team, _normalize_name_key(last)), d)
         if team not in team_starter or int(d["is_starter"]) == 1:
@@ -403,8 +439,14 @@ def fetch_nhl_confirmed_goalies(db_path: Path | None = None) -> int:
             if not db_gid or not nhl_gid:
                 continue
 
-            # Query gamecenter landing for confirmed/projected goalies
+            # Query official free NHL gamecenter endpoints for confirmed/probable goalies:
+            # is_confirmed=1 ONLY when an official NHL source explicitly sets starter=True / isStarter=True
+            # (boxscore playerByGameStats.*.goalies or landing matchup.goalieComparison.*.leaders).
+            # leaders[0] without an explicit starter flag ALWAYS stays probable (is_confirmed=0).
             confirmed_map: dict[str, tuple[str, bool, float | None, int]] = {}
+            gstate = str(ng.get("gameState") or "").upper()
+            leaders_by_id: dict[int, str] = {}
+            gcomp: dict[str, Any] = {}
             try:
                 l_resp = cffi_requests.get(
                     NHL_GAMECENTER_LANDING_URL.format(nhl_game_id=nhl_gid),
@@ -413,49 +455,105 @@ def fetch_nhl_confirmed_goalies(db_path: Path | None = None) -> int:
                 )
                 if l_resp.status_code == 200:
                     land = l_resp.json()
-                    # Check official pre-game boxscore/roster starters if published (~30m before puck drop)
-                    gstate = str(land.get("gameState") or "").upper()
+                    gstate = str(land.get("gameState") or gstate).upper()
                     matchup = land.get("matchup") or {}
                     gcomp = matchup.get("goalieComparison") or {}
-                    for side_key, team_name in (("homeTeam", ht), ("awayTeam", at)):
-                        side_info = gcomp.get(side_key) or {}
-                        leaders = side_info.get("leaders") or []
-                        if leaders:
-                            # Prefer explicit confirmed starter flag (published ~30 min pre-game / PRE / LIVE);
-                            # otherwise pick the team's primary starter by highest gamesPlayed (never a 1-game call-up).
-                            explicit = next(
-                                (ld for ld in leaders if ld.get("starter") or ld.get("isStarter")),
-                                None,
-                            )
-                            if explicit is not None:
-                                chosen = explicit
-                                is_conf = True
-                            elif gstate in ("PRE", "LIVE"):
-                                chosen = leaders[0]
-                                is_conf = True
-                            else:
-                                chosen = max(leaders, key=lambda ld: int(ld.get("gamesPlayed") or 0))
-                                is_conf = False
-                            fname = (chosen.get("firstName") or {}).get("default") or ""
-                            lname = (chosen.get("lastName") or {}).get("default") or ""
-                            full_g = f"{fname} {lname}".strip() or (chosen.get("name") or {}).get("default") or ""
-                            sv = chosen.get("savePctg")
-                            gp = int(chosen.get("gamesPlayed") or 0)
-                            if full_g:
-                                confirmed_map[team_name] = (
-                                    full_g,
-                                    is_conf,
-                                    float(sv) if sv is not None else None,
-                                    gp,
-                                )
+                    for side_key in ("homeTeam", "awayTeam"):
+                        for ld in (gcomp.get(side_key) or {}).get("leaders") or []:
+                            pid = ld.get("playerId")
+                            fname = (ld.get("firstName") or {}).get("default") or ""
+                            lname = (ld.get("lastName") or {}).get("default") or ""
+                            full_ld = f"{fname} {lname}".strip() or (ld.get("name") or {}).get("default") or ""
+                            if pid is not None and full_ld:
+                                leaders_by_id[int(pid)] = full_ld
             except Exception as exc:
                 logger.debug("NHL gamecenter landing lookup skipped for %s: %s", nhl_gid, exc)
+
+            # Official NHL boxscore exposes boolean `starter: true` once pregame/live starting goalies are official
+            box_goalies_by_side: dict[str, list[dict[str, Any]]] = {}
+            if gstate in ("PRE", "LIVE", "CRIT"):
+                try:
+                    b_resp = cffi_requests.get(
+                        NHL_GAMECENTER_BOXSCORE_URL.format(nhl_game_id=nhl_gid),
+                        impersonate="chrome",
+                        timeout=10,
+                    )
+                    if b_resp.status_code == 200:
+                        pbg = (b_resp.json() or {}).get("playerByGameStats") or {}
+                        for side_key in ("homeTeam", "awayTeam"):
+                            side_g = (pbg.get(side_key) or {}).get("goalies") or []
+                            if isinstance(side_g, list):
+                                box_goalies_by_side[side_key] = side_g
+                except Exception as exc:
+                    logger.debug("NHL gamecenter boxscore lookup skipped for %s: %s", nhl_gid, exc)
+
+            for side_key, team_name in (("homeTeam", ht), ("awayTeam", at)):
+                box_starter = next(
+                    (bg for bg in box_goalies_by_side.get(side_key, []) if bg.get("starter") is True),
+                    None,
+                )
+                if box_starter is not None:
+                    pid = box_starter.get("playerId")
+                    raw_box_name = (box_starter.get("name") or {}).get("default") or ""
+                    full_g = leaders_by_id.get(int(pid), "") if pid is not None else ""
+                    if not full_g and raw_box_name:
+                        il_key = _initial_lastname_key(raw_box_name)
+                        matched_mp = (
+                            team_goalie_lookup.get((team_name, _normalize_name_key(raw_box_name)))
+                            or (team_initial_last_lookup.get((team_name, il_key[0], il_key[1])) if il_key else None)
+                            or team_lastname_lookup.get((team_name, _normalize_name_key(raw_box_name.split()[-1])))
+                        )
+                        full_g = matched_mp["goalie_name"] if matched_mp else raw_box_name
+                    sv = box_starter.get("savePctg")
+                    if full_g:
+                        confirmed_map[team_name] = (
+                            full_g,
+                            True,
+                            float(sv) if sv is not None else None,
+                            0,
+                        )
+                        continue
+
+                leaders = (gcomp.get(side_key) or {}).get("leaders") or []
+                if leaders:
+                    explicit = next(
+                        (
+                            ld
+                            for ld in leaders
+                            if ld.get("starter") is True or ld.get("isStarter") is True
+                        ),
+                        None,
+                    )
+                    if explicit is not None:
+                        chosen = explicit
+                        is_conf = True
+                    elif gstate in ("PRE", "LIVE"):
+                        # leaders[0] has NO official starter confirmation -> probable only (is_confirmed=0)
+                        chosen = leaders[0]
+                        is_conf = False
+                    else:
+                        chosen = max(leaders, key=lambda ld: int(ld.get("gamesPlayed") or 0))
+                        is_conf = False
+                    fname = (chosen.get("firstName") or {}).get("default") or ""
+                    lname = (chosen.get("lastName") or {}).get("default") or ""
+                    full_g = f"{fname} {lname}".strip() or (chosen.get("name") or {}).get("default") or ""
+                    sv = chosen.get("savePctg")
+                    gp = int(chosen.get("gamesPlayed") or 0)
+                    if full_g:
+                        confirmed_map[team_name] = (
+                            full_g,
+                            is_conf,
+                            float(sv) if sv is not None else None,
+                            gp,
+                        )
 
             for team_name in (ht, at):
                 if team_name in confirmed_map:
                     gname, is_conf, sv_api, gp_api = confirmed_map[team_name]
+                    il_key = _initial_lastname_key(gname)
                     mp_g = (
                         team_goalie_lookup.get((team_name, _normalize_name_key(gname)))
+                        or (team_initial_last_lookup.get((team_name, il_key[0], il_key[1])) if il_key else None)
                         or team_lastname_lookup.get((team_name, _normalize_name_key(gname.split()[-1])))
                     )
                     gsax_60 = float(mp_g["gsax_per_60"]) if mp_g else 0.0
@@ -522,20 +620,17 @@ def ingest_nhl_stats(season_year: int | None = None, db_path: Path | None = None
     nhl_summary = _fetch_nhl_api_team_summary(season_id)
     recent_matchups, rest_map = _fetch_nhl_recent_games_and_rest(days_back=32)
     recent_games = extract_nhl_recent_games(recent_matchups, limit=10)
-    sos_map = solve_nhl_bayesian_goal_ratings(recent_matchups, alpha=8.0) if recent_matchups else {}
-
-    # Compute weighted team goalie GSAx/60 (used for baseline team defense quality)
-    team_gsax_map: dict[str, float] = {}
-    if mp_goalies:
-        by_t: dict[str, list[dict[str, Any]]] = {}
-        for g in mp_goalies:
-            by_t.setdefault(g["team"], []).append(g)
-        for team, glist in by_t.items():
-            tot_ice = sum(float(g["icetime_sec"]) for g in glist)
-            if tot_ice > 0:
-                team_gsax_map[team] = sum(
-                    float(g["gsax_per_60"]) * (float(g["icetime_sec"]) / tot_ice) for g in glist
-                )
+    reg_matchups = [
+        {
+            "home_team": m["home_team"],
+            "away_team": m["away_team"],
+            "home_goals": m.get("reg_home_goals", m["home_goals"]),
+            "away_goals": m.get("reg_away_goals", m["away_goals"]),
+            "weight": m.get("weight", 1.0),
+        }
+        for m in recent_matchups
+    ]
+    sos_map = solve_nhl_bayesian_goal_ratings(reg_matchups, alpha=8.0) if reg_matchups else {}
 
     teams = sorted(set(mp_teams.keys()) | set(nhl_summary.keys()))
     if not teams:
@@ -571,15 +666,13 @@ def ingest_nhl_stats(season_year: int | None = None, db_path: Path | None = None
         else:
             continue
 
-        # Blend opponent-adjusted Bayesian Ridge SOS ratings (35% SOS Ridge + 65% season xG/G)
+        # Blend opponent-adjusted Bayesian Ridge SOS ratings (35% SOS Ridge + 65% season xG/G).
+        # Note: def_rate already embeds 67.5% actual goals allowed (0.65*0.50 ga60 + 0.35 sos_def),
+        # so do NOT subtract team_gsax_map a second time (confirmed starter deltas enter once via calculate_nhl_fair_line).
         if team in sos_map:
             sos_off, sos_def = sos_map[team]
             off_rate = 0.65 * off_rate + 0.35 * sos_off
             def_rate = 0.65 * def_rate + 0.35 * sos_def
-
-        # Mildly incorporate team goalie GSAx/60 into defensive baseline (positive GSAx lowers goals allowed)
-        if team in team_gsax_map:
-            def_rate = max(1.6, def_rate - 0.35 * team_gsax_map[team])
 
         records.append(
             {

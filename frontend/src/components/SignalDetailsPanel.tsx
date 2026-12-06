@@ -110,6 +110,7 @@ const STUDENT_T_DF_BY_SPORT: Record<'NFL' | 'NBA', number> = {
 const NHL_TIE_BOOST = 0.42;
 const NHL_EMPTY_NET_RATE = 0.35;
 const NHL_OT_LAMBDA_TILT = 0.08;
+const NHL_EXPECTED_OT_EN_DELTA = 0.29;
 
 function noVigFirstProbPct(oddsA?: number | null, oddsB?: number | null): number | null {
   if (oddsA == null || oddsB == null || oddsA === 0 || oddsB === 0) return null;
@@ -352,8 +353,8 @@ function evaluateLineOdds(params: {
   }
 
   if (sport === 'NHL') {
-    const lamH = nhlLambdaHome ?? Math.max(1.5, ((isTotals ? calcFair : 6.1) - 0.36) / 2);
-    const lamA = nhlLambdaAway ?? Math.max(1.5, ((isTotals ? calcFair : 6.1) - 0.36) / 2);
+    const lamH = nhlLambdaHome ?? Math.max(1.5, ((isTotals ? calcFair : 6.1) - NHL_EXPECTED_OT_EN_DELTA) / 2);
+    const lamA = nhlLambdaAway ?? Math.max(1.5, ((isTotals ? calcFair : 6.1) - NHL_EXPECTED_OT_EN_DELTA) / 2);
     return evaluateNhlDiscreteLine({
       line,
       oddsMultiplier,
@@ -1464,11 +1465,11 @@ export function SignalDetailsPanel({
           const calcCoverProb = activeCalcSide?.cover_prob_pct ?? signal.cover_prob_pct;
           const rawNhlLamH =
             signal.sport === 'NHL'
-              ? (signal.nhl_context?.lambda_home ?? Math.max(1.5, ((isTotals ? calcFair : 6.1) - 0.36) / 2))
+              ? (signal.nhl_context?.lambda_home ?? Math.max(1.5, ((isTotals ? calcFair : 6.1) - NHL_EXPECTED_OT_EN_DELTA) / 2))
               : null;
           const rawNhlLamA =
             signal.sport === 'NHL'
-              ? (signal.nhl_context?.lambda_away ?? Math.max(1.5, ((isTotals ? calcFair : 6.1) - 0.36) / 2))
+              ? (signal.nhl_context?.lambda_away ?? Math.max(1.5, ((isTotals ? calcFair : 6.1) - NHL_EXPECTED_OT_EN_DELTA) / 2))
               : null;
           const nhlLiveHomeMlProb =
             signal.sport === 'NHL'

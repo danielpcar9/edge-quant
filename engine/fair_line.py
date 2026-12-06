@@ -10,6 +10,7 @@ from zoneinfo import ZoneInfo
 
 from config.settings import settings
 from db.database import db_session
+from engine.probability import expected_nhl_final_goals
 from engine.ridge_ratings import NFL_POINTS_HFA
 from ingestors.game_context import (
     compute_nfl_extreme_weather_total_adj,
@@ -25,7 +26,10 @@ MAX_NHL_INJURY_CAP = 0.75
 NHL_LEAGUE_AVG_GOALS = 3.05
 NHL_OFF_SHRINKAGE = 0.85
 NHL_DEF_SHRINKAGE = 0.80
-NHL_REG_SCALE = 0.99
+# Regulation-only (non-OT/non-EN) lambda scaling: strips the ~0.29g OT/SO + 1-goal Empty-Net increment
+# already embedded in all-situations per-60 team rates so E[final | Poisson+OT/EN(lam_h, lam_a)] == exp_h + exp_a
+# at league average (exact conservation of expected goals; OT and EN are modeled strictly once by Poisson+OT/EN).
+NHL_REG_SCALE = 0.953
 NHL_GOALIE_GSAX_WEIGHT = 0.45
 NHL_GOALIE_ADJ_CAP = 0.35
 NHL_INJURY_TOTAL_WEIGHT = 0.45
@@ -440,14 +444,17 @@ def calculate_nhl_fair_line(
         settings.nhl_b2b_skater_only_penalty if a_conf else settings.nhl_b2b_penalty
     ) if away_rest == 0 else 0.0
 
-    # Goalie GSAx adjustment relative to team's season baseline starter
+    # Goalie GSAx adjustment relative to team's season baseline starter.
+    # Strictly gated on official starter confirmation (is_confirmed=1) so goalie quality is counted
+    # exactly once: confirmed -> h/a_goalie_adj via lambdas (G injuries excluded, B2B skater-only 0.12g);
+    # unconfirmed -> h/a_goalie_adj = 0.0 (G injuries and full 0.24g B2B remain active without double-counting).
     h_goalie_adj = 0.0
-    if home_goalie and home_goalie.get("gsax_per_60") is not None:
+    if h_conf and home_goalie and home_goalie.get("gsax_per_60") is not None:
         base_g = float(home_team_starter_gsax) if home_team_starter_gsax is not None else 0.0
         delta = float(home_goalie["gsax_per_60"]) - base_g
         h_goalie_adj = max(-NHL_GOALIE_ADJ_CAP, min(NHL_GOALIE_ADJ_CAP, delta * NHL_GOALIE_GSAX_WEIGHT))
     a_goalie_adj = 0.0
-    if away_goalie and away_goalie.get("gsax_per_60") is not None:
+    if a_conf and away_goalie and away_goalie.get("gsax_per_60") is not None:
         base_g = float(away_team_starter_gsax) if away_team_starter_gsax is not None else 0.0
         delta = float(away_goalie["gsax_per_60"]) - base_g
         a_goalie_adj = max(-NHL_GOALIE_ADJ_CAP, min(NHL_GOALIE_ADJ_CAP, delta * NHL_GOALIE_GSAX_WEIGHT))
@@ -508,10 +515,9 @@ def calculate_nhl_fair_line(
     lam_home = round(max(1.35, min(5.20, exp_home_reg * NHL_REG_SCALE)), 3)
     lam_away = round(max(1.35, min(5.20, exp_away_reg * NHL_REG_SCALE)), 3)
 
-    # Final expected total includes OT (~+0.22g) and Empty-Net (~+0.14g) on top of regulation lambdas,
-    # matching the calibrated walk-forward expected total (~6.25g league avg).
-    inj_tot_drag = min(NHL_INJURY_TOTAL_CAP, (h_inj + a_inj) * NHL_INJURY_TOTAL_WEIGHT)
-    est_final_total = round(max(4.5, (lam_home + lam_away) + 0.36 - 0.5 * inj_tot_drag), 2)
+    # Final expected total comes directly from the exact discrete Poisson + OT/SO + Empty-Net PMF
+    # applied to regulation-only (lam_home, lam_away) — zero OT/EN double-counting and 1:1 coherence with simulation.
+    est_final_total = round(max(4.5, expected_nhl_final_goals(lam_home, lam_away)), 2)
     expected_margin = round(lam_home - lam_away, 3)
     fair_home_spread = round(-expected_margin, 2)
     rest_adj = round((a_b2b_pen - h_b2b_pen) * 1.35, 2)

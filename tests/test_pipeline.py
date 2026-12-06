@@ -7495,9 +7495,9 @@ def test_nhl_puckline_and_moneyline_fair_only_1of3_skip_requires_market_confirma
     assert pl_only["stat_edge"] >= settings.nhl_puckline_edge_prob_threshold * settings.tier2_edge_multiplier
     _assert_blocked(pl_only)
 
-    # 1/3 Moneyline: model VGK vs a +100 market (edge >= 4.5 pp, formerly Tier 2 MAYBE 0.5u)
-    ml_only = _build("ml_1of3", ml=(100, -120), pl=(200, -250), split_pl=neutral, split_ml=neutral)["moneyline"]
-    assert ml_only["recommended_side"] == "Vegas Golden Knights ML (+100)"
+    # 1/3 Moneyline: model VGK vs a +105 market (edge >= 4.5 pp, formerly Tier 2 MAYBE 0.5u)
+    ml_only = _build("ml_1of3", ml=(105, -125), pl=(200, -250), split_pl=neutral, split_ml=neutral)["moneyline"]
+    assert ml_only["recommended_side"] == "Vegas Golden Knights ML (+105)"
     assert ml_only["stat_edge"] >= settings.ml_edge_prob_threshold * settings.tier2_edge_multiplier
     _assert_blocked(ml_only)
 
@@ -8263,3 +8263,466 @@ def test_nfl_ml_and_spread_share_sharp_bookmaker_priority_circa_over_consensus(t
     assert ev_ml.stat_edge == ml_s["stat_edge"]
     assert ev_ml.tier == ml_s["tier"] == 1 and ev_ml.stake_units == ml_s["stake_units"] == 0.75
     assert ev_ml.recommended_side == ml_s["recommended_side"]
+
+
+def test_nhl_paso6_fix1_goalie_counted_once_lambdas_spread_injuries_and_ingest(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """
+    Paso 6 NHL Fix (1): Goalie quality is counted strictly ONCE:
+      - Unconfirmed goalie (is_confirmed=0): h/a_goalie_adj == 0.0 (never double-counts on top of G injuries or 0.24g B2B).
+      - Confirmed goalie (is_confirmed=1): h/a_goalie_adj enters ONCE into lambdas -> spread == -(lam_h - lam_a),
+        excludes position=='G' injury rows (AGENTS.md invariant), and uses skater-only 0.12g B2B.
+      - ingest_nhl_stats does NOT subtract -0.35 * team_gsax_map a second time on top of ga60/sos_def.
+    """
+    import pytest
+    import ingestors.stats_nhl as stats_nhl
+    from api.server import compute_active_signals_for_market
+    from engine.fair_line import NHL_GOALIE_GSAX_WEIGHT, NHL_REG_SCALE, calculate_nhl_fair_line, compute_fair_line_for_game
+
+    sea = {"team": "Seattle Kraken", "off_metric": 3.05, "def_metric": 3.05, "net_metric": 0.0, "rest_days": 0}
+    dal = {"team": "Dallas Stars", "off_metric": 3.05, "def_metric": 3.05, "net_metric": 0.0, "rest_days": 2}
+    sea_injs = [
+        {"player_name": "Philipp Grubauer", "position": "G", "impact_points": 0.28},
+        {"player_name": "Matty Beniers", "position": "C", "impact_points": 0.15},
+    ]
+
+    # 1. Unconfirmed backup (is_confirmed=0) with worse GSAx (-0.50 vs +0.10 starter):
+    #    MUST keep goalie_adj == 0.0 so Grubauer (G 0.28) + full B2B (0.24) are NOT double-counted with h_goalie_adj!
+    fair_unconf_backup = calculate_nhl_fair_line(
+        sea,
+        dal,
+        home_injury_impact=0.43,
+        league_avg_goals=3.05,
+        home_goalie={"goalie_name": "Joey Daccord", "is_confirmed": 0, "gsax_per_60": -0.50},
+        home_team_starter_gsax=0.10,
+        home_injuries=sea_injs,
+    )
+    fair_unconf_starter = calculate_nhl_fair_line(
+        sea,
+        dal,
+        home_injury_impact=0.43,
+        league_avg_goals=3.05,
+        home_goalie={"goalie_name": "Philipp Grubauer", "is_confirmed": 0, "gsax_per_60": 0.10},
+        home_team_starter_gsax=0.10,
+        home_injuries=sea_injs,
+    )
+    assert fair_unconf_backup.components["goalie_adj"] == 0.0
+    assert fair_unconf_backup.home_injury_impact == pytest.approx(0.43, abs=1e-3)
+    assert fair_unconf_backup.rest_adjustment == pytest.approx(-0.32, abs=1e-2)  # full 0.24 * 1.35 B2B
+    assert fair_unconf_backup.components["lambda_away"] == fair_unconf_starter.components["lambda_away"]
+    assert fair_unconf_backup.fair_home_spread == fair_unconf_starter.fair_home_spread
+
+    # 2. Confirmed backup (is_confirmed=1):
+    #    Applies h_goalie_adj ONCE into exp_away_reg -> lam_away; spread == -(lam_home - lam_away) strictly;
+    #    excludes G injury row (0.15 skater-only) and uses skater-only 0.12g B2B.
+    fair_conf_base = calculate_nhl_fair_line(
+        sea,
+        dal,
+        home_injury_impact=0.43,
+        league_avg_goals=3.05,
+        home_goalie={"goalie_name": "Philipp Grubauer", "is_confirmed": 1, "gsax_per_60": 0.10},
+        home_team_starter_gsax=0.10,
+        home_injuries=sea_injs,
+    )
+    fair_conf_backup = calculate_nhl_fair_line(
+        sea,
+        dal,
+        home_injury_impact=0.43,
+        league_avg_goals=3.05,
+        home_goalie={"goalie_name": "Joey Daccord", "is_confirmed": 1, "gsax_per_60": -0.50},
+        home_team_starter_gsax=0.10,
+        home_injuries=sea_injs,
+    )
+    expected_g_adj = (-0.50 - 0.10) * NHL_GOALIE_GSAX_WEIGHT  # -0.27
+    assert fair_conf_backup.components["goalie_adj"] == pytest.approx(expected_g_adj, abs=1e-3)
+    assert fair_conf_backup.home_injury_impact == pytest.approx(0.15, abs=1e-3)  # G injury excluded
+    assert fair_conf_backup.rest_adjustment == pytest.approx(-0.16, abs=1e-2)  # skater-only 0.12 * 1.35 B2B
+    # Goalie delta enters ONLY lam_away (never lam_home) and enters spread strictly via -(lam_home - lam_away)
+    assert fair_conf_backup.components["lambda_home"] == fair_conf_base.components["lambda_home"]
+    lam_a_delta = fair_conf_backup.components["lambda_away"] - fair_conf_base.components["lambda_away"]
+    assert lam_a_delta == pytest.approx(-expected_g_adj * NHL_REG_SCALE, abs=0.003)
+    assert fair_conf_backup.expected_home_margin == pytest.approx(
+        round(fair_conf_backup.components["lambda_home"] - fair_conf_backup.components["lambda_away"], 2),
+        abs=1e-6,
+    )
+    assert fair_conf_backup.fair_home_spread == pytest.approx(
+        round(-(fair_conf_backup.components["lambda_home"] - fair_conf_backup.components["lambda_away"]), 2),
+        abs=1e-6,
+    )
+    # Margin shift equals lam_a_delta ONCE (not 2x from adding goalie_adj separately to spread)
+    margin_shift = fair_conf_base.expected_home_margin - fair_conf_backup.expected_home_margin
+    assert margin_shift == pytest.approx(lam_a_delta, abs=0.015)
+
+    # 3. ingest_nhl_stats must NOT subtract -0.35 * team_gsax_map a second time from def_metric
+    db_file = tmp_path / "nhl_paso6_fix1.db"
+    init_db(db_path=db_file)
+    monkeypatch.setattr(
+        stats_nhl,
+        "_fetch_moneypuck_teams",
+        lambda _yr: {
+            "Seattle Kraken": {
+                "gp": 25.0,
+                "gf60": 3.00,
+                "ga60": 3.00,
+                "xgf60": 3.00,
+                "xga60": 3.00,
+                "xgf_5v5": 2.40,
+                "xga_5v5": 2.40,
+                "sf60": 29.0,
+                "sa60": 29.0,
+                "xg_pct": 0.50,
+                "hd_sa_pg": 8.0,
+                "pk_ga60": 6.0,
+            }
+        },
+    )
+    monkeypatch.setattr(
+        stats_nhl,
+        "_fetch_moneypuck_goalies",
+        lambda _yr: [
+            {
+                "team": "Seattle Kraken",
+                "goalie_name": "Philipp Grubauer",
+                "is_starter": 1,
+                "games_played": 20,
+                "icetime_sec": 60000.0,
+                "gsax_per_60": 0.80,  # Large positive GSAx would have dropped def_metric to 2.72 under old double-count
+                "save_pct": 0.925,
+                "updated_at": datetime.now(timezone.utc).isoformat(),
+            }
+        ],
+    )
+    monkeypatch.setattr(stats_nhl, "_fetch_nhl_api_team_summary", lambda _sid: {})
+    monkeypatch.setattr(stats_nhl, "_fetch_nhl_recent_games_and_rest", lambda days_back=32: ([], {"Seattle Kraken": 2}))
+    assert stats_nhl.ingest_nhl_stats(season_year=2026, db_path=db_file) == 1
+    with db_session(db_path=db_file, read_only=True) as conn:
+        row = conn.execute("SELECT off_metric, def_metric FROM team_stats WHERE sport='NHL' AND team='Seattle Kraken'").fetchone()
+    assert row["off_metric"] == pytest.approx(3.00, abs=1e-3)
+    assert row["def_metric"] == pytest.approx(3.00, abs=1e-3)  # No -0.35 * 0.80 = -0.28 double-count
+
+    # 4. 1:1 parity between compute_fair_line_for_game and /api/signals/active for unconfirmed backup + G injury
+    now_u = datetime.now(timezone.utc)
+    now_iso, open_iso, tip_iso = now_u.isoformat(), (now_u - timedelta(hours=6)).isoformat(), (now_u + timedelta(hours=5)).isoformat()
+    with db_session(db_path=db_file) as conn:
+        conn.execute(
+            "INSERT INTO games (game_id, sport, home_team, away_team, commence_time, status, is_indoor) VALUES ('nhl_f1', 'NHL', 'Seattle Kraken', 'Dallas Stars', ?, 'scheduled', 1)",
+            (tip_iso,),
+        )
+        conn.execute(
+            "INSERT INTO team_stats (sport, team, updated_at, off_metric, def_metric, pace_or_tempo, rest_days, injury_flag, net_metric) VALUES ('NHL', 'Dallas Stars', ?, 3.00, 3.00, 58.0, 2, 0, 0.0)",
+            (now_iso,),
+        )
+        conn.execute(
+            "INSERT INTO team_injuries (sport, team, player_name, position, status, injury_type, short_comment, reported_at, impact_points, is_recent, updated_at) VALUES ('NHL', 'Seattle Kraken', 'Philipp Grubauer', 'G', 'Injured Reserve', 'Lower Body', 'IR', ?, 0.28, 1, ?)",
+            (now_iso, now_iso),
+        )
+        conn.execute(
+            "INSERT INTO nhl_game_goalies (game_id, team, goalie_name, is_confirmed, gsax_per_60, save_pct, games_played, updated_at) VALUES ('nhl_f1', 'Seattle Kraken', 'Joey Daccord', 0, -0.50, 0.875, 10, ?)",
+            (now_iso,),
+        )
+        conn.executemany(
+            "INSERT INTO moneyline_odds (game_id, timestamp, bookmaker, home_odds, away_odds, is_opening, is_closing) VALUES ('nhl_f1', ?, 'pinnacle', -105, -115, ?, 0)",
+            [(open_iso, 1), (now_iso, 0)],
+        )
+    fair_db = compute_fair_line_for_game("NHL", "Seattle Kraken", "Dallas Stars", db_path=db_file, game_id="nhl_f1", commence_time=tip_iso)
+    sig_ml = compute_active_signals_for_market(db_file, sport="NHL", market="moneyline", include_raw_inputs=True)["signals"][0]
+    assert fair_db is not None
+    assert fair_db.components["goalie_adj"] == 0.0
+    assert fair_db.home_injury_impact == pytest.approx(0.28, abs=1e-3)
+    assert sig_ml["home_injury_impact"] == pytest.approx(fair_db.home_injury_impact, abs=1e-3)
+    assert sig_ml["nhl_context"]["lambda_home"] == fair_db.components["lambda_home"]
+    assert sig_ml["nhl_context"]["lambda_away"] == fair_db.components["lambda_away"]
+    assert sig_ml["nhl_context"]["home_goalie_confirmed"] is False
+
+
+def test_nhl_paso6_fix2_real_official_starter_confirmation_leaders0_stays_probable(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """
+    Paso 6 NHL Fix (2): Official free NHL starter confirmation:
+      - leaders[0] during gameState PRE/LIVE without explicit starter=True MUST remain probable (is_confirmed=0).
+      - Official NHL boxscore playerByGameStats.*.goalies with starter=True sets is_confirmed=1 and resolves full name/GSAx.
+      - Explicit starter=True in landing leaders sets is_confirmed=1; unconfirmed FUT picks max(gamesPlayed) with is_confirmed=0.
+    """
+    import pytest
+    from zoneinfo import ZoneInfo
+    import ingestors.stats_nhl as stats_nhl
+
+    db_file = tmp_path / "nhl_paso6_fix2.db"
+    init_db(db_path=db_file)
+    et_today = datetime.now(ZoneInfo("America/New_York")).date()
+    today_iso = datetime(et_today.year, et_today.month, et_today.day, 23, 0, tzinfo=timezone.utc).isoformat()
+    now_iso = datetime.now(timezone.utc).isoformat()
+
+    with db_session(db_path=db_file) as conn:
+        conn.executemany(
+            "INSERT INTO games (game_id, sport, home_team, away_team, commence_time, status, is_indoor) VALUES (?, 'NHL', ?, ?, ?, 'scheduled', 1)",
+            [
+                ("g_pre_unconf", "Boston Bruins", "Detroit Red Wings", today_iso),
+                ("g_pre_boxconf", "Toronto Maple Leafs", "Montreal Canadiens", today_iso),
+                ("g_fut_mixed", "Dallas Stars", "Vancouver Canucks", today_iso),
+            ],
+        )
+        conn.executemany(
+            "INSERT INTO nhl_team_goalies (team, goalie_name, is_starter, games_played, icetime_sec, gsax_per_60, save_pct, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            [
+                ("Boston Bruins", "Jeremy Swayman", 1, 22, 65000.0, 0.320, 0.918, now_iso),
+                ("Boston Bruins", "Michael DiPietro", 0, 7, 20000.0, -0.180, 0.885, now_iso),
+                ("Detroit Red Wings", "John Gibson", 1, 18, 52000.0, -0.110, 0.895, now_iso),
+                ("Toronto Maple Leafs", "Joseph Woll", 1, 19, 56000.0, 0.250, 0.915, now_iso),
+                ("Montreal Canadiens", "Sam Montembeault", 1, 20, 58000.0, 0.090, 0.904, now_iso),
+                ("Dallas Stars", "Jake Oettinger", 1, 22, 64000.0, 0.450, 0.922, now_iso),
+                ("Dallas Stars", "Casey DeSmith", 0, 8, 23000.0, 0.050, 0.902, now_iso),
+                ("Vancouver Canucks", "Leevi Merilainen", 1, 21, 61000.0, 0.140, 0.909, now_iso),
+            ],
+        )
+
+    class _FakeResp:
+        def __init__(self, payload: dict, status_code: int = 200):
+            self._payload = payload
+            self.status_code = status_code
+
+        def json(self) -> dict:
+            return self._payload
+
+    today_str = et_today.strftime("%Y-%m-%d")
+
+    def _fake_get(url: str, **_kwargs):
+        if url.endswith(f"/v1/score/{today_str}"):
+            return _FakeResp(
+                {
+                    "games": [
+                        {"id": 1001, "gameState": "PRE", "homeTeam": {"abbrev": "BOS"}, "awayTeam": {"abbrev": "DET"}},
+                        {"id": 1002, "gameState": "PRE", "homeTeam": {"abbrev": "TOR"}, "awayTeam": {"abbrev": "MTL"}},
+                        {"id": 1003, "gameState": "FUT", "homeTeam": {"abbrev": "DAL"}, "awayTeam": {"abbrev": "VAN"}},
+                    ]
+                }
+            )
+        if "/v1/score/" in url:
+            return _FakeResp({"games": []})
+        # Game 1001: PRE state, leaders[0] is backup DiPietro with NO starter=True; boxscore has no starter=True yet
+        if "/gamecenter/1001/landing" in url:
+            return _FakeResp(
+                {
+                    "gameState": "PRE",
+                    "matchup": {
+                        "goalieComparison": {
+                            "homeTeam": {
+                                "leaders": [
+                                    {"playerId": 1, "firstName": {"default": "Michael"}, "lastName": {"default": "DiPietro"}, "gamesPlayed": 7, "savePctg": 0.885},
+                                    {"playerId": 2, "firstName": {"default": "Jeremy"}, "lastName": {"default": "Swayman"}, "gamesPlayed": 22, "savePctg": 0.918},
+                                ]
+                            },
+                            "awayTeam": {
+                                "leaders": [
+                                    {"playerId": 3, "firstName": {"default": "John"}, "lastName": {"default": "Gibson"}, "gamesPlayed": 18, "savePctg": 0.895},
+                                ]
+                            },
+                        }
+                    },
+                }
+            )
+        if "/gamecenter/1001/boxscore" in url:
+            return _FakeResp(
+                {
+                    "gameState": "PRE",
+                    "playerByGameStats": {
+                        "homeTeam": {"goalies": [{"playerId": 1, "name": {"default": "M. DiPietro"}, "starter": None, "toi": "00:00"}]},
+                        "awayTeam": {"goalies": [{"playerId": 3, "name": {"default": "J. Gibson"}, "starter": False, "toi": "00:00"}]},
+                    },
+                }
+            )
+        # Game 1002: PRE state, official NHL boxscore confirms abbreviated starters (starter=True)
+        if "/gamecenter/1002/landing" in url:
+            return _FakeResp({"gameState": "PRE", "matchup": {}})
+        if "/gamecenter/1002/boxscore" in url:
+            return _FakeResp(
+                {
+                    "gameState": "PRE",
+                    "playerByGameStats": {
+                        "homeTeam": {
+                            "goalies": [
+                                {"playerId": 10, "name": {"default": "J. Woll"}, "starter": True, "savePctg": 0.915},
+                                {"playerId": 11, "name": {"default": "A. Stolarz"}, "starter": False, "savePctg": 0.901},
+                            ]
+                        },
+                        "awayTeam": {
+                            "goalies": [
+                                {"playerId": 12, "name": {"default": "S. Montembeault"}, "starter": True, "savePctg": 0.904},
+                            ]
+                        },
+                    },
+                }
+            )
+        # Game 1003: FUT state, DAL has leaders[0]=backup (8 GP) & leaders[1]=starter (22 GP) with no flag;
+        # VAN has explicit starter=True with diacritic name "Leevi Meriläinen"
+        if "/gamecenter/1003/landing" in url:
+            return _FakeResp(
+                {
+                    "gameState": "FUT",
+                    "matchup": {
+                        "goalieComparison": {
+                            "homeTeam": {
+                                "leaders": [
+                                    {"playerId": 20, "firstName": {"default": "Casey"}, "lastName": {"default": "DeSmith"}, "gamesPlayed": 8},
+                                    {"playerId": 21, "firstName": {"default": "Jake"}, "lastName": {"default": "Oettinger"}, "gamesPlayed": 22},
+                                ]
+                            },
+                            "awayTeam": {
+                                "leaders": [
+                                    {"playerId": 22, "firstName": {"default": "Leevi"}, "lastName": {"default": "Meriläinen"}, "gamesPlayed": 21, "starter": True},
+                                ]
+                            },
+                        }
+                    },
+                }
+            )
+        return _FakeResp({}, status_code=404)
+
+    monkeypatch.setattr(stats_nhl.cffi_requests, "get", _fake_get)
+    upserted = stats_nhl.fetch_nhl_confirmed_goalies(db_path=db_file)
+    assert upserted == 6
+
+    with db_session(db_path=db_file, read_only=True) as conn:
+        rows = {
+            (r["game_id"], r["team"]): dict(r)
+            for r in conn.execute("SELECT * FROM nhl_game_goalies").fetchall()
+        }
+
+    # Scenario A (PRE without official starter=True): leaders[0] stays probable with is_confirmed == 0!
+    assert rows[("g_pre_unconf", "Boston Bruins")]["goalie_name"] == "Michael DiPietro"
+    assert rows[("g_pre_unconf", "Boston Bruins")]["is_confirmed"] == 0
+    assert rows[("g_pre_unconf", "Detroit Red Wings")]["goalie_name"] == "John Gibson"
+    assert rows[("g_pre_unconf", "Detroit Red Wings")]["is_confirmed"] == 0
+
+    # Scenario B (official boxscore starter=True): is_confirmed == 1 + full name & MoneyPuck GSAx resolved!
+    assert rows[("g_pre_boxconf", "Toronto Maple Leafs")]["goalie_name"] == "Joseph Woll"
+    assert rows[("g_pre_boxconf", "Toronto Maple Leafs")]["is_confirmed"] == 1
+    assert rows[("g_pre_boxconf", "Toronto Maple Leafs")]["gsax_per_60"] == pytest.approx(0.250, abs=1e-3)
+    assert rows[("g_pre_boxconf", "Montreal Canadiens")]["goalie_name"] == "Sam Montembeault"
+    assert rows[("g_pre_boxconf", "Montreal Canadiens")]["is_confirmed"] == 1
+    assert rows[("g_pre_boxconf", "Montreal Canadiens")]["gsax_per_60"] == pytest.approx(0.090, abs=1e-3)
+
+    # Scenario C (FUT): unconfirmed DAL picks max GP starter (Oettinger) with is_confirmed=0;
+    # explicit VAN starter=True gets is_confirmed=1 and matches diacritic-folded MoneyPuck GSAx.
+    assert rows[("g_fut_mixed", "Dallas Stars")]["goalie_name"] == "Jake Oettinger"
+    assert rows[("g_fut_mixed", "Dallas Stars")]["is_confirmed"] == 0
+    assert rows[("g_fut_mixed", "Vancouver Canucks")]["is_confirmed"] == 1
+    assert rows[("g_fut_mixed", "Vancouver Canucks")]["gsax_per_60"] == pytest.approx(0.140, abs=1e-3)
+
+
+def test_nhl_paso6_fix3_regulation_only_lambdas_no_ot_en_double_counting(monkeypatch) -> None:
+    """
+    Paso 6 NHL Fix (3): Regulation-only NHL lambdas without OT/EN double-counting:
+      - _fetch_nhl_recent_games_and_rest strips the +1 OT/SO deciding goal for regulation SOS Ridge inputs
+        while preserving actual final scores in extract_nhl_recent_games (L10 display).
+      - calculate_nhl_fair_line produces regulation-only (lam_home, lam_away) via NHL_REG_SCALE=0.953 so
+        expected_nhl_final_goals(lam_home, lam_away) == fair_total conserves expected league goals with ZERO OT/EN double-count.
+      - Preserves DO NOT TOUCH NHL invariants (pp CLV methods, 1/3 -> SKIP guard, unchanged 3.0 thresholds).
+    """
+    import re
+    from pathlib import Path as _Path
+    import pytest
+    import ingestors.stats_nhl as stats_nhl
+    from config.settings import settings
+    from engine.evaluator import side_markets_allow_tier2_fair_only
+    from engine.fair_line import NHL_REG_SCALE, calculate_nhl_fair_line
+    from engine.probability import (
+        NHL_EXPECTED_OT_EN_DELTA,
+        _nhl_lambdas_from_spread_total,
+        expected_nhl_final_goals,
+        simulate_nhl_joint_goals,
+    )
+    from validation.clv_tracker import CLV_METHOD_PL_ML_MAPPED, CLV_METHOD_PL_SAME_LINE
+
+    # 1. _fetch_nhl_recent_games_and_rest strips +1 OT/SO deciding goal in reg_* while keeping final scores for L10
+    class _FakeResp:
+        def __init__(self, payload: dict):
+            self._payload = payload
+            self.status_code = 200
+
+        def json(self) -> dict:
+            return self._payload
+
+    def _fake_score_get(url: str, **_kwargs):
+        if url.endswith(stats_nhl.datetime.now(stats_nhl.ZoneInfo("America/New_York")).date().strftime("%Y-%m-%d")):
+            return _FakeResp({"games": []})
+        return _FakeResp(
+            {
+                "games": [
+                    {
+                        "id": 9001,
+                        "gameType": 2,
+                        "gameState": "OFF",
+                        "gameOutcome": {"lastPeriodType": "OT"},
+                        "homeTeam": {"abbrev": "BOS", "score": 4},
+                        "awayTeam": {"abbrev": "TOR", "score": 3},
+                    },
+                    {
+                        "id": 9002,
+                        "gameType": 2,
+                        "gameState": "FINAL",
+                        "gameOutcome": {"lastPeriodType": "SO"},
+                        "homeTeam": {"abbrev": "DAL", "score": 2},
+                        "awayTeam": {"abbrev": "COL", "score": 3},
+                    },
+                    {
+                        "id": 9003,
+                        "gameType": 2,
+                        "gameState": "OFF",
+                        "gameOutcome": {"lastPeriodType": "REG"},
+                        "homeTeam": {"abbrev": "EDM", "score": 5},
+                        "awayTeam": {"abbrev": "CGY", "score": 2},
+                    },
+                ]
+            }
+        )
+
+    monkeypatch.setattr(stats_nhl.cffi_requests, "get", _fake_score_get)
+    matchups, _ = stats_nhl._fetch_nhl_recent_games_and_rest(days_back=1)
+    by_pair = {(m["home_team"], m["away_team"]): m for m in matchups}
+    # OT 4-3 -> reg 3-3; SO 2-3 -> reg 2-2; REG 5-2 -> reg 5-2
+    assert by_pair[("Boston Bruins", "Toronto Maple Leafs")]["reg_home_goals"] == 3.0
+    assert by_pair[("Boston Bruins", "Toronto Maple Leafs")]["reg_away_goals"] == 3.0
+    assert by_pair[("Dallas Stars", "Colorado Avalanche")]["reg_home_goals"] == 2.0
+    assert by_pair[("Dallas Stars", "Colorado Avalanche")]["reg_away_goals"] == 2.0
+    assert by_pair[("Edmonton Oilers", "Calgary Flames")]["reg_home_goals"] == 5.0
+    assert by_pair[("Edmonton Oilers", "Calgary Flames")]["reg_away_goals"] == 2.0
+    # L10 recent games still keep actual final scoreboard scores (4-3, 2-3, 5-2)
+    l10 = {(r["team"], r["opponent"]): (r["team_score"], r["opp_score"]) for r in stats_nhl.extract_nhl_recent_games(matchups)}
+    assert l10[("Boston Bruins", "Toronto Maple Leafs")] == (4, 3)
+    assert l10[("Dallas Stars", "Colorado Avalanche")] == (2, 3)
+
+    # 2. Conservation of expected goals: regulation-only lambdas + Poisson+OT/EN == 2 * lg (zero OT/EN double-count!)
+    assert NHL_REG_SCALE == pytest.approx(0.953, abs=1e-6)
+    assert NHL_EXPECTED_OT_EN_DELTA == pytest.approx(0.29, abs=1e-6)
+    for lg in (3.05, 3.116):
+        home_avg = {"team": "Boston Bruins", "off_metric": lg, "def_metric": lg, "net_metric": 0.0, "rest_days": 2}
+        away_avg = {"team": "Toronto Maple Leafs", "off_metric": lg, "def_metric": lg, "net_metric": 0.0, "rest_days": 2}
+        fair = calculate_nhl_fair_line(home_avg, away_avg, is_neutral=True, league_avg_goals=lg)
+        lh = fair.components["lambda_home"]
+        la = fair.components["lambda_away"]
+        # Regulation-only lambdas sit strictly below full-game total (2*lg) by ~0.28-0.30g
+        assert (lh + la) < (2.0 * lg - 0.25)
+        exact_final = expected_nhl_final_goals(lh, la)
+        assert fair.fair_total == pytest.approx(round(exact_final, 2), abs=1e-6)
+        # Exact conservation of goals: Poisson+OT/EN expectation reproduces 2*lg within 0.02g (no +0.30g double-count!)
+        assert abs(exact_final - 2.0 * lg) < 0.02
+        # 1:1 coherence with Monte Carlo simulation
+        hg, ag, _ = simulate_nhl_joint_goals(lh, la, n_sims=20_000)
+        assert float((hg + ag).mean()) == pytest.approx(fair.fair_total, abs=0.04)
+
+    # 3. Fallback _nhl_lambdas_from_spread_total and Calc. MX SignalDetailsPanel.tsx stay synced on 0.29
+    fb_lh, fb_la = _nhl_lambdas_from_spread_total(0.0, 6.10)
+    assert (fb_lh + fb_la) == pytest.approx(6.10 - NHL_EXPECTED_OT_EN_DELTA, abs=1e-6)
+    panel_src = (_Path(__file__).resolve().parents[1] / "frontend" / "src" / "components" / "SignalDetailsPanel.tsx").read_text(encoding="utf-8")
+    m_delta = re.search(r"const\s+NHL_EXPECTED_OT_EN_DELTA\s*=\s*([0-9.]+);", panel_src)
+    assert m_delta is not None and float(m_delta.group(1)) == pytest.approx(NHL_EXPECTED_OT_EN_DELTA, abs=1e-6)
+
+    # 4. DO NOT TOUCH NHL invariants verified intact
+    assert CLV_METHOD_PL_SAME_LINE == "pl_novig_prob_same_line_v1"
+    assert CLV_METHOD_PL_ML_MAPPED == "pl_novig_prob_ml_mapped_v1"
+    assert side_markets_allow_tier2_fair_only("NHL") is False
+    assert settings.nhl_puckline_edge_prob_threshold == 3.0
+    assert settings.ml_edge_prob_threshold == 3.0

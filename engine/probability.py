@@ -13,6 +13,9 @@ NHL_TIE_BOOST = 0.42
 NHL_EMPTY_NET_RATE = 0.35
 NHL_OT_LAMBDA_TILT = 0.08
 NHL_MAX_REG_GOALS = 12
+# Exact net expected OT/SO + 1-goal Empty-Net increment of the discrete Poisson+OT/EN model over (lam_h + lam_a)
+# near NHL league average (~+0.223 OT/SO + 0.100 1-goal ENG - 0.035 tie-boost shift = +0.288 ~ 0.29).
+NHL_EXPECTED_OT_EN_DELTA = 0.29
 
 # Empirical long-term standard deviations (out-of-sample constants, never fit to current data)
 # NBA calibrated to 2024-27 regular-season OOS margin RMSE (~13.5-14.4 pts)
@@ -86,6 +89,33 @@ def _student_t_cdf_exact(t: float, df: float) -> float:
         term *= ((2 * k) / (2 * k + 1)) * cos2
         acc += term
     return max(0.0, min(1.0, 0.5 + (theta + sin_th * cos_th * acc) / math.pi))
+
+
+def expected_nhl_final_goals(lambda_home: float, lambda_away: float) -> float:
+    """
+    Exact discrete expectation E[H_final + A_final] under the calibrated tie-boosted regulation Poisson
+    + OT/SO (+1 on regulation ties) + Empty-Net (+1 on NHL_EMPTY_NET_RATE of 1-goal regulation leads) PMF.
+    Matches simulate_nhl_joint_goals and nhl_total_over_prob_exact 1:1 with zero OT/EN double-counting.
+    """
+    lh = max(0.4, float(lambda_home))
+    la = max(0.4, float(lambda_away))
+    log_lh = math.log(lh)
+    log_la = math.log(la)
+    pmf_h = [math.exp(k * log_lh - lh - _NHL_LOG_FACT[k]) for k in range(NHL_MAX_REG_GOALS + 1)]
+    pmf_a = [math.exp(k * log_la - la - _NHL_LOG_FACT[k]) for k in range(NHL_MAX_REG_GOALS + 1)]
+
+    norm = 0.0
+    exp_tot = 0.0
+    tie_mult = 1.0 + NHL_TIE_BOOST
+    for h in range(NHL_MAX_REG_GOALS + 1):
+        ph = pmf_h[h]
+        for a in range(NHL_MAX_REG_GOALS + 1):
+            w = ph * pmf_a[a] * (tie_mult if h == a else 1.0)
+            norm += w
+            d = abs(h - a)
+            extra = 1.0 if d == 0 else (NHL_EMPTY_NET_RATE if d == 1 else 0.0)
+            exp_tot += w * (h + a + extra)
+    return (exp_tot / norm) if norm > 0.0 else (lh + la + NHL_EXPECTED_OT_EN_DELTA)
 
 
 def nhl_total_over_prob_exact(reg_sum: float, share_h: float, total_line: float) -> float:
@@ -246,8 +276,8 @@ def _nhl_lambdas_from_spread_total(
         lh = float(lambda_home)
         la = float(lambda_away)
     else:
-        # Reverse-map expected final total (~reg_sum + 0.36 OT/EN) and margin into regulation lambdas
-        reg_sum = max(3.6, float(fair_total) - 0.36)
+        # Reverse-map expected final total (~reg_sum + NHL_EXPECTED_OT_EN_DELTA) and margin into regulation lambdas
+        reg_sum = max(3.6, float(fair_total) - NHL_EXPECTED_OT_EN_DELTA)
         margin = -float(fair_home_spread)
         lh = (reg_sum + margin) / 2.0
         la = (reg_sum - margin) / 2.0
@@ -300,7 +330,7 @@ def simulate_nhl_joint_goals(
     """
     lh, la = _nhl_lambdas_from_spread_total(
         fair_home_spread=-(lambda_home - lambda_away),
-        fair_total=(lambda_home + lambda_away) + 0.36,
+        fair_total=(lambda_home + lambda_away) + NHL_EXPECTED_OT_EN_DELTA,
         opening_total=opening_total,
         lambda_home=lambda_home,
         lambda_away=lambda_away,
