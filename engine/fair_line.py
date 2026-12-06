@@ -11,7 +11,7 @@ from zoneinfo import ZoneInfo
 from config.settings import settings
 from db.database import db_session
 from engine.probability import expected_nhl_final_goals
-from engine.ridge_ratings import NFL_POINTS_HFA
+from engine.ridge_ratings import NFL_POINTS_HFA, NFL_TOTAL_RIDGE_MAPPING
 from ingestors.game_context import (
     compute_nfl_extreme_weather_total_adj,
     nba_timezone_delta,
@@ -316,7 +316,9 @@ def calculate_nfl_fair_line(
           + 0.5 x capped injury diff (nested OOS 2021-2026, validation/nfl_ratings_oos_results.json)
       - Spread fallback (no power_rating): Net EPA diff x 0.78 x (effective_plays / 2.0) + HFA 1.8 + injury adj
       - Totals (calibrated on 2023-2025 nflverse PBP, validated OOS on 2026):
-          43.6 outdoor baseline (+1.9 indoor/roofed)
+          [team_stats.total_off/def_rating present] totals ridge: 30.28 (+0.94 indoor) + off_h + off_a + def_h + def_a
+          + home term (0 neutral) -- points + pass/rush EPA ridge, preseason prior, single recency (nested OOS);
+          [fallback] 43.6 outdoor baseline (+1.9 indoor/roofed)
           + 17.5 * (home_off_epa + away_off_epa) + 6.5 * (home_def_epa + away_def_epa)
           + 0.22 * (effective_plays - 62.0)
           + red-zone TD efficiency adjustment (when team_half_profiles available)
@@ -394,11 +396,28 @@ def calculate_nfl_fair_line(
         inj_total_adj = -1.5 if (h_inj >= 3.0 or a_inj >= 3.0) else 0.0
 
     weather_adj = compute_nfl_extreme_weather_total_adj(is_indoor=is_indoor, weather_condition=weather_condition)
+    tot_vals = [
+        home_stats.get("total_off_rating"),
+        home_stats.get("total_def_rating"),
+        away_stats.get("total_off_rating"),
+        away_stats.get("total_def_rating"),
+    ]
+    use_totals_ridge = all(v is not None for v in tot_vals)
+    if use_totals_ridge:
+        # Points + pass/rush EPA totals ridge with preseason prior (engine/ridge_ratings.py:nfl_total_team_ratings,
+        # validation/nfl_totals_ridge_oos_results.json); pace / rz / injury / weather / rest offsets unchanged
+        total_hfa = 0.0 if is_neutral else float(home_stats.get("total_hfa_term") or 0.0)
+        indoor_adj = NFL_TOTAL_RIDGE_MAPPING["indoor"] if is_indoor else 0.0
+        strength_total = NFL_TOTAL_RIDGE_MAPPING["intercept"] + indoor_adj + sum(float(v) for v in tot_vals) + total_hfa  # type: ignore[arg-type]
+    else:
+        strength_total = (
+            NFL_TOTAL_OUTDOOR_BASE
+            + indoor_adj
+            + off_epa_sum * NFL_TOTAL_OFF_EPA_WEIGHT
+            + def_epa_sum * NFL_TOTAL_DEF_EPA_WEIGHT
+        )
     fair_total = round(
-        NFL_TOTAL_OUTDOOR_BASE
-        + indoor_adj
-        + off_epa_sum * NFL_TOTAL_OFF_EPA_WEIGHT
-        + def_epa_sum * NFL_TOTAL_DEF_EPA_WEIGHT
+        strength_total
         + pace_adj
         + rz_adj
         + inj_total_adj
@@ -440,6 +459,8 @@ def calculate_nfl_fair_line(
             "indoor_adj": round(indoor_adj, 2),
             "pace_adj": round(pace_adj, 2),
             "rz_adj": round(rz_adj, 2),
+            "totals_ridge": 1.0 if use_totals_ridge else 0.0,
+            "strength_total": round(strength_total, 2),
             "rest_margin_adj": rest_margin_adj,
             "rest_total_adj": rest_total_adj,
             "inj_total_adj": round(inj_total_adj, 2),

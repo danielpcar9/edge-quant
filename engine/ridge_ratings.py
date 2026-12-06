@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections import defaultdict
+
 import numpy as np
 import pandas as pd
 
@@ -570,3 +572,172 @@ def nfl_preseason_prior(
         k = market_r.get(t, m)
         out[t] = round(float(carryover) * ((1.0 - float(market_weight)) * m + float(market_weight) * k), 4)
     return out
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# NFL full-game TOTALS ridge (points scored + pass EPA + rush EPA, single recency, preseason prior)
+# Selected by zero-leakage nested walk-forward (scripts/eval_nfl_totals_ridge_oos.py,
+# validation/nfl_totals_ridge_oos_results.json, arm B: mapping fit vs the closing total). Re-run that script
+# before changing any NFL_TOTAL_RIDGE_* value.
+# ---------------------------------------------------------------------------------------------------------------
+NFL_TOTAL_RIDGE_TARGETS: tuple[str, ...] = ("pts", "pass", "rush")
+NFL_TOTAL_RIDGE_HALF_LIFE_WEEKS = 16.0  # recency applied ONCE (no L4 / 2x / 65-35 blends)
+NFL_TOTAL_RIDGE_ALPHA = 4.0  # off/def shrinkage toward the preseason prior (games of evidence)
+NFL_TOTAL_RIDGE_CARRYOVER = 0.9  # preseason prior = 0.9 x end-of-previous-season off/def ratings
+NFL_TOTAL_RIDGE_MU_H_PENALTY = 1.0  # weak shrinkage of league mean / home term toward their previous-season values
+# total = intercept + indoor * 1{indoor} + sum_k b_k * (yhat_k(home offense) + yhat_k(away offense)) + offsets
+NFL_TOTAL_RIDGE_MAPPING: dict[str, float] = {
+    "intercept": 30.2762,
+    "indoor": 0.9425,
+    "pts": 0.3099,
+    "pass": 0.2846,
+    "rush": 0.1165,
+}
+
+
+def _nfl_total_rows(games: list[dict[str, object]], target: str) -> list[tuple[str, str, float, int, float]]:
+    """(offense, defense, is_home, week, y) per completed game side; y = points / pass EPA sum / rush EPA sum."""
+    keys = {"pts": ("home_score", "away_score"), "pass": ("home_pass_epa", "away_pass_epa"), "rush": ("home_rush_epa", "away_rush_epa")}
+    hk, ak = keys[target]
+    out: list[tuple[str, str, float, int, float]] = []
+    for g in games:
+        ht = nfl_franchise_key(g.get("home_team"))
+        at = nfl_franchise_key(g.get("away_team"))
+        wk = _nfl_float(g.get("week"))
+        yh, ya = _nfl_float(g.get(hk)), _nfl_float(g.get(ak))
+        if not ht or not at or ht == at or wk is None or yh is None or ya is None:
+            continue
+        if _nfl_float(g.get("home_score")) is None or _nfl_float(g.get("away_score")) is None:
+            continue  # completed games only
+        hf = 0.0 if bool(g.get("is_neutral") or False) else 1.0
+        out.append((ht, at, hf, int(wk), float(yh)))
+        out.append((at, ht, 0.0, int(wk), float(ya)))
+    return out
+
+
+def solve_nfl_total_ratings(
+    games: list[dict[str, object]],
+    target: str,
+    prior: dict[str, object] | None = None,
+    alpha: float = NFL_TOTAL_RIDGE_ALPHA,
+    half_life_weeks: float | None = NFL_TOTAL_RIDGE_HALF_LIFE_WEEKS,
+    target_week: int | None = None,
+    mu_h_penalty: float = NFL_TOTAL_RIDGE_MU_H_PENALTY,
+    teams: list[str] | None = None,
+) -> dict[str, object]:
+    """
+    Opponent-adjusted NFL scoring ridge for one target (pts / pass / rush), one row per (game, offense):
+
+        y = mu + off[offense] + def[defense] + h * is_home      (is_home = 0 on neutral sites)
+
+    Penalty: alpha * sum (off - prior_off)^2 + (def - prior_def)^2 + mu_h_penalty * ((mu - prior_mu)^2 + (h - prior_h)^2).
+    Recency once: weight 0.5 ** ((target_week - 1 - week) / half_life_weeks), only weeks < target_week.
+    Returns {"off": {team: x}, "def": {team: x}, "mu": float, "hfa": float} ({} when nothing to fit).
+    """
+    rows = _nfl_total_rows(games, target)
+    pri_off: dict[str, float] = dict((prior or {}).get("off") or {})  # type: ignore[arg-type]
+    pri_def: dict[str, float] = dict((prior or {}).get("def") or {})  # type: ignore[arg-type]
+    tlist = sorted(set(teams or []) | {r[0] for r in rows} | {r[1] for r in rows} | set(pri_off) | set(pri_def))
+    if len(tlist) < 2 or (not rows and not prior):
+        return {}
+    n = len(tlist)
+    idx = {t: i for i, t in enumerate(tlist)}
+    tw = int(target_week) if target_week is not None else (max((r[3] for r in rows), default=0) + 1)
+    d = 1.0 if half_life_weeks is None or half_life_weeks <= 0 else 0.5 ** (1.0 / float(half_life_weeks))
+    m = 2 * n + 2
+    pen = np.full(m, float(alpha))
+    pen[2 * n:] = float(mu_h_penalty)
+    p = np.zeros(m)
+    for t, v in pri_off.items():
+        p[idx[t]] = float(v)
+    for t, v in pri_def.items():
+        p[n + idx[t]] = float(v)
+    p[2 * n] = float((prior or {}).get("mu") or 0.0)  # type: ignore[arg-type]
+    p[2 * n + 1] = float((prior or {}).get("hfa") or 0.0)  # type: ignore[arg-type]
+    S = np.diag(pen)
+    b = pen * p
+    for off, de, hf, wk, y in rows:
+        if wk >= tw:
+            continue
+        w = d ** max(0, tw - 1 - wk)
+        x = np.zeros(m)
+        x[idx[off]] = 1.0
+        x[n + idx[de]] = 1.0
+        x[2 * n] = 1.0
+        x[2 * n + 1] = hf
+        S += w * np.outer(x, x)
+        b += w * y * x
+    th = np.linalg.solve(S, b)
+    return {
+        "off": {t: float(th[i]) for t, i in idx.items()},
+        "def": {t: float(th[n + i]) for t, i in idx.items()},
+        "mu": float(th[2 * n]),
+        "hfa": float(th[2 * n + 1]),
+    }
+
+
+def nfl_total_preseason_prior(
+    prev_games: list[dict[str, object]],
+    target: str,
+    carryover: float = NFL_TOTAL_RIDGE_CARRYOVER,
+    alpha: float = NFL_TOTAL_RIDGE_ALPHA,
+    half_life_weeks: float | None = NFL_TOTAL_RIDGE_HALF_LIFE_WEEKS,
+) -> dict[str, object]:
+    """
+    Preseason prior from the PREVIOUS season: end-of-season ratings (zero off/def prior, near-free mu/h, same
+    recency relative to the last week), off/def centered and scaled by `carryover`; mu absorbs the centering.
+    """
+    done = _nfl_total_rows(prev_games, target)
+    if not done:
+        return {}
+    last = max(r[3] for r in done)
+    end = solve_nfl_total_ratings(
+        prev_games, target, None, alpha=alpha, half_life_weeks=half_life_weeks, target_week=last + 1, mu_h_penalty=1e-3
+    )
+    if not end:
+        return {}
+    off: dict[str, float] = end["off"]  # type: ignore[assignment]
+    de: dict[str, float] = end["def"]  # type: ignore[assignment]
+    mo, md = float(np.mean(list(off.values()))), float(np.mean(list(de.values())))
+    return {
+        "off": {t: float(carryover) * (v - mo) for t, v in off.items()},
+        "def": {t: float(carryover) * (v - md) for t, v in de.items()},
+        "mu": float(end["mu"]) + mo + md,  # type: ignore[arg-type]
+        "hfa": float(end["hfa"]),  # type: ignore[arg-type]
+    }
+
+
+def nfl_total_team_ratings(
+    cur_games: list[dict[str, object]],
+    prev_games: list[dict[str, object]],
+    target_week: int | None = None,
+    mapping: dict[str, float] | None = None,
+) -> tuple[dict[str, tuple[float, float]], float] | None:
+    """
+    Collapse the per-target ridges through the linear mapping into per-team points contributions:
+      total_off_rating = sum_k b_k (off_k + mu_k),  total_def_rating = sum_k b_k def_k,  hfa_term = sum_k b_k h_k
+    so the strength block of the fair total is
+      intercept + indoor + off_h + off_a + def_h + def_a + hfa_term * (not neutral).
+    Returns ({team: (off, def)}, hfa_term), or None when any target cannot be fit.
+    """
+    mp = mapping or NFL_TOTAL_RIDGE_MAPPING
+    teams = sorted(
+        {nfl_franchise_key(g.get(k)) for g in list(cur_games) + list(prev_games) for k in ("home_team", "away_team")} - {""}
+    )
+    if target_week is None:
+        target_week = max((int(r[3]) for r in _nfl_total_rows(cur_games, "pts")), default=0) + 1
+    off_tot: dict[str, float] = defaultdict(float)
+    def_tot: dict[str, float] = defaultdict(float)
+    hfa_term = 0.0
+    for tgt in NFL_TOTAL_RIDGE_TARGETS:
+        prior = nfl_total_preseason_prior(prev_games, tgt)
+        sol = solve_nfl_total_ratings(cur_games, tgt, prior, target_week=target_week, teams=teams)
+        if not sol:
+            return None
+        bk = float(mp[tgt])
+        for t, v in sol["off"].items():  # type: ignore[union-attr]
+            off_tot[t] += bk * (float(v) + float(sol["mu"]))  # type: ignore[arg-type]
+        for t, v in sol["def"].items():  # type: ignore[union-attr]
+            def_tot[t] += bk * float(v)
+        hfa_term += bk * float(sol["hfa"])  # type: ignore[arg-type]
+    return {t: (round(off_tot[t], 4), round(def_tot[t], 4)) for t in off_tot}, round(hfa_term, 4)

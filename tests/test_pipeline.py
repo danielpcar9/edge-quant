@@ -9126,3 +9126,187 @@ def test_nfl_rest_oos_artifact_pins_production_constants() -> None:
     assert sp["significant"] is True and sp["ci_95"][1] < 0.0
     # The outcome-fit arm was rejected (worse vs the close); it must never be the shipped one.
     assert report["arms"]["A_outcome"]["gate"]["passes"] is False
+
+
+def _synthetic_nfl_total_games(seed: int, weeks: int, off: dict[str, float], de: dict[str, float]) -> list[dict[str, object]]:
+    import numpy as np
+
+    rng = np.random.default_rng(seed)
+    teams = sorted(off)
+    games: list[dict[str, object]] = []
+    for wk in range(1, weeks + 1):
+        perm = list(rng.permutation(teams))
+        for i in range(0, len(perm), 2):
+            h, a = perm[i], perm[i + 1]
+            row: dict[str, object] = {"home_team": h, "away_team": a, "week": wk, "is_neutral": False}
+            for side, o, d_ in (("home", h, a), ("away", a, h)):
+                base = 22.0 + off[o] + de[d_] + (1.0 if side == "home" else 0.0)
+                row[f"{side}_score"] = base
+                row[f"{side}_pass_epa"] = 0.5 * (base - 22.0)
+                row[f"{side}_rush_epa"] = 0.2 * (base - 22.0)
+            games.append(row)
+    return games
+
+
+def test_nfl_total_ridge_solver_recovers_ratings_prior_recency_and_neutral() -> None:
+    """Totals ridge: recovers off/def, week 1 = rho x prior, single exponential recency, no home term on neutral."""
+    from engine.ridge_ratings import (
+        NFL_TOTAL_RIDGE_CARRYOVER,
+        nfl_total_preseason_prior,
+        nfl_total_team_ratings,
+        solve_nfl_total_ratings,
+    )
+
+    teams = ["AAA", "BBB", "CCC", "DDD", "EEE", "FFF"]
+    off = dict(zip(teams, [4.0, 2.0, 0.0, -1.0, -2.0, -3.0]))
+    de = dict(zip(teams, [-2.0, 3.0, 1.0, 0.0, -1.0, -1.0]))
+    games = _synthetic_nfl_total_games(1, 60, off, de)
+    sol = solve_nfl_total_ratings(games, "pts", None, alpha=0.01, half_life_weeks=None, mu_h_penalty=0.0)
+    mo, md = sum(off.values()) / 6, sum(de.values()) / 6
+    so, sd = sum(sol["off"].values()) / 6, sum(sol["def"].values()) / 6
+    for t in teams:
+        assert abs((sol["off"][t] - so) - (off[t] - mo)) < 0.02
+        assert abs((sol["def"][t] - sd) - (de[t] - md)) < 0.02
+    assert abs(sol["hfa"] - 1.0) < 0.02
+
+    # Week 1 (no current games): pure prior = 0.9 x centered previous-season ratings, mu from last season
+    prior = nfl_total_preseason_prior(games, "pts")
+    assert abs(sum(prior["off"].values())) < 1e-6
+    wk1 = solve_nfl_total_ratings([], "pts", prior, target_week=1)
+    for t in teams:
+        assert abs(wk1["off"][t] - prior["off"][t]) < 1e-9
+    spread_prev = max(prior["off"].values()) - min(prior["off"].values())
+    end = solve_nfl_total_ratings(games, "pts", None, target_week=61, mu_h_penalty=1e-3)
+    spread_end = max(end["off"].values()) - min(end["off"].values())
+    assert abs(spread_prev - NFL_TOTAL_RIDGE_CARRYOVER * spread_end) < 1e-6
+
+    # Recency applied once: a game in week tw-1 has weight 1, a game hl weeks earlier weight 0.5
+    one = [{"home_team": "AAA", "away_team": "BBB", "week": 4, "is_neutral": True, "home_score": 30.0, "away_score": 10.0,
+            "home_pass_epa": 1.0, "away_pass_epa": 0.0, "home_rush_epa": 0.0, "away_rush_epa": 0.0}]
+    near = solve_nfl_total_ratings(one, "pts", None, alpha=1.0, half_life_weeks=4.0, target_week=5, teams=["AAA", "BBB"])
+    far = solve_nfl_total_ratings(one, "pts", None, alpha=1.0, half_life_weeks=4.0, target_week=9, teams=["AAA", "BBB"])
+    assert near["off"]["AAA"] > far["off"]["AAA"] > 0.0
+    # Neutral site rows never inform the home term
+    assert near["hfa"] == 0.0
+
+    res = nfl_total_team_ratings(games[: 3 * 10], games, target_week=11)
+    assert res is not None
+    rt, hterm = res
+    assert set(rt) == set(teams) and hterm > 0.0
+
+
+def test_nfl_fair_total_uses_totals_ridge_with_legacy_fallback() -> None:
+    """fair_total = 30.28 (+0.94 indoor) + off/def ratings + home term + unchanged offsets; legacy when missing."""
+    from engine.ridge_ratings import NFL_TOTAL_RIDGE_MAPPING
+
+    home = {"team": "Kansas City Chiefs", "off_metric": 0.10, "def_metric": -0.02, "net_metric": 0.12,
+            "pace_or_tempo": 62.0, "rest_days": 7, "power_rating": 3.0}
+    away = {"team": "Buffalo Bills", "off_metric": 0.05, "def_metric": 0.01, "net_metric": 0.04,
+            "pace_or_tempo": 62.0, "rest_days": 7, "power_rating": 2.0}
+    legacy = calculate_nfl_fair_line(dict(home), dict(away))
+    expected_legacy = round(43.6 + 17.5 * 0.15 + 6.5 * -0.01 + legacy.components["pace_adj"], 1)
+    assert legacy.fair_total == expected_legacy
+    assert legacy.components["totals_ridge"] == 0.0
+
+    # Only one team rated -> legacy formula, unchanged
+    half = calculate_nfl_fair_line(dict(home, total_off_rating=8.0, total_def_rating=1.0, total_hfa_term=0.3), dict(away))
+    assert half.fair_total == legacy.fair_total
+
+    h = dict(home, total_off_rating=8.2, total_def_rating=1.1, total_hfa_term=0.3)
+    a = dict(away, total_off_rating=7.4, total_def_rating=0.6, total_hfa_term=0.3)
+    f = calculate_nfl_fair_line(dict(h), dict(a))
+    assert f.components["totals_ridge"] == 1.0
+    pace = f.components["pace_adj"]
+    assert f.fair_total == round(NFL_TOTAL_RIDGE_MAPPING["intercept"] + 8.2 + 1.1 + 7.4 + 0.6 + 0.3 + pace, 1)
+    neutral = calculate_nfl_fair_line(dict(h), dict(a), is_neutral=True)
+    assert neutral.fair_total == round(NFL_TOTAL_RIDGE_MAPPING["intercept"] + 8.2 + 1.1 + 7.4 + 0.6 + pace, 1)
+    indoor = calculate_nfl_fair_line(dict(h), dict(a), is_indoor=True)
+    assert abs(indoor.fair_total - (f.components["strength_total"] + NFL_TOTAL_RIDGE_MAPPING["indoor"] + pace)) <= 0.06
+    assert indoor.components["strength_total"] == round(f.components["strength_total"] + NFL_TOTAL_RIDGE_MAPPING["indoor"], 2)
+    # Spread / moneyline margin is untouched by the totals ridge
+    assert f.expected_home_margin == legacy.expected_home_margin
+    # Rest offset still applies on top (bye home vs short-week away)
+    rested = calculate_nfl_fair_line(dict(h, rest_days=14), dict(a, rest_days=4))
+    assert rested.components["rest_total_adj"] != 0.0
+    assert abs(rested.fair_total - (f.components["strength_total"] + pace + rested.components["rest_total_adj"])) <= 0.06
+    # 1H total (no half profiles) inherits through the 0.49 scale
+    from engine.fair_line import calculate_first_half_fair_line
+
+    assert abs(calculate_first_half_fair_line(f).fair_total - f.fair_total * 0.49) < 0.06
+
+
+def test_nfl_total_ratings_ingest_columns_and_migration(tmp_path: Path) -> None:
+    """team_stats gains nullable total_* columns (fresh and migrated DBs); the ingestor helper maps team names."""
+    import sqlite3
+
+    from ingestors.stats_nfl import compute_nfl_total_ratings
+
+    db_file = tmp_path / "fresh.db"
+    init_db(db_path=db_file)
+    with db_session(db_path=db_file) as conn:
+        cols = {r[1] for r in conn.execute("PRAGMA table_info(team_stats);").fetchall()}
+    assert {"total_off_rating", "total_def_rating", "total_hfa_term"} <= cols
+
+    legacy = tmp_path / "legacy.db"
+    with sqlite3.connect(legacy) as c:
+        c.execute(
+            "CREATE TABLE team_stats (id INTEGER PRIMARY KEY AUTOINCREMENT, sport TEXT NOT NULL CHECK (sport IN ('NFL', 'NBA', 'NHL')), "
+            "team TEXT NOT NULL, updated_at TEXT NOT NULL, off_metric REAL NOT NULL, def_metric REAL NOT NULL, pace_or_tempo REAL, "
+            "rest_days INTEGER DEFAULT 2, injury_flag INTEGER NOT NULL DEFAULT 0, net_metric REAL, success_rate REAL, power_rating REAL)"
+        )
+        c.execute("INSERT INTO team_stats (sport, team, updated_at, off_metric, def_metric) VALUES ('NFL', 'Kansas City Chiefs', '2026-01-01', 0.1, 0.0)")
+    init_db(db_path=legacy)
+    with db_session(db_path=legacy) as conn:
+        row = conn.execute("SELECT total_off_rating, total_hfa_term FROM team_stats").fetchone()
+    assert row[0] is None and row[1] is None
+
+    teams = ["KC", "BUF", "DET", "GB"]
+    rows = []
+    for s in (2025, 2026):
+        for wk in range(1, 5):
+            for gi, (h, a) in enumerate((("KC", "BUF"), ("DET", "GB")) if wk % 2 else (("BUF", "DET"), ("GB", "KC"))):
+                rows.append({"season": s, "week": wk, "game_id": f"{s}_{wk:02d}_{h}_{a}", "home_team": h, "away_team": a,
+                             "home_score": 24 + gi, "away_score": 20, "location": "Home", "spread_line": 1.0})
+    sched = pd.DataFrame(rows)
+    pbp = pd.DataFrame([
+        {"game_id": r["game_id"], "posteam": t, "play_type": pt, "epa": 0.1}
+        for r in rows if r["season"] == 2026 for t in (r["home_team"], r["away_team"]) for pt in ("pass", "run")
+    ])
+    prev = {(r["game_id"], t): {"pass": 1.0, "run": 0.3} for r in rows if r["season"] == 2025 for t in (r["home_team"], r["away_team"])}
+    res = compute_nfl_total_ratings(sched, pbp, 2026, prev_epa_split=prev)
+    assert res is not None
+    rt, hterm = res
+    assert set(rt) == {"Kansas City Chiefs", "Buffalo Bills", "Detroit Lions", "Green Bay Packers"}
+    assert all(len(v) == 2 for v in rt.values()) and isinstance(hterm, float)
+    assert len(teams) == 4
+
+
+def test_nfl_totals_ridge_oos_artifact_pins_production_constants() -> None:
+    """Pin NFL_TOTAL_RIDGE_* to validation/nfl_totals_ridge_oos_results.json (nested walk-forward 2021-2026, ship)."""
+    from engine.ridge_ratings import (
+        NFL_TOTAL_RIDGE_ALPHA,
+        NFL_TOTAL_RIDGE_CARRYOVER,
+        NFL_TOTAL_RIDGE_HALF_LIFE_WEEKS,
+        NFL_TOTAL_RIDGE_MAPPING,
+        NFL_TOTAL_RIDGE_MU_H_PENALTY,
+        NFL_TOTAL_RIDGE_TARGETS,
+    )
+
+    report = json.loads((Path(__file__).resolve().parents[1] / "validation" / "nfl_totals_ridge_oos_results.json").read_text())
+    assert report["decision"] == "ship" and report["selected_arm"] == "B_market"
+    sc = report["selected_constants"]
+    assert sc["config"] == {"feature_set": "pts_pass_rush", "half_life_weeks": NFL_TOTAL_RIDGE_HALF_LIFE_WEEKS,
+                            "alpha": NFL_TOTAL_RIDGE_ALPHA, "rho": NFL_TOTAL_RIDGE_CARRYOVER}
+    assert sc["mapping"] == NFL_TOTAL_RIDGE_MAPPING
+    assert tuple(report["grid"]["feature_sets"]["pts_pass_rush"]) == NFL_TOTAL_RIDGE_TARGETS
+    assert report["grid"]["mu_h_penalty"] == NFL_TOTAL_RIDGE_MU_H_PENALTY
+    assert report["parity"]["components_vs_prep_base_inj_total_max_abs_pts"] <= 0.05
+    assert report["parity"]["engine_vs_script_strength_max_abs_pts"] <= 0.01
+    arm = report["arms"]["B_market"]
+    assert arm["gate"]["passes"] is True and arm["gate"]["worse"] == []
+    mae = arm["pooled_vs_prod"]["total_mae_vs_close"]
+    assert mae["significant"] is True and mae["ci_95"][1] < 0.0
+    assert arm["totals_clv_an_open"]["significant"] is True and arm["totals_clv_an_open"]["ci_95"][0] > 0.0
+    # Pass/rush split beats the pooled-EPA control vs the close
+    assert arm["ablation_pass_rush_vs_epa"]["total_mae_vs_close"]["ci_95"][1] < 0.0
+    assert report["arms"]["A_outcome"]["gate"]["passes"] is False
