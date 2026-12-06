@@ -9310,3 +9310,28 @@ def test_nfl_totals_ridge_oos_artifact_pins_production_constants() -> None:
     # Pass/rush split beats the pooled-EPA control vs the close
     assert arm["ablation_pass_rush_vs_epa"]["total_mae_vs_close"]["ci_95"][1] < 0.0
     assert report["arms"]["A_outcome"]["gate"]["passes"] is False
+
+
+def test_nfl_injury_quality_oos_artifact_rejected_and_estimator_untouched() -> None:
+    """Usage/quality-scaled NFL injuries were rejected (validation/nfl_injury_quality_oos_results.json): keep flat values."""
+    from ingestors.injuries import estimate_nfl_injury_impact
+
+    report = json.loads((Path(__file__).resolve().parents[1] / "validation" / "nfl_injury_quality_oos_results.json").read_text())
+    assert report["decision"] == "rejected" and report["selected_constants"] is None
+    assert report["parity"]["prod_injury_replica_vs_prep_max_abs"] <= 0.01
+    b = report["arms"]["B_market"]
+    # QB quality vs replacement alone is significantly worse vs the final margin
+    qb_final = b["component_qb_only"]["pooled_vs_prod"]["spread_mae_vs_final"]
+    assert qb_final["significant"] is True and qb_final["delta"] > 0.0
+    # The non-QB gain vs the close does not survive Bonferroni and is matched by a flat level control
+    post = report["gate"]["post_hoc_checks"]["candidates"]["B_market/nonqb"]
+    assert post["survives_bonferroni"] is False and post["beats_flat_level_control"] is False
+    assert report["control_flat_nonqb_scale"]["nonqb_quality_vs_flat"]["spread_mae_vs_close"]["significant"] is False
+
+    # Production estimator keeps the flat values: 0.55 Out / 0.20 Questionable non-QB, 3.0 / 1.0 QB
+    usage = {"team_gp": 10, "qbs": {"pmahomes": {"gp": 10, "dropbacks": 400, "games_missed": 0}}}
+    assert estimate_nfl_injury_impact("WR", "Out", "", True, player_name="Star Receiver") == 0.55
+    assert estimate_nfl_injury_impact("WR", "Out", "", True, player_name="Depth Receiver") == 0.55
+    assert estimate_nfl_injury_impact("CB", "Questionable", "", True) == 0.2
+    assert estimate_nfl_injury_impact("QB", "Out", "", True, player_name="Patrick Mahomes", team_qb_usage=usage) == 3.0
+    assert estimate_nfl_injury_impact("QB", "Questionable", "", True, player_name="Patrick Mahomes", team_qb_usage=usage) == 1.0
