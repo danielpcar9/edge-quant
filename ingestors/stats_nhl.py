@@ -67,6 +67,93 @@ def _initial_lastname_key(name: str) -> tuple[str, str] | None:
     return first_k[0], last_k
 
 
+# NHL situational ratings (5v5 + special teams), selected by nested walk-forward OOS in
+# scripts/eval_nhl_special_teams_oos.py (validation/nhl_special_teams_oos_results.json). Re-run that script before
+# changing any NHL_SIT_* constant. With every weight = nhl_xg_weight (0.50) and every k = 1.0 the situational rates
+# equal the pooled all-situations formula.
+NHL_SITUATIONS: tuple[str, ...] = ("5on5", "5on4", "4on5", "other")
+NHL_SIT_W_5V5 = 0.80  # xG weight at 5on5 (split-half reliability 5v5 xG ~0.83-0.87 vs goals ~0.46-0.72)
+NHL_SIT_W_ST = 0.50  # xG weight on the power play / penalty kill
+NHL_SIT_W_OTHER = 0.50  # xG weight for other situations (EN, 4v4, 3v3)
+NHL_SIT_K_PP = 0.5  # shrinkage of the PP (5on4) rates toward the league mean
+NHL_SIT_K_PK = 0.5  # shrinkage of the PK (4on5) rates toward the league mean (PK xGA reliability ~0)
+NHL_SIT_K_PEN = 1.0  # shrinkage of the PP/PK ice-time shares (penalties drawn/taken): none
+
+
+def compute_nhl_situational_rates(
+    team: dict[str, dict[str, float]],
+    league: dict[str, dict[str, float]],
+    xg_ratio: float,
+    *,
+    w_5v5: float = NHL_SIT_W_5V5,
+    w_st: float = NHL_SIT_W_ST,
+    w_other: float = NHL_SIT_W_OTHER,
+    k_pp: float = NHL_SIT_K_PP,
+    k_pk: float = NHL_SIT_K_PK,
+    k_pen: float = NHL_SIT_K_PEN,
+) -> tuple[float, float] | None:
+    """
+    NHL off/def goal rates per 60 of all-situations ice time, decomposed by situation.
+
+    team[s] = season totals {ice (seconds), xgf, xga, gf, ga} for s in NHL_SITUATIONS; league[s] = means over teams of
+    the per-team per-60 rates {xgf60, xga60, gf60, ga60} and of the ice-time share {share}. Each situation's rate is
+    w * xG * xg_ratio + (1 - w) * G per 60, shrunk toward the league mean (k = 1 at 5on5 and other), the PP/PK shares
+    are shrunk with k_pen (5on5 absorbs the difference) and off/def = sum_s share_s * rate_s.
+    Returns None when the team lacks 5on5/PP/PK ice time (callers fall back to the pooled formula).
+    """
+    t_all = sum(_safe_float((team.get(s) or {}).get("ice")) for s in NHL_SITUATIONS)
+    if t_all <= 0.0 or any(_safe_float((team.get(s) or {}).get("ice")) <= 0.0 for s in ("5on5", "5on4", "4on5")):
+        return None
+    weights = {"5on5": w_5v5, "5on4": w_st, "4on5": w_st, "other": w_other}
+    kappas = {"5on5": 1.0, "5on4": k_pp, "4on5": k_pk, "other": 1.0}
+    shares = {s: _safe_float((team.get(s) or {}).get("ice")) / t_all for s in NHL_SITUATIONS}
+    adj = dict(shares)
+    for s in ("5on4", "4on5"):
+        adj[s] = league[s]["share"] + k_pen * (shares[s] - league[s]["share"])
+    adj["5on5"] = shares["5on5"] + (shares["5on4"] - adj["5on4"]) + (shares["4on5"] - adj["4on5"])
+    off = dfn = 0.0
+    for s in NHL_SITUATIONS:
+        sit = team.get(s) or {}
+        ice_h = _safe_float(sit.get("ice")) / 3600.0
+        if ice_h <= 0.0:
+            continue
+        w, k = weights[s], kappas[s]
+        r_for = w * (_safe_float(sit.get("xgf")) / ice_h) * xg_ratio + (1.0 - w) * _safe_float(sit.get("gf")) / ice_h
+        r_ag = w * (_safe_float(sit.get("xga")) / ice_h) * xg_ratio + (1.0 - w) * _safe_float(sit.get("ga")) / ice_h
+        lg_for = w * league[s]["xgf60"] * xg_ratio + (1.0 - w) * league[s]["gf60"]
+        lg_ag = w * league[s]["xga60"] * xg_ratio + (1.0 - w) * league[s]["ga60"]
+        off += adj[s] * (lg_for + k * (r_for - lg_for))
+        dfn += adj[s] * (lg_ag + k * (r_ag - lg_ag))
+    return off, dfn
+
+
+def nhl_league_situational_means(
+    teams: dict[str, dict[str, dict[str, float]]],
+) -> tuple[dict[str, dict[str, float]], float]:
+    """League means over teams of per-team per-60 rates and ice shares by situation, plus xg_ratio (mean GF60 / mean xGF60)."""
+    valid = {t: v for t, v in teams.items() if v and sum(_safe_float((v.get(s) or {}).get("ice")) for s in NHL_SITUATIONS) > 0.0}
+    lg: dict[str, dict[str, float]] = {}
+    for s in NHL_SITUATIONS:
+        acc: dict[str, list[float]] = {"xgf60": [], "xga60": [], "gf60": [], "ga60": [], "share": []}
+        for v in valid.values():
+            t_all = sum(_safe_float((v.get(x) or {}).get("ice")) for x in NHL_SITUATIONS)
+            sit = v.get(s) or {}
+            ice_h = _safe_float(sit.get("ice")) / 3600.0
+            acc["share"].append(_safe_float(sit.get("ice")) / t_all)
+            if ice_h > 0.0:
+                for k_out, k_in in (("xgf60", "xgf"), ("xga60", "xga"), ("gf60", "gf"), ("ga60", "ga")):
+                    acc[k_out].append(_safe_float(sit.get(k_in)) / ice_h)
+        lg[s] = {k: (sum(vals) / len(vals) if vals else 0.0) for k, vals in acc.items()}
+    gf60: list[float] = []
+    xgf60: list[float] = []
+    for v in valid.values():
+        hrs = sum(_safe_float((v.get(s) or {}).get("ice")) for s in NHL_SITUATIONS) / 3600.0
+        gf60.append(sum(_safe_float((v.get(s) or {}).get("gf")) for s in NHL_SITUATIONS) / hrs)
+        xgf60.append(sum(_safe_float((v.get(s) or {}).get("xgf")) for s in NHL_SITUATIONS) / hrs)
+    xg_ratio = (sum(gf60) / len(gf60)) / max(1.5, sum(xgf60) / len(xgf60)) if valid else 1.0
+    return lg, xg_ratio
+
+
 def _fetch_moneypuck_teams(season_year: int) -> dict[str, dict[str, float]]:
     """Fetch MoneyPuck team xG, goals, shots, and special teams rates (per 60 min) for all 32 NHL teams."""
     for yr in (season_year, season_year - 1):
@@ -117,6 +204,21 @@ def _fetch_moneypuck_teams(season_year: int) -> dict[str, dict[str, float]]:
                     pk_hrs = max(0.1, _safe_float(pk_r.get("iceTime"), 360.0) / 3600.0)
                     pk_ga60 = _safe_float(pk_r.get("goalsAgainst")) / pk_hrs
 
+                # Season totals by situation (5on5 / 5on4 PP / 4on5 PK / other) for compute_nhl_situational_rates.
+                sit_totals: dict[str, dict[str, float]] | None = {}
+                for s_key in NHL_SITUATIONS:
+                    s_row = sits.get(s_key)
+                    if not s_row:
+                        sit_totals = None
+                        break
+                    sit_totals[s_key] = {
+                        "ice": _safe_float(s_row.get("iceTime")),
+                        "xgf": _safe_float(s_row.get("flurryScoreVenueAdjustedxGoalsFor") or s_row.get("xGoalsFor")),
+                        "xga": _safe_float(s_row.get("flurryScoreVenueAdjustedxGoalsAgainst") or s_row.get("xGoalsAgainst")),
+                        "gf": _safe_float(s_row.get("goalsFor")),
+                        "ga": _safe_float(s_row.get("goalsAgainst")),
+                    }
+
                 out[team] = {
                     "gp": gp,
                     "gf60": gf60,
@@ -130,6 +232,7 @@ def _fetch_moneypuck_teams(season_year: int) -> dict[str, dict[str, float]]:
                     "xg_pct": xg_pct,
                     "hd_sa_pg": hd_sa_pg,
                     "pk_ga60": pk_ga60,
+                    "sits": sit_totals,
                 }
             if len(out) >= 20:
                 logger.info("Loaded MoneyPuck NHL team xG stats for %d teams (season %d).", len(out), yr)
@@ -645,6 +748,10 @@ def ingest_nhl_stats(season_year: int | None = None, db_path: Path | None = None
     else:
         xg_ratio = 1.0
 
+    # 5v5 + special teams (nested-OOS validated): league situational means over every team with situational totals.
+    sit_teams = {t: v["sits"] for t, v in mp_teams.items() if v.get("sits")}
+    sit_league, sit_xg_ratio = nhl_league_situational_means(sit_teams) if len(sit_teams) >= 20 else ({}, xg_ratio)
+
     now_iso = datetime.now(timezone.utc).isoformat()
     xg_w = settings.nhl_xg_weight  # Calibrated 0.50 (50% xG + 50% actual goals)
     records: list[dict[str, Any]] = []
@@ -654,8 +761,16 @@ def ingest_nhl_stats(season_year: int | None = None, db_path: Path | None = None
         ns = nhl_summary.get(team)
 
         if mp:
-            off_rate = xg_w * (mp["xgf60"] * xg_ratio) + (1.0 - xg_w) * mp["gf60"]
-            def_rate = xg_w * (mp["xga60"] * xg_ratio) + (1.0 - xg_w) * mp["ga60"]
+            sit_rates = (
+                compute_nhl_situational_rates(mp["sits"], sit_league, sit_xg_ratio)
+                if sit_league and mp.get("sits")
+                else None
+            )
+            if sit_rates is not None:
+                off_rate, def_rate = sit_rates
+            else:
+                off_rate = xg_w * (mp["xgf60"] * xg_ratio) + (1.0 - xg_w) * mp["gf60"]
+                def_rate = xg_w * (mp["xga60"] * xg_ratio) + (1.0 - xg_w) * mp["ga60"]
             pace = mp["sf60"] + mp["sa60"]
             xg_pct = mp["xg_pct"]
         elif ns:

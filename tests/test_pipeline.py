@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 import pandas as pd
@@ -5635,7 +5635,8 @@ def test_nba_injury_parser_tense_and_position_for_explicit_out_tokens() -> None:
     usage = {
         "starplayer": {"min": 34.0, "pts": 26.0, "plus_minus": 0.0, "gp": 20.0, "gmsc": 19.0, "team": "Memphis Grizzlies"},
     }
-    kw = dict(is_recent=True, report_age_days=0.3, league_games_played=22.0, team_games_played=20.0)
+    kw = dict(is_recent=True, report_age_days=0.3, league_games_played=22.0, team_games_played=20.0,
+              today_et=date(2026, 12, 5))  # Saturday: the notes below refer to today's game
     full_out = estimate_nba_injury_impact(
         "Star Player", "Out", usage, short_comment="Star Player (ankle) won't play Saturday.", **kw
     )
@@ -5821,17 +5822,18 @@ def test_nba_gamelog_l10_presence_prefetch_and_ingest_wiring(tmp_path: Path, mon
 
     inj_mod._NBA_GAMELOG_CACHE.clear()
     gamelog_calls.clear()
-    assert inj_mod.ingest_injuries(sport="NBA", db_path=db_file) == {"NBA": 3}
+    fixed_now = datetime(2026, 12, 5, 18, 0, tzinfo=timezone.utc)  # Saturday ET: "questionable for Saturday" is today
+    assert inj_mod.ingest_injuries(sport="NBA", db_path=db_file, now=fixed_now) == {"NBA": 3}
     with db_session(db_path=db_file) as conn:
         stored = {
             r["player_name"]: float(r["impact_points"])
             for r in conn.execute("SELECT player_name, impact_points FROM team_injuries WHERE sport = 'NBA'").fetchall()
         }
     expected_recs, _ = parse_espn_injuries(
-        "NBA", payload, usage_lookup=usage, nba_l10_presence={f"{team}|cameronboozer": (3, 10)}
+        "NBA", payload, usage_lookup=usage, nba_l10_presence={f"{team}|cameronboozer": (3, 10)}, now=fixed_now
     )
     assert stored == {r["player_name"]: r["impact_points"] for r in expected_recs}
-    fallback_recs, _ = parse_espn_injuries("NBA", payload, usage_lookup=usage)
+    fallback_recs, _ = parse_espn_injuries("NBA", payload, usage_lookup=usage, now=fixed_now)
     fallback = {r["player_name"]: r["impact_points"] for r in fallback_recs}
     assert stored["Jerami Grant"] == fallback["Jerami Grant"]  # gamelog failure -> legacy exposure
     assert stored["Cameron Boozer"] == pytest.approx(1.13, abs=0.02)
@@ -8916,3 +8918,118 @@ def test_nhl_ml_edge_threshold_3pp_boundary_with_1of3_skip_guard(tmp_path: Path)
     assert tier2_n["verdict"] == "SKIP" and tier2_n["tier"] == 0 and tier2_n["stake_units"] == 0.0
     assert tier2_n["verdict_reason"] == NHL_FAIR_ONLY_BLOCK_NOTE
     assert tier2_n_ev is None
+
+
+def _nhl_sits(ice_5v5: float, ice_pp: float, ice_pk: float, ice_oth: float, *, xgf5: float, xga5: float, gf5: float, ga5: float,
+              pp_xgf: float, pp_gf: float, pk_xga: float, pk_ga: float) -> dict[str, dict[str, float]]:
+    return {
+        "5on5": {"ice": ice_5v5, "xgf": xgf5, "xga": xga5, "gf": gf5, "ga": ga5},
+        "5on4": {"ice": ice_pp, "xgf": pp_xgf, "xga": 0.4, "gf": pp_gf, "ga": 0.0},
+        "4on5": {"ice": ice_pk, "xgf": 0.3, "xga": pk_xga, "gf": 0.0, "ga": pk_ga},
+        "other": {"ice": ice_oth, "xgf": 1.0, "xga": 1.2, "gf": 2.0, "ga": 1.0},
+    }
+
+
+def test_nhl_situational_rates_anchor_equals_pooled_and_shrinks_special_teams() -> None:
+    """compute_nhl_situational_rates with every weight 0.50 and every k 1.0 is exactly the pooled all-situations formula."""
+    import pytest
+    from ingestors import stats_nhl
+
+    team = _nhl_sits(30 * 3000.0, 30 * 290.0, 30 * 270.0, 30 * 140.0, xgf5=62.0, xga5=55.0, gf5=66.0, ga5=51.0,
+                     pp_xgf=17.0, pp_gf=22.0, pk_xga=15.0, pk_ga=11.0)
+    league = {
+        "5on5": {"xgf60": 2.45, "xga60": 2.45, "gf60": 2.45, "ga60": 2.45, "share": 0.81},
+        "5on4": {"xgf60": 7.4, "xga60": 0.8, "gf60": 7.4, "ga60": 0.8, "share": 0.077},
+        "4on5": {"xgf60": 0.8, "xga60": 7.4, "gf60": 0.8, "ga60": 7.4, "share": 0.077},
+        "other": {"xgf60": 9.0, "xga60": 9.0, "gf60": 9.0, "ga60": 9.0, "share": 0.036},
+    }
+    ratio = 1.03
+    anchor = stats_nhl.compute_nhl_situational_rates(team, league, ratio, w_5v5=0.5, w_st=0.5, w_other=0.5, k_pp=1.0, k_pk=1.0, k_pen=1.0)
+    hrs = sum(v["ice"] for v in team.values()) / 3600.0
+    pooled_off = 0.5 * sum(v["xgf"] for v in team.values()) / hrs * ratio + 0.5 * sum(v["gf"] for v in team.values()) / hrs
+    pooled_def = 0.5 * sum(v["xga"] for v in team.values()) / hrs * ratio + 0.5 * sum(v["ga"] for v in team.values()) / hrs
+    assert anchor == pytest.approx((pooled_off, pooled_def), abs=1e-12)
+
+    # Production constants (nested OOS): 5v5 xG weight 0.80, PP/PK rates shrunk 0.5 toward the league, shares untouched.
+    assert (stats_nhl.NHL_SIT_W_5V5, stats_nhl.NHL_SIT_W_ST, stats_nhl.NHL_SIT_W_OTHER) == (0.80, 0.50, 0.50)
+    assert (stats_nhl.NHL_SIT_K_PP, stats_nhl.NHL_SIT_K_PK, stats_nhl.NHL_SIT_K_PEN) == (0.5, 0.5, 1.0)
+    prod = stats_nhl.compute_nhl_situational_rates(team, league, ratio)
+    # Hot PP finishing (22 goals on 17 xG) and a lucky PK (11 GA on 15 xGA) are regressed: lower off, higher def.
+    assert prod[0] < anchor[0] and prod[1] > anchor[1]
+    # Missing PK ice time -> None (callers fall back to the pooled formula)
+    no_pk = dict(team, **{"4on5": {"ice": 0.0, "xgf": 0.0, "xga": 0.0, "gf": 0.0, "ga": 0.0}})
+    assert stats_nhl.compute_nhl_situational_rates(no_pk, league, ratio) is None
+
+
+def test_ingest_nhl_stats_uses_situational_rates_with_pooled_fallback(monkeypatch, tmp_path) -> None:
+    """ingest_nhl_stats feeds off/def from 5v5 + PP/PK when MoneyPuck situational totals exist, else the pooled formula."""
+    import pytest
+    from ingestors import stats_nhl
+    from ingestors.team_names import normalize_team_name
+
+    names = [normalize_team_name("NHL", t) for t in (
+        "ANA", "BOS", "BUF", "CGY", "CAR", "CHI", "COL", "CBJ", "DAL", "DET", "EDM", "FLA", "LAK", "MIN", "MTL", "NSH",
+        "NJD", "NYI", "NYR", "OTT", "PHI", "PIT", "SJS", "SEA", "STL", "TBL", "TOR", "UTA", "VAN", "VGK", "WSH", "WPG")]
+    names = [n for n in names if n]
+    assert len(names) >= 20
+    mp: dict[str, dict] = {}
+    for i, team in enumerate(names):
+        sits = _nhl_sits(25 * 3000.0, 25 * (260.0 + 4 * i), 25 * 280.0, 25 * 140.0, xgf5=50.0 + i, xga5=56.0 - 0.3 * i,
+                         gf5=52.0 + 0.5 * i, ga5=55.0, pp_xgf=14.0 + 0.2 * i, pp_gf=15.0 + (i % 5), pk_xga=14.0, pk_ga=12.0 + (i % 3))
+        hrs = sum(v["ice"] for v in sits.values()) / 3600.0
+        mp[team] = {
+            "gp": 25.0, "gf60": sum(v["gf"] for v in sits.values()) / hrs, "ga60": sum(v["ga"] for v in sits.values()) / hrs,
+            "xgf60": sum(v["xgf"] for v in sits.values()) / hrs, "xga60": sum(v["xga"] for v in sits.values()) / hrs,
+            "xgf_5v5": 2.4, "xga_5v5": 2.4, "sf60": 29.0, "sa60": 29.0, "xg_pct": 0.5, "hd_sa_pg": 8.0, "pk_ga60": 6.0,
+            "sits": sits,
+        }
+    monkeypatch.setattr(stats_nhl, "_fetch_moneypuck_goalies", lambda _yr: [])
+    monkeypatch.setattr(stats_nhl, "_fetch_nhl_api_team_summary", lambda _sid: {})
+    monkeypatch.setattr(stats_nhl, "_fetch_nhl_recent_games_and_rest", lambda days_back=32: ([], {}))
+
+    def _ingest(teams: dict[str, dict], name: str) -> dict[str, tuple[float, float]]:
+        monkeypatch.setattr(stats_nhl, "_fetch_moneypuck_teams", lambda _yr: teams)
+        db_file = tmp_path / name
+        assert stats_nhl.ingest_nhl_stats(season_year=2026, db_path=db_file) == len(teams)
+        with db_session(db_path=db_file, read_only=True) as conn:
+            return {r["team"]: (r["off_metric"], r["def_metric"])
+                    for r in conn.execute("SELECT team, off_metric, def_metric FROM team_stats WHERE sport='NHL'")}
+
+    got = _ingest(mp, "nhl_sit.db")
+    lg, ratio = stats_nhl.nhl_league_situational_means({t: v["sits"] for t, v in mp.items()})
+    for team in (names[0], names[-1]):
+        exp = stats_nhl.compute_nhl_situational_rates(mp[team]["sits"], lg, ratio)
+        assert got[team] == pytest.approx((round(exp[0], 3), round(exp[1], 3)), abs=1e-9)
+        pooled = (0.5 * mp[team]["xgf60"] * ratio + 0.5 * mp[team]["gf60"], 0.5 * mp[team]["xga60"] * ratio + 0.5 * mp[team]["ga60"])
+        assert abs(got[team][0] - pooled[0]) > 1e-3 or abs(got[team][1] - pooled[1]) > 1e-3
+
+    # Fallback: without situational totals the pooled all-situations formula is unchanged.
+    no_sits = {t: {k: v for k, v in d.items() if k != "sits"} for t, d in mp.items()}
+    got_fb = _ingest(no_sits, "nhl_pooled.db")
+    lg_gf = sum(v["gf60"] for v in no_sits.values()) / len(no_sits)
+    lg_xgf = sum(v["xgf60"] for v in no_sits.values()) / len(no_sits)
+    xr = lg_gf / max(1.5, lg_xgf)
+    t0 = names[0]
+    assert got_fb[t0] == pytest.approx((round(0.5 * no_sits[t0]["xgf60"] * xr + 0.5 * no_sits[t0]["gf60"], 3),
+                                        round(0.5 * no_sits[t0]["xga60"] * xr + 0.5 * no_sits[t0]["ga60"], 3)), abs=1e-9)
+
+
+def test_nhl_special_teams_oos_artifact_pins_production_constants() -> None:
+    """Pin NHL_SIT_* to validation/nhl_special_teams_oos_results.json (nested walk-forward gate = ship)."""
+    from ingestors import stats_nhl
+
+    report = json.loads((Path(__file__).resolve().parents[1] / "validation" / "nhl_special_teams_oos_results.json").read_text())
+    assert report["decision"] == "ship"
+    sel = report["selected_constants"]
+    assert sel == {"w_5v5": stats_nhl.NHL_SIT_W_5V5, "w_st": stats_nhl.NHL_SIT_W_ST, "w_other": stats_nhl.NHL_SIT_W_OTHER,
+                   "k_pp": stats_nhl.NHL_SIT_K_PP, "k_pk": stats_nhl.NHL_SIT_K_PK, "k_pen": stats_nhl.NHL_SIT_K_PEN}
+    lag1 = report["runs"]["lag1"]
+    assert lag1["parity_vs_lambda_artifact"]["match"] is True
+    assert lag1["baseline_rebuild"]["baseline_rebuild_max_abs_diff"] == 0.0
+    # The production arm is untouched: k_m 2.0, NHL_REG_SCALE 0.953, prior 0.60.
+    assert report["production_arm"]["k_m"] == 2.0 and report["production_arm"]["reg_scale"] == 0.953 and report["production_arm"]["pw"] == 0.60
+    gate = report["gate"]
+    assert gate["worse_vs_production"] == []
+    assert "moneyline.clv_novig_same_line_pp" in gate["ship_metrics"]
+    ml = lag1["nested_min_combined_brier"]["pooled_S_vs_baseline"]["moneyline"]["delta_vs_baseline"]["clv_novig_same_line_pp"]
+    assert ml["significant"] is True and ml["ci_95"][0] > 0.0
