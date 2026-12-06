@@ -1,4 +1,4 @@
-"""NHL daily stats, MoneyPuck xG/GSAx, SOS Bayesian Ridge, B2B rest, and confirmed starting goalies ingestor."""
+"""NHL daily stats, MoneyPuck situational xG/GSAx with S-1 preseason prior, B2B rest, and confirmed starting goalies ingestor."""
 
 from __future__ import annotations
 
@@ -15,10 +15,18 @@ from curl_cffi import requests as cffi_requests
 
 from config.settings import settings
 from db.database import db_session, init_db
-from engine.ridge_ratings import solve_nhl_bayesian_goal_ratings
 from ingestors.team_names import normalize_team_name
 
 logger = logging.getLogger(__name__)
+
+# Preseason S-1 prior (linear ramp LIN40_r90) + removal of 32-day SOS Ridge blend.
+# Zero-leakage OOS validated in validation/nhl_preseason_prior_oos_results.json (12/12 pre-registered gate checks;
+# also verified significant on top of d60ef70 5v5/special-teams situational ratings); goalies stay untouched
+# (GSAx/60 YoY r=0.100).
+NHL_PRESEASON_PRIOR_RAMP_GAMES = 40.0
+NHL_PRESEASON_PRIOR_CARRYOVER = 0.90
+NHL_LEAGUE_AVG_STABILIZE_TEAM_GAMES = 64.0
+NHL_SOS_RIDGE_WEIGHT = 0.0
 
 MONEYPUCK_TEAMS_URL = "https://moneypuck.com/moneypuck/playerData/seasonSummary/{season}/regular/teams.csv"
 MONEYPUCK_GOALIES_URL = "https://moneypuck.com/moneypuck/playerData/seasonSummary/{season}/regular/goalies.csv"
@@ -154,91 +162,106 @@ def nhl_league_situational_means(
     return lg, xg_ratio
 
 
-def _fetch_moneypuck_teams(season_year: int) -> dict[str, dict[str, float]]:
-    """Fetch MoneyPuck team xG, goals, shots, and special teams rates (per 60 min) for all 32 NHL teams."""
-    for yr in (season_year, season_year - 1):
-        try:
-            resp = cffi_requests.get(MONEYPUCK_TEAMS_URL.format(season=yr), impersonate="chrome", timeout=20)
-            if resp.status_code != 200 or len(resp.text) < 1000:
+def _fetch_moneypuck_teams_for_season(season_year: int) -> dict[str, dict[str, Any]]:
+    """
+    Fetch MoneyPuck team xG, goals, shots, and situational totals (5on5/5on4/4on5/other) for a SINGLE season.
+    Strict single-season fetch: NO silent fallback to season_year - 1 and NO >=20-team gate, so Day 0
+    and Day 1-3 preseason prior blending never conflates S-1 rows with current-season GP.
+    """
+    try:
+        resp = cffi_requests.get(MONEYPUCK_TEAMS_URL.format(season=season_year), impersonate="chrome", timeout=20)
+        if resp.status_code != 200 or len(resp.text) < 200:
+            return {}
+        by_team_sit: dict[str, dict[str, dict[str, str]]] = {}
+        for row in csv.DictReader(io.StringIO(resp.text)):
+            raw_team = str(row.get("team") or row.get("name") or "").strip()
+            sit = str(row.get("situation") or "").strip()
+            if not raw_team or not sit:
                 continue
-            by_team_sit: dict[str, dict[str, dict[str, str]]] = {}
-            for row in csv.DictReader(io.StringIO(resp.text)):
-                raw_team = str(row.get("team") or row.get("name") or "").strip()
-                sit = str(row.get("situation") or "").strip()
-                if not raw_team or not sit:
-                    continue
-                team = normalize_team_name("NHL", raw_team)
-                if team:
-                    by_team_sit.setdefault(team, {})[sit] = row
+            team = normalize_team_name("NHL", raw_team)
+            if team:
+                by_team_sit.setdefault(team, {})[sit] = row
 
-            out: dict[str, dict[str, float]] = {}
-            for team, sits in by_team_sit.items():
-                all_r = sits.get("all")
-                if not all_r:
-                    continue
-                gp = max(1.0, _safe_float(all_r.get("games_played"), 1.0))
-                ice_hrs = max(1.0, _safe_float(all_r.get("iceTime"), gp * 3600.0) / 3600.0)
-                gf60 = _safe_float(all_r.get("goalsFor")) / ice_hrs
-                ga60 = _safe_float(all_r.get("goalsAgainst")) / ice_hrs
-                xgf60 = _safe_float(
-                    all_r.get("flurryScoreVenueAdjustedxGoalsFor") or all_r.get("xGoalsFor")
-                ) / ice_hrs
-                xga60 = _safe_float(
-                    all_r.get("flurryScoreVenueAdjustedxGoalsAgainst") or all_r.get("xGoalsAgainst")
-                ) / ice_hrs
-                sf60 = _safe_float(all_r.get("shotsOnGoalFor")) / ice_hrs
-                sa60 = _safe_float(all_r.get("shotsOnGoalAgainst")) / ice_hrs
-                xg_pct = _safe_float(all_r.get("xGoalsPercentage"), 0.50)
-                hd_sa_pg = _safe_float(all_r.get("highDangerShotsAgainst")) / gp
+        out: dict[str, dict[str, Any]] = {}
+        for team, sits in by_team_sit.items():
+            all_r = sits.get("all")
+            if not all_r:
+                continue
+            gp = _safe_float(all_r.get("games_played"), 0.0)
+            if gp <= 0.0:
+                continue
+            ice_hrs = max(0.85, _safe_float(all_r.get("iceTime"), gp * 3600.0) / 3600.0)
+            gf60 = _safe_float(all_r.get("goalsFor")) / ice_hrs
+            ga60 = _safe_float(all_r.get("goalsAgainst")) / ice_hrs
+            xgf60 = _safe_float(
+                all_r.get("flurryScoreVenueAdjustedxGoalsFor") or all_r.get("xGoalsFor")
+            ) / ice_hrs
+            xga60 = _safe_float(
+                all_r.get("flurryScoreVenueAdjustedxGoalsAgainst") or all_r.get("xGoalsAgainst")
+            ) / ice_hrs
+            sf60 = _safe_float(all_r.get("shotsOnGoalFor")) / ice_hrs
+            sa60 = _safe_float(all_r.get("shotsOnGoalAgainst")) / ice_hrs
+            xg_pct = _safe_float(all_r.get("xGoalsPercentage"), 0.50)
+            hd_sa_pg = _safe_float(all_r.get("highDangerShotsAgainst")) / gp
 
-                # 5on5 + special teams context
-                s5 = sits.get("5on5") or all_r
-                s5_hrs = max(0.5, _safe_float(s5.get("iceTime"), ice_hrs * 3600.0 * 0.8) / 3600.0)
-                xgf_5v5 = _safe_float(s5.get("flurryScoreVenueAdjustedxGoalsFor") or s5.get("xGoalsFor")) / s5_hrs
-                xga_5v5 = _safe_float(s5.get("flurryScoreVenueAdjustedxGoalsAgainst") or s5.get("xGoalsAgainst")) / s5_hrs
+            # 5on5 + special teams context
+            s5 = sits.get("5on5") or all_r
+            s5_hrs = max(0.5, _safe_float(s5.get("iceTime"), ice_hrs * 3600.0 * 0.8) / 3600.0)
+            xgf_5v5 = _safe_float(s5.get("flurryScoreVenueAdjustedxGoalsFor") or s5.get("xGoalsFor")) / s5_hrs
+            xga_5v5 = _safe_float(s5.get("flurryScoreVenueAdjustedxGoalsAgainst") or s5.get("xGoalsAgainst")) / s5_hrs
 
-                # Penalty Kill (4on5) goals allowed per 60
-                pk_r = sits.get("4on5")
-                pk_ga60 = 0.0
-                if pk_r:
-                    pk_hrs = max(0.1, _safe_float(pk_r.get("iceTime"), 360.0) / 3600.0)
-                    pk_ga60 = _safe_float(pk_r.get("goalsAgainst")) / pk_hrs
+            # Penalty Kill (4on5) goals allowed per 60
+            pk_r = sits.get("4on5")
+            pk_ga60 = 0.0
+            if pk_r:
+                pk_hrs = max(0.1, _safe_float(pk_r.get("iceTime"), 360.0) / 3600.0)
+                pk_ga60 = _safe_float(pk_r.get("goalsAgainst")) / pk_hrs
 
-                # Season totals by situation (5on5 / 5on4 PP / 4on5 PK / other) for compute_nhl_situational_rates.
-                sit_totals: dict[str, dict[str, float]] | None = {}
-                for s_key in NHL_SITUATIONS:
-                    s_row = sits.get(s_key)
-                    if not s_row:
-                        sit_totals = None
-                        break
-                    sit_totals[s_key] = {
-                        "ice": _safe_float(s_row.get("iceTime")),
-                        "xgf": _safe_float(s_row.get("flurryScoreVenueAdjustedxGoalsFor") or s_row.get("xGoalsFor")),
-                        "xga": _safe_float(s_row.get("flurryScoreVenueAdjustedxGoalsAgainst") or s_row.get("xGoalsAgainst")),
-                        "gf": _safe_float(s_row.get("goalsFor")),
-                        "ga": _safe_float(s_row.get("goalsAgainst")),
-                    }
-
-                out[team] = {
-                    "gp": gp,
-                    "gf60": gf60,
-                    "ga60": ga60,
-                    "xgf60": xgf60,
-                    "xga60": xga60,
-                    "xgf_5v5": xgf_5v5,
-                    "xga_5v5": xga_5v5,
-                    "sf60": sf60,
-                    "sa60": sa60,
-                    "xg_pct": xg_pct,
-                    "hd_sa_pg": hd_sa_pg,
-                    "pk_ga60": pk_ga60,
-                    "sits": sit_totals,
+            # Season totals by situation (5on5 / 5on4 PP / 4on5 PK / other) for compute_nhl_situational_rates.
+            sit_totals: dict[str, dict[str, float]] | None = {}
+            for s_key in NHL_SITUATIONS:
+                s_row = sits.get(s_key)
+                if not s_row:
+                    sit_totals = None
+                    break
+                sit_totals[s_key] = {
+                    "ice": _safe_float(s_row.get("iceTime")),
+                    "xgf": _safe_float(s_row.get("flurryScoreVenueAdjustedxGoalsFor") or s_row.get("xGoalsFor")),
+                    "xga": _safe_float(s_row.get("flurryScoreVenueAdjustedxGoalsAgainst") or s_row.get("xGoalsAgainst")),
+                    "gf": _safe_float(s_row.get("goalsFor")),
+                    "ga": _safe_float(s_row.get("goalsAgainst")),
                 }
-            if len(out) >= 20:
-                logger.info("Loaded MoneyPuck NHL team xG stats for %d teams (season %d).", len(out), yr)
-                return out
-        except Exception as exc:
-            logger.warning("MoneyPuck NHL teams fetch failed for %d: %s", yr, exc)
+
+            out[team] = {
+                "gp": gp,
+                "ice_hrs": ice_hrs,
+                "gf60": gf60,
+                "ga60": ga60,
+                "xgf60": xgf60,
+                "xga60": xga60,
+                "xgf_5v5": xgf_5v5,
+                "xga_5v5": xga_5v5,
+                "sf60": sf60,
+                "sa60": sa60,
+                "xg_pct": xg_pct,
+                "hd_sa_pg": hd_sa_pg,
+                "pk_ga60": pk_ga60,
+                "sits": sit_totals,
+            }
+        if out:
+            logger.info("Loaded MoneyPuck NHL team xG stats for %d teams (season %d).", len(out), season_year)
+        return out
+    except Exception as exc:
+        logger.warning("MoneyPuck NHL teams fetch failed for %d: %s", season_year, exc)
+        return {}
+
+
+def _fetch_moneypuck_teams(season_year: int) -> dict[str, dict[str, Any]]:
+    """Fetch MoneyPuck team xG/goals stats with S-1 fallback when <20 teams (used by defensive_context)."""
+    for yr in (season_year, season_year - 1):
+        out = _fetch_moneypuck_teams_for_season(yr)
+        if len(out) >= 20:
+            return out
     return {}
 
 
@@ -316,8 +339,11 @@ def _fetch_nhl_api_team_summary(season_id: str) -> dict[str, dict[str, float]]:
             team = normalize_team_name("NHL", raw_team)
             if not team:
                 continue
+            gp = _safe_float(row.get("gamesPlayed"), 0.0)
+            if gp <= 0.0:
+                continue
             out[team] = {
-                "gp": max(1.0, _safe_float(row.get("gamesPlayed"), 1.0)),
+                "gp": gp,
                 "gf_pg": _safe_float(row.get("goalsForPerGame"), 3.0),
                 "ga_pg": _safe_float(row.get("goalsAgainstPerGame"), 3.0),
                 "sf_pg": _safe_float(row.get("shotsForPerGame"), 29.0),
@@ -709,100 +735,276 @@ def fetch_nhl_confirmed_goalies(db_path: Path | None = None) -> int:
     return len(upserts)
 
 
-def ingest_nhl_stats(season_year: int | None = None, db_path: Path | None = None) -> int:
+def compute_nhl_team_ratings(
+    cur_mp: dict[str, dict[str, Any]] | None = None,
+    prev_mp: dict[str, dict[str, Any]] | None = None,
+    cur_ns: dict[str, dict[str, float]] | None = None,
+    prev_ns: dict[str, dict[str, float]] | None = None,
+    *,
+    rest_map: dict[str, int] | None = None,
+    now_iso: str | None = None,
+    xg_w: float | None = None,
+    ramp_games: float = NHL_PRESEASON_PRIOR_RAMP_GAMES,
+    carryover: float = NHL_PRESEASON_PRIOR_CARRYOVER,
+    lg_stabilize_team_games: float = NHL_LEAGUE_AVG_STABILIZE_TEAM_GAMES,
+) -> list[dict[str, Any]]:
     """
-    Ingest live NHL team & goalie metrics (MoneyPuck xG + GSAx primary, official NHL REST API fallback)
-    with opponent-adjusted Bayesian Ridge SOS goal ratings and B2B rest days.
+    Build NHL `team_stats` records blending current-season rates (situational 5v5/PP/PK when >=20 teams
+    have situational totals, pooled all-situations fallback otherwise) with the regressed S-1 preseason
+    prior via linear ramp `w_cur = min(1.0, gp / ramp_games)` toward `eff_lg + carryover * (prev_rate - prev_lg)`,
+    with zero 32-day SOS Ridge blend (`NHL_SOS_RIDGE_WEIGHT = 0.0`).
+
+    Handles Day 0 (gp==0), Day 1-3 (<20 teams), expansion teams (no S-1 -> shrink to league average),
+    relocated franchises (`ARI -> Utah Mammoth` via canonical names), and degraded NHL API goals-only mode
+    when current-season MoneyPuck is unavailable mid-season (`max_ns_gp >= 3.0`).
     """
-    init_db(db_path=db_path)
-    target_yr = season_year or current_nhl_season_year()
-    season_id = f"{target_yr}{target_yr + 1}"
+    cur_mp = cur_mp or {}
+    prev_mp = prev_mp or {}
+    cur_ns = cur_ns or {}
+    prev_ns = prev_ns or {}
+    rest_lookup = rest_map or {}
+    ts_iso = now_iso or datetime.now(timezone.utc).isoformat()
+    xg_weight = float(settings.nhl_xg_weight if xg_w is None else xg_w)
 
-    mp_teams = _fetch_moneypuck_teams(target_yr)
-    mp_goalies = _fetch_moneypuck_goalies(target_yr)
-    nhl_summary = _fetch_nhl_api_team_summary(season_id)
-    recent_matchups, rest_map = _fetch_nhl_recent_games_and_rest(days_back=32)
-    recent_games = extract_nhl_recent_games(recent_matchups, limit=10)
-    reg_matchups = [
-        {
-            "home_team": m["home_team"],
-            "away_team": m["away_team"],
-            "home_goals": m.get("reg_home_goals", m["home_goals"]),
-            "away_goals": m.get("reg_away_goals", m["away_goals"]),
-            "weight": m.get("weight", 1.0),
-        }
-        for m in recent_matchups
-    ]
-    sos_map = solve_nhl_bayesian_goal_ratings(reg_matchups, alpha=8.0) if reg_matchups else {}
+    max_ns_gp = max((float(v.get("gp", 0.0)) for v in cur_ns.values()), default=0.0)
+    use_mp = bool(cur_mp) or (bool(prev_mp) and max_ns_gp < 3.0)
 
-    teams = sorted(set(mp_teams.keys()) | set(nhl_summary.keys()))
-    if not teams:
-        logger.warning("No NHL team stats available from MoneyPuck or NHL API.")
-        return 0
-
-    # Dynamic league average scaling so xG scale aligns with actual NHL scoring level
-    if mp_teams:
-        lg_gf = sum(v["gf60"] for v in mp_teams.values()) / len(mp_teams)
-        lg_xgf = sum(v["xgf60"] for v in mp_teams.values()) / len(mp_teams)
-        xg_ratio = lg_gf / max(1.5, lg_xgf)
-    else:
-        xg_ratio = 1.0
-
-    # 5v5 + special teams (nested-OOS validated): league situational means over every team with situational totals.
-    sit_teams = {t: v["sits"] for t, v in mp_teams.items() if v.get("sits")}
-    sit_league, sit_xg_ratio = nhl_league_situational_means(sit_teams) if len(sit_teams) >= 20 else ({}, xg_ratio)
-
-    now_iso = datetime.now(timezone.utc).isoformat()
-    xg_w = settings.nhl_xg_weight  # Calibrated 0.50 (50% xG + 50% actual goals)
     records: list[dict[str, Any]] = []
+    if use_mp:
+        def _mp_wt(v: dict[str, Any]) -> float:
+            w = float(v.get("ice_hrs") or v.get("gp") or 1.0)
+            return w if w > 0.0 else 1.0
 
-    for team in teams:
-        mp = mp_teams.get(team)
-        ns = nhl_summary.get(team)
+        prev_rates: dict[str, tuple[float, float, float, float]] = {}
+        prev_lg = 3.05
+        prev_xg_ratio = 1.0
+        prev_sit_lg: dict[str, dict[str, float]] = {}
+        prev_sit_xgr = 1.0
+        prev_lg_pace = 59.0
+        if prev_mp:
+            p_tot_w = sum(_mp_wt(v) for v in prev_mp.values())
+            prev_lg_pool = sum(0.5 * (v["gf60"] + v["ga60"]) * _mp_wt(v) for v in prev_mp.values()) / p_tot_w
+            prev_lg_xg = sum(0.5 * (v["xgf60"] + v["xga60"]) * _mp_wt(v) for v in prev_mp.values()) / p_tot_w
+            prev_xg_ratio = prev_lg_pool / max(1.5, prev_lg_xg)
+            prev_lg_pace = sum((v["sf60"] + v["sa60"]) * _mp_wt(v) for v in prev_mp.values()) / p_tot_w
 
-        if mp:
-            sit_rates = (
-                compute_nhl_situational_rates(mp["sits"], sit_league, sit_xg_ratio)
-                if sit_league and mp.get("sits")
-                else None
-            )
-            if sit_rates is not None:
-                off_rate, def_rate = sit_rates
+            prev_sit_teams = {t: v["sits"] for t, v in prev_mp.items() if v.get("sits")}
+            if len(prev_sit_teams) >= 20:
+                prev_sit_lg, prev_sit_xgr = nhl_league_situational_means(prev_sit_teams)
             else:
-                off_rate = xg_w * (mp["xgf60"] * xg_ratio) + (1.0 - xg_w) * mp["gf60"]
-                def_rate = xg_w * (mp["xga60"] * xg_ratio) + (1.0 - xg_w) * mp["ga60"]
-            pace = mp["sf60"] + mp["sa60"]
-            xg_pct = mp["xg_pct"]
-        elif ns:
-            off_rate = ns["gf_pg"]
-            def_rate = ns["ga_pg"]
-            pace = ns["sf_pg"] + ns["sa_pg"]
-            xg_pct = ns["sf_pg"] / max(1.0, ns["sf_pg"] + ns["sa_pg"])
-        else:
-            continue
+                prev_sit_xgr = prev_xg_ratio
 
-        # Blend opponent-adjusted Bayesian Ridge SOS ratings (35% SOS Ridge + 65% season xG/G).
-        # Note: def_rate already embeds 67.5% actual goals allowed (0.65*0.50 ga60 + 0.35 sos_def),
-        # so do NOT subtract team_gsax_map a second time (confirmed starter deltas enter once via calculate_nhl_fair_line).
-        if team in sos_map:
-            sos_off, sos_def = sos_map[team]
-            off_rate = 0.65 * off_rate + 0.35 * sos_off
-            def_rate = 0.65 * def_rate + 0.35 * sos_def
+            lg_acc = 0.0
+            for t, v in prev_mp.items():
+                sit_r = (
+                    compute_nhl_situational_rates(v["sits"], prev_sit_lg, prev_sit_xgr)
+                    if prev_sit_lg and v.get("sits")
+                    else None
+                )
+                if sit_r is not None:
+                    po, pd = sit_r
+                else:
+                    po = xg_weight * (v["xgf60"] * prev_xg_ratio) + (1.0 - xg_weight) * v["gf60"]
+                    pd = xg_weight * (v["xga60"] * prev_xg_ratio) + (1.0 - xg_weight) * v["ga60"]
+                prev_rates[t] = (po, pd, float(v["sf60"] + v["sa60"]), float(v.get("xg_pct", 0.50)))
+                lg_acc += 0.5 * (po + pd) * _mp_wt(v)
+            prev_lg = lg_acc / p_tot_w
+
+        cur_tot_gp = sum(float(v.get("gp", 0.0)) for v in cur_mp.values())
+        w_lg = min(1.0, cur_tot_gp / lg_stabilize_team_games) if prev_mp else 1.0
+
+        cur_rates: dict[str, tuple[float, float]] = {}
+        if cur_mp:
+            c_tot_w = sum(_mp_wt(v) for v in cur_mp.values())
+            cur_lg_pool = sum(0.5 * (v["gf60"] + v["ga60"]) * _mp_wt(v) for v in cur_mp.values()) / c_tot_w
+            cur_lg_xg = sum(0.5 * (v["xgf60"] + v["xga60"]) * _mp_wt(v) for v in cur_mp.values()) / c_tot_w
+            cur_xg_ratio_raw = cur_lg_pool / max(1.5, cur_lg_xg)
+            eff_xg_ratio = w_lg * cur_xg_ratio_raw + (1.0 - w_lg) * prev_xg_ratio
+
+            cur_sit_teams = {t: v["sits"] for t, v in cur_mp.items() if v.get("sits")}
+            if len(cur_sit_teams) >= 20:
+                cur_sit_lg, cur_sit_xgr_raw = nhl_league_situational_means(cur_sit_teams)
+                eff_sit_xgr = (
+                    (w_lg * cur_sit_xgr_raw + (1.0 - w_lg) * prev_sit_xgr)
+                    if prev_sit_lg
+                    else cur_sit_xgr_raw
+                )
+            else:
+                cur_sit_lg = {}
+                eff_sit_xgr = eff_xg_ratio
+
+            cur_lg_acc = 0.0
+            cur_w_acc = 0.0
+            for t, mp in cur_mp.items():
+                if float(mp.get("gp", 0.0)) <= 0.0:
+                    continue
+                sit_r = (
+                    compute_nhl_situational_rates(mp["sits"], cur_sit_lg, eff_sit_xgr)
+                    if cur_sit_lg and mp.get("sits")
+                    else None
+                )
+                if sit_r is not None:
+                    co, cd = sit_r
+                else:
+                    co = xg_weight * (mp["xgf60"] * eff_xg_ratio) + (1.0 - xg_weight) * mp["gf60"]
+                    cd = xg_weight * (mp["xga60"] * eff_xg_ratio) + (1.0 - xg_weight) * mp["ga60"]
+                cur_rates[t] = (co, cd)
+                wt = _mp_wt(mp)
+                cur_lg_acc += 0.5 * (co + cd) * wt
+                cur_w_acc += wt
+            cur_lg_raw = (cur_lg_acc / cur_w_acc) if cur_w_acc > 0.0 else prev_lg
+        else:
+            cur_lg_raw = prev_lg
+
+        eff_lg = w_lg * cur_lg_raw + (1.0 - w_lg) * prev_lg
+
+        for team in sorted(set(cur_mp.keys()) | set(prev_mp.keys())):
+            if team in prev_rates:
+                po, pd, pp, px = prev_rates[team]
+                prior_off = eff_lg + carryover * (po - prev_lg)
+                prior_def = eff_lg + carryover * (pd - prev_lg)
+                prior_pace = pp
+                prior_xg_pct = 0.50 + carryover * (px - 0.50)
+            else:
+                prior_off = eff_lg
+                prior_def = eff_lg
+                prior_pace = prev_lg_pace
+                prior_xg_pct = 0.50
+
+            mp = cur_mp.get(team)
+            gp = float(mp.get("gp", 0.0)) if mp else 0.0
+            if mp and gp > 0.0 and team in cur_rates:
+                cur_off, cur_def = cur_rates[team]
+                w_cur = min(1.0, gp / ramp_games) if ramp_games > 0.0 else 1.0
+                off_rate = w_cur * cur_off + (1.0 - w_cur) * prior_off
+                def_rate = w_cur * cur_def + (1.0 - w_cur) * prior_def
+                pace = w_cur * float(mp["sf60"] + mp["sa60"]) + (1.0 - w_cur) * prior_pace
+                xg_pct = w_cur * float(mp.get("xg_pct", 0.50)) + (1.0 - w_cur) * prior_xg_pct
+            else:
+                off_rate, def_rate, pace, xg_pct = prior_off, prior_def, prior_pace, prior_xg_pct
+
+            records.append(
+                {
+                    "sport": "NHL",
+                    "team": team,
+                    "updated_at": ts_iso,
+                    "off_metric": round(off_rate, 3),
+                    "def_metric": round(def_rate, 3),
+                    "net_metric": round(off_rate - def_rate, 3),
+                    "pace_or_tempo": round(pace, 2),
+                    "rest_days": rest_lookup.get(team, 1),
+                    "injury_flag": 0,
+                    "success_rate": round(xg_pct, 4),
+                }
+            )
+        return records
+
+    # Degraded fallback mode: official NHL REST API goals-only summary (cur_ns + prev_ns S-1 prior)
+    if not cur_ns and not prev_ns:
+        return []
+
+    def _ns_wt(v: dict[str, float]) -> float:
+        w = float(v.get("gp") or 1.0)
+        return w if w > 0.0 else 1.0
+
+    prev_ns_lg = 3.05
+    prev_ns_pace = 58.0
+    if prev_ns:
+        p_w = sum(_ns_wt(v) for v in prev_ns.values())
+        prev_ns_lg = sum(0.5 * (v["gf_pg"] + v["ga_pg"]) * _ns_wt(v) for v in prev_ns.values()) / p_w
+        prev_ns_pace = sum((v["sf_pg"] + v["sa_pg"]) * _ns_wt(v) for v in prev_ns.values()) / p_w
+
+    cur_ns_tot_gp = sum(float(v.get("gp", 0.0)) for v in cur_ns.values())
+    if cur_ns:
+        c_w = sum(_ns_wt(v) for v in cur_ns.values())
+        cur_ns_lg_raw = sum(0.5 * (v["gf_pg"] + v["ga_pg"]) * _ns_wt(v) for v in cur_ns.values()) / c_w
+    else:
+        cur_ns_lg_raw = prev_ns_lg
+
+    w_lg = min(1.0, cur_ns_tot_gp / lg_stabilize_team_games) if prev_ns else 1.0
+    eff_lg = w_lg * cur_ns_lg_raw + (1.0 - w_lg) * prev_ns_lg
+
+    for team in sorted(set(cur_ns.keys()) | set(prev_ns.keys())):
+        pns = prev_ns.get(team)
+        if pns:
+            prior_off = eff_lg + carryover * (float(pns["gf_pg"]) - prev_ns_lg)
+            prior_def = eff_lg + carryover * (float(pns["ga_pg"]) - prev_ns_lg)
+            prior_pace = float(pns["sf_pg"] + pns["sa_pg"])
+            prior_xg = float(pns["sf_pg"]) / max(1.0, prior_pace)
+            prior_xg_pct = 0.50 + carryover * (prior_xg - 0.50)
+        else:
+            prior_off = eff_lg
+            prior_def = eff_lg
+            prior_pace = prev_ns_pace
+            prior_xg_pct = 0.50
+
+        ns = cur_ns.get(team)
+        gp = float(ns.get("gp", 0.0)) if ns else 0.0
+        if ns and gp > 0.0:
+            w_cur = min(1.0, gp / ramp_games) if ramp_games > 0.0 else 1.0
+            off_rate = w_cur * float(ns["gf_pg"]) + (1.0 - w_cur) * prior_off
+            def_rate = w_cur * float(ns["ga_pg"]) + (1.0 - w_cur) * prior_def
+            cur_pace = float(ns["sf_pg"] + ns["sa_pg"])
+            cur_xg_pct = float(ns["sf_pg"]) / max(1.0, cur_pace)
+            pace = w_cur * cur_pace + (1.0 - w_cur) * prior_pace
+            xg_pct = w_cur * cur_xg_pct + (1.0 - w_cur) * prior_xg_pct
+        else:
+            off_rate, def_rate, pace, xg_pct = prior_off, prior_def, prior_pace, prior_xg_pct
 
         records.append(
             {
                 "sport": "NHL",
                 "team": team,
-                "updated_at": now_iso,
+                "updated_at": ts_iso,
                 "off_metric": round(off_rate, 3),
                 "def_metric": round(def_rate, 3),
                 "net_metric": round(off_rate - def_rate, 3),
                 "pace_or_tempo": round(pace, 2),
-                "rest_days": rest_map.get(team, 1),
+                "rest_days": rest_lookup.get(team, 1),
                 "injury_flag": 0,
                 "success_rate": round(xg_pct, 4),
             }
         )
+    return records
+
+
+def ingest_nhl_stats(season_year: int | None = None, db_path: Path | None = None) -> int:
+    """
+    Ingest live NHL team & goalie metrics (MoneyPuck situational 5v5/PP/PK xG + GSAx primary, official NHL REST API fallback)
+    blended with the regressed S-1 preseason prior (LIN40_r90) and B2B rest / L10 recent games.
+    """
+    init_db(db_path=db_path)
+    target_yr = season_year or current_nhl_season_year()
+    prev_yr = target_yr - 1
+    season_id = f"{target_yr}{target_yr + 1}"
+    prev_season_id = f"{prev_yr}{prev_yr + 1}"
+
+    cur_mp = _fetch_moneypuck_teams_for_season(target_yr)
+    prev_mp = _fetch_moneypuck_teams_for_season(prev_yr)
+    mp_goalies = _fetch_moneypuck_goalies(target_yr)
+    cur_ns = _fetch_nhl_api_team_summary(season_id)
+    max_ns_gp = max((float(v.get("gp", 0.0)) for v in cur_ns.values()), default=0.0)
+    need_prev_ns = (not cur_mp and not prev_mp) or (not cur_mp and max_ns_gp >= 3.0)
+    prev_ns = _fetch_nhl_api_team_summary(prev_season_id) if need_prev_ns else {}
+
+    # Kept strictly for team_recent_games (L10 display requires 31-39d at p90-p95) and rest_days (B2B).
+    # 32-day SOS Ridge blend is retired (NHL_SOS_RIDGE_WEIGHT = 0.0).
+    recent_matchups, rest_map = _fetch_nhl_recent_games_and_rest(days_back=32)
+    recent_games = extract_nhl_recent_games(recent_matchups, limit=10)
+
+    now_iso = datetime.now(timezone.utc).isoformat()
+    records = compute_nhl_team_ratings(
+        cur_mp=cur_mp,
+        prev_mp=prev_mp,
+        cur_ns=cur_ns,
+        prev_ns=prev_ns,
+        rest_map=rest_map,
+        now_iso=now_iso,
+        xg_w=settings.nhl_xg_weight,
+    )
+    if not records:
+        logger.warning("No NHL team stats available from MoneyPuck or NHL API.")
+        return 0
 
     # Cross-check local SQLite games table so teams that played yesterday ET are flagged B2B (rest_days=0)
     et_tz = ZoneInfo("America/New_York")
@@ -867,9 +1069,12 @@ def ingest_nhl_stats(season_year: int | None = None, db_path: Path | None = None
             )
 
     logger.info(
-        "Ingested %d NHL team_stats rows (%d SOS Ridge, %d goalies, %d recent games).",
+        "Ingested %d NHL team_stats rows (S-1 prior R=%.0f/rho=%.2f, cur_mp=%d, prev_mp=%d, goalies=%d, recent=%d).",
         len(records),
-        len(sos_map),
+        NHL_PRESEASON_PRIOR_RAMP_GAMES,
+        NHL_PRESEASON_PRIOR_CARRYOVER,
+        len(cur_mp),
+        len(prev_mp),
         len(mp_goalies),
         len(recent_games),
     )
