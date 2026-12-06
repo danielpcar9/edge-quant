@@ -7878,3 +7878,16 @@ def test_nba_spread_anchor_oos_artifact_keeps_production_thresholds() -> None:
     assert cal["mean_cover_prob_triggered_pct"] == pytest.approx(cal["realized_wr_triggered_pct"], abs=3.0)
     blend = espn["opener_blend_check"]["w_0.30"]["paired_vs_opener_close"]
     assert blend["delta_mae"] > 0.0 and blend["significant"]  # opener-anchored w=0.30 is worse than the opener
+
+    # Action Network track (local --with-an run): full-game & 1H nested walk-forward keep production thresholds.
+    an_full = res["action_network_full_game"]
+    an_1h = res["action_network_1h"]
+    assert an_full["entry_open_zero_leakage"]["nested_walk_forward"]["pooled_oos"]
+    assert an_1h["entry_open_zero_leakage"]["nested_walk_forward"]["pooled_oos"]
+    assert res["decision"]["action_network_full_game"] == {**res["decision"]["action_network_full_game"], "threshold": 2.0, "changed": False}
+    assert res["decision"]["action_network_1h"] == {**res["decision"]["action_network_1h"], "threshold": 1.5, "changed": False}
+    an_prod = next(x for x in an_full["entry_open_zero_leakage"]["by_threshold"] if x["threshold"] == 2.0)
+    assert an_prod["avg_clv_ci_95"][0] > 0.0
+    assert an_full["calibration_entry_open"]["production_live_prior065"]["ece_pp_triggered"] < 3.0
+    blend_1h = an_1h["opener_blend_check"]["w_0.30"]["paired_vs_opener_close"]
+    assert blend_1h["delta_mae"] > 0.0 and blend_1h["significant"]
