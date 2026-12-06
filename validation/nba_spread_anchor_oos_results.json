@@ -1,6 +1,6 @@
 {
   "description": "Zero-leakage walk-forward revalidation of NBA spread signals anchored to the LIVE line (production since the",
-  "generated_at": "2026-12-06T00:11:13+00:00",
+  "generated_at": "2026-12-06T00:42:16+00:00",
   "production": {
     "fair": "raw model spread, edge vs live line, prior 0.65 at the live line",
     "nba_edge_threshold": 2.0,
@@ -410,6 +410,7 @@
         "n_triggered": 662,
         "ev_pos_triggered": 608,
         "mean_cover_prob_triggered_pct": 54.29,
+        "calibration_gap_pp_triggered": 0.39,
         "realized_wr_triggered_pct": 54.68,
         "brier_triggered": 0.2478,
         "ece_pp_triggered": 1.3
@@ -421,6 +422,7 @@
         "n_triggered": 57,
         "ev_pos_triggered": 57,
         "mean_cover_prob_triggered_pct": 57.64,
+        "calibration_gap_pp_triggered": 0.25,
         "realized_wr_triggered_pct": 57.89,
         "brier_triggered": 0.24805,
         "ece_pp_triggered": 5.46
@@ -1083,7 +1085,8 @@
         "ece_pp_all": 1.37,
         "n_triggered": 1166,
         "ev_pos_triggered": 1091,
-        "mean_cover_prob_triggered_pct": 54.13,
+        "mean_cover_prob_triggered_pct": 54.46,
+        "calibration_gap_pp_triggered": 0.54,
         "realized_wr_triggered_pct": 55.0,
         "brier_triggered": 0.24667,
         "ece_pp_triggered": 0.54
@@ -1094,7 +1097,8 @@
         "ece_pp_all": 1.84,
         "n_triggered": 110,
         "ev_pos_triggered": 110,
-        "mean_cover_prob_triggered_pct": 57.23,
+        "mean_cover_prob_triggered_pct": 57.56,
+        "calibration_gap_pp_triggered": 4.83,
         "realized_wr_triggered_pct": 62.39,
         "brier_triggered": 0.23686,
         "ece_pp_triggered": 5.0
@@ -1581,7 +1585,8 @@
         "ece_pp_all": 2.45,
         "n_triggered": 989,
         "ev_pos_triggered": 953,
-        "mean_cover_prob_triggered_pct": 53.7,
+        "mean_cover_prob_triggered_pct": 54.1,
+        "calibration_gap_pp_triggered": -1.97,
         "realized_wr_triggered_pct": 52.13,
         "brier_triggered": 0.24948,
         "ece_pp_triggered": 3.89
@@ -1592,7 +1597,8 @@
         "ece_pp_all": 1.59,
         "n_triggered": 43,
         "ev_pos_triggered": 43,
-        "mean_cover_prob_triggered_pct": 57.55,
+        "mean_cover_prob_triggered_pct": 57.89,
+        "calibration_gap_pp_triggered": -4.4,
         "realized_wr_triggered_pct": 53.49,
         "brier_triggered": 0.25412,
         "ece_pp_triggered": 4.4
@@ -1602,16 +1608,16 @@
       "w_0.00": {
         "n": 2175,
         "mae_vs_close": 0.6699,
-        "mae_vs_final": 11.3703,
-        "close_mae_vs_final": 11.2628,
+        "mae_vs_final": 8.8559,
+        "close_mae_vs_final": 8.8154,
         "mae_vs_close_big": 0.7628,
         "n_big": 156
       },
       "w_0.15": {
         "n": 2175,
         "mae_vs_close": 0.7392,
-        "mae_vs_final": 11.3941,
-        "close_mae_vs_final": 11.2628,
+        "mae_vs_final": 8.8471,
+        "close_mae_vs_final": 8.8154,
         "mae_vs_close_big": 0.996,
         "n_big": 156,
         "paired_vs_opener_close": {
@@ -1634,8 +1640,8 @@
       "w_0.30": {
         "n": 2175,
         "mae_vs_close": 0.8438,
-        "mae_vs_final": 11.4234,
-        "close_mae_vs_final": 11.2628,
+        "mae_vs_final": 8.8473,
+        "close_mae_vs_final": 8.8154,
         "mae_vs_close_big": 1.2662,
         "n_big": 156,
         "paired_vs_opener_close": {
@@ -1658,8 +1664,8 @@
       "w_1.00": {
         "n": 2175,
         "mae_vs_close": 1.708,
-        "mae_vs_final": 11.6309,
-        "close_mae_vs_final": 11.2628,
+        "mae_vs_final": 8.9415,
+        "close_mae_vs_final": 8.8154,
         "mae_vs_close_big": 2.6242,
         "n_big": 156
       }
