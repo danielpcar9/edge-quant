@@ -1738,6 +1738,7 @@ def test_nba_fresh_regular_multiweek_injury_skips_ongoing_slash() -> None:
         usage_cloud,
         is_recent=True,
         short_comment="Edey is doubtful for Sunday's game against the Lakers due to left ankle soreness.",
+        today_et=date(2026, 12, 6),  # the game day (Sunday): weekday-stale logic must not depend on when tests run
         report_age_days=0.3,
         league_games_played=19.0,
     )
@@ -1747,6 +1748,7 @@ def test_nba_fresh_regular_multiweek_injury_skips_ongoing_slash() -> None:
         usage_cloud,
         is_recent=True,
         short_comment="Stewart (hip) is listed as questionable for Sunday's game against the Lakers.",
+        today_et=date(2026, 12, 6),  # the game day (Sunday): weekday-stale logic must not depend on when tests run
         report_age_days=0.3,
         league_games_played=19.0,
     )
