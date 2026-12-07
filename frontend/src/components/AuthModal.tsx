@@ -29,6 +29,7 @@ interface AuthModalProps {
   initialMode?: AuthModalMode;
   localPicksCount?: number;
   hasLocalLadder?: boolean;
+  localQuinielaCount?: number;
   onClose: () => void;
   onSuccess: (user: AuthUserSummary) => void;
   onContinueGuest?: () => void;
@@ -39,6 +40,7 @@ export function AuthModal({
   initialMode = 'signup',
   localPicksCount = 0,
   hasLocalLadder = false,
+  localQuinielaCount = 0,
   onClose,
   onSuccess,
   onContinueGuest,
@@ -91,7 +93,17 @@ export function AuthModal({
   const emailValid = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());
   const passLenOk = password.length >= 6;
   const passHasNumber = /\d/.test(password);
-  const hasLocalData = localPicksCount > 0 || hasLocalLadder;
+  const hasLocalData = localPicksCount > 0 || hasLocalLadder || localQuinielaCount > 0;
+  const localSummaryParts: string[] = [];
+  if (localPicksCount > 0) {
+    localSummaryParts.push(`${localPicksCount} ${localPicksCount === 1 ? 'pick' : 'picks'}`);
+  }
+  if (hasLocalLadder) {
+    localSummaryParts.push('Escalera');
+  }
+  if (localQuinielaCount > 0) {
+    localSummaryParts.push('Quiniela');
+  }
 
   const handleGoogle = async () => {
     setErrorMsg(null);
@@ -214,9 +226,9 @@ export function AuthModal({
                 </h2>
                 <p className="mt-1 text-small text-[#8B9BB8]">
                   {mode === 'signup'
-                    ? 'Sincroniza tus picks, tu banca y el Reto Escalera en la nube (gratis).'
+                    ? 'Sincroniza tus picks, tu banca, el Reto Escalera y tu Quiniela en la nube (gratis).'
                     : mode === 'login'
-                      ? 'Accede a tu historial, tu banca y el Reto Escalera desde cualquier dispositivo.'
+                      ? 'Accede a tu historial, tu banca, el Reto Escalera y tu Quiniela desde cualquier dispositivo.'
                       : 'Te enviaremos un enlace seguro a tu correo para restablecer tu acceso.'}
                 </p>
               </div>
@@ -239,14 +251,11 @@ export function AuthModal({
                   {hasLocalData ? (
                     <>
                       Detectamos progreso local (
-                      <strong>
-                        {localPicksCount} {localPicksCount === 1 ? 'pick' : 'picks'}
-                        {hasLocalLadder ? ' + Escalera' : ''}
-                      </strong>
+                      <strong>{localSummaryParts.join(' + ')}</strong>
                       ). Al entrar se migrará automáticamente a tu cuenta sin perder nada.
                     </>
                   ) : (
-                    'Tu banca, Mis picks y el Reto Escalera se respaldan automáticamente entre computadora y celular.'
+                    'Tu banca, Mis picks, el Reto Escalera y tu Quiniela se respaldan automáticamente entre computadora y celular.'
                   )}
                 </span>
               </div>

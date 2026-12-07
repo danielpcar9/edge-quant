@@ -2450,6 +2450,10 @@ th[aria-sort="descending"] .sort-indicator {
     outline: 1px solid Highlight;
     outline-offset: -1px;
   }
+  .quiniela-option-selected {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
   .l10-bar-hit {
     background-color: Highlight;
     border-color: CanvasText;

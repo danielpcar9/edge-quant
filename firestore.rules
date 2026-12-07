@@ -32,6 +32,10 @@ rules_version = '2';
 //           - status: string (required, enum: 'active' | 'completed' | 'cashed_out' | 'busted')
 //           - steps: list (required, size <= 100)
 //       - history: list (required, size <= 100)
+//   - quinielaBallot: map (optional; when present, non-null map with strict keys: version, items)
+//       - version: string (required, 1..64 chars — weekly NFL Quiniela ballot version)
+//       - items: list (required, size <= 50; each item contains id, gameId, questionType,
+//           optional cutoffs, and optional selectedOptionKey)
 //   - migratedFromLocalAt: string (optional, nullable, <= 64 chars)
 //   - updatedAtMs: number (required, > 0 and <= 8640000000000000)
 //   - updatedAt: timestamp (optional; must equal request.time via serverTimestamp()
@@ -185,6 +189,16 @@ service cloud.firestore {
         isValidList(ladderState.history, 100);
     }
 
+    function isValidQuinielaBallot(ballot) {
+      return ballot is map &&
+        ballot.keys().hasOnly(['version', 'items']) &&
+        ballot.keys().hasAll(['version', 'items']) &&
+        ballot.version is string &&
+        ballot.version.size() > 0 &&
+        ballot.version.size() <= 64 &&
+        isValidList(ballot.items, 50);
+    }
+
     function isValidUserState(data) {
       return hasOnlyAllowedFields(data, [
           'schemaVersion',
@@ -193,6 +207,7 @@ service cloud.firestore {
           'bankroll',
           'trackedPicks',
           'ladderState',
+          'quinielaBallot',
           'migratedFromLocalAt',
           'updatedAtMs',
           'updatedAt'
@@ -211,6 +226,7 @@ service cloud.firestore {
         isValidBankroll(data.bankroll) &&
         isValidList(data.trackedPicks, 500) &&
         isValidLadderState(data.ladderState) &&
+        (!('quinielaBallot' in data) || isValidQuinielaBallot(data.quinielaBallot)) &&
         isValidOptionalNullableString(data, 'migratedFromLocalAt', 64) &&
         data.updatedAtMs is number &&
         data.updatedAtMs > 0 &&

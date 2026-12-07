@@ -20,7 +20,6 @@ import {
   getSuggestedCutoffs,
   QUINIELA_TEMPLATES,
   solveQuinielaQuestion,
-  WEEKLY_BALLOT_VERSION,
   type QuinielaBallotItem,
   type QuinielaCutoffs,
   type QuinielaQuestionType,
@@ -33,10 +32,14 @@ interface QuinielaSectionProps {
   data: QuinielaResponse | null;
   nowMs: number;
   loading?: boolean;
+  savedBallot: QuinielaBallotItem[];
+  onChangeBallot: (
+    updater:
+      | QuinielaBallotItem[]
+      | ((prevItems: QuinielaBallotItem[]) => QuinielaBallotItem[])
+  ) => void;
   onOpenHowItWorks?: () => void;
 }
-
-const BALLOT_STORAGE_KEY = 'edge_quant_quiniela_ballot_v1';
 
 const MARGIN_PRESETS: { label: string; cuts: [number, number] }[] = [
   { label: '1-4 / 5-9 / 10+', cuts: [4, 9] },
@@ -68,42 +71,6 @@ const FG_PRESETS: { label: string; bounds: [number, number] }[] = [
   { label: '0 … 4+', bounds: [0, 4] },
 ];
 
-function loadSavedBallot(): QuinielaBallotItem[] | null {
-  if (typeof window === 'undefined') return null;
-  try {
-    const raw = window.localStorage.getItem(BALLOT_STORAGE_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw);
-    // Auto-invalidate stale ballots from prior Noviquiniela weeks (or legacy unversioned arrays)
-    // so new weekly matchups & custom range cutoffs (e.g. 1-3/4-7/8+ + Empate) load immediately.
-    if (
-      parsed &&
-      typeof parsed === 'object' &&
-      !Array.isArray(parsed) &&
-      parsed.version === WEEKLY_BALLOT_VERSION &&
-      Array.isArray(parsed.items) &&
-      parsed.items.length > 0
-    ) {
-      return parsed.items as QuinielaBallotItem[];
-    }
-    return null;
-  } catch {
-    return null;
-  }
-}
-
-function saveBallot(items: QuinielaBallotItem[]): void {
-  if (typeof window === 'undefined') return;
-  try {
-    window.localStorage.setItem(
-      BALLOT_STORAGE_KEY,
-      JSON.stringify({ version: WEEKLY_BALLOT_VERSION, items })
-    );
-  } catch {
-    // Ignore storage quota / private mode errors
-  }
-}
-
 function parseIntSafe(raw: string, fallback: number): number {
   const n = Number.parseInt(raw.replace(/[^\d]/g, ''), 10);
   return Number.isFinite(n) ? n : fallback;
@@ -123,6 +90,7 @@ interface QuinielaCardProps {
   onChangeGame: (gameId: string) => void;
   onChangeType: (questionType: QuinielaQuestionType) => void;
   onChangeCutoffs: (cutoffs: QuinielaCutoffs) => void;
+  onSelectOption: (optionKey: string) => void;
   onRemove: () => void;
 }
 
@@ -136,6 +104,7 @@ function QuinielaCard({
   onChangeGame,
   onChangeType,
   onChangeCutoffs,
+  onSelectOption,
   onRemove,
 }: QuinielaCardProps) {
   const idBase = useId();
@@ -149,6 +118,7 @@ function QuinielaCard({
     [game, item.questionType, item.cutoffs]
   );
   const bestOption = options.find((o) => o.isBest) ?? options[0] ?? null;
+  const selectedOption = options.find((o) => o.key === item.selectedOptionKey) ?? null;
   const sched = formatGameSchedule(game.commence_time, nowMs);
 
   const awayShort = game.away_team.split(' ').slice(-1)[0];
@@ -256,12 +226,20 @@ function QuinielaCard({
             <h3 className="text-body leading-snug font-bold text-[#F3F4F6]">
               {template.questionEs}
             </h3>
-            {bestOption && (
-              <span className="mono-nums inline-flex shrink-0 items-center gap-1 rounded-full bg-teal-500/18 px-2.5 py-0.5 text-small font-bold text-teal-300 ring-1 ring-teal-400/45">
-                <Sparkles className="h-3 w-3" aria-hidden="true" />
-                {bestOption.label} ({bestOption.prob.toFixed(1)}%)
-              </span>
-            )}
+            <div className="flex flex-wrap items-center gap-1.5">
+              {selectedOption && (
+                <span className="mono-nums inline-flex shrink-0 items-center gap-1 rounded-full border border-[#C8F135]/55 bg-[#C8F135]/15 px-2.5 py-0.5 text-small font-bold text-[#C8F135]">
+                  <Check className="h-3 w-3" aria-hidden="true" />
+                  <span>Tu respuesta: {selectedOption.label}</span>
+                </span>
+              )}
+              {bestOption && (
+                <span className="mono-nums inline-flex shrink-0 items-center gap-1 rounded-full bg-teal-500/18 px-2.5 py-0.5 text-small font-bold text-teal-300 ring-1 ring-teal-400/45">
+                  <Sparkles className="h-3 w-3" aria-hidden="true" />
+                  {bestOption.label} ({bestOption.prob.toFixed(1)}%)
+                </span>
+              )}
+            </div>
           </div>
 
           <p className="mono-nums mt-1 text-small text-[#9CA3AF]">
@@ -277,25 +255,32 @@ function QuinielaCard({
           </p>
         </div>
 
-        {/* Noviquiniela-inspired answer pills grid with probability bars */}
-        <ul
-          aria-label={`Probabilidades para ${template.questionEs}`}
+        {/* Interactive Noviquiniela answer buttons with probability bars */}
+        <div
+          role="group"
+          aria-label={`Opciones para ${template.questionEs}`}
           className={`mt-3 grid gap-2 ${gridColsClass}`}
         >
           {options.map((opt) => {
             const barWidth = Math.max(4, Math.min(100, opt.prob));
             const isFullWidthTie = options.length === 7 && opt.key === 'tie';
+            const isSelected = item.selectedOptionKey === opt.key;
             return (
-              <li
+              <button
                 key={opt.key}
-                className={`relative flex flex-col justify-between overflow-hidden rounded-xl border px-2.5 py-2.5 text-center transition-colors ${
+                type="button"
+                aria-pressed={isSelected}
+                onClick={() => onSelectOption(opt.key)}
+                className={`relative flex min-h-[44px] cursor-pointer flex-col items-center justify-between overflow-hidden rounded-xl border px-2.5 py-2.5 text-center transition-colors ${
                   isFullWidthTie ? 'col-span-2 sm:col-span-3' : ''
                 } ${
-                  opt.isBest
-                    ? 'border-teal-400/75 bg-teal-500/16 text-[#F3F4F6] ring-1 ring-teal-400/35'
-                    : opt.isRunnerUp
-                      ? 'border-white/[0.18] bg-white/[0.05] text-[#E5E7EB]'
-                      : 'border-white/[0.08] bg-[#090A0D]/55 text-[#D1D5DB]'
+                  isSelected
+                    ? 'quiniela-option-selected border-[#C8F135] bg-[#C8F135]/15 text-[#F3F4F6] ring-1 ring-[#C8F135]/40'
+                    : opt.isBest
+                      ? 'border-teal-400/75 bg-teal-500/16 text-[#F3F4F6] ring-1 ring-teal-400/35 hover:border-[#C8F135]/50'
+                      : opt.isRunnerUp
+                        ? 'border-white/[0.18] bg-white/[0.05] text-[#E5E7EB] hover:border-white/30'
+                        : 'border-white/[0.08] bg-[#090A0D]/55 text-[#D1D5DB] hover:border-white/25'
                 }`}
               >
                 <span className="text-small leading-tight font-bold tracking-tight">
@@ -303,20 +288,27 @@ function QuinielaCard({
                 </span>
                 <span
                   className={`num mt-1.5 text-body font-bold ${
-                    opt.isBest
-                      ? 'text-teal-300'
-                      : opt.isRunnerUp
-                        ? 'text-[#F3F4F6]'
-                        : 'text-[#9CA3AF]'
+                    isSelected
+                      ? 'text-[#C8F135]'
+                      : opt.isBest
+                        ? 'text-teal-300'
+                        : opt.isRunnerUp
+                          ? 'text-[#F3F4F6]'
+                          : 'text-[#9CA3AF]'
                   }`}
                 >
                   {opt.prob.toFixed(1)}%
                 </span>
-                {opt.isBest && (
+                {isSelected ? (
+                  <span className="mono-nums mt-0.5 inline-flex items-center justify-center gap-0.5 text-caption font-bold text-[#C8F135] uppercase">
+                    <Check className="h-3 w-3 shrink-0" aria-hidden="true" />
+                    <span>{opt.isBest ? 'Elegida · ★' : 'Elegida'}</span>
+                  </span>
+                ) : opt.isBest ? (
                   <span className="mono-nums mt-0.5 text-caption font-semibold text-teal-300 uppercase">
                     ★ Mejor
                   </span>
-                )}
+                ) : null}
                 {/* Visual probability bar at bottom */}
                 <span
                   aria-hidden="true"
@@ -324,19 +316,26 @@ function QuinielaCard({
                 >
                   <span
                     className={`block h-full ${
-                      opt.isBest
-                        ? 'bg-teal-400'
-                        : opt.isRunnerUp
-                          ? 'bg-[#C8F135]/65'
-                          : 'bg-white/25'
+                      isSelected
+                        ? 'bg-[#C8F135]'
+                        : opt.isBest
+                          ? 'bg-teal-400'
+                          : opt.isRunnerUp
+                            ? 'bg-[#C8F135]/65'
+                            : 'bg-white/25'
                     }`}
                     style={{ width: `${barWidth}%` }}
                   />
                 </span>
-              </li>
+              </button>
             );
           })}
-        </ul>
+        </div>
+        <p className="mt-2 text-caption text-[#9CA3AF]">
+          {selectedOption
+            ? 'Toca otra opción para cambiar tu respuesta o vuelve a tocarla para desmarcar.'
+            : 'Toca una opción para marcar y sincronizar tu respuesta en esta pregunta.'}
+        </p>
       </div>
 
       {/* Footer note + optional native <details> range editor */}
@@ -653,14 +652,20 @@ const FEATURE_SET_LABELS: Record<string, string> = {
   empirical_prior_only: 'Momios del mercado (total y spread)',
 };
 
-export function QuinielaSection({ data, nowMs, loading = false, onOpenHowItWorks }: QuinielaSectionProps) {
+export function QuinielaSection({
+  data,
+  nowMs,
+  loading = false,
+  savedBallot,
+  onChangeBallot,
+  onOpenHowItWorks,
+}: QuinielaSectionProps) {
   const games = useMemo(() => data?.games ?? [], [data]);
   const modelMeta = data?.model_meta;
   const validationRows = useMemo(
     () => Object.values(modelMeta?.validation_report ?? {}),
     [modelMeta]
   );
-  const [savedBallot, setSavedBallot] = useState<QuinielaBallotItem[]>(() => loadSavedBallot() ?? []);
   const [copied, setCopied] = useState(false);
 
   // Derive active ballot cleanly without setState-in-effect:
@@ -673,9 +678,12 @@ export function QuinielaSection({ data, nowMs, loading = false, onOpenHowItWorks
   }, [games, savedBallot]);
 
   const updateBallot = (updater: (prev: QuinielaBallotItem[]) => QuinielaBallotItem[]) => {
-    const next = updater(ballot);
-    setSavedBallot(next);
-    saveBallot(next);
+    onChangeBallot((prevSaved) => {
+      const validIds = new Set(games.map((g) => g.game_id));
+      const stillValid = prevSaved.filter((item) => validIds.has(item.gameId));
+      const base = stillValid.length > 0 ? stillValid : buildDefaultBallot(games);
+      return updater(base);
+    });
   };
 
   const handleAddQuestion = () => {
@@ -696,9 +704,7 @@ export function QuinielaSection({ data, nowMs, loading = false, onOpenHowItWorks
   };
 
   const handleResetWeek = () => {
-    const seeded = buildDefaultBallot(games);
-    setSavedBallot(seeded);
-    saveBallot(seeded);
+    onChangeBallot(buildDefaultBallot(games));
   };
 
   const resolvedRows = useMemo(() => {
@@ -709,12 +715,18 @@ export function QuinielaSection({ data, nowMs, loading = false, onOpenHowItWorks
         if (!game) return null;
         const options = solveQuinielaQuestion(game, item.questionType, item.cutoffs);
         const best = options.find((o) => o.isBest) ?? options[0] ?? null;
+        const selectedOption = options.find((o) => o.key === item.selectedOptionKey) ?? null;
         const template =
           QUINIELA_TEMPLATES.find((t) => t.type === item.questionType) ?? QUINIELA_TEMPLATES[0];
-        return { item, game, options, best, template };
+        return { item, game, options, best, selectedOption, template };
       })
       .filter((r): r is NonNullable<typeof r> => r !== null);
   }, [ballot, games]);
+
+  const answeredCount = useMemo(
+    () => resolvedRows.filter((row) => row.selectedOption !== null).length,
+    [resolvedRows]
+  );
 
   const handleCopySummary = async () => {
     if (resolvedRows.length === 0) return;
@@ -723,7 +735,9 @@ export function QuinielaSection({ data, nowMs, loading = false, onOpenHowItWorks
       ...resolvedRows.map((row, idx) => {
         const away = row.game.away_team.split(' ').slice(-1)[0];
         const home = row.game.home_team.split(' ').slice(-1)[0];
-        return `${idx + 1}. ${away} @ ${home} (${row.template.shortTitle}): ${row.best?.label ?? '—'} (${row.best?.prob.toFixed(1) ?? '0'}%)`;
+        const chosen = row.selectedOption ?? row.best;
+        const tag = row.selectedOption ? ' ✓' : '';
+        return `${idx + 1}. ${away} @ ${home} (${row.template.shortTitle}): ${chosen?.label ?? '—'} (${chosen?.prob.toFixed(1) ?? '0'}%)${tag}`;
       }),
     ];
     try {
@@ -809,17 +823,32 @@ export function QuinielaSection({ data, nowMs, loading = false, onOpenHowItWorks
         {/* Compact Quick-Entry Summary Strip */}
         {resolvedRows.length > 0 && (
           <div className="mt-4 border-t border-white/[0.08] pt-3.5">
-            <p className="mb-2 text-small font-semibold text-[#D1D5DB]">
-              Resumen rápido de mejores opciones ({resolvedRows.length})
-            </p>
+            <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+              <p className="text-small font-semibold text-[#D1D5DB]">
+                {answeredCount > 0
+                  ? `Resumen de tu boleta (${answeredCount}/${resolvedRows.length} respondidas)`
+                  : `Resumen rápido de mejores opciones (${resolvedRows.length})`}
+              </p>
+              {answeredCount > 0 && (
+                <span className="mono-nums inline-flex items-center gap-1 rounded-full border border-[#C8F135]/45 bg-[#C8F135]/12 px-2.5 py-0.5 text-caption font-semibold text-[#C8F135]">
+                  <Check className="h-3 w-3" aria-hidden="true" />
+                  <span>{answeredCount} {answeredCount === 1 ? 'respuesta guardada' : 'respuestas guardadas'}</span>
+                </span>
+              )}
+            </div>
             <ol className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
               {resolvedRows.map((row, idx) => {
                 const away = row.game.away_team.split(' ').slice(-1)[0];
                 const home = row.game.home_team.split(' ').slice(-1)[0];
+                const chosen = row.selectedOption;
                 return (
                   <li
                     key={`sum-${row.item.id}`}
-                    className="flex items-center justify-between gap-2 rounded-xl border border-white/[0.08] bg-[#090A0D]/60 px-3 py-2 text-small"
+                    className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-2 text-small ${
+                      chosen
+                        ? 'border-[#C8F135]/40 bg-[#C8F135]/10'
+                        : 'border-white/[0.08] bg-[#090A0D]/60'
+                    }`}
                   >
                     <div className="min-w-0">
                       <span className="mono-nums font-bold text-[#C8F135]">#{idx + 1}</span>{' '}
@@ -830,9 +859,18 @@ export function QuinielaSection({ data, nowMs, loading = false, onOpenHowItWorks
                         {row.template.shortTitle}
                       </span>
                     </div>
-                    <span className="mono-nums shrink-0 rounded-lg border border-teal-400/40 bg-teal-500/14 px-2 py-1 font-bold text-teal-300">
-                      {row.best?.label ?? '—'} · {row.best?.prob.toFixed(0) ?? '0'}%
-                    </span>
+                    {chosen ? (
+                      <span className="mono-nums inline-flex shrink-0 items-center gap-1 rounded-lg border border-[#C8F135]/55 bg-[#C8F135]/15 px-2 py-1 font-bold text-[#C8F135]">
+                        <Check className="h-3 w-3 shrink-0" aria-hidden="true" />
+                        <span>
+                          {chosen.label} · {chosen.prob.toFixed(0)}%
+                        </span>
+                      </span>
+                    ) : (
+                      <span className="mono-nums shrink-0 rounded-lg border border-teal-400/40 bg-teal-500/14 px-2 py-1 font-bold text-teal-300">
+                        {row.best?.label ?? '—'} · {row.best?.prob.toFixed(0) ?? '0'}%
+                      </span>
+                    )}
                   </li>
                 );
               })}
@@ -941,7 +979,12 @@ export function QuinielaSection({ data, nowMs, loading = false, onOpenHowItWorks
                     const suggested = targetGame
                       ? getSuggestedCutoffs(targetGame, it.questionType)
                       : undefined;
-                    return { ...it, gameId, ...(suggested ? { cutoffs: suggested } : {}) };
+                    return {
+                      id: it.id,
+                      gameId,
+                      questionType: it.questionType,
+                      ...(suggested ? { cutoffs: suggested } : {}),
+                    };
                   })
                 );
               }}
@@ -950,14 +993,49 @@ export function QuinielaSection({ data, nowMs, loading = false, onOpenHowItWorks
                 updateBallot((prev) =>
                   prev.map((it) =>
                     it.id === row.item.id
-                      ? { ...it, questionType, ...(suggested ? { cutoffs: suggested } : {}) }
+                      ? {
+                          id: it.id,
+                          gameId: it.gameId,
+                          questionType,
+                          ...(suggested ? { cutoffs: suggested } : {}),
+                        }
                       : it
                   )
                 );
               }}
-              onChangeCutoffs={(cutoffs) =>
+              onChangeCutoffs={(cutoffs) => {
+                const nextOpts = solveQuinielaQuestion(row.game, row.item.questionType, cutoffs);
                 updateBallot((prev) =>
-                  prev.map((it) => (it.id === row.item.id ? { ...it, cutoffs } : it))
+                  prev.map((it) => {
+                    if (it.id !== row.item.id) return it;
+                    const keepSel =
+                      it.selectedOptionKey &&
+                      nextOpts.some((opt) => opt.key === it.selectedOptionKey)
+                        ? it.selectedOptionKey
+                        : undefined;
+                    return {
+                      id: it.id,
+                      gameId: it.gameId,
+                      questionType: it.questionType,
+                      cutoffs,
+                      ...(keepSel ? { selectedOptionKey: keepSel } : {}),
+                    };
+                  })
+                );
+              }}
+              onSelectOption={(optionKey) =>
+                updateBallot((prev) =>
+                  prev.map((it) => {
+                    if (it.id !== row.item.id) return it;
+                    const nextSel = it.selectedOptionKey === optionKey ? undefined : optionKey;
+                    return {
+                      id: it.id,
+                      gameId: it.gameId,
+                      questionType: it.questionType,
+                      ...(it.cutoffs ? { cutoffs: it.cutoffs } : {}),
+                      ...(nextSel ? { selectedOptionKey: nextSel } : {}),
+                    };
+                  })
                 )
               }
               onRemove={() =>

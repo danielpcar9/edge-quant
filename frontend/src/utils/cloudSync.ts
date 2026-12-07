@@ -11,6 +11,14 @@ import {
   type LadderState,
 } from './ladderChallenge';
 import {
+  areQuinielaCutoffsEqual,
+  MAX_SYNCED_QUINIELA_ITEMS,
+  normalizeQuinielaBallotState,
+  WEEKLY_BALLOT_VERSION,
+  type QuinielaBallotItem,
+  type QuinielaBallotState,
+} from './quinielaSolver';
+import {
   type BankrollConfig,
   type TrackedPick,
 } from './trackedPicks';
@@ -25,6 +33,7 @@ export interface SyncedAccountPayload {
   bankroll: BankrollConfig;
   trackedPicks: TrackedPick[];
   ladderState: LadderState;
+  quinielaBallot: QuinielaBallotState;
 }
 
 export interface RemoteUserDoc extends SyncedAccountPayload {
@@ -150,6 +159,7 @@ export function stableAccountDigest(state: SyncedAccountPayload): string {
         active: state.ladderState.active,
         history: state.ladderState.history.slice(0, MAX_SYNCED_LADDER_HISTORY),
       },
+      quinielaBallot: normalizeQuinielaBallotState(state.quinielaBallot),
     })
   );
 }
@@ -158,17 +168,21 @@ export function stableAccountDigest(state: SyncedAccountPayload): string {
  * Lossless merge between local browser state and existing Firestore cloud state.
  * - Never loses picks from either device (union by `pick.id`, preferring settled results over pending).
  * - Preserves active ladder and unions ladder history by challenge `id`.
+ * - Preserves weekly Quiniela ballot & user-selected answers (adopts local when cloud is empty,
+ *   unions extra questions by `id`, and fills unanswered cloud slots from matching local answers).
  * - Preserves customized local bankroll if cloud still has empty/default state.
  */
 export function mergeLocalAndCloudState(
   local: SyncedAccountPayload,
   remote: SyncedAccountPayload | null
 ): { merged: SyncedAccountPayload; needsCloudWrite: boolean; migratedCount: number } {
+  const localQuiniela = normalizeQuinielaBallotState(local.quinielaBallot);
+
   if (!remote) {
-    const hasLocalData =
-      local.trackedPicks.length > 0 ||
-      local.ladderState.active !== null ||
-      local.ladderState.history.length > 0;
+    const localLadderCount =
+      (local.ladderState.active !== null ? 1 : 0) + local.ladderState.history.length;
+    const migratedCount =
+      local.trackedPicks.length + localLadderCount + localQuiniela.items.length;
     return {
       merged: {
         bankroll: local.bankroll,
@@ -177,9 +191,10 @@ export function mergeLocalAndCloudState(
           active: local.ladderState.active,
           history: local.ladderState.history.slice(0, MAX_SYNCED_LADDER_HISTORY),
         },
+        quinielaBallot: localQuiniela,
       },
       needsCloudWrite: true,
-      migratedCount: hasLocalData ? local.trackedPicks.length : 0,
+      migratedCount,
     };
   }
 
@@ -220,6 +235,50 @@ export function mergeLocalAndCloudState(
     .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime())
     .slice(0, MAX_SYNCED_LADDER_HISTORY);
 
+  // Merge quinielaBallot (lossless migration & union by question id)
+  const remoteQuiniela = normalizeQuinielaBallotState(remote.quinielaBallot);
+  let mergedQuinielaItems: QuinielaBallotItem[];
+  if (remoteQuiniela.items.length === 0 && localQuiniela.items.length > 0) {
+    mergedQuinielaItems = localQuiniela.items.slice(0, MAX_SYNCED_QUINIELA_ITEMS);
+    addedFromLocal += mergedQuinielaItems.length;
+  } else if (localQuiniela.items.length === 0) {
+    mergedQuinielaItems = remoteQuiniela.items.slice(0, MAX_SYNCED_QUINIELA_ITEMS);
+  } else {
+    mergedQuinielaItems = remoteQuiniela.items.map((item) => ({ ...item }));
+    const indexById = new Map<string, number>();
+    mergedQuinielaItems.forEach((item, idx) => indexById.set(item.id, idx));
+
+    for (const li of localQuiniela.items) {
+      const existingIdx = indexById.get(li.id);
+      if (existingIdx === undefined) {
+        if (mergedQuinielaItems.length < MAX_SYNCED_QUINIELA_ITEMS) {
+          indexById.set(li.id, mergedQuinielaItems.length);
+          mergedQuinielaItems.push({ ...li });
+          addedFromLocal += 1;
+        }
+      } else {
+        const ri = mergedQuinielaItems[existingIdx];
+        if (
+          !ri.selectedOptionKey &&
+          li.selectedOptionKey &&
+          ri.gameId === li.gameId &&
+          ri.questionType === li.questionType &&
+          areQuinielaCutoffsEqual(ri.cutoffs, li.cutoffs)
+        ) {
+          mergedQuinielaItems[existingIdx] = {
+            ...ri,
+            selectedOptionKey: li.selectedOptionKey,
+          };
+          addedFromLocal += 1;
+        }
+      }
+    }
+  }
+  const mergedQuiniela: QuinielaBallotState = {
+    version: WEEKLY_BALLOT_VERSION,
+    items: mergedQuinielaItems.slice(0, MAX_SYNCED_QUINIELA_ITEMS),
+  };
+
   // Bankroll: prefer remote unless remote has 0 picks & default $10,000 while local was customized
   const remoteIsUntouchedDefault =
     remote.trackedPicks.length === 0 &&
@@ -239,6 +298,7 @@ export function mergeLocalAndCloudState(
       active: mergedActive,
       history: mergedHistory,
     },
+    quinielaBallot: mergedQuiniela,
   };
 
   const needsCloudWrite =
@@ -266,6 +326,7 @@ export async function writeUserCloudState(
   const safeHistory = state.ladderState.history
     .slice(0, MAX_SYNCED_LADDER_HISTORY)
     .map((h) => sanitizeLadderChallengeForCloud(h));
+  const safeQuiniela = normalizeQuinielaBallotState(state.quinielaBallot);
 
   const cleanData = stripUndefinedDeep({
     schemaVersion: CLOUD_SCHEMA_VERSION,
@@ -277,6 +338,7 @@ export async function writeUserCloudState(
       active: safeActive,
       history: safeHistory,
     },
+    quinielaBallot: safeQuiniela,
     migratedFromLocalAt: migratedFromLocalAt ? migratedFromLocalAt.slice(0, 64) : null,
     updatedAtMs: Date.now(),
   });
@@ -318,6 +380,7 @@ export async function bootstrapUserCloudSync(
       bankroll: normalizeBankroll(data.bankroll, localState.bankroll),
       trackedPicks: normalizeTrackedPicks(data.trackedPicks),
       ladderState: normalizeLadderState(data.ladderState),
+      quinielaBallot: normalizeQuinielaBallotState(data.quinielaBallot),
     };
   }
 
@@ -348,12 +411,13 @@ export function subscribeUserCloudState(
   return onSnapshot(
     doc(db, 'users', uid),
     (snap) => {
-      if (!snap.exists()) return;
+      if (!snap.exists() || snap.metadata.hasPendingWrites) return;
       const data = snap.data();
       onRemoteState({
         bankroll: normalizeBankroll(data.bankroll, fallbackBankroll),
         trackedPicks: normalizeTrackedPicks(data.trackedPicks),
         ladderState: normalizeLadderState(data.ladderState),
+        quinielaBallot: normalizeQuinielaBallotState(data.quinielaBallot),
       });
     },
     (err) => {

@@ -31,6 +31,13 @@ export interface QuinielaBallotItem {
   gameId: string;
   questionType: QuinielaQuestionType;
   cutoffs?: QuinielaCutoffs;
+  /** Optional user-selected answer key (e.g. 'a1', 'hh', 'b3', 'td_4', 'away_td', 'q2'). */
+  selectedOptionKey?: string;
+}
+
+export interface QuinielaBallotState {
+  version: string;
+  items: QuinielaBallotItem[];
 }
 
 export interface QuinielaOptionResult {
@@ -614,4 +621,152 @@ export function buildDefaultBallot(games: QuinielaGame[]): QuinielaBallotItem[] 
     usedGameIds.add(g.game_id);
   }
   return fallback;
+}
+
+export const QUINIELA_BALLOT_STORAGE_KEY = 'edge_quant_quiniela_ballot_v1';
+export const MAX_SYNCED_QUINIELA_ITEMS = 50;
+
+const VALID_QUINIELA_QUESTION_TYPES = new Set<QuinielaQuestionType>(
+  QUINIELA_TEMPLATES.map((t) => t.type)
+);
+
+export function emptyQuinielaBallotState(): QuinielaBallotState {
+  return { version: WEEKLY_BALLOT_VERSION, items: [] };
+}
+
+function sanitizeNumberTuple(
+  raw: unknown,
+  len: number,
+  minVal: number,
+  maxVal: number
+): number[] | undefined {
+  if (!Array.isArray(raw) || raw.length !== len) return undefined;
+  const nums: number[] = [];
+  for (const v of raw) {
+    if (typeof v !== 'number' || !Number.isFinite(v)) return undefined;
+    nums.push(Math.max(minVal, Math.min(maxVal, Math.round(v))));
+  }
+  return nums;
+}
+
+/**
+ * Normalize cutoffs into a deterministic key order and omit empty objects so
+ * `stableAccountDigest` stays immune to Firestore map key reordering.
+ */
+export function sanitizeQuinielaCutoffs(raw: unknown): QuinielaCutoffs | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const c = raw as Record<string, unknown>;
+  const out: QuinielaCutoffs = {};
+
+  const margin = sanitizeNumberTuple(c.marginCuts, 2, 1, 35);
+  if (margin) {
+    out.marginCuts = sanitizeAscending(margin, 1, 35) as [number, number];
+  }
+  if (typeof c.includeTie === 'boolean') {
+    out.includeTie = c.includeTie;
+  }
+  const totalPts = sanitizeNumberTuple(c.totalPtsCuts, 4, 10, 95);
+  if (totalPts) {
+    out.totalPtsCuts = sanitizeAscending(totalPts, 10, 95) as [number, number, number, number];
+  }
+  const totalPts1h = sanitizeNumberTuple(c.totalPts1hCuts, 4, 3, 60);
+  if (totalPts1h) {
+    out.totalPts1hCuts = sanitizeAscending(totalPts1h, 3, 60) as [number, number, number, number];
+  }
+  const tdBounds = sanitizeNumberTuple(c.tdBounds, 2, 0, 12);
+  if (tdBounds) {
+    const lo = Math.max(0, Math.min(5, tdBounds[0]));
+    const hi = Math.max(lo + 2, Math.min(12, tdBounds[1]));
+    out.tdBounds = [lo, hi];
+  }
+  const fgBounds = sanitizeNumberTuple(c.fgBounds, 2, 0, 9);
+  if (fgBounds) {
+    const lo = Math.max(0, Math.min(3, fgBounds[0]));
+    const hi = Math.max(lo + 2, Math.min(9, fgBounds[1]));
+    out.fgBounds = [lo, hi];
+  }
+
+  return Object.keys(out).length > 0 ? out : undefined;
+}
+
+export function areQuinielaCutoffsEqual(a?: QuinielaCutoffs, b?: QuinielaCutoffs): boolean {
+  return JSON.stringify(sanitizeQuinielaCutoffs(a) ?? null) === JSON.stringify(sanitizeQuinielaCutoffs(b) ?? null);
+}
+
+/**
+ * Sanitize a single ballot item into canonical key order (`id`, `gameId`,
+ * `questionType`, optional `cutoffs`, optional `selectedOptionKey`).
+ */
+export function sanitizeQuinielaBallotItem(raw: unknown): QuinielaBallotItem | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const obj = raw as Record<string, unknown>;
+  const id = typeof obj.id === 'string' ? obj.id.trim().slice(0, 128) : '';
+  const gameId = typeof obj.gameId === 'string' ? obj.gameId.trim().slice(0, 128) : '';
+  const qType = obj.questionType as QuinielaQuestionType;
+  if (!id || !gameId || !VALID_QUINIELA_QUESTION_TYPES.has(qType)) {
+    return null;
+  }
+
+  const cutoffs = sanitizeQuinielaCutoffs(obj.cutoffs);
+  const rawSel =
+    typeof obj.selectedOptionKey === 'string' ? obj.selectedOptionKey.trim().slice(0, 64) : '';
+
+  return {
+    id,
+    gameId,
+    questionType: qType,
+    ...(cutoffs ? { cutoffs } : {}),
+    ...(rawSel ? { selectedOptionKey: rawSel } : {}),
+  };
+}
+
+/**
+ * Normalize a persisted (localStorage or Firestore) weekly Quiniela ballot.
+ * Auto-invalidates stale ballots from prior Noviquiniela weeks (or legacy unversioned arrays)
+ * so new weekly matchups & custom range cutoffs load immediately without cross-week contamination.
+ */
+export function normalizeQuinielaBallotState(raw: unknown): QuinielaBallotState {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return emptyQuinielaBallotState();
+  }
+  const obj = raw as Record<string, unknown>;
+  if (obj.version !== WEEKLY_BALLOT_VERSION || !Array.isArray(obj.items)) {
+    return emptyQuinielaBallotState();
+  }
+
+  const seenIds = new Set<string>();
+  const cleanItems: QuinielaBallotItem[] = [];
+  for (const entry of obj.items) {
+    const clean = sanitizeQuinielaBallotItem(entry);
+    if (!clean || seenIds.has(clean.id)) continue;
+    seenIds.add(clean.id);
+    cleanItems.push(clean);
+    if (cleanItems.length >= MAX_SYNCED_QUINIELA_ITEMS) break;
+  }
+
+  return {
+    version: WEEKLY_BALLOT_VERSION,
+    items: cleanItems,
+  };
+}
+
+export function loadQuinielaBallotState(): QuinielaBallotState {
+  if (typeof window === 'undefined') return emptyQuinielaBallotState();
+  try {
+    const raw = window.localStorage.getItem(QUINIELA_BALLOT_STORAGE_KEY);
+    if (!raw) return emptyQuinielaBallotState();
+    return normalizeQuinielaBallotState(JSON.parse(raw));
+  } catch {
+    return emptyQuinielaBallotState();
+  }
+}
+
+export function saveQuinielaBallotState(state: QuinielaBallotState): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const clean = normalizeQuinielaBallotState(state);
+    window.localStorage.setItem(QUINIELA_BALLOT_STORAGE_KEY, JSON.stringify(clean));
+  } catch {
+    // Ignore storage quota / private mode errors
+  }
 }

@@ -66,6 +66,13 @@ import {
   type LadderState,
 } from './utils/ladderChallenge';
 import {
+  loadQuinielaBallotState,
+  saveQuinielaBallotState,
+  WEEKLY_BALLOT_VERSION,
+  type QuinielaBallotItem,
+  type QuinielaBallotState,
+} from './utils/quinielaSolver';
+import {
   formatDayPillLabel,
   getFreshnessStatus,
   getLocalDayKey,
@@ -209,6 +216,9 @@ export default function App() {
   const [trackedPicks, setTrackedPicks] = useState<TrackedPick[]>(() => loadTrackedPicks());
   const [bankroll, setBankroll] = useState<BankrollConfig>(() => loadBankrollConfig());
   const [ladderState, setLadderState] = useState<LadderState>(() => loadLadderState());
+  const [quinielaBallot, setQuinielaBallot] = useState<QuinielaBallotState>(() =>
+    loadQuinielaBallotState()
+  );
   const [ladderSignals, setLadderSignals] = useState<ActiveSignal[]>([]);
   const [ladderSignalsLoading, setLadderSignalsLoading] = useState(false);
   const ladderLoadedRef = useRef(false);
@@ -330,14 +340,24 @@ export default function App() {
   );
 
   // Refs for lossless local -> Firestore cloud sync & anti-echo loop guard
-  const latestLocalStateRef = useRef({ bankroll, trackedPicks, ladderState });
+  const latestLocalStateRef = useRef({
+    bankroll,
+    trackedPicks,
+    ladderState,
+    quinielaBallot,
+  });
   const cloudReadyUidRef = useRef<string | null>(null);
   const lastSyncedDigestRef = useRef<string>('');
   const migratedAtRef = useRef<string | null>(null);
 
   useEffect(() => {
-    latestLocalStateRef.current = { bankroll, trackedPicks, ladderState };
-  }, [bankroll, trackedPicks, ladderState]);
+    latestLocalStateRef.current = {
+      bankroll,
+      trackedPicks,
+      ladderState,
+      quinielaBallot,
+    };
+  }, [bankroll, trackedPicks, ladderState, quinielaBallot]);
 
   // Bootstrap + first-login migration + live Firestore subscription
   useEffect(() => {
@@ -374,6 +394,7 @@ export default function App() {
           bankroll: merged.bankroll,
           trackedPicks: reconciledMergedPicks,
           ladderState: reconciledMergedLadder,
+          quinielaBallot: merged.quinielaBallot,
         };
         const digest = stableAccountDigest(merged);
         lastSyncedDigestRef.current = digest;
@@ -386,6 +407,8 @@ export default function App() {
         saveTrackedPicks(reconciledAccount.trackedPicks);
         setLadderState(reconciledAccount.ladderState);
         saveLadderState(reconciledAccount.ladderState);
+        setQuinielaBallot(reconciledAccount.quinielaBallot);
+        saveQuinielaBallotState(reconciledAccount.quinielaBallot);
         setCloudSyncStatus('synced');
 
         if (migratedCount > 0) {
@@ -409,6 +432,8 @@ export default function App() {
             saveTrackedPicks(remoteState.trackedPicks);
             setLadderState(remoteState.ladderState);
             saveLadderState(remoteState.ladderState);
+            setQuinielaBallot(remoteState.quinielaBallot);
+            saveQuinielaBallotState(remoteState.quinielaBallot);
             setCloudSyncStatus('synced');
           },
           (err) => {
@@ -428,28 +453,32 @@ export default function App() {
     };
   }, [authUser, pushToast]);
 
-  // Debounced cloud write when bankroll, picks or ladder change while signed in
+  // Debounced cloud write when bankroll, picks, ladder or quiniela change while signed in
   useEffect(() => {
     if (!authUser || cloudReadyUidRef.current !== authUser.uid) return;
-    const current = { bankroll, trackedPicks, ladderState };
+    const current = { bankroll, trackedPicks, ladderState, quinielaBallot };
     const digest = stableAccountDigest(current);
     if (digest === lastSyncedDigestRef.current) return;
 
     const timer = window.setTimeout(() => {
+      const prevDigest = lastSyncedDigestRef.current;
+      lastSyncedDigestRef.current = digest;
       setCloudSyncStatus('syncing');
       writeUserCloudState(authUser, current, migratedAtRef.current)
         .then(() => {
-          lastSyncedDigestRef.current = digest;
           setCloudSyncStatus('synced');
         })
         .catch((err) => {
+          if (lastSyncedDigestRef.current === digest) {
+            lastSyncedDigestRef.current = prevDigest;
+          }
           console.warn('[ODDSLOCK CloudSync] write error:', err);
           setCloudSyncStatus('error');
         });
     }, 600);
 
     return () => window.clearTimeout(timer);
-  }, [authUser, bankroll, trackedPicks, ladderState]);
+  }, [authUser, bankroll, trackedPicks, ladderState, quinielaBallot]);
 
   const openAuthModal = useCallback((mode: AuthModalMode) => {
     setAuthModalMode(mode);
@@ -469,17 +498,20 @@ export default function App() {
 
   const handleAuthSuccess = useCallback(
     (user: AuthUserSummary) => {
+      const wasOnLanding = showLandingOverride || !guestMode;
       setAuthUser(user);
       setAuthModalOpen(false);
       setShowLandingOverride(false);
-      handleSelectView('senales');
+      if (wasOnLanding) {
+        handleSelectView('senales');
+      }
       const label = user.displayName || user.email || 'tu cuenta';
       pushToast({
         message: `Sesión iniciada · ${label}`,
         durationMs: 4000,
       });
     },
-    [handleSelectView, pushToast]
+    [guestMode, handleSelectView, pushToast, showLandingOverride]
   );
 
   const handleSignOut = useCallback(async () => {
@@ -708,6 +740,22 @@ export default function App() {
     setLadderState(next);
     saveLadderState(next);
   }, []);
+
+  const handleChangeQuinielaBallot = useCallback(
+    (
+      updater:
+        | QuinielaBallotItem[]
+        | ((prevItems: QuinielaBallotItem[]) => QuinielaBallotItem[])
+    ) => {
+      setQuinielaBallot((prev) => {
+        const nextItems = typeof updater === 'function' ? updater(prev.items) : updater;
+        const next: QuinielaBallotState = { version: WEEKLY_BALLOT_VERSION, items: nextItems };
+        saveQuinielaBallotState(next);
+        return next;
+      });
+    },
+    []
+  );
 
   const loadLadderSignals = useCallback(
     async (bustCache = false) => {
@@ -1819,8 +1867,8 @@ export default function App() {
                     <Cloud className="h-4 w-4 shrink-0 text-teal-300" aria-hidden="true" />
                     <span>
                       <strong className="text-[#F8FAFC]">Modo local activo.</strong> Inicia sesión para
-                      respaldar y sincronizar tus picks, tu banca y el Reto Escalera en la nube sin perder
-                      nada.
+                      respaldar y sincronizar tus picks, tu banca, el Reto Escalera y tu Quiniela en la nube
+                      sin perder nada.
                     </span>
                   </div>
                   <button
@@ -1859,12 +1907,36 @@ export default function App() {
 
           {/* VIEW 3: QUINIELA NFL (NOVIQUINIELA) */}
           {activeView === 'quiniela' && (
-            <QuinielaSection
-              data={quinielaData}
-              nowMs={nowMs}
-              loading={loading}
-              onOpenHowItWorks={() => handleSelectView('como-funciona')}
-            />
+            <>
+              {!authUser && (
+                <div className="elevated-card mt-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-teal-400/30 bg-teal-500/[0.06] px-4 py-3 text-small">
+                  <div className="flex items-center gap-2.5 text-[#CBD5E1]">
+                    <Cloud className="h-4 w-4 shrink-0 text-teal-300" aria-hidden="true" />
+                    <span>
+                      <strong className="text-[#F8FAFC]">Modo local activo.</strong> Inicia sesión para
+                      respaldar y sincronizar tu Quiniela en tiempo real entre computadora y celular sin
+                      perder tus respuestas.
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => openAuthModal('signup')}
+                    className="inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-full bg-[#C8F135] px-3.5 text-small font-extrabold text-[#080C18] transition-opacity hover:opacity-90"
+                  >
+                    <span>Guardar en la nube</span>
+                    <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                  </button>
+                </div>
+              )}
+              <QuinielaSection
+                data={quinielaData}
+                nowMs={nowMs}
+                loading={loading}
+                savedBallot={quinielaBallot.items}
+                onChangeBallot={handleChangeQuinielaBallot}
+                onOpenHowItWorks={() => handleSelectView('como-funciona')}
+              />
+            </>
           )}
 
           {/* VIEW 4: AUDITORÍA */}
@@ -2095,6 +2167,7 @@ export default function App() {
           hasLocalLadder={
             ladderState.active !== null || ladderState.history.length > 0
           }
+          localQuinielaCount={quinielaBallot.items.length}
           onClose={() => setAuthModalOpen(false)}
           onSuccess={handleAuthSuccess}
           onContinueGuest={showLandingPage ? handleExploreGuest : undefined}
