@@ -45,6 +45,7 @@ def test_step1_sqlite_wal_schema(tmp_path: Path) -> None:
         "moneyline_odds",
         "nba_game_results",
         "nba_injury_snapshots",
+        "nba_injury_team_log",
         "nba_results_fetch_log",
         "nhl_game_goalies",
         "nhl_team_goalies",
@@ -9576,7 +9577,7 @@ def test_nba_injury_offense_defense_totals_split(tmp_path: Path) -> None:
     snap_by = {s["player_name"]: s for s in snaps}
     assert snap_by["Rim Protector"]["off_share"] == pytest.approx(round(protector, 4))
     assert snap_by["Plain Wing"]["off_share"] is None
-    assert snap_by["Star Scorer"]["model_version"] == inj_mod.NBA_INJURY_MODEL_VERSION == "v4_offdef_split_060_000"
+    assert snap_by["Star Scorer"]["model_version"] == inj_mod.NBA_INJURY_MODEL_VERSION == "v5_official_pdf_offdef_060_000"
     nfl_recs, _ = parse_espn_injuries(
         "NFL",
         {"injuries": [{"displayName": "Kansas City Chiefs", "injuries": [{"status": "Out", "date": "2026-11-30T18:00Z", "shortComment": "out", "details": {"type": "Knee"}, "athlete": {"displayName": "Some Receiver", "position": {"abbreviation": "WR"}}}]}]},
@@ -10095,11 +10096,19 @@ def test_nba_official_pdf_parser_version_cutoff_snapshots_and_offdef_split(
     # 4. End-to-end ingest_injuries('NBA'): official PDF primary + ESPN fallback for NYS + v4 off/def split + snapshots + migration
     db_file = tmp_path / "nba_official_pdf.db"
     init_db(db_path=db_file)
-    # Verify migration adds source/report_time/reason on older nba_injury_snapshots table
+    # Verify migration adds source/report_time/reason on an older (pre-NBA-1, legacy UNIQUE key) nba_injury_snapshots table
     with db_session(db_path=db_file) as conn:
-        conn.execute("ALTER TABLE nba_injury_snapshots DROP COLUMN source;")
-        conn.execute("ALTER TABLE nba_injury_snapshots DROP COLUMN report_time;")
-        conn.execute("ALTER TABLE nba_injury_snapshots DROP COLUMN reason;")
+        conn.execute("DROP TABLE nba_injury_snapshots;")
+        conn.execute(
+            """
+            CREATE TABLE nba_injury_snapshots (
+                id INTEGER PRIMARY KEY AUTOINCREMENT, snapshot_date_et TEXT NOT NULL, captured_at TEXT NOT NULL,
+                team TEXT NOT NULL, player_name TEXT NOT NULL, status TEXT NOT NULL,
+                impact_points REAL NOT NULL DEFAULT 0.0, model_version TEXT NOT NULL,
+                UNIQUE(snapshot_date_et, team, player_name)
+            )
+            """
+        )
     init_db(db_path=db_file)
     with db_session(db_path=db_file, read_only=True) as conn:
         scols = {r[1] for r in conn.execute("PRAGMA table_info(nba_injury_snapshots);").fetchall()}
@@ -10203,9 +10212,17 @@ def test_nba_official_pdf_parser_version_cutoff_snapshots_and_offdef_split(
 
     with db_session(db_path=db_file, read_only=True) as conn:
         ti = {r["player_name"]: dict(r) for r in conn.execute("SELECT * FROM team_injuries WHERE sport='NBA'").fetchall()}
-        snaps = {r["player_name"]: dict(r) for r in conn.execute("SELECT * FROM nba_injury_snapshots").fetchall()}
+        snaps = {
+            r["player_name"]: dict(r)
+            for r in conn.execute("SELECT * FROM nba_injury_snapshots ORDER BY (source = 'nba_pdf')").fetchall()
+        }  # official-PDF row wins the dict when both sources list the same player
+        snap_sources = {
+            (r["player_name"], r["source"]) for r in conn.execute("SELECT player_name, source FROM nba_injury_snapshots").fetchall()
+        }
 
     assert set(ti) == {"Kristaps Porzingis", "Tyler Herro"}
+    # ESPN still lists Jaylen Brown as Out -> its row is kept in parallel next to the official PDF "Available" row
+    assert ("Jaylen Brown", "espn") in snap_sources and ("Jaylen Brown", "nba_pdf") in snap_sources
     assert "Jaylen Brown" not in ti  # cleared by official NBA PDF Available!
     kp_share = max(kp_off, 0.0) / (max(kp_off, 0.0) + max(kp_def, 0.0))
     assert ti["Kristaps Porzingis"]["impact_def"] == pytest.approx(
@@ -10487,7 +10504,19 @@ def test_nba_official_pdf_edge_cases_yesterday_skip_tomorrow_link_snapshot_repla
         bos_snaps = {
             r["player_name"]: dict(r)
             for r in conn.execute(
-                "SELECT * FROM nba_injury_snapshots WHERE snapshot_date_et='2026-12-06' AND team='Boston Celtics'"
+                "SELECT * FROM nba_injury_snapshots WHERE snapshot_date_et='2026-12-06' AND team='Boston Celtics' AND source='nba_pdf'"
+            ).fetchall()
+        }
+        bos_espn_snaps = {
+            r["player_name"]: dict(r)
+            for r in conn.execute(
+                "SELECT * FROM nba_injury_snapshots WHERE snapshot_date_et='2026-12-06' AND team='Boston Celtics' AND source='espn'"
+            ).fetchall()
+        }
+        bos_team_log = {
+            r["source"]: dict(r)
+            for r in conn.execute(
+                "SELECT * FROM nba_injury_team_log WHERE game_id='nba_bos_mia_dec6' AND team='Boston Celtics' ORDER BY captured_at"
             ).fetchall()
         }
         gsw_snaps = {
@@ -10497,10 +10526,18 @@ def test_nba_official_pdf_edge_cases_yesterday_skip_tomorrow_link_snapshot_repla
             ).fetchall()
         }
 
-    # Stale ESPN "Al Horford" & "P.J. Washington" replaced cleanly by official PDF snapshot!
+    # Official PDF snapshot for BOS is authoritative (dropped player / spelling differences never leak into PDF rows)...
     assert set(bos_snaps) == {"Kristaps Porzingis", "PJ Washington"}
     assert bos_snaps["Kristaps Porzingis"]["source"] == "nba_pdf"
     assert bos_snaps["PJ Washington"]["status"] == "Available"
+    # ...while ESPN's own view of the same team/day is kept IN PARALLEL (source in the UNIQUE key) for forward PDF vs ESPN
+    assert set(bos_espn_snaps) == {"Al Horford", "P.J. Washington"}
+    assert all(r["source"] == "espn" for r in bos_espn_snaps.values())
+    # Team-impact change log carries both sources for BOS's next game (PDF: Porzingis Out; ESPN: Horford rest + Washington)
+    assert set(bos_team_log) == {"espn", "nba_pdf"}
+    assert bos_team_log["nba_pdf"]["n_players"] == 1 and bos_team_log["nba_pdf"]["impact_points"] > 0.0
+    assert bos_team_log["nba_pdf"]["report_time"] is not None
+    assert bos_team_log["espn"]["n_players"] == 2
     # Tomorrow 7:00 PM ET game properly linked (game_id & commence_time populated!)
     assert gsw_snaps["Stephen Curry"]["game_id"] == "nba_gsw_nyk_dec7"
     assert gsw_snaps["Stephen Curry"]["commence_time"] == "2026-12-08T00:00:00+00:00"
@@ -10531,7 +10568,7 @@ def test_nba_official_pdf_edge_cases_yesterday_skip_tomorrow_link_snapshot_repla
         bos_snaps_after = {
             r["player_name"]: dict(r)
             for r in conn.execute(
-                "SELECT * FROM nba_injury_snapshots WHERE snapshot_date_et='2026-12-06' AND team='Boston Celtics'"
+                "SELECT * FROM nba_injury_snapshots WHERE snapshot_date_et='2026-12-06' AND team='Boston Celtics' AND source='nba_pdf'"
             ).fetchall()
         }
     assert bos_snaps_after == bos_snaps  # 100% frozen post-tipoff!
@@ -10566,3 +10603,230 @@ def test_nba_official_pdf_edge_cases_yesterday_skip_tomorrow_link_snapshot_repla
 
 
 
+
+
+def test_nba_pdf_cdn_probe_budget_circuit_breaker_and_parity_gate() -> None:
+    """NBA-1 safeguards: ~20 s total CDN probe budget, circuit breaker + cooldown on transport failures, 403/404 are
+    not failures, and the live CDN parity gate FAILS (never passes vacuously) when 0 rows were checked."""
+    import ingestors.nba_injury_pdf as pdf_mod
+    from scripts.eval_nba_official_pdf_oos import cdn_parity_gate_passes
+
+    cutoff = datetime(2026, 12, 7, 22, 10, tzinfo=timezone.utc)
+    clock = {"t": 1000.0}
+
+    def _now() -> float:
+        return clock["t"]
+
+    class _R:
+        def __init__(self, code: int):
+            self.status_code, self.content, self.text = code, b"", ""
+
+    # 1) CDN hangs: every request times out -> breaker trips after 3 requests, total time <= budget, cooldown opens
+    calls: list[float] = []
+
+    def _hang(url: str, **kw):
+        calls.append(kw["timeout"])
+        clock["t"] += kw["timeout"]
+        raise TimeoutError("simulated CDN hang")
+
+    pdf_mod.reset_nba_pdf_circuit_breaker()
+    t0 = clock["t"]
+    assert pdf_mod.fetch_latest_nba_injury_pdf_before(cutoff, http_get=_hang, clock=_now) is None
+    assert len(calls) == pdf_mod.NBA_PDF_BREAKER_FAILURES == 3
+    assert clock["t"] - t0 <= pdf_mod.NBA_PDF_PROBE_BUDGET_S + 1e-9
+    assert pdf_mod.nba_pdf_circuit_breaker_open(clock=_now)
+    calls.clear()
+    assert pdf_mod.fetch_latest_nba_injury_pdf_before(cutoff, http_get=_hang, clock=_now) is None
+    assert calls == []  # skipped instantly while the breaker is open (ESPN fallback)
+    clock["t"] += pdf_mod.NBA_PDF_BREAKER_COOLDOWN_S + 1.0
+    assert not pdf_mod.nba_pdf_circuit_breaker_open(clock=_now)
+
+    # 2) Slow but alive CDN (404 after 3 s each): never trips the breaker, stops at the ~20 s budget, timeouts clipped
+    pdf_mod.reset_nba_pdf_circuit_breaker()
+    timeouts: list[float] = []
+
+    def _slow_404(url: str, **kw):
+        timeouts.append(kw["timeout"])
+        clock["t"] += min(3.0, kw["timeout"])
+        return _R(404)
+
+    t0 = clock["t"]
+    assert pdf_mod.fetch_latest_nba_injury_pdf_before(cutoff, http_get=_slow_404, clock=_now) is None
+    assert clock["t"] - t0 <= pdf_mod.NBA_PDF_PROBE_BUDGET_S + 1e-9
+    assert 5 <= len(timeouts) <= 8
+    assert all(t <= 8.0 for t in timeouts) and timeouts[-1] < 8.0  # last request clipped to the remaining budget
+    assert not pdf_mod.nba_pdf_circuit_breaker_open(clock=_now)
+
+    # 3) Fast 403 (CDN answer for unpublished slots / blocked IP): not a breaker failure, bounded and quick
+    n403 = {"n": 0}
+
+    def _fast_403(url: str, **kw):
+        n403["n"] += 1
+        clock["t"] += 0.1
+        return _R(403)
+
+    assert pdf_mod.fetch_latest_nba_injury_pdf_before(cutoff, http_get=_fast_403, clock=_now) is None
+    assert n403["n"] > pdf_mod.NBA_PDF_BREAKER_FAILURES
+    assert not pdf_mod.nba_pdf_circuit_breaker_open(clock=_now)
+
+    # 4) HTTP 5xx / 429 count as failures; a success in between resets the consecutive count
+    seq = iter([503, 404, 503, 503, 429])
+
+    def _mixed(url: str, **kw):
+        clock["t"] += 0.1
+        return _R(next(seq, 404))
+
+    assert pdf_mod.fetch_latest_nba_injury_pdf_before(cutoff, http_get=_mixed, clock=_now, use_circuit_breaker=False) is None
+    assert not pdf_mod.nba_pdf_circuit_breaker_open(clock=_now)  # use_circuit_breaker=False never opens the cooldown
+    pdf_mod.reset_nba_pdf_circuit_breaker()
+
+    # 5) Live CDN parity gate: 0 rows checked (blocked / offline) FAILS; real rows with 0 missing pass
+    assert cdn_parity_gate_passes({"total_parquet_rows_checked": 0, "total_missing_rows": 0}) is False
+    assert cdn_parity_gate_passes({"total_missing_rows": 0}) is False
+    assert cdn_parity_gate_passes({"total_parquet_rows_checked": 189, "total_missing_rows": 0}) is True
+    assert cdn_parity_gate_passes({"total_parquet_rows_checked": 189, "total_missing_rows": 1}) is False
+
+
+def test_nba_injury_snapshots_source_key_migration_and_team_log(tmp_path: Path) -> None:
+    """ESPN and official-PDF snapshots coexist (source in the UNIQUE key, legacy tables rebuilt with rows kept), and
+    nba_injury_team_log appends only on change, pre-tipoff, PDF for submitted teams and ESPN for every team."""
+    import ingestors.injuries as inj_mod
+    from db.database import NBA_INJURY_SNAPSHOTS_UNIQUE
+
+    db_file = tmp_path / "nba_src.db"
+    init_db(db_path=db_file)
+    with db_session(db_path=db_file) as conn:
+        conn.execute("DROP TABLE nba_injury_snapshots;")
+        conn.execute(
+            """
+            CREATE TABLE nba_injury_snapshots (
+                id INTEGER PRIMARY KEY AUTOINCREMENT, snapshot_date_et TEXT NOT NULL, captured_at TEXT NOT NULL,
+                team TEXT NOT NULL, player_name TEXT NOT NULL, source TEXT NOT NULL DEFAULT 'espn', status TEXT NOT NULL,
+                impact_points REAL NOT NULL DEFAULT 0.0, model_version TEXT NOT NULL,
+                UNIQUE(snapshot_date_et, team, player_name)
+            )
+            """
+        )
+        conn.execute(
+            "INSERT INTO nba_injury_snapshots (snapshot_date_et, captured_at, team, player_name, status, impact_points, model_version) "
+            "VALUES ('2026-12-06', '2026-12-06T18:00:00+00:00', 'Boston Celtics', 'Al Horford', 'Out', 0.8, 'v4')"
+        )
+    init_db(db_path=db_file)
+    init_db(db_path=db_file)  # idempotent
+    with db_session(db_path=db_file) as conn:
+        ddl = conn.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name='nba_injury_snapshots'").fetchone()[0]
+        assert NBA_INJURY_SNAPSHOTS_UNIQUE.replace(" ", "") in ddl.replace(" ", "").replace("\n", "")
+        kept = conn.execute("SELECT id, source, impact_points FROM nba_injury_snapshots").fetchall()
+        assert [tuple(r) for r in kept] == [(1, "espn", 0.8)]
+        conn.execute(
+            "INSERT INTO nba_injury_snapshots (snapshot_date_et, captured_at, team, player_name, source, status, impact_points, model_version) "
+            "VALUES ('2026-12-06', '2026-12-06T22:00:00+00:00', 'Boston Celtics', 'Al Horford', 'nba_pdf', 'Available', 0.0, 'v5')"
+        )
+        assert conn.execute("SELECT COUNT(*) FROM nba_injury_snapshots").fetchone()[0] == 2
+        idx = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='index' AND tbl_name='nba_injury_snapshots'")}
+        assert {"idx_nba_injury_snapshots_date_team", "idx_nba_injury_snapshots_game"} <= idx
+
+        conn.executemany(
+            "INSERT INTO games (game_id, sport, home_team, away_team, commence_time, status) VALUES (?, 'NBA', ?, ?, ?, 'scheduled')",
+            [
+                ("g_today", "Miami Heat", "Boston Celtics", "2026-12-07T00:00:00+00:00"),
+                ("g_tmrw", "Boston Celtics", "New York Knicks", "2026-12-08T00:30:00+00:00"),
+                ("g_started", "Chicago Bulls", "Toronto Raptors", "2026-12-06T21:00:00+00:00"),
+            ],
+        )
+        now = datetime(2026, 12, 6, 22, 0, tzinfo=timezone.utc)
+        sources = {
+            "nba_pdf": {"Boston Celtics": (1.2, 1)},  # only the submitted team
+            "espn": {"Boston Celtics": (0.9, 2), "Chicago Bulls": (2.0, 1)},  # Miami/NYK absent from ESPN feed -> 0.0
+        }
+        n1 = inj_mod._log_nba_injury_team_impacts(conn, sources, now, {"nba_pdf": "2026-12-06T21:45:00+00:00"})
+        rows = {(r["game_id"], r["team"], r["source"]): dict(r) for r in conn.execute("SELECT * FROM nba_injury_team_log")}
+        # BOS next game = g_today (earliest upcoming), Chicago's game already tipped -> never logged
+        assert ("g_today", "Boston Celtics", "nba_pdf") in rows and ("g_tmrw", "Boston Celtics", "nba_pdf") not in rows
+        assert rows[("g_today", "Boston Celtics", "nba_pdf")]["report_time"] == "2026-12-06T21:45:00+00:00"
+        assert rows[("g_today", "Miami Heat", "espn")]["impact_points"] == 0.0
+        assert ("g_today", "Miami Heat", "nba_pdf") not in rows
+        assert not any(k[1] == "Chicago Bulls" for k in rows)
+        assert rows[("g_today", "Boston Celtics", "espn")]["model_version"] == inj_mod.NBA_INJURY_MODEL_VERSION
+        assert n1 == len(rows) == 4  # BOS pdf, BOS espn, MIA espn, NYK espn (g_tmrw)
+        # Unchanged state -> nothing appended; a changed ESPN impact -> exactly one new row
+        assert inj_mod._log_nba_injury_team_impacts(conn, sources, now.replace(minute=20)) == 0
+        sources["espn"]["Boston Celtics"] = (1.4, 3)
+        assert inj_mod._log_nba_injury_team_impacts(conn, sources, now.replace(minute=40)) == 1
+        assert conn.execute(
+            "SELECT COUNT(*) FROM nba_injury_team_log WHERE game_id='g_today' AND team='Boston Celtics' AND source='espn'"
+        ).fetchone()[0] == 2
+
+
+def test_nba_injury_source_forward_eval(tmp_path: Path) -> None:
+    """scripts/eval_nba_injury_source_forward.py rebuilds each source's fair spread from the production base and the
+    team-impact log with no lookahead (entry = first time both sources are logged), MAE vs close and CLV at entry."""
+    import json as _json
+
+    import pytest
+
+    import scripts.eval_nba_injury_source_forward as fwd
+
+    db_file = tmp_path / "fwd.db"
+    init_db(db_path=db_file)
+    tip = datetime(2026, 12, 7, 0, 0, tzinfo=timezone.utc)
+    with db_session(db_path=db_file) as conn:
+        conn.execute(
+            "INSERT INTO games (game_id, sport, home_team, away_team, commence_time, status) "
+            "VALUES ('g1', 'NBA', 'Miami Heat', 'Boston Celtics', ?, 'final')",
+            (tip.isoformat(),),
+        )
+        # Production used ESPN-like impacts home 1.0 / away 0.0 -> base (injury-free) = -3.0 + (0 - 1.0) = -4.0
+        raw = {"raw_fair_spread": -3.0, "home_injury_impact": 1.0, "away_injury_impact": 0.0}
+        conn.execute(
+            """
+            INSERT INTO model_predictions_log (game_id, sport, market, timestamp, verdict, recommended_side, side_key,
+                fair_line, market_line, stat_edge, cover_prob_pct, implied_prob_pct, side_odds, ev_pct, bookmaker, raw_inputs_json)
+            VALUES ('g1', 'NBA', 'spreads', ?, 'SKIP', 'home', 'home', -3.0, -1.0, 2.0, 55.0, 52.4, -110, 1.0, 'consensus', ?)
+            """,
+            ((tip.replace(hour=0) - timedelta(minutes=30)).isoformat(), _json.dumps(raw)),
+        )
+        log = [
+            # entry state (16:00 UTC): PDF says Miami's star is OUT (2.5); ESPN still 0.0
+            ("Miami Heat", "nba_pdf", "2026-12-06T16:00:00+00:00", 2.5),
+            ("Boston Celtics", "nba_pdf", "2026-12-06T16:00:00+00:00", 0.0),
+            ("Miami Heat", "espn", "2026-12-06T16:00:00+00:00", 0.0),
+            ("Boston Celtics", "espn", "2026-12-06T16:00:00+00:00", 0.0),
+            # ESPN catches up later; a post-tipoff row must never be used
+            ("Miami Heat", "espn", "2026-12-06T22:00:00+00:00", 2.5),
+            ("Miami Heat", "espn", "2026-12-07T01:00:00+00:00", 9.0),
+        ]
+        conn.executemany(
+            "INSERT INTO nba_injury_team_log (game_id, team, source, captured_at, impact_points) VALUES ('g1', ?, ?, ?, ?)",
+            log,
+        )
+        conn.executemany(
+            "INSERT INTO odds_snapshots (game_id, timestamp, bookmaker, market, home_line, home_odds, away_line, away_odds) "
+            "VALUES ('g1', ?, ?, 'spreads', ?, -110, ?, -110)",
+            [
+                ("2026-12-06T12:00:00+00:00", "draftkings", -4.0, 4.0),
+                ("2026-12-06T15:30:00+00:00", "pinnacle", -4.5, 4.5),  # entry line (pinnacle priority)
+                ("2026-12-06T23:50:00+00:00", "pinnacle", -1.5, 1.5),  # close
+                ("2026-12-06T23:55:00+00:00", "draftkings", -9.0, 9.0),  # lower priority book never wins
+            ],
+        )
+
+    games = fwd.load_games(db_file, now=datetime(2026, 12, 8, tzinfo=timezone.utc))
+    assert len(games) == 1 and games[0]["base"] == pytest.approx(-4.0)
+    g = games[0]
+    assert fwd._entry_time(g) == datetime(2026, 12, 6, 16, 0, tzinfo=timezone.utc)
+    assert fwd._fair(g, "nba_pdf", fwd._entry_time(g)) == pytest.approx(-1.5)  # -4.0 - (0 - 2.5)
+    assert fwd._fair(g, "espn", fwd._entry_time(g)) == pytest.approx(-4.0)
+    assert fwd._fair(g, "espn", g["tip"]) == pytest.approx(-1.5)  # post-tipoff 9.0 ignored
+    res = fwd.evaluate(games)
+    assert res["n_games"] == 1 and res["status"] == "insufficient_sample"
+    mae_entry = res["spread_mae_vs_close_entry_state"]
+    assert mae_entry["pdf"] == pytest.approx(0.0) and mae_entry["espn"] == pytest.approx(2.5)
+    assert mae_entry["delta_pdf_minus_espn"] == pytest.approx(-2.5) and mae_entry["n_disagree"] == 1
+    assert res["spread_mae_vs_close_close_state"]["delta_pdf_minus_espn"] == pytest.approx(0.0)
+    clv = res["spread_clv_at_entry"]
+    # PDF fair -1.5 vs entry line -4.5 (edge 3.0 >= 2.0) -> away lean at +4.5, closes +1.5: CLV = -1.5 - (-4.5) = +3.0
+    assert clv["n_pdf"] == 1 and clv["mean_clv_pdf"] == pytest.approx(3.0)
+    assert clv["n_espn"] == 0 and "note" in clv
+    out = fwd.run(db_file, out_path=tmp_path / "fwd.json", now=datetime(2026, 12, 8, tzinfo=timezone.utc))
+    assert _json.loads((tmp_path / "fwd.json").read_text())["n_games"] == out["n_games"] == 1

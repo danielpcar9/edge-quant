@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from collections import defaultdict
 import re
 import unicodedata
 from datetime import date, datetime, timedelta, timezone
@@ -38,7 +39,9 @@ MAX_NHL_TEAM_INJURY_IMPACT = 0.75  # In expected goals (hockey scale)
 NBA_INJURY_SEASON_WEIGHT = 0.75
 NBA_INJURY_RAMP_LO = 0.15
 NBA_INJURY_RAMP_HI = 0.85
-NBA_INJURY_MODEL_VERSION = "v4_offdef_split_060_000"
+# v5: official NBA Injury Report PDF branch (is_official_pdf: authoritative statuses, Probable = 0.1 flat, no ESPN prose
+# regexes) on top of the v4 off/def totals split. Bump on every NBA injury formula, weight or source-logic change.
+NBA_INJURY_MODEL_VERSION = "v5_official_pdf_offdef_060_000"
 _NBA_ONGOING_ABSENCE_TOKENS = (
     "more weeks",
     "at least",
@@ -1267,8 +1270,9 @@ def _upsert_nba_injury_snapshots(
             if game_info is not None and game_info[2] <= ref_now:
                 # Tipoff already reached for this team's ET game -> keep pre-tipoff snapshot frozen
                 continue
+            # Only the official-PDF rows are replaced; ESPN rows for the same team/day are kept in parallel
             conn.execute(
-                "DELETE FROM nba_injury_snapshots WHERE snapshot_date_et = ? AND team = ?",
+                "DELETE FROM nba_injury_snapshots WHERE snapshot_date_et = ? AND team = ? AND source = 'nba_pdf'",
                 (snap_date, team),
             )
 
@@ -1310,7 +1314,7 @@ def _upsert_nba_injury_snapshots(
             :l10_played, :l10_games, :l10_source, :explicit_out, :explicit_questionable,
             :is_ongoing_absence, :in_usage, :impact_points, :model_version
         )
-        ON CONFLICT(snapshot_date_et, team, player_name) DO UPDATE SET
+        ON CONFLICT(snapshot_date_et, team, player_name, source) DO UPDATE SET
             captured_at = excluded.captured_at,
             source = excluded.source,
             report_time = excluded.report_time,
@@ -1561,6 +1565,84 @@ def parse_espn_injuries(
     return records, team_totals
 
 
+def _nba_team_log_impacts(
+    team_summary: dict[str, dict[str, Any]], records: list[dict[str, Any]]
+) -> dict[str, tuple[float, int]]:
+    """{team: (capped team impact_points, n players with impact > 0)} for one injury source."""
+    counts: dict[str, int] = defaultdict(int)
+    for rec in records:
+        if float(rec.get("impact_points") or 0.0) > 0.0:
+            counts[str(rec["team"])] += 1
+    out = {tm: (round(float(info.get("impact_points") or 0.0), 2), int(counts.get(tm, 0))) for tm, info in team_summary.items()}
+    for tm, n in counts.items():
+        out.setdefault(tm, (0.0, n))
+    return out
+
+
+def _log_nba_injury_team_impacts(
+    conn: Any,
+    source_impacts: dict[str, dict[str, tuple[float, int]]],
+    ref_now: datetime,
+    report_time_by_source: dict[str, str | None] | None = None,
+    horizon_hours: float = 48.0,
+) -> int:
+    """
+    Append-on-change log of each source's capped team impact for the team's NEXT NBA game (commence_time > ref_now,
+    within `horizon_hours`), into `nba_injury_team_log`. ESPN covers every team (a team absent from the ESPN feed has
+    0.0); the official PDF covers only its submitted teams. A row is written only when (impact, n_players) differs from
+    the latest logged row for (game_id, team, source), so the table stays small. Post-tipoff states are never logged.
+    """
+    rows = conn.execute(
+        """
+        SELECT game_id, home_team, away_team, commence_time FROM games
+        WHERE sport = 'NBA' AND status = 'scheduled'
+        """
+    ).fetchall()
+    next_game: dict[str, tuple[str, str, datetime]] = {}
+    for r in rows:
+        try:
+            ct = datetime.fromisoformat(str(r["commence_time"]).replace("Z", "+00:00"))
+        except Exception:
+            continue
+        if ct.tzinfo is None:
+            ct = ct.replace(tzinfo=timezone.utc)
+        if ct <= ref_now or (ct - ref_now).total_seconds() > horizon_hours * 3600.0:
+            continue
+        for tm in (str(r["home_team"]), str(r["away_team"])):
+            prev = next_game.get(tm)
+            if prev is None or ct < prev[2]:
+                next_game[tm] = (str(r["game_id"]), str(r["commence_time"]), ct)
+
+    now_iso = ref_now.isoformat()
+    report_times = report_time_by_source or {}
+    written = 0
+    for source, impacts in sorted(source_impacts.items()):
+        teams = set(next_game) if source == "espn" else set(impacts) & set(next_game)
+        for tm in sorted(teams):
+            gid, ctime, _ct = next_game[tm]
+            impact, n_players = impacts.get(tm, (0.0, 0))
+            last = conn.execute(
+                """
+                SELECT impact_points, n_players FROM nba_injury_team_log
+                WHERE game_id = ? AND team = ? AND source = ?
+                ORDER BY captured_at DESC, id DESC LIMIT 1
+                """,
+                (gid, tm, source),
+            ).fetchone()
+            if last is not None and abs(float(last["impact_points"]) - float(impact)) < 1e-9 and int(last["n_players"]) == int(n_players):
+                continue
+            conn.execute(
+                """
+                INSERT OR IGNORE INTO nba_injury_team_log (
+                    game_id, team, source, captured_at, commence_time, impact_points, n_players, report_time, model_version
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (gid, tm, source, now_iso, ctime, float(impact), int(n_players), report_times.get(source), NBA_INJURY_MODEL_VERSION),
+            )
+            written += 1
+    return written
+
+
 def parse_nba_official_injuries(
     report: Any,
     usage_lookup: dict[str, dict[str, Any]] | None = None,
@@ -1739,6 +1821,8 @@ def ingest_injuries(
         nba_l10_presence: dict[str, tuple[int, int]] | None = None
         nba_snapshots: list[dict[str, Any]] | None = [] if sp == "NBA" else None
         pdf_replace_team_dates: set[tuple[str, str]] = set()
+        team_log_sources: dict[str, dict[str, tuple[float, int]]] = {}
+        team_log_report_time: dict[str, str | None] = {}
         if sp == "NBA":
             usage_lookup = _fetch_nba_player_usage()
             if usage_lookup:
@@ -1790,8 +1874,13 @@ def ingest_injuries(
                     if tm not in pdf_covered:
                         team_summary[tm] = info
                 if nba_snapshots is not None:
-                    nba_snapshots.extend(s for s in espn_snaps if s["team"] not in pdf_covered)
+                    # ESPN snapshots are persisted for EVERY team (source='espn'), in parallel with the official PDF
+                    # rows, so PDF vs ESPN can be measured forward (scripts/eval_nba_injury_source_forward.py).
+                    nba_snapshots.extend(espn_snaps)
                 _fill_nba_injury_def(records)
+                team_log_sources["espn"] = _nba_team_log_impacts(espn_summary, espn_records)
+            team_log_sources["nba_pdf"] = _nba_team_log_impacts(pdf_summary, pdf_records)
+            team_log_report_time["nba_pdf"] = official_nba_report.report_time_utc.isoformat()
         else:
             records, team_summary = parse_espn_injuries(
                 sp,
@@ -1803,6 +1892,8 @@ def ingest_injuries(
                 nba_l10_presence=nba_l10_presence,
                 snapshot_sink=nba_snapshots,
             )
+            if sp == "NBA" and payload is not None:
+                team_log_sources["espn"] = _nba_team_log_impacts(team_summary, records)
 
         with db_session(db_path=db_path) as conn:
             conn.execute("DELETE FROM team_injuries WHERE sport = ?", (sp,))
@@ -1863,6 +1954,21 @@ def ingest_injuries(
                     except Exception:
                         pass
                     logger.warning("Failed to persist NBA injury snapshots (team_injuries preserved): %s", exc)
+
+            # Per-source team impact change log (official PDF vs ESPN), isolated via SAVEPOINT
+            if sp == "NBA" and team_log_sources:
+                conn.execute("SAVEPOINT nba_injury_team_log_sp")
+                try:
+                    n_logged = _log_nba_injury_team_impacts(conn, team_log_sources, ref_now, team_log_report_time)
+                    conn.execute("RELEASE SAVEPOINT nba_injury_team_log_sp")
+                    logger.info("Logged %d NBA injury team-impact changes (%s).", n_logged, ", ".join(sorted(team_log_sources)))
+                except Exception as exc:
+                    try:
+                        conn.execute("ROLLBACK TO SAVEPOINT nba_injury_team_log_sp")
+                        conn.execute("RELEASE SAVEPOINT nba_injury_team_log_sp")
+                    except Exception:
+                        pass
+                    logger.warning("Failed to log NBA injury team impacts (team_injuries preserved): %s", exc)
 
         flagged_teams = sum(1 for v in team_summary.values() if v["injury_flag"] == 1)
         logger.info(

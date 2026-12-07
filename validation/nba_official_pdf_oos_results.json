@@ -1297,6 +1297,7 @@
   },
   "gate": {
     "cdn_parser_zero_missing_rows": true,
+    "cdn_parser_rows_checked": 189,
     "preopen_significant_gains": [
       "spread_mae_vs_close",
       "spread_mae_vs_final",

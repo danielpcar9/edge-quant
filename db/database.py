@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import sqlite3
 from contextlib import contextmanager
 from pathlib import Path
@@ -299,12 +300,31 @@ CREATE TABLE IF NOT EXISTS nba_injury_snapshots (
     in_usage INTEGER NOT NULL DEFAULT 0 CHECK (in_usage IN (0, 1)),
     impact_points REAL NOT NULL DEFAULT 0.0,
     model_version TEXT NOT NULL,
-    UNIQUE(snapshot_date_et, team, player_name)
+    UNIQUE(snapshot_date_et, team, player_name, source)
+);
+
+-- Per (game, team, injury source) team-impact change log: one row each time a source's capped team impact for the
+-- team's next game changes (pre-tipoff only). Lets scripts/eval_nba_injury_source_forward.py rebuild what each
+-- source (official NBA PDF vs ESPN) said at any entry time (opener) without lookahead.
+CREATE TABLE IF NOT EXISTS nba_injury_team_log (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    game_id TEXT NOT NULL,
+    team TEXT NOT NULL,
+    source TEXT NOT NULL,
+    captured_at TEXT NOT NULL,
+    commence_time TEXT,
+    impact_points REAL NOT NULL DEFAULT 0.0,
+    n_players INTEGER NOT NULL DEFAULT 0,
+    report_time TEXT,
+    model_version TEXT NOT NULL DEFAULT '',
+    UNIQUE(game_id, team, source, captured_at)
 );
 
 -- Indexes for fast time-series and signal lookups
 CREATE INDEX IF NOT EXISTS idx_nba_injury_snapshots_date_team
     ON nba_injury_snapshots (snapshot_date_et, team);
+CREATE INDEX IF NOT EXISTS idx_nba_injury_team_log_game
+    ON nba_injury_team_log (game_id, team, source, captured_at);
 CREATE INDEX IF NOT EXISTS idx_model_preds_sport_market
     ON model_predictions_log (sport, market, verdict);
 CREATE INDEX IF NOT EXISTS idx_model_preds_outcome
@@ -664,6 +684,36 @@ def _migrate_sport_and_market_constraints(conn: sqlite3.Connection) -> None:
         conn.execute("PRAGMA foreign_keys = ON;")
 
 
+NBA_INJURY_SNAPSHOTS_UNIQUE = "UNIQUE(snapshot_date_et, team, player_name, source)"
+
+
+def _migrate_nba_injury_snapshots_unique_source(conn: sqlite3.Connection) -> bool:
+    """
+    Rebuild a legacy `nba_injury_snapshots` table whose UNIQUE key lacks `source` (official PDF and ESPN rows for the
+    same player/day must coexist). Copies every row (incl. ids) into the current schema. Returns True if rebuilt.
+    """
+    row = conn.execute(
+        "SELECT sql FROM sqlite_master WHERE type='table' AND name='nba_injury_snapshots';"
+    ).fetchone()
+    if row is None or row[0] is None:
+        return False
+    if NBA_INJURY_SNAPSHOTS_UNIQUE.replace(" ", "") in str(row[0]).replace(" ", "").replace("\n", ""):
+        return False
+    m = re.search(r"CREATE TABLE IF NOT EXISTS nba_injury_snapshots \(.*?\n\);", SCHEMA_SQL, re.S)
+    if m is None:  # pragma: no cover - schema constant always contains the table
+        raise RuntimeError("nba_injury_snapshots DDL not found in SCHEMA_SQL")
+    old_cols = [r[1] for r in conn.execute("PRAGMA table_info(nba_injury_snapshots);").fetchall()]
+    conn.execute("DROP INDEX IF EXISTS idx_nba_injury_snapshots_date_team;")
+    conn.execute("DROP INDEX IF EXISTS idx_nba_injury_snapshots_game;")
+    conn.execute("ALTER TABLE nba_injury_snapshots RENAME TO nba_injury_snapshots_legacy_key;")
+    conn.execute(m.group(0))
+    new_cols = {r[1] for r in conn.execute("PRAGMA table_info(nba_injury_snapshots);").fetchall()}
+    cols = ", ".join(c for c in old_cols if c in new_cols)
+    conn.execute(f"INSERT INTO nba_injury_snapshots ({cols}) SELECT {cols} FROM nba_injury_snapshots_legacy_key;")
+    conn.execute("DROP TABLE nba_injury_snapshots_legacy_key;")
+    return True
+
+
 def init_db(db_path: Path | None = None) -> dict[str, object]:
     """Initialize database file in WAL mode and create all tables and indexes."""
     target = Path(db_path or settings.db_path)
@@ -750,6 +800,7 @@ def init_db(db_path: Path | None = None) -> dict[str, object]:
         ):
             if col_name not in snap_cols:
                 conn.execute(f"ALTER TABLE nba_injury_snapshots ADD COLUMN {col_name} {col_def};")
+        _migrate_nba_injury_snapshots_unique_source(conn)
         conn.execute(
             "CREATE INDEX IF NOT EXISTS idx_nba_injury_snapshots_date_team ON nba_injury_snapshots (snapshot_date_et, team);"
         )

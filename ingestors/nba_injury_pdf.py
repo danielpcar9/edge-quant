@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import logging
 import re
+import time
 import zlib
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
@@ -35,6 +36,19 @@ NBA_OFFICIAL_STATUSES: frozenset[str] = frozenset({"Out", "Doubtful", "Questiona
 
 # Date the NBA CDN switched from hourly (`05PM`) to 15-minute (`05_00PM`) filenames
 _MINUTE_GRANULARITY_SWITCH_DATE = date(2025, 12, 1)
+
+# Sync safeguards for the CDN probe (ingest_injuries runs on every 20-min cloud sync):
+#   - total wall-clock budget for one fetch_latest_nba_injury_pdf_before call (each request's timeout is clipped
+#     to the remaining budget, so one call never exceeds ~NBA_PDF_PROBE_BUDGET_S),
+#   - circuit breaker: NBA_PDF_BREAKER_FAILURES consecutive transport failures (exception / timeout / connection
+#     error, HTTP 429 or 5xx) abort the probe and open a process-wide cooldown of NBA_PDF_BREAKER_COOLDOWN_S during
+#     which the PDF is skipped (ESPN fallback). HTTP 403/404 are NOT failures: the CDN answers 403 for report slots
+#     that were never published, so a 403-blocked IP is instead bounded by the budget (403s return in < 1 s).
+NBA_PDF_PROBE_BUDGET_S = 20.0
+NBA_PDF_BREAKER_FAILURES = 3
+NBA_PDF_BREAKER_COOLDOWN_S = 1800.0
+_NBA_PDF_FAILURE_STATUSES = frozenset({429})
+_nba_pdf_breaker_open_until: float = 0.0
 
 # PDF parsing regexes (GemBox.Document 3.1 WinAnsi text streams)
 _STREAM_RE = re.compile(rb"stream\r?\n(.*?)\r?\nendstream", re.S)
@@ -519,28 +533,77 @@ def _passes_cutoff(ts_utc: datetime, cutoff_utc: datetime, strict_before: bool) 
     return ts_utc < cutoff_utc if strict_before else ts_utc <= cutoff_utc
 
 
-def _try_fetch_pdf(
+class _ProbeBudget:
+    """Wall-clock budget + consecutive-failure circuit breaker shared by every request of one CDN probe."""
+
+    def __init__(self, budget_s: float, max_failures: int, clock: Callable[[], float]) -> None:
+        self.clock = clock
+        self.deadline = clock() + max(0.0, float(budget_s))
+        self.max_failures = max(1, int(max_failures))
+        self.consecutive_failures = 0
+        self.requests = 0
+        self.tripped = False
+        self.exhausted = False
+
+    def remaining(self) -> float:
+        return self.deadline - self.clock()
+
+    def can_request(self, min_slice_s: float = 0.25) -> bool:
+        if self.tripped:
+            return False
+        if self.remaining() < min_slice_s:
+            self.exhausted = True
+            return False
+        return True
+
+    def request_timeout(self, timeout: float) -> float:
+        return max(0.25, min(float(timeout), self.remaining()))
+
+    def record(self, failed: bool) -> None:
+        self.requests += 1
+        if failed:
+            self.consecutive_failures += 1
+            if self.consecutive_failures >= self.max_failures:
+                self.tripped = True
+        else:
+            self.consecutive_failures = 0
+
+
+def _http_get_compat(http_get: Callable[..., Any], url: str, timeout: float) -> Any:
+    try:
+        return http_get(url, impersonate="chrome", timeout=timeout)
+    except TypeError:
+        return http_get(url, timeout=timeout)
+
+
+def _is_transport_failure(status_code: Any) -> bool:
+    try:
+        code = int(status_code)
+    except (TypeError, ValueError):
+        return True
+    return code in _NBA_PDF_FAILURE_STATUSES or code >= 500
+
+
+def _try_fetch_pdf_status(
     url: str,
     cutoff_utc: datetime,
     *,
     strict_before: bool,
     http_get: Callable[..., Any],
     timeout: float,
-) -> NbaOfficialInjuryReport | None:
+) -> tuple[NbaOfficialInjuryReport | None, bool]:
+    """(report or None, transport_failed). transport_failed = exception/timeout/connection error or HTTP 429/5xx."""
     try:
-        resp = http_get(url, impersonate="chrome", timeout=timeout)
-    except TypeError:
-        try:
-            resp = http_get(url, timeout=timeout)
-        except Exception:
-            return None
+        resp = _http_get_compat(http_get, url, timeout)
     except Exception:
-        return None
+        return None, True
 
     status_code = getattr(resp, "status_code", None)
     content = getattr(resp, "content", None)
-    if status_code != 200 or not isinstance(content, (bytes, bytearray)) or not bytes(content).lstrip().startswith(b"%PDF"):
-        return None
+    if status_code != 200:
+        return None, _is_transport_failure(status_code)
+    if not isinstance(content, (bytes, bytearray)) or not bytes(content).lstrip().startswith(b"%PDF"):
+        return None, False
 
     try:
         report = parse_nba_injury_pdf(
@@ -550,11 +613,23 @@ def _try_fetch_pdf(
         )
     except Exception as exc:
         logger.debug("Failed to parse NBA injury PDF %s: %s", url, exc)
-        return None
+        return None, False
 
     # Strict anti-leakage guard on parsed PDF header timestamp (never trust URL alone!)
     if not _passes_cutoff(report.report_time_utc, cutoff_utc, strict_before):
-        return None
+        return None, False
+    return report, False
+
+
+def _try_fetch_pdf(
+    url: str,
+    cutoff_utc: datetime,
+    *,
+    strict_before: bool,
+    http_get: Callable[..., Any],
+    timeout: float,
+) -> NbaOfficialInjuryReport | None:
+    report, _failed = _try_fetch_pdf_status(url, cutoff_utc, strict_before=strict_before, http_get=http_get, timeout=timeout)
     return report
 
 
@@ -565,22 +640,25 @@ def _discover_index_pdf_urls(
     http_get: Callable[..., Any],
     season_slug: str | None = None,
     timeout: float = 10.0,
+    budget: _ProbeBudget | None = None,
 ) -> list[tuple[datetime, str]]:
     """Fetch official.nba.com injury report index page and return [(ts_utc, url)] obeying cutoff, newest first."""
     season = season_slug or current_nba_season_str(cutoff_utc.astimezone(ET_TZ).date())
     index_url = NBA_OFFICIAL_INDEX_URL.format(season=season)
+    if budget is not None and not budget.can_request():
+        return []
+    req_timeout = budget.request_timeout(timeout) if budget is not None else timeout
     try:
-        resp = http_get(index_url, impersonate="chrome", timeout=timeout)
-    except TypeError:
-        try:
-            resp = http_get(index_url, timeout=timeout)
-        except Exception:
-            return []
+        resp = _http_get_compat(http_get, index_url, req_timeout)
     except Exception:
+        if budget is not None:
+            budget.record(True)
         return []
 
     status_code = getattr(resp, "status_code", None)
     text = getattr(resp, "text", None)
+    if budget is not None:
+        budget.record(status_code != 200 and _is_transport_failure(status_code))
     if status_code != 200 or not isinstance(text, str) or not text:
         return []
 
@@ -594,6 +672,16 @@ def _discover_index_pdf_urls(
     return sorted(((ts, url) for url, ts in found.items()), key=lambda item: item[0], reverse=True)
 
 
+def reset_nba_pdf_circuit_breaker() -> None:
+    """Close the process-wide CDN circuit breaker (tests / manual recovery)."""
+    global _nba_pdf_breaker_open_until
+    _nba_pdf_breaker_open_until = 0.0
+
+
+def nba_pdf_circuit_breaker_open(clock: Callable[[], float] = time.monotonic) -> bool:
+    return clock() < _nba_pdf_breaker_open_until
+
+
 def fetch_latest_nba_injury_pdf_before(
     cutoff_utc: datetime,
     *,
@@ -602,6 +690,10 @@ def fetch_latest_nba_injury_pdf_before(
     max_probe_steps: int = 16,
     season_slug: str | None = None,
     timeout: float = 8.0,
+    budget_s: float | None = None,
+    max_consecutive_failures: int | None = None,
+    use_circuit_breaker: bool = True,
+    clock: Callable[[], float] = time.monotonic,
 ) -> NbaOfficialInjuryReport | None:
     """
     Fetch the latest official NBA Injury Report PDF strictly obeying `cutoff_utc` (NEVER after).
@@ -612,13 +704,69 @@ def fetch_latest_nba_injury_pdf_before(
       2. If nothing is found in the recent window (e.g., morning ET gap before 1:00 PM), scrape
          `official.nba.com/nba-injury-report-{season}-season/` for all PDF links <= cutoff_utc.
       3. Final fallback: probe standard NBA reporting slots on today/yesterday ET <= cutoff_utc.
+
+    Sync safeguards: every request shares one wall-clock budget (`budget_s`, default NBA_PDF_PROBE_BUDGET_S; each
+    request timeout is clipped to the remaining budget) and a circuit breaker (`max_consecutive_failures`
+    transport failures / blocks in a row abort the probe). With `use_circuit_breaker`, a trip opens a process-wide
+    cooldown (NBA_PDF_BREAKER_COOLDOWN_S) during which this returns None immediately (ESPN fallback).
     """
+    global _nba_pdf_breaker_open_until
+    if use_circuit_breaker and clock() < _nba_pdf_breaker_open_until:
+        logger.warning("Official NBA injury PDF skipped: CDN circuit breaker open (ESPN fallback).")
+        return None
+
     getter = http_get or cffi_requests.get
+    budget = _ProbeBudget(
+        NBA_PDF_PROBE_BUDGET_S if budget_s is None else budget_s,
+        NBA_PDF_BREAKER_FAILURES if max_consecutive_failures is None else max_consecutive_failures,
+        clock,
+    )
     cutoff = cutoff_utc.astimezone(timezone.utc) if cutoff_utc.tzinfo else cutoff_utc.replace(tzinfo=timezone.utc)
     cutoff_et = cutoff.astimezone(ET_TZ)
     use_minutes = cutoff_et.date() >= _MINUTE_GRANULARITY_SWITCH_DATE
 
     tried: set[str] = set()
+
+    def _attempt(url: str, label: str) -> NbaOfficialInjuryReport | None:
+        if url in tried or not budget.can_request():
+            return None
+        tried.add(url)
+        rep, failed = _try_fetch_pdf_status(
+            url, cutoff, strict_before=strict_before, http_get=getter, timeout=budget.request_timeout(timeout)
+        )
+        budget.record(failed)
+        if rep is not None:
+            logger.info(
+                "Fetched official NBA injury PDF%s %s (report_time=%s, entries=%d, requests=%d).",
+                label,
+                url.rsplit("/", 1)[-1],
+                rep.report_time_utc.isoformat(),
+                len(rep.entries),
+                budget.requests,
+            )
+        return rep
+
+    def _stopped() -> bool:
+        return budget.tripped or budget.exhausted
+
+    def _finish() -> None:
+        global _nba_pdf_breaker_open_until
+        if budget.tripped:
+            if use_circuit_breaker:
+                _nba_pdf_breaker_open_until = clock() + NBA_PDF_BREAKER_COOLDOWN_S
+            logger.warning(
+                "Official NBA injury PDF probe aborted after %d consecutive CDN failures (%d requests); "
+                "circuit breaker open for %.0fs, using ESPN fallback.",
+                budget.consecutive_failures,
+                budget.requests,
+                NBA_PDF_BREAKER_COOLDOWN_S if use_circuit_breaker else 0.0,
+            )
+        elif budget.exhausted:
+            logger.warning(
+                "Official NBA injury PDF probe stopped: %.0fs budget exhausted after %d requests (ESPN fallback).",
+                NBA_PDF_PROBE_BUDGET_S if budget_s is None else budget_s,
+                budget.requests,
+            )
 
     # 1. Direct CDN reverse probe on 15-minute (or 60-minute legacy) slots, stepping in UTC so DST fall-back never skips an hour
     step_mins = 15 if use_minutes else 60
@@ -629,69 +777,50 @@ def fetch_latest_nba_injury_pdf_before(
         slot_utc -= timedelta(minutes=step_mins)
 
     for _ in range(max_probe_steps):
+        if _stopped():
+            break
         cand_et = slot_utc.astimezone(ET_TZ)
         cur_min_gran = cand_et.date() >= _MINUTE_GRANULARITY_SWITCH_DATE
         cur_step_mins = 15 if cur_min_gran else 60
         if not _passes_cutoff(slot_utc, cutoff, strict_before):
             slot_utc -= timedelta(minutes=cur_step_mins)
             continue
-        url = build_nba_pdf_url(cand_et, minute_granularity=cur_min_gran)
-        if url not in tried:
-            tried.add(url)
-            rep = _try_fetch_pdf(url, cutoff, strict_before=strict_before, http_get=getter, timeout=timeout)
-            if rep is not None:
-                logger.info(
-                    "Fetched official NBA injury PDF %s (report_time=%s, entries=%d).",
-                    url.rsplit("/", 1)[-1],
-                    rep.report_time_utc.isoformat(),
-                    len(rep.entries),
-                )
-                return rep
+        rep = _attempt(build_nba_pdf_url(cand_et, minute_granularity=cur_min_gran), "")
+        if rep is not None:
+            return rep
         slot_utc -= timedelta(minutes=cur_step_mins)
 
     # 2. Index page discovery (handles overnight / morning ET gaps without scanning 40+ 15-min slots)
-    for _ts, url in _discover_index_pdf_urls(
-        cutoff,
-        strict_before=strict_before,
-        http_get=getter,
-        season_slug=season_slug,
-        timeout=max(timeout, 10.0),
-    ):
-        if url in tried:
-            continue
-        tried.add(url)
-        rep = _try_fetch_pdf(url, cutoff, strict_before=strict_before, http_get=getter, timeout=timeout)
-        if rep is not None:
-            logger.info(
-                "Fetched official NBA injury PDF via index %s (report_time=%s, entries=%d).",
-                url.rsplit("/", 1)[-1],
-                rep.report_time_utc.isoformat(),
-                len(rep.entries),
-            )
-            return rep
+    if not _stopped():
+        for _ts, url in _discover_index_pdf_urls(
+            cutoff,
+            strict_before=strict_before,
+            http_get=getter,
+            season_slug=season_slug,
+            timeout=max(timeout, 10.0),
+            budget=budget,
+        ):
+            if _stopped():
+                break
+            rep = _attempt(url, " via index")
+            if rep is not None:
+                return rep
 
     # 3. Standard reporting slots on cutoff day and previous day ET (strictly <= cutoff)
     for day_offset in (0, 1):
         target_day = cutoff_et.date() - timedelta(days=day_offset)
         min_gran = target_day >= _MINUTE_GRANULARITY_SWITCH_DATE
         for hh, mm in _STANDARD_SLOTS_ET:
+            if _stopped():
+                break
             cand_et = datetime(target_day.year, target_day.month, target_day.day, hh, mm, tzinfo=ET_TZ)
             if not _passes_cutoff(cand_et.astimezone(timezone.utc), cutoff, strict_before):
                 continue
-            url = build_nba_pdf_url(cand_et, minute_granularity=min_gran)
-            if url in tried:
-                continue
-            tried.add(url)
-            rep = _try_fetch_pdf(url, cutoff, strict_before=strict_before, http_get=getter, timeout=timeout)
+            rep = _attempt(build_nba_pdf_url(cand_et, minute_granularity=min_gran), " via slot fallback")
             if rep is not None:
-                logger.info(
-                    "Fetched official NBA injury PDF via slot fallback %s (report_time=%s, entries=%d).",
-                    url.rsplit("/", 1)[-1],
-                    rep.report_time_utc.isoformat(),
-                    len(rep.entries),
-                )
                 return rep
 
+    _finish()
     return None
 
 

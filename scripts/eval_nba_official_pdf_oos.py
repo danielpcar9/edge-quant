@@ -78,6 +78,7 @@ from ingestors.team_names import normalize_team_name  # noqa: E402
 from scripts.eval_nba_injury_oos import SEASONS, _fetch_parquet  # noqa: E402
 
 OUT_JSON = _ROOT / "validation" / "nba_official_pdf_oos_results.json"
+CDN_PARITY_MIN_ROWS_CHECKED = 1  # 0 rows checked (CDN blocked/unreachable) must FAIL the parity gate
 AN_SPREAD_G2_CACHE = Path("/tmp/oddslock_audit_cache/an_nba_open_close_g2.json")
 AN_ALL_CACHE = Path("/tmp/oddslock_audit_cache/an_nba_oos_lines.json")
 
@@ -1005,8 +1006,9 @@ def run_audit(write_json: bool = True) -> dict[str, Any]:
     both_seasons_preclose_sp_close = all(preclose_vs_no_inj_by_season[s]["spread_mae_vs_close"]["delta"] < 0.0 for s in seasons[1:])
     both_seasons_preclose_tot_close = all(preclose_vs_no_inj_by_season[s]["total_mae_vs_close"]["delta"] < 0.0 for s in seasons[1:])
 
+    cdn_gate_ok = cdn_parity_gate_passes(cdn_parity)
     ship_official_pdf = bool(
-        cdn_parity["total_missing_rows"] == 0
+        cdn_gate_ok
         and preopen_gains
         and preclose_gains
         and not worse_preopen
@@ -1061,7 +1063,8 @@ def run_audit(write_json: bool = True) -> dict[str, Any]:
             ),
         },
         "gate": {
-            "cdn_parser_zero_missing_rows": cdn_parity["total_missing_rows"] == 0,
+            "cdn_parser_zero_missing_rows": cdn_gate_ok,
+            "cdn_parser_rows_checked": int(cdn_parity.get("total_parquet_rows_checked") or 0),
             "preopen_significant_gains": preopen_gains,
             "preclose_significant_gains": preclose_gains,
             "worse_preopen": worse_preopen,
@@ -1079,6 +1082,17 @@ def run_audit(write_json: bool = True) -> dict[str, Any]:
     if write_json:
         OUT_JSON.write_text(json.dumps(out, indent=2, default=str) + "\n", encoding="utf-8")
     return out
+
+
+def cdn_parity_gate_passes(cdn_parity: dict[str, Any], min_rows_checked: int = CDN_PARITY_MIN_ROWS_CHECKED) -> bool:
+    """
+    Live CDN parser parity gate. Passes only when real official PDFs were actually fetched and compared
+    (`total_parquet_rows_checked >= min_rows_checked`) with zero missing rows; a run where the CDN was blocked or
+    unreachable (0 rows checked) FAILS instead of passing vacuously.
+    """
+    checked = int(cdn_parity.get("total_parquet_rows_checked") or 0)
+    missing = int(cdn_parity.get("total_missing_rows") or 0)
+    return checked >= max(1, int(min_rows_checked)) and missing == 0
 
 
 def _print_summary(out: dict[str, Any]) -> None:
