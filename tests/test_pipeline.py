@@ -1732,12 +1732,14 @@ def test_nba_fresh_regular_multiweek_injury_skips_ongoing_slash() -> None:
     assert boozer_day7 == boozer_imp
 
     # 5. End-to-end Memphis +3.5 check (with Edey Doubtful + Stewart Questionable) -> PICK with edge >= 2.0
+    sunday_et = date(2026, 12, 6)
     edey_imp = estimate_nba_injury_impact(
         "Zach Edey",
         "Day-To-Day",
         usage_cloud,
         is_recent=True,
         short_comment="Edey is doubtful for Sunday's game against the Lakers due to left ankle soreness.",
+        today_et=sunday_et,
         report_age_days=0.3,
         league_games_played=19.0,
     )
@@ -1747,6 +1749,7 @@ def test_nba_fresh_regular_multiweek_injury_skips_ongoing_slash() -> None:
         usage_cloud,
         is_recent=True,
         short_comment="Stewart (hip) is listed as questionable for Sunday's game against the Lakers.",
+        today_et=sunday_et,
         report_age_days=0.3,
         league_games_played=19.0,
     )
@@ -9900,5 +9903,334 @@ def test_nhl_preseason_prior_lin40_r90_and_sos32_removed_regression(tmp_path: Pa
         deg_rows = {r["team"]: dict(r) for r in conn.execute("SELECT * FROM team_stats WHERE sport='NHL'").fetchall()}
     assert deg_rows["Colorado Avalanche"]["off_metric"] == pytest.approx(3.680, abs=1e-3)
     assert deg_rows["Colorado Avalanche"]["def_metric"] == pytest.approx(2.320, abs=1e-3)
+
+
+def _make_synthetic_nba_gembox_pdf(
+    header_ts_et: str,
+    pages_rows: list[list[tuple[str, str, str, str, str, str, str]]],
+) -> bytes:
+    """Build a valid minimal GemBox.Document-compatible NBA Injury Report PDF with FlateDecode page streams."""
+    import zlib
+
+    col_specs = [
+        (19.1488, 96.4383),
+        (115.5871, 80.3653),
+        (195.9523, 64.2922),
+        (260.2445, 160.7305),
+        (420.9750, 160.7305),
+        (581.7055, 80.3653),
+        (662.0708, 160.7305),
+    ]
+
+    def _pdf_esc(word: str) -> str:
+        return word.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
+
+    parts: list[bytes] = [b"%PDF-1.4\n1 0 obj\n<< /Producer(GemBox.Document 3.1) >>\nendobj\n"]
+    for p_idx, rows in enumerate(pages_rows, start=1):
+        lines = [
+            "BT",
+            f"288.0 62.0 Td (Injury) Tj 66.0 0 Td (Report:) Tj 82.0 0 Td ({_pdf_esc(header_ts_et)}) Tj",
+            "ET",
+        ]
+        y = 100.0
+        for row in rows:
+            h = 22.0
+            for ci, text in enumerate(row):
+                x, w = col_specs[ci]
+                # Shift col >=3 by +1pt on new team rows (mirrors real GemBox 1pt top-border offset)
+                y_cell = y + 1.0 if (ci >= 3 and row[3]) else y
+                h_cell = h - 1.0 if (ci >= 3 and row[3]) else h
+                lines.append("q")
+                lines.append(f"{x} {y_cell} {w} {h_cell} re")
+                lines.append("W* n")
+                if text:
+                    toks = " ".join(f"({_pdf_esc(tok)}) Tj" for tok in text.split(" ") if tok)
+                    lines.append(f"BT 0 g {x + 5.0} {y_cell + 14.0} Td {toks} ET")
+                lines.append("Q")
+            y += h
+        comp = zlib.compress("\n".join(lines).encode("cp1252"))
+        parts.append(
+            f"{p_idx + 1} 0 obj\n<< /Filter/FlateDecode /Length {len(comp)} >>\nstream\n".encode("ascii")
+            + comp
+            + b"\nendstream\nendobj\n"
+        )
+    parts.append(b"%%EOF\n")
+    return b"".join(parts)
+
+
+def test_nba_official_pdf_parser_version_cutoff_snapshots_and_offdef_split(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """
+    NBA-1 regression suite:
+      1. Pure-Python GemBox PDF parser handles Out/Questionable/Doubtful/Probable/Available + reasons,
+         hyphen/suffix/diacritic player names via _normalize_player_key, page-break forward-fill & wrapped
+         reason spillover, `(Questionable) Tj` without truncating cells, and NOT YET SUBMITTED rows.
+      2. Strict anti-leakage version selection (`select_latest_entries_before` & `fetch_latest_nba_injury_pdf_before`)
+         takes latest version <= opener or < close, NEVER after, and clears players upgraded to Available.
+      3. B2B team appearing for both today & tomorrow picks earliest upcoming game only.
+      4. End-to-end `ingest_injuries('NBA')` merges official PDF (primary, incl. Available clearance & ESPN outage
+         resilience) + ESPN fallback (for NOT YET SUBMITTED teams), populates v4 `impact_def` / `off_share`, and
+         persists `source='nba_pdf'`, `report_time`, `reason` into `nba_injury_snapshots` with pre-tipoff freeze
+         and backward-compatible DB migration.
+    """
+    import pytest
+    import ingestors.injuries as inj_mod
+    from ingestors.injuries import _compute_nba_gmsc_off_def, _normalize_player_key, ingest_injuries, parse_nba_official_injuries
+    from ingestors.nba_injury_pdf import (
+        fetch_latest_nba_injury_pdf_before,
+        parse_nba_injury_pdf,
+        select_latest_entries_before,
+        select_upcoming_team_entries,
+    )
+
+    # 1. Multi-page PDF parsing: all 5 statuses, hyphenated/suffix names, page-break continuation, wrapped reason, NYS
+    pdf_v1 = _make_synthetic_nba_gembox_pdf(
+        "12/06/26 01:00 PM",
+        [
+            [
+                ("Game Date", "Game Time", "Matchup", "Team", "Player Name", "Current Status", "Reason"),
+                ("12/06/2026", "07:00 (ET)", "BOS@MIA", "Boston Celtics", "Brown, Jaylen", "Out", "Injury/Illness - Left Ankle;"),
+            ],
+            [
+                ("", "", "", "", "", "", "Sprain"),  # page-break wrapped reason spillover
+                ("", "", "", "", "Porzingis, Kristaps", "Questionable", "Injury/Illness - Right Knee;"),
+                ("", "", "", "", "Jackson- Davis, Trayce", "Doubtful", "Rest"),
+                ("", "", "", "", "Lively II, Dereck", "Probable", "Injury/Illness - Illness"),
+                ("", "", "", "", "O'Neale, Royce", "Available", "Injury/Illness - Left Finger"),
+                ("", "", "", "Miami Heat", "", "", "NOT YET SUBMITTED"),
+                ("12/07/2026", "07:30 (ET)", "BOS@ORL", "Boston Celtics", "Brown, Jaylen", "Available", "Injury/Illness - Left Ankle"),
+            ],
+        ],
+    )
+    rep_v1 = parse_nba_injury_pdf(pdf_v1, source_url="https://ak-static.cms.nba.com/referee/injury/Injury-Report_2026-12-06_01_00PM.pdf")
+    assert rep_v1.report_time_utc == datetime(2026, 12, 6, 18, 0, tzinfo=timezone.utc)
+    assert ("2026-12-06", "Boston Celtics") in rep_v1.submitted_team_games
+    assert ("2026-12-06", "Miami Heat") in rep_v1.not_yet_submitted_team_games
+    assert ("2026-12-06", "Miami Heat") not in rep_v1.submitted_team_games
+
+    dec6_bos = {e.player_key: e for e in rep_v1.entries if e.game_date == "2026-12-06" and e.team == "Boston Celtics"}
+    assert set(dec6_bos) == {
+        _normalize_player_key("Jaylen Brown"),
+        _normalize_player_key("Kristaps Porzingis"),
+        _normalize_player_key("Trayce Jackson-Davis"),
+        _normalize_player_key("Dereck Lively II"),
+        _normalize_player_key("Royce O'Neale"),
+    }
+    assert dec6_bos["jaylenbrown"].status == "Out"
+    assert dec6_bos["jaylenbrown"].reason == "Injury/Illness - Left Ankle; Sprain"
+    assert dec6_bos["jaylenbrown"].reason_category == "Injury/Illness"
+    assert dec6_bos["jaylenbrown"].reason_detail == "Left Ankle; Sprain"
+    assert dec6_bos["kristapsporzingis"].status == "Questionable"
+    assert dec6_bos["traycejacksondavis"].player_name == "Trayce Jackson-Davis"
+    assert dec6_bos["traycejacksondavis"].status == "Doubtful"
+    assert dec6_bos["traycejacksondavis"].reason_category == "Rest"
+    assert dec6_bos["derecklively"].status == "Probable"
+    assert dec6_bos["royceoneale"].status == "Available"
+
+    # 2. Strict anti-leakage version selection (pre-opener vs pre-close, never after!) + Available clearance
+    pdf_v2 = _make_synthetic_nba_gembox_pdf(
+        "12/06/26 06:30 PM",
+        [
+            [
+                ("Game Date", "Game Time", "Matchup", "Team", "Player Name", "Current Status", "Reason"),
+                ("12/06/2026", "07:00 (ET)", "BOS@MIA", "Boston Celtics", "Brown, Jaylen", "Available", "Injury/Illness - Left Ankle"),
+                ("", "", "", "", "Porzingis, Kristaps", "Out", "Injury/Illness - Right Knee"),
+            ]
+        ],
+    )
+    pdf_v3_post_tip = _make_synthetic_nba_gembox_pdf(
+        "12/06/26 07:15 PM",
+        [
+            [
+                ("Game Date", "Game Time", "Matchup", "Team", "Player Name", "Current Status", "Reason"),
+                ("12/06/2026", "07:00 (ET)", "BOS@MIA", "Boston Celtics", "Brown, Jaylen", "Out", "Late Scratch"),
+            ]
+        ],
+    )
+    rep_v2 = parse_nba_injury_pdf(pdf_v2)
+    rep_v3 = parse_nba_injury_pdf(pdf_v3_post_tip)
+    tipoff_utc = datetime(2026, 12, 7, 0, 0, tzinfo=timezone.utc)  # 07:00 PM ET
+    opener_cut = datetime(2026, 12, 6, 18, 0, tzinfo=timezone.utc)  # 01:00 PM ET
+
+    # At opener_cut: only rep_v1 is eligible (Brown is Out, Porzingis is Questionable)
+    e_open, _, _ = select_latest_entries_before([rep_v1, rep_v2, rep_v3], opener_cut, strict_before=False)
+    assert e_open[("2026-12-06", "Boston Celtics")]["jaylenbrown"].status == "Out"
+    assert e_open[("2026-12-06", "Boston Celtics")]["kristapsporzingis"].status == "Questionable"
+
+    # Strictly before tipoff (< 00:00 UTC): rep_v2 wins (Brown cleared to Available, Porzingis Out), rep_v3 EXCLUDED!
+    e_close, _, _ = select_latest_entries_before([rep_v1, rep_v2, rep_v3], tipoff_utc, strict_before=True)
+    assert e_close[("2026-12-06", "Boston Celtics")]["jaylenbrown"].status == "Available"
+    assert e_close[("2026-12-06", "Boston Celtics")]["kristapsporzingis"].status == "Out"
+    assert "traycejacksondavis" not in e_close[("2026-12-06", "Boston Celtics")]  # removed in newer version
+
+    # fetch_latest_nba_injury_pdf_before rejects a PDF whose header timestamp exceeds cutoff_utc
+    class _BytesResp:
+        def __init__(self, status_code: int, content: bytes = b"", text: str = ""):
+            self.status_code = status_code
+            self.content = content
+            self.text = text
+
+    def _fake_cdn_leak(url: str, **kw):
+        if "01_00PM" in url:
+            return _BytesResp(200, pdf_v3_post_tip)  # spoofed future header (7:15 PM) on 1:00 PM URL!
+        return _BytesResp(403)
+
+    assert (
+        fetch_latest_nba_injury_pdf_before(
+            datetime(2026, 12, 6, 18, 0, tzinfo=timezone.utc),
+            http_get=_fake_cdn_leak,
+            max_probe_steps=2,
+        )
+        is None
+    )
+
+    # 3. B2B team appearing for both 12/06 and 12/07 in rep_v1 selects ONLY 12/06 (earliest upcoming) at 18:30 UTC
+    sel_map, sub_teams, nys_teams = select_upcoming_team_entries(rep_v1, datetime(2026, 12, 6, 18, 30, tzinfo=timezone.utc))
+    assert "Boston Celtics" in sub_teams
+    assert "Miami Heat" in nys_teams
+    assert all(e.game_date == "2026-12-06" for e in sel_map["Boston Celtics"])
+    assert any(e.player_key == "jaylenbrown" and e.status == "Out" for e in sel_map["Boston Celtics"])
+
+    # 4. End-to-end ingest_injuries('NBA'): official PDF primary + ESPN fallback for NYS + v4 off/def split + snapshots + migration
+    db_file = tmp_path / "nba_official_pdf.db"
+    init_db(db_path=db_file)
+    # Verify migration adds source/report_time/reason on older nba_injury_snapshots table
+    with db_session(db_path=db_file) as conn:
+        conn.execute("ALTER TABLE nba_injury_snapshots DROP COLUMN source;")
+        conn.execute("ALTER TABLE nba_injury_snapshots DROP COLUMN report_time;")
+        conn.execute("ALTER TABLE nba_injury_snapshots DROP COLUMN reason;")
+    init_db(db_path=db_file)
+    with db_session(db_path=db_file, read_only=True) as conn:
+        scols = {r[1] for r in conn.execute("PRAGMA table_info(nba_injury_snapshots);").fetchall()}
+        assert {"source", "report_time", "reason", "off_share"} <= scols
+
+    with db_session(db_path=db_file) as conn:
+        conn.execute(
+            """
+            INSERT INTO games (game_id, sport, home_team, away_team, commence_time, status)
+            VALUES ('nba_bos_mia', 'NBA', 'Miami Heat', 'Boston Celtics', '2026-12-07T00:00:00+00:00', 'scheduled')
+            """
+        )
+        conn.executemany(
+            """
+            INSERT INTO team_stats (sport, team, updated_at, off_metric, def_metric, net_metric, pace_or_tempo, rest_days, injury_flag)
+            VALUES ('NBA', ?, '2026-12-06T12:00:00+00:00', 115.0, 110.0, 5.0, 99.0, 1, 0)
+            """,
+            [("Boston Celtics",), ("Miami Heat",)],
+        )
+
+    kp_off, kp_def = _compute_nba_gmsc_off_def(20.0, 7.0, 14.0, 4.0, 5.0, 7.5, 0.8, 2.0, 2.2, 2.5, 1.5)
+    jb_off, jb_def = _compute_nba_gmsc_off_def(25.0, 9.5, 19.0, 4.0, 5.0, 6.0, 1.2, 4.0, 0.4, 2.2, 2.4)
+    mh_off, mh_def = _compute_nba_gmsc_off_def(22.0, 8.0, 16.0, 4.5, 5.5, 5.0, 1.0, 5.5, 0.3, 2.0, 2.0)
+    usage = {
+        "kristapsporzingis": {"min": 31.0, "pts": 20.0, "gp": 18.0, "team": "Boston Celtics", "gmsc": round(kp_off + kp_def, 3), "gmsc_off": kp_off, "gmsc_def": kp_def},
+        "jaylenbrown": {"min": 35.0, "pts": 25.0, "gp": 20.0, "team": "Boston Celtics", "gmsc": round(jb_off + jb_def, 3), "gmsc_off": jb_off, "gmsc_def": jb_def},
+        "tylerherro": {"min": 34.0, "pts": 22.0, "gp": 19.0, "team": "Miami Heat", "gmsc": round(mh_off + mh_def, 3), "gmsc_off": mh_off, "gmsc_def": mh_def},
+        "bosiron": {"min": 28.0, "pts": 10.0, "gp": 20.0, "team": "Boston Celtics", "gmsc": 8.0},
+        "miairon": {"min": 28.0, "pts": 10.0, "gp": 20.0, "team": "Miami Heat", "gmsc": 8.0},
+    }
+
+    # ESPN still has STALE Jaylen Brown = Out (must be cleared by rep_v2 Available!) + Miami Heat Tyler Herro = Out (must fill NYS!)
+    pdf_v2_with_mia_nys = _make_synthetic_nba_gembox_pdf(
+        "12/06/26 06:30 PM",
+        [
+            [
+                ("Game Date", "Game Time", "Matchup", "Team", "Player Name", "Current Status", "Reason"),
+                ("12/06/2026", "07:00 (ET)", "BOS@MIA", "Boston Celtics", "Brown, Jaylen", "Available", "Injury/Illness - Left Ankle"),
+                ("", "", "", "", "Porzingis, Kristaps", "Out", "Injury/Illness - Right Knee"),
+                ("", "", "", "Miami Heat", "", "", "NOT YET SUBMITTED"),
+            ]
+        ],
+    )
+    espn_payload = {
+        "injuries": [
+            {
+                "displayName": "Boston Celtics",
+                "injuries": [
+                    {
+                        "status": "Out",
+                        "date": "2026-12-06T15:00Z",
+                        "shortComment": "Brown (ankle) is out.",
+                        "details": {"type": "Ankle"},
+                        "athlete": {"displayName": "Jaylen Brown", "position": {"abbreviation": "G"}},
+                    }
+                ],
+            },
+            {
+                "displayName": "Miami Heat",
+                "injuries": [
+                    {
+                        "status": "Out",
+                        "date": "2026-12-06T16:00Z",
+                        "shortComment": "Herro (foot) is out.",
+                        "details": {"type": "Foot"},
+                        "athlete": {"displayName": "Tyler Herro", "position": {"abbreviation": "G"}},
+                    }
+                ],
+            },
+        ]
+    }
+
+    class _MixedResp:
+        def __init__(self, status_code: int, content: bytes = b"", payload: dict | None = None):
+            self.status_code = status_code
+            self.content = content
+            self._payload = payload
+
+        def raise_for_status(self) -> None:
+            if self.status_code >= 400:
+                raise RuntimeError(f"HTTP {self.status_code}")
+
+        def json(self) -> dict:
+            assert self._payload is not None
+            return self._payload
+
+    def _fake_get_mixed(url: str, **kw):
+        if "ak-static.cms.nba.com" in url and "06_30PM" in url:
+            return _MixedResp(200, content=pdf_v2_with_mia_nys)
+        if "site.api.espn.com" in url:
+            return _MixedResp(200, payload=espn_payload)
+        return _MixedResp(403)
+
+    monkeypatch.setattr(inj_mod.cffi_requests, "get", _fake_get_mixed)
+    monkeypatch.setattr(inj_mod, "_fetch_nba_player_usage", lambda: usage)
+    monkeypatch.setattr(inj_mod, "_prefetch_nba_l10_presence", lambda *a, **kw: {})
+
+    ref_pretip = datetime(2026, 12, 6, 23, 35, tzinfo=timezone.utc)  # 6:35 PM ET (25m before tipoff)
+    res = ingest_injuries(sport="NBA", db_path=db_file, now=ref_pretip)
+    assert res["NBA"] == 2  # Kristaps Porzingis (PDF) + Tyler Herro (ESPN fallback for NYS); Jaylen Brown cleared!
+
+    with db_session(db_path=db_file, read_only=True) as conn:
+        ti = {r["player_name"]: dict(r) for r in conn.execute("SELECT * FROM team_injuries WHERE sport='NBA'").fetchall()}
+        snaps = {r["player_name"]: dict(r) for r in conn.execute("SELECT * FROM nba_injury_snapshots").fetchall()}
+
+    assert set(ti) == {"Kristaps Porzingis", "Tyler Herro"}
+    assert "Jaylen Brown" not in ti  # cleared by official NBA PDF Available!
+    kp_share = max(kp_off, 0.0) / (max(kp_off, 0.0) + max(kp_def, 0.0))
+    assert ti["Kristaps Porzingis"]["impact_def"] == pytest.approx(
+        ti["Kristaps Porzingis"]["impact_points"] * (1.0 - kp_share), abs=1e-3
+    )
+    assert snaps["Jaylen Brown"]["source"] == "nba_pdf"
+    assert snaps["Jaylen Brown"]["status"] == "Available"
+    assert snaps["Jaylen Brown"]["impact_points"] == 0.0
+    assert snaps["Jaylen Brown"]["report_time"] == "2026-12-06T23:30:00+00:00"
+    assert snaps["Jaylen Brown"]["reason"] == "Injury/Illness - Left Ankle"
+    assert snaps["Jaylen Brown"]["game_id"] == "nba_bos_mia"
+    assert snaps["Kristaps Porzingis"]["source"] == "nba_pdf"
+    assert snaps["Kristaps Porzingis"]["off_share"] == pytest.approx(round(kp_share, 4))
+    assert snaps["Tyler Herro"]["source"] == "espn"
+    assert snaps["Tyler Herro"]["report_time"] is None
+
+    # ESPN outage resilience: when ESPN returns 403, official NBA PDF still ingests cleanly!
+    def _fake_get_espn_403(url: str, **kw):
+        if "ak-static.cms.nba.com" in url and "06_30PM" in url:
+            return _MixedResp(200, content=pdf_v2_with_mia_nys)
+        return _MixedResp(403)
+
+    monkeypatch.setattr(inj_mod.cffi_requests, "get", _fake_get_espn_403)
+    res_espn_down = ingest_injuries(sport="NBA", db_path=db_file, now=ref_pretip)
+    assert res_espn_down["NBA"] == 1  # Kristaps Porzingis ingested despite ESPN 403!
+
 
 

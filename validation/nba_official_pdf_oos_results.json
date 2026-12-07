@@ -1,0 +1,1355 @@
+{
+  "description": "Zero-leakage nested walk-forward OOS validation of NBA-1: official NBA Injury Report PDFs (ak-static.cms.nba.com/referee/injury/) with strict pre-opener / pre-close version timestamping, Out/Questionable/Doubtful/Probable/Available + reason parsing, _normalize_player_key mapping, nba_injury_snapshots integration, and v4 off/def totals split compatibility.",
+  "generated_at": "2026-12-07T05:47:07.340239+00:00",
+  "parity": {
+    "cdn_pdf_parser_vs_parquet": {
+      "probes": [
+        {
+          "url": "https://ak-static.cms.nba.com/referee/injury/Injury-Report_2025-01-15_06PM.pdf",
+          "season_yr": 2025,
+          "http_status": 200,
+          "report_time_utc": "2025-01-15T23:30:00+00:00",
+          "parsed_entries": 169,
+          "submitted_team_games": 28,
+          "not_yet_submitted_team_games": 4,
+          "cutoff_zero_leak_ok": true,
+          "parquet_rows_at_ts": 166,
+          "missing_from_pdf_parser": 0,
+          "extra_in_pdf_parser_gp0_players": 3
+        },
+        {
+          "url": "https://ak-static.cms.nba.com/referee/injury/Injury-Report_2026-01-15_05_00PM.pdf",
+          "season_yr": 2026,
+          "http_status": 200,
+          "report_time_utc": "2026-01-15T22:00:00+00:00",
+          "parsed_entries": 147,
+          "submitted_team_games": 25,
+          "not_yet_submitted_team_games": 5,
+          "cutoff_zero_leak_ok": true,
+          "parquet_rows_at_ts": 0
+        },
+        {
+          "url": "https://ak-static.cms.nba.com/referee/injury/Injury-Report_2026-12-04_06_30PM.pdf",
+          "season_yr": 2027,
+          "http_status": 200,
+          "report_time_utc": "2026-12-04T23:30:00+00:00",
+          "parsed_entries": 23,
+          "submitted_team_games": 6,
+          "not_yet_submitted_team_games": 2,
+          "cutoff_zero_leak_ok": true,
+          "parquet_rows_at_ts": 23,
+          "missing_from_pdf_parser": 0,
+          "extra_in_pdf_parser_gp0_players": 0
+        }
+      ],
+      "total_parquet_rows_checked": 189,
+      "total_missing_rows": 0,
+      "exact_recall_pct": 100.0
+    },
+    "production_estimator_max_abs_diff": 0.0,
+    "production_estimator_rows_checked": 500
+  },
+  "n_games_total": 2313,
+  "n_test_games": 1242,
+  "seasons": {
+    "2024-25": 1071,
+    "2025-26": 1071,
+    "2026-27": 171
+  },
+  "production_constants_untouched": {
+    "NBA_INJURY_MODEL_VERSION": "v4_offdef_split_060_000",
+    "NBA_INJURY_TOTAL_OFF_WEIGHT": 0.6,
+    "NBA_INJURY_TOTAL_DEF_WEIGHT": 0.0,
+    "nba_edge_threshold": 2.0,
+    "nba_total_edge_threshold": 3.0,
+    "prior_weight": 0.65,
+    "spread_sigma": 13.8,
+    "total_sigma": 19.5,
+    "student_t_df": 12.0
+  },
+  "official_pdf_preopen_vs_no_inj_test": {
+    "n": 1242,
+    "spread_mae_vs_close": {
+      "base": 3.0553,
+      "cand": 2.8109,
+      "delta": -0.24443,
+      "ci_95": [
+        -0.34015,
+        -0.15426
+      ],
+      "significant": true,
+      "n": 1242
+    },
+    "spread_mae_vs_final": {
+      "base": 11.2422,
+      "cand": 11.0866,
+      "delta": -0.15562,
+      "ci_95": [
+        -0.24218,
+        -0.07075
+      ],
+      "significant": true,
+      "n": 1242
+    },
+    "spread_cover_brier": {
+      "delta": -0.00087,
+      "ci_95": [
+        -0.00184,
+        9e-05
+      ],
+      "significant": false,
+      "n": 1233
+    },
+    "spread_cover_log_loss": {
+      "delta": -0.00174,
+      "ci_95": [
+        -0.00371,
+        0.00018
+      ],
+      "significant": false,
+      "n": 1233
+    },
+    "total_mae_vs_close": {
+      "base": 3.87,
+      "cand": 3.8512,
+      "delta": -0.01884,
+      "ci_95": [
+        -0.06853,
+        0.03064
+      ],
+      "significant": false,
+      "n": 1242
+    },
+    "total_mae_vs_final": {
+      "base": 15.2349,
+      "cand": 15.2362,
+      "delta": 0.00137,
+      "ci_95": [
+        -0.05741,
+        0.06026
+      ],
+      "significant": false,
+      "n": 1242
+    },
+    "total_over_brier": {
+      "delta": 9e-05,
+      "ci_95": [
+        -0.00031,
+        0.00048
+      ],
+      "significant": false,
+      "n": 1232
+    },
+    "total_over_log_loss": {
+      "delta": 0.00018,
+      "ci_95": [
+        -0.00063,
+        0.00096
+      ],
+      "significant": false,
+      "n": 1232
+    },
+    "total_1h_mae_vs_final_1h": {
+      "delta": 0.01107,
+      "ci_95": [
+        -0.01692,
+        0.03802
+      ],
+      "significant": false,
+      "n": 1242
+    },
+    "clv_at_open": {
+      "espn_spread": {
+        "n_cand": 660,
+        "n_base": 671,
+        "clv_base_pts": 0.225,
+        "clv_cand_pts": 0.3167,
+        "delta_clv_pts": 0.0916,
+        "ci_95": [
+          0.0082,
+          0.1801
+        ],
+        "significant": true
+      },
+      "an_spread": {
+        "n_cand": 595,
+        "n_base": 597,
+        "clv_base_pts": 0.4481,
+        "clv_cand_pts": 0.7319,
+        "delta_clv_pts": 0.2839,
+        "ci_95": [
+          0.1593,
+          0.4086
+        ],
+        "significant": true
+      },
+      "espn_total": {
+        "n_cand": 575,
+        "n_base": 573,
+        "clv_base_pts": 0.7016,
+        "clv_cand_pts": 0.72,
+        "delta_clv_pts": 0.0184,
+        "ci_95": [
+          -0.1176,
+          0.1434
+        ],
+        "significant": false
+      },
+      "an_total": {
+        "n_cand": 455,
+        "n_base": 446,
+        "clv_base_pts": 1.4809,
+        "clv_cand_pts": 1.6703,
+        "delta_clv_pts": 0.1894,
+        "ci_95": [
+          -0.0222,
+          0.3949
+        ],
+        "significant": false
+      }
+    }
+  },
+  "official_pdf_preopen_vs_no_inj_by_season": {
+    "2025-26": {
+      "n": 1071,
+      "spread_mae_vs_close": {
+        "base": 3.1331,
+        "cand": 2.8845,
+        "delta": -0.24858,
+        "ci_95": [
+          -0.35776,
+          -0.14339
+        ],
+        "significant": true,
+        "n": 1071
+      },
+      "spread_mae_vs_final": {
+        "base": 11.3596,
+        "cand": 11.1877,
+        "delta": -0.1719,
+        "ci_95": [
+          -0.26889,
+          -0.0798
+        ],
+        "significant": true,
+        "n": 1071
+      },
+      "spread_cover_brier": {
+        "delta": -0.00107,
+        "ci_95": [
+          -0.00213,
+          -3e-05
+        ],
+        "significant": true,
+        "n": 1062
+      },
+      "spread_cover_log_loss": {
+        "delta": -0.00215,
+        "ci_95": [
+          -0.00428,
+          -4e-05
+        ],
+        "significant": true,
+        "n": 1062
+      },
+      "total_mae_vs_close": {
+        "base": 3.986,
+        "cand": 3.9529,
+        "delta": -0.03305,
+        "ci_95": [
+          -0.08956,
+          0.0215
+        ],
+        "significant": false,
+        "n": 1071
+      },
+      "total_mae_vs_final": {
+        "base": 15.2669,
+        "cand": 15.2591,
+        "delta": -0.00775,
+        "ci_95": [
+          -0.07319,
+          0.0584
+        ],
+        "significant": false,
+        "n": 1071
+      },
+      "total_over_brier": {
+        "delta": 8e-05,
+        "ci_95": [
+          -0.00036,
+          0.00051
+        ],
+        "significant": false,
+        "n": 1061
+      },
+      "total_over_log_loss": {
+        "delta": 0.00015,
+        "ci_95": [
+          -0.00073,
+          0.00101
+        ],
+        "significant": false,
+        "n": 1061
+      },
+      "total_1h_mae_vs_final_1h": {
+        "delta": 0.00966,
+        "ci_95": [
+          -0.02149,
+          0.03983
+        ],
+        "significant": false,
+        "n": 1071
+      },
+      "clv_at_open": {
+        "espn_spread": {
+          "n_cand": 572,
+          "n_base": 582,
+          "clv_base_pts": 0.1254,
+          "clv_cand_pts": 0.243,
+          "delta_clv_pts": 0.1176,
+          "ci_95": [
+            0.0225,
+            0.2117
+          ],
+          "significant": true
+        },
+        "an_spread": {
+          "n_cand": 512,
+          "n_base": 511,
+          "clv_base_pts": 0.3845,
+          "clv_cand_pts": 0.6953,
+          "delta_clv_pts": 0.3108,
+          "ci_95": [
+            0.174,
+            0.4473
+          ],
+          "significant": true
+        },
+        "espn_total": {
+          "n_cand": 496,
+          "n_base": 498,
+          "clv_base_pts": 0.5803,
+          "clv_cand_pts": 0.5988,
+          "delta_clv_pts": 0.0185,
+          "ci_95": [
+            -0.117,
+            0.1472
+          ],
+          "significant": false
+        },
+        "an_total": {
+          "n_cand": 398,
+          "n_base": 396,
+          "clv_base_pts": 1.3523,
+          "clv_cand_pts": 1.5766,
+          "delta_clv_pts": 0.2244,
+          "ci_95": [
+            -0.0005,
+            0.4473
+          ],
+          "significant": false
+        }
+      }
+    },
+    "2026-27": {
+      "n": 171,
+      "spread_mae_vs_close": {
+        "base": 2.5678,
+        "cand": 2.3494,
+        "delta": -0.21842,
+        "ci_95": [
+          -0.38933,
+          -0.07016
+        ],
+        "significant": true,
+        "n": 171
+      },
+      "spread_mae_vs_final": {
+        "base": 10.5071,
+        "cand": 10.4535,
+        "delta": -0.05363,
+        "ci_95": [
+          -0.22048,
+          0.11223
+        ],
+        "significant": false,
+        "n": 171
+      },
+      "spread_cover_brier": {
+        "delta": 0.0004,
+        "ci_95": [
+          -0.00111,
+          0.00204
+        ],
+        "significant": false,
+        "n": 171
+      },
+      "spread_cover_log_loss": {
+        "delta": 0.00081,
+        "ci_95": [
+          -0.00225,
+          0.00409
+        ],
+        "significant": false,
+        "n": 171
+      },
+      "total_mae_vs_close": {
+        "base": 3.1439,
+        "cand": 3.214,
+        "delta": 0.07018,
+        "ci_95": [
+          -0.03334,
+          0.17915
+        ],
+        "significant": false,
+        "n": 171
+      },
+      "total_mae_vs_final": {
+        "base": 15.0345,
+        "cand": 15.093,
+        "delta": 0.05848,
+        "ci_95": [
+          -0.07936,
+          0.21129
+        ],
+        "significant": false,
+        "n": 171
+      },
+      "total_over_brier": {
+        "delta": 0.00017,
+        "ci_95": [
+          -0.00074,
+          0.00113
+        ],
+        "significant": false,
+        "n": 171
+      },
+      "total_over_log_loss": {
+        "delta": 0.00034,
+        "ci_95": [
+          -0.0015,
+          0.00228
+        ],
+        "significant": false,
+        "n": 171
+      },
+      "total_1h_mae_vs_final_1h": {
+        "delta": 0.01988,
+        "ci_95": [
+          -0.04113,
+          0.08781
+        ],
+        "significant": false,
+        "n": 171
+      },
+      "clv_at_open": {
+        "espn_spread": {
+          "n_cand": 88,
+          "n_base": 89,
+          "clv_base_pts": 0.8764,
+          "clv_cand_pts": 0.7955,
+          "delta_clv_pts": -0.0809,
+          "ci_95": [
+            -0.2684,
+            0.1129
+          ],
+          "significant": false
+        },
+        "an_spread": {
+          "n_cand": 83,
+          "n_base": 86,
+          "clv_base_pts": 0.8256,
+          "clv_cand_pts": 0.9578,
+          "delta_clv_pts": 0.1322,
+          "ci_95": [
+            -0.0923,
+            0.349
+          ],
+          "significant": false
+        },
+        "espn_total": {
+          "n_cand": 79,
+          "n_base": 75,
+          "clv_base_pts": 1.5067,
+          "clv_cand_pts": 1.481,
+          "delta_clv_pts": -0.0257,
+          "ci_95": [
+            -0.4106,
+            0.406
+          ],
+          "significant": false
+        },
+        "an_total": {
+          "n_cand": 57,
+          "n_base": 50,
+          "clv_base_pts": 2.5,
+          "clv_cand_pts": 2.3246,
+          "delta_clv_pts": -0.1754,
+          "ci_95": [
+            -0.993,
+            0.4368
+          ],
+          "significant": false
+        }
+      }
+    }
+  },
+  "official_pdf_preclose_vs_no_inj_test": {
+    "n": 1242,
+    "spread_mae_vs_close": {
+      "base": 3.0553,
+      "cand": 2.4226,
+      "delta": -0.63265,
+      "ci_95": [
+        -0.74813,
+        -0.52227
+      ],
+      "significant": true,
+      "n": 1242
+    },
+    "spread_mae_vs_final": {
+      "base": 11.2422,
+      "cand": 10.9705,
+      "delta": -0.27173,
+      "ci_95": [
+        -0.37977,
+        -0.16737
+      ],
+      "significant": true,
+      "n": 1242
+    },
+    "spread_cover_brier": {
+      "delta": -0.00118,
+      "ci_95": [
+        -0.0023,
+        -0.00014
+      ],
+      "significant": true,
+      "n": 1233
+    },
+    "spread_cover_log_loss": {
+      "delta": -0.00236,
+      "ci_95": [
+        -0.00461,
+        -0.00027
+      ],
+      "significant": true,
+      "n": 1233
+    },
+    "total_mae_vs_close": {
+      "base": 3.87,
+      "cand": 3.6448,
+      "delta": -0.2252,
+      "ci_95": [
+        -0.29162,
+        -0.15579
+      ],
+      "significant": true,
+      "n": 1242
+    },
+    "total_mae_vs_final": {
+      "base": 15.2349,
+      "cand": 15.2271,
+      "delta": -0.00773,
+      "ci_95": [
+        -0.08941,
+        0.07985
+      ],
+      "significant": false,
+      "n": 1242
+    },
+    "total_over_brier": {
+      "delta": 0.00015,
+      "ci_95": [
+        -0.00037,
+        0.00068
+      ],
+      "significant": false,
+      "n": 1232
+    },
+    "total_over_log_loss": {
+      "delta": 0.00029,
+      "ci_95": [
+        -0.00075,
+        0.00135
+      ],
+      "significant": false,
+      "n": 1232
+    },
+    "total_1h_mae_vs_final_1h": {
+      "delta": 0.01377,
+      "ci_95": [
+        -0.02279,
+        0.05127
+      ],
+      "significant": false,
+      "n": 1242
+    }
+  },
+  "official_pdf_preclose_vs_no_inj_by_season": {
+    "2025-26": {
+      "n": 1071,
+      "spread_mae_vs_close": {
+        "base": 3.1331,
+        "cand": 2.4844,
+        "delta": -0.64874,
+        "ci_95": [
+          -0.77366,
+          -0.52892
+        ],
+        "significant": true,
+        "n": 1071
+      },
+      "spread_mae_vs_final": {
+        "base": 11.3596,
+        "cand": 11.046,
+        "delta": -0.31363,
+        "ci_95": [
+          -0.43066,
+          -0.2018
+        ],
+        "significant": true,
+        "n": 1071
+      },
+      "spread_cover_brier": {
+        "delta": -0.00152,
+        "ci_95": [
+          -0.0027,
+          -0.00033
+        ],
+        "significant": true,
+        "n": 1062
+      },
+      "spread_cover_log_loss": {
+        "delta": -0.00305,
+        "ci_95": [
+          -0.00542,
+          -0.00063
+        ],
+        "significant": true,
+        "n": 1062
+      },
+      "total_mae_vs_close": {
+        "base": 3.986,
+        "cand": 3.7355,
+        "delta": -0.25051,
+        "ci_95": [
+          -0.32829,
+          -0.17137
+        ],
+        "significant": true,
+        "n": 1071
+      },
+      "total_mae_vs_final": {
+        "base": 15.2669,
+        "cand": 15.2586,
+        "delta": -0.00822,
+        "ci_95": [
+          -0.10077,
+          0.09337
+        ],
+        "significant": false,
+        "n": 1071
+      },
+      "total_over_brier": {
+        "delta": 0.00015,
+        "ci_95": [
+          -0.00044,
+          0.00077
+        ],
+        "significant": false,
+        "n": 1061
+      },
+      "total_over_log_loss": {
+        "delta": 0.00029,
+        "ci_95": [
+          -0.00089,
+          0.00154
+        ],
+        "significant": false,
+        "n": 1061
+      },
+      "total_1h_mae_vs_final_1h": {
+        "delta": 0.01391,
+        "ci_95": [
+          -0.02828,
+          0.05635
+        ],
+        "significant": false,
+        "n": 1071
+      }
+    },
+    "2026-27": {
+      "n": 171,
+      "spread_mae_vs_close": {
+        "base": 2.5678,
+        "cand": 2.036,
+        "delta": -0.53187,
+        "ci_95": [
+          -0.77103,
+          -0.32333
+        ],
+        "significant": true,
+        "n": 171
+      },
+      "spread_mae_vs_final": {
+        "base": 10.5071,
+        "cand": 10.4978,
+        "delta": -0.0093,
+        "ci_95": [
+          -0.26078,
+          0.24579
+        ],
+        "significant": false,
+        "n": 171
+      },
+      "spread_cover_brier": {
+        "delta": 0.00095,
+        "ci_95": [
+          -0.00124,
+          0.00348
+        ],
+        "significant": false,
+        "n": 171
+      },
+      "spread_cover_log_loss": {
+        "delta": 0.00191,
+        "ci_95": [
+          -0.00249,
+          0.007
+        ],
+        "significant": false,
+        "n": 171
+      },
+      "total_mae_vs_close": {
+        "base": 3.1439,
+        "cand": 3.0772,
+        "delta": -0.06667,
+        "ci_95": [
+          -0.18013,
+          0.04813
+        ],
+        "significant": false,
+        "n": 171
+      },
+      "total_mae_vs_final": {
+        "base": 15.0345,
+        "cand": 15.0298,
+        "delta": -0.00468,
+        "ci_95": [
+          -0.10765,
+          0.09641
+        ],
+        "significant": false,
+        "n": 171
+      },
+      "total_over_brier": {
+        "delta": 0.00013,
+        "ci_95": [
+          -0.00058,
+          0.0008
+        ],
+        "significant": false,
+        "n": 171
+      },
+      "total_over_log_loss": {
+        "delta": 0.00026,
+        "ci_95": [
+          -0.00116,
+          0.0016
+        ],
+        "significant": false,
+        "n": 171
+      },
+      "total_1h_mae_vs_final_1h": {
+        "delta": 0.01287,
+        "ci_95": [
+          -0.03714,
+          0.06643
+        ],
+        "significant": false,
+        "n": 171
+      }
+    }
+  },
+  "official_pdf_preclose_vs_stale_no_available_clear_test": {
+    "n": 1242,
+    "spread_mae_vs_close": {
+      "base": 2.4814,
+      "cand": 2.4226,
+      "delta": -0.05879,
+      "ci_95": [
+        -0.08281,
+        -0.03448
+      ],
+      "significant": true,
+      "n": 1242
+    },
+    "spread_mae_vs_final": {
+      "base": 10.9831,
+      "cand": 10.9705,
+      "delta": -0.01262,
+      "ci_95": [
+        -0.04267,
+        0.01583
+      ],
+      "significant": false,
+      "n": 1242
+    },
+    "spread_cover_brier": {
+      "delta": -5e-05,
+      "ci_95": [
+        -0.00035,
+        0.00023
+      ],
+      "significant": false,
+      "n": 1233
+    },
+    "spread_cover_log_loss": {
+      "delta": -0.0001,
+      "ci_95": [
+        -0.00071,
+        0.00046
+      ],
+      "significant": false,
+      "n": 1233
+    },
+    "total_mae_vs_close": {
+      "base": 3.653,
+      "cand": 3.6448,
+      "delta": -0.00813,
+      "ci_95": [
+        -0.02654,
+        0.01024
+      ],
+      "significant": false,
+      "n": 1242
+    },
+    "total_mae_vs_final": {
+      "base": 15.2337,
+      "cand": 15.2271,
+      "delta": -0.00652,
+      "ci_95": [
+        -0.02266,
+        0.00988
+      ],
+      "significant": false,
+      "n": 1242
+    },
+    "total_over_brier": {
+      "delta": -4e-05,
+      "ci_95": [
+        -0.00015,
+        8e-05
+      ],
+      "significant": false,
+      "n": 1232
+    },
+    "total_over_log_loss": {
+      "delta": -7e-05,
+      "ci_95": [
+        -0.00031,
+        0.00017
+      ],
+      "significant": false,
+      "n": 1232
+    },
+    "total_1h_mae_vs_final_1h": {
+      "delta": -0.00568,
+      "ci_95": [
+        -0.01426,
+        0.00265
+      ],
+      "significant": false,
+      "n": 1242
+    }
+  },
+  "official_pdf_preclose_vs_preopen_version_gain_test": {
+    "n": 1242,
+    "spread_mae_vs_close": {
+      "base": 2.8109,
+      "cand": 2.4226,
+      "delta": -0.38822,
+      "ci_95": [
+        -0.48678,
+        -0.29609
+      ],
+      "significant": true,
+      "n": 1242
+    },
+    "spread_mae_vs_final": {
+      "base": 11.0866,
+      "cand": 10.9705,
+      "delta": -0.11611,
+      "ci_95": [
+        -0.21142,
+        -0.023
+      ],
+      "significant": true,
+      "n": 1242
+    },
+    "spread_cover_brier": {
+      "delta": -0.00031,
+      "ci_95": [
+        -0.00128,
+        0.00059
+      ],
+      "significant": false,
+      "n": 1233
+    },
+    "spread_cover_log_loss": {
+      "delta": -0.00063,
+      "ci_95": [
+        -0.00258,
+        0.00119
+      ],
+      "significant": false,
+      "n": 1233
+    },
+    "total_mae_vs_close": {
+      "base": 3.8512,
+      "cand": 3.6448,
+      "delta": -0.20636,
+      "ci_95": [
+        -0.26725,
+        -0.14295
+      ],
+      "significant": true,
+      "n": 1242
+    },
+    "total_mae_vs_final": {
+      "base": 15.2362,
+      "cand": 15.2271,
+      "delta": -0.0091,
+      "ci_95": [
+        -0.08709,
+        0.08682
+      ],
+      "significant": false,
+      "n": 1242
+    },
+    "total_over_brier": {
+      "delta": 6e-05,
+      "ci_95": [
+        -0.00043,
+        0.00062
+      ],
+      "significant": false,
+      "n": 1232
+    },
+    "total_over_log_loss": {
+      "delta": 0.00011,
+      "ci_95": [
+        -0.00087,
+        0.00125
+      ],
+      "significant": false,
+      "n": 1232
+    },
+    "total_1h_mae_vs_final_1h": {
+      "delta": 0.0027,
+      "ci_95": [
+        -0.03081,
+        0.03916
+      ],
+      "significant": false,
+      "n": 1242
+    }
+  },
+  "nested_retune_status_reason_control": {
+    "folds": {
+      "preopen": [
+        {
+          "test_season": "2025-26",
+          "train_seasons": [
+            "2024-25"
+          ],
+          "selected_spread_cfg": "prob=zero|d=0.85|q=0.35|rsn=excl_non_inj",
+          "selected_total_cfg": "prob=zero|d=1.00|q=0.35|rsn=excl_non_rot"
+        },
+        {
+          "test_season": "2026-27",
+          "train_seasons": [
+            "2024-25",
+            "2025-26"
+          ],
+          "selected_spread_cfg": "prob=zero|d=1.00|q=0.35|rsn=excl_non_inj",
+          "selected_total_cfg": "prob=zero|d=0.85|q=0.35|rsn=excl_non_rot"
+        }
+      ],
+      "preclose": [
+        {
+          "test_season": "2025-26",
+          "train_seasons": [
+            "2024-25"
+          ],
+          "selected_spread_cfg": "prob=zero|d=0.85|q=0.35|rsn=excl_non_inj",
+          "selected_total_cfg": "prob=zero|d=0.85|q=0.42|rsn=excl_non_inj"
+        },
+        {
+          "test_season": "2026-27",
+          "train_seasons": [
+            "2024-25",
+            "2025-26"
+          ],
+          "selected_spread_cfg": "prob=zero|d=0.85|q=0.35|rsn=all",
+          "selected_total_cfg": "prob=zero|d=0.85|q=0.42|rsn=excl_non_rot"
+        }
+      ]
+    },
+    "preopen_sel_spread_vs_prod_v4": {
+      "n": 1242,
+      "spread_mae_vs_close": {
+        "base": 2.8109,
+        "cand": 2.7982,
+        "delta": -0.01271,
+        "ci_95": [
+          -0.02661,
+          0.001
+        ],
+        "significant": false,
+        "n": 1242
+      },
+      "spread_mae_vs_final": {
+        "base": 11.0866,
+        "cand": 11.096,
+        "delta": 0.00943,
+        "ci_95": [
+          -0.00497,
+          0.02311
+        ],
+        "significant": false,
+        "n": 1242
+      },
+      "spread_cover_brier": {
+        "delta": 9e-05,
+        "ci_95": [
+          -6e-05,
+          0.00024
+        ],
+        "significant": false,
+        "n": 1233
+      },
+      "spread_cover_log_loss": {
+        "delta": 0.00018,
+        "ci_95": [
+          -0.00011,
+          0.00048
+        ],
+        "significant": false,
+        "n": 1233
+      },
+      "total_mae_vs_close": {
+        "base": 3.8512,
+        "cand": 3.8452,
+        "delta": -0.00604,
+        "ci_95": [
+          -0.01475,
+          0.00246
+        ],
+        "significant": false,
+        "n": 1242
+      },
+      "total_mae_vs_final": {
+        "base": 15.2362,
+        "cand": 15.2336,
+        "delta": -0.00266,
+        "ci_95": [
+          -0.01192,
+          0.00732
+        ],
+        "significant": false,
+        "n": 1242
+      },
+      "total_over_brier": {
+        "delta": -4e-05,
+        "ci_95": [
+          -0.0001,
+          3e-05
+        ],
+        "significant": false,
+        "n": 1232
+      },
+      "total_over_log_loss": {
+        "delta": -8e-05,
+        "ci_95": [
+          -0.0002,
+          5e-05
+        ],
+        "significant": false,
+        "n": 1232
+      },
+      "total_1h_mae_vs_final_1h": {
+        "delta": -0.0006,
+        "ci_95": [
+          -0.00507,
+          0.00398
+        ],
+        "significant": false,
+        "n": 1242
+      },
+      "clv_at_open": {
+        "espn_spread": {
+          "n_cand": 647,
+          "n_base": 660,
+          "clv_base_pts": 0.3167,
+          "clv_cand_pts": 0.3462,
+          "delta_clv_pts": 0.0295,
+          "ci_95": [
+            -0.0045,
+            0.0631
+          ],
+          "significant": false
+        },
+        "an_spread": {
+          "n_cand": 596,
+          "n_base": 595,
+          "clv_base_pts": 0.7319,
+          "clv_cand_pts": 0.7416,
+          "delta_clv_pts": 0.0097,
+          "ci_95": [
+            -0.0372,
+            0.0547
+          ],
+          "significant": false
+        },
+        "espn_total": {
+          "n_cand": 579,
+          "n_base": 575,
+          "clv_base_pts": 0.72,
+          "clv_cand_pts": 0.734,
+          "delta_clv_pts": 0.014,
+          "ci_95": [
+            -0.0377,
+            0.0706
+          ],
+          "significant": false
+        },
+        "an_total": {
+          "n_cand": 448,
+          "n_base": 455,
+          "clv_base_pts": 1.6703,
+          "clv_cand_pts": 1.7254,
+          "delta_clv_pts": 0.0551,
+          "ci_95": [
+            -0.0158,
+            0.1446
+          ],
+          "significant": false
+        }
+      }
+    },
+    "preclose_sel_spread_vs_prod_v4": {
+      "n": 1242,
+      "spread_mae_vs_close": {
+        "base": 2.4226,
+        "cand": 2.441,
+        "delta": 0.01831,
+        "ci_95": [
+          -0.00011,
+          0.04006
+        ],
+        "significant": false,
+        "n": 1242
+      },
+      "spread_mae_vs_final": {
+        "base": 10.9705,
+        "cand": 10.9768,
+        "delta": 0.0063,
+        "ci_95": [
+          -0.00952,
+          0.02368
+        ],
+        "significant": false,
+        "n": 1242
+      },
+      "spread_cover_brier": {
+        "delta": -5e-05,
+        "ci_95": [
+          -0.00022,
+          0.00014
+        ],
+        "significant": false,
+        "n": 1233
+      },
+      "spread_cover_log_loss": {
+        "delta": -0.0001,
+        "ci_95": [
+          -0.00044,
+          0.00028
+        ],
+        "significant": false,
+        "n": 1233
+      },
+      "total_mae_vs_close": {
+        "base": 3.6448,
+        "cand": 3.6543,
+        "delta": 0.0095,
+        "ci_95": [
+          0.00123,
+          0.01767
+        ],
+        "significant": true,
+        "n": 1242
+      },
+      "total_mae_vs_final": {
+        "base": 15.2271,
+        "cand": 15.2307,
+        "delta": 0.00354,
+        "ci_95": [
+          -0.00667,
+          0.01447
+        ],
+        "significant": false,
+        "n": 1242
+      },
+      "total_over_brier": {
+        "delta": 2e-05,
+        "ci_95": [
+          -5e-05,
+          8e-05
+        ],
+        "significant": false,
+        "n": 1232
+      },
+      "total_over_log_loss": {
+        "delta": 3e-05,
+        "ci_95": [
+          -0.0001,
+          0.00017
+        ],
+        "significant": false,
+        "n": 1232
+      },
+      "total_1h_mae_vs_final_1h": {
+        "delta": 0.00362,
+        "ci_95": [
+          -0.00186,
+          0.00936
+        ],
+        "significant": false,
+        "n": 1242
+      }
+    },
+    "preclose_sel_total_vs_prod_v4": {
+      "n": 1242,
+      "spread_mae_vs_close": {
+        "base": 2.4226,
+        "cand": 2.4412,
+        "delta": 0.01856,
+        "ci_95": [
+          0.0002,
+          0.04037
+        ],
+        "significant": true,
+        "n": 1242
+      },
+      "spread_mae_vs_final": {
+        "base": 10.9705,
+        "cand": 10.976,
+        "delta": 0.00553,
+        "ci_95": [
+          -0.01006,
+          0.02286
+        ],
+        "significant": false,
+        "n": 1242
+      },
+      "spread_cover_brier": {
+        "delta": -6e-05,
+        "ci_95": [
+          -0.00023,
+          0.00013
+        ],
+        "significant": false,
+        "n": 1233
+      },
+      "spread_cover_log_loss": {
+        "delta": -0.00012,
+        "ci_95": [
+          -0.00046,
+          0.00026
+        ],
+        "significant": false,
+        "n": 1233
+      },
+      "total_mae_vs_close": {
+        "base": 3.6448,
+        "cand": 3.654,
+        "delta": 0.00918,
+        "ci_95": [
+          0.00088,
+          0.01734
+        ],
+        "significant": true,
+        "n": 1242
+      },
+      "total_mae_vs_final": {
+        "base": 15.2271,
+        "cand": 15.2307,
+        "delta": 0.00354,
+        "ci_95": [
+          -0.00677,
+          0.01438
+        ],
+        "significant": false,
+        "n": 1242
+      },
+      "total_over_brier": {
+        "delta": 2e-05,
+        "ci_95": [
+          -5e-05,
+          8e-05
+        ],
+        "significant": false,
+        "n": 1232
+      },
+      "total_over_log_loss": {
+        "delta": 3e-05,
+        "ci_95": [
+          -9e-05,
+          0.00017
+        ],
+        "significant": false,
+        "n": 1232
+      },
+      "total_1h_mae_vs_final_1h": {
+        "delta": 0.00362,
+        "ci_95": [
+          -0.00182,
+          0.00933
+        ],
+        "significant": false,
+        "n": 1242
+      }
+    },
+    "decision": "keep_prod_v4_weights",
+    "reason": "Re-tuning Out/Doubtful/Q/Probable/Reason weights fails nested OOS (preclose total MAE vs close significantly worse; preopen MAE vs final, Brier/LL and ESPN CLV n.s.). Keep v4 weights untouched."
+  },
+  "gate": {
+    "cdn_parser_zero_missing_rows": true,
+    "preopen_significant_gains": [
+      "spread_mae_vs_close",
+      "spread_mae_vs_final",
+      "clv_at_open_espn_spread",
+      "clv_at_open_an_spread"
+    ],
+    "preclose_significant_gains": [
+      "spread_mae_vs_close",
+      "spread_mae_vs_final",
+      "spread_cover_brier",
+      "spread_cover_log_loss",
+      "total_mae_vs_close"
+    ],
+    "worse_preopen": [],
+    "worse_preclose": [],
+    "both_test_seasons_better_preopen_spread_close": true,
+    "both_test_seasons_better_preclose_spread_close": true,
+    "both_test_seasons_better_preclose_total_close": true,
+    "available_clearing_spread_close_significant": true,
+    "version_update_spread_close_significant": true,
+    "version_update_total_close_significant": true
+  },
+  "decision": "ship_official_pdf_source_keep_v4_weights"
+}

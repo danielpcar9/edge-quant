@@ -28,7 +28,7 @@ ESPN_INJURY_URLS: dict[str, str] = {
 NFL_HIGH_IMPACT_POS = {"WR", "OT", "LT", "RT", "OL", "DE", "EDGE", "CB", "TE", "RB", "FB", "LB", "DT", "S", "C", "G", "OLB"}
 NFL_OUT_STATUSES = {"Out", "Doubtful", "Injured Reserve"}
 NFL_ACTIVE_STATUSES = {"Out", "Doubtful", "Questionable", "Injured Reserve"}
-NBA_ACTIVE_STATUSES = {"Out", "Doubtful", "Day-To-Day", "Questionable"}
+NBA_ACTIVE_STATUSES = {"Out", "Doubtful", "Day-To-Day", "Questionable", "Probable"}
 NHL_ACTIVE_STATUSES = {"Out", "Doubtful", "Day-To-Day", "Questionable", "Injured Reserve"}
 
 MAX_NFL_TEAM_INJURY_IMPACT = 4.5
@@ -407,40 +407,61 @@ def _espn_athlete_id(athlete: dict[str, Any], stats: dict[str, Any] | None) -> s
 
 
 def _prefetch_nba_l10_presence(
-    payload: dict[str, Any],
+    payload: dict[str, Any] | None,
     usage: dict[str, dict[str, Any]],
     team_last10: dict[str, list[str]],
     max_workers: int = 6,
+    official_report: Any | None = None,
+    ref_now: datetime | None = None,
 ) -> dict[str, tuple[int, int]]:
     """
     For active NBA injuries whose player missed >= 1 team game, count how many of the team's last-10 games
     (team_recent_games) the player actually played, via 1 cached ESPN gamelog call per player.
+    Supports both official NBA PDF entries and ESPN injury payloads.
     Returns {"<team>|<player_key>": (l10_played, l10_games)}; players are skipped on any failure.
     """
     from concurrent.futures import ThreadPoolExecutor
 
     team_gp = _nba_team_games_played(usage)
     jobs: dict[str, tuple[str, list[str]]] = {}
-    for team_entry in payload.get("injuries", []):
-        team = normalize_team_name("NBA", str(team_entry.get("displayName", "")))
+
+    def _enqueue(team: str, pkey: str, athlete: dict[str, Any] | None = None) -> None:
         dates = team_last10.get(team) if team else None
-        if not team or not dates or len(dates) < 5:
+        if not team or not pkey or not dates or len(dates) < 5:
+            return
+        stats = usage.get(pkey)
+        if not stats:
+            return
+        gp = float(stats.get("gp", 0.0) or 0.0)
+        denom = max(team_gp.get(team, 0.0), gp)
+        if gp <= 0.0 or denom < 10.0 or gp >= denom or gp / denom < NBA_INJURY_RAMP_LO:
+            return
+        athlete_id = _espn_athlete_id(athlete or {}, stats)
+        if athlete_id:
+            jobs[f"{team}|{pkey}"] = (athlete_id, dates)
+
+    if official_report is not None:
+        from ingestors.nba_injury_pdf import select_upcoming_team_entries
+
+        selected_entries, _submitted, _nys = select_upcoming_team_entries(
+            official_report, ref_now or datetime.now(timezone.utc)
+        )
+        for team, entries in selected_entries.items():
+            for entry in entries:
+                if entry.status not in NBA_ACTIVE_STATUSES:
+                    continue
+                _enqueue(team, entry.player_key)
+
+    for team_entry in (payload or {}).get("injuries", []):
+        team = normalize_team_name("NBA", str(team_entry.get("displayName", "")))
+        if not team:
             continue
         for inj in team_entry.get("injuries", []):
             if str(inj.get("status", "")).strip() not in NBA_ACTIVE_STATUSES:
                 continue
             athlete = inj.get("athlete") or {}
             pkey = _normalize_player_key(str(athlete.get("displayName") or ""))
-            stats = usage.get(pkey) if pkey else None
-            if not stats:
-                continue
-            gp = float(stats.get("gp", 0.0) or 0.0)
-            denom = max(team_gp.get(team, 0.0), gp)
-            if gp <= 0.0 or denom < 10.0 or gp >= denom or gp / denom < NBA_INJURY_RAMP_LO:
-                continue
-            athlete_id = _espn_athlete_id(athlete, stats)
-            if athlete_id:
-                jobs[f"{team}|{pkey}"] = (athlete_id, dates)
+            _enqueue(team, pkey, athlete)
 
     def _run(item: tuple[str, tuple[str, list[str]]]) -> tuple[str, tuple[int, int] | None]:
         key, (athlete_id, dates) = item
@@ -714,6 +735,8 @@ def estimate_nba_injury_impact(
     team_games_played: float | None = None,
     l10_played: int | None = None,
     l10_games: int | None = None,
+    *,
+    is_official_pdf: bool = False,
 ) -> float:
     """
     Estimate incremental point-spread impact of an NBA player injury without double-counting old/GP=0 absences.
@@ -728,8 +751,8 @@ def estimate_nba_injury_impact(
         return 0.0
 
     comment_lower = (short_comment or "").lower()
-    # Probable players (~85-90% play rate) should carry minimal penalty
-    if "probable" in comment_lower:
+    # Probable players (~85-90% play rate) carry minimal flat penalty (exact OOS-validated parity)
+    if st == "Probable" or (not is_official_pdf and "probable" in comment_lower):
         return 0.1
 
     stats = usage_lookup.get(_normalize_player_key(player_name))
@@ -740,34 +763,39 @@ def estimate_nba_injury_impact(
         if not stats or float(stats.get("gp", 0.0)) <= 0.0:
             return 0.0
 
-    # Detect stale single-game weekday notes (yesterday/2d ago, or any non-today weekday when report >= 1.5d old)
-    ref_day = today_et or datetime.now(ZoneInfo("America/New_York")).date()
-    weekdays = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
-    today_name = weekdays[ref_day.weekday()]
-    yday_name = weekdays[(ref_day.weekday() - 1) % 7]
-    two_days_ago_name = weekdays[(ref_day.weekday() - 2) % 7]
+    if is_official_pdf:
+        # Official NBA Injury Report PDF statuses are game-specific & authoritative (never overridden by prose regexes)
+        refers_to_past_game = False
+        is_out = st in ("Out", "Doubtful")
+    else:
+        # Detect stale single-game weekday notes (yesterday/2d ago, or any non-today weekday when report >= 1.5d old)
+        ref_day = today_et or datetime.now(ZoneInfo("America/New_York")).date()
+        weekdays = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
+        today_name = weekdays[ref_day.weekday()]
+        yday_name = weekdays[(ref_day.weekday() - 1) % 7]
+        two_days_ago_name = weekdays[(ref_day.weekday() - 2) % 7]
 
-    def _mentions_day(day_name: str) -> bool:
-        return (
-            f"{day_name}'s game" in comment_lower
-            or f"on {day_name}" in comment_lower
-            or f"for {day_name}" in comment_lower
+        def _mentions_day(day_name: str) -> bool:
+            return (
+                f"{day_name}'s game" in comment_lower
+                or f"on {day_name}" in comment_lower
+                or f"for {day_name}" in comment_lower
+            )
+
+        stale_weekday_hit = _mentions_day(yday_name) or _mentions_day(two_days_ago_name)
+        if not stale_weekday_hit and report_age_days is not None and report_age_days >= 1.5:
+            stale_weekday_hit = any(_mentions_day(d) for d in weekdays if d != today_name)
+        refers_to_past_game = stale_weekday_hit and (today_name not in comment_lower)
+
+        # ESPN often tags NBA Out/Doubtful players as "Day-To-Day" with explicit wording in shortComment,
+        # and conversely sometimes leaves stale status="Out" from a prior game after upgrading shortComment to "questionable".
+        explicit_comment_out, explicit_comment_questionable = _nba_comment_status_flags(comment_lower)
+        explicit_out = (
+            (st in ("Out", "Doubtful") and not explicit_comment_questionable)
+            or explicit_comment_out
         )
-
-    stale_weekday_hit = _mentions_day(yday_name) or _mentions_day(two_days_ago_name)
-    if not stale_weekday_hit and report_age_days is not None and report_age_days >= 1.5:
-        stale_weekday_hit = any(_mentions_day(d) for d in weekdays if d != today_name)
-    refers_to_past_game = stale_weekday_hit and (today_name not in comment_lower)
-
-    # ESPN often tags NBA Out/Doubtful players as "Day-To-Day" with explicit wording in shortComment,
-    # and conversely sometimes leaves stale status="Out" from a prior game after upgrading shortComment to "questionable".
-    explicit_comment_out, explicit_comment_questionable = _nba_comment_status_flags(comment_lower)
-    explicit_out = (
-        (st in ("Out", "Doubtful") and not explicit_comment_questionable)
-        or explicit_comment_out
-    )
-    # If the note explicitly refers to a PAST game (e.g. rested Saturday on a B2B), don't assume confirmed OUT today
-    is_out = explicit_out and not refers_to_past_game
+        # If the note explicitly refers to a PAST game (e.g. rested Saturday on a B2B), don't assume confirmed OUT today
+        is_out = explicit_out and not refers_to_past_game
 
     gp_ratio: float | None = None
     gp_val: float | None = None
@@ -1084,10 +1112,20 @@ def _build_nba_injury_snapshot_row(
     l10_played: int | None,
     l10_games: int | None,
     impact: float,
+    source: str = "espn",
+    report_time: str | None = None,
+    reason: str | None = None,
+    is_official_pdf: bool = False,
 ) -> dict[str, Any]:
-    """Build one raw-input calibration snapshot row for an active NBA ESPN injury (including impact_points == 0.0)."""
+    """Build one raw-input calibration snapshot row for an NBA injury (official PDF or ESPN, incl. impact == 0.0)."""
     comment_lower = (short_comment or "").lower()
-    explicit_comment_out, explicit_comment_questionable = _nba_comment_status_flags(comment_lower)
+    if is_official_pdf:
+        explicit_comment_out = status in ("Out", "Doubtful")
+        explicit_comment_questionable = status == "Questionable"
+        is_probable = status == "Probable"
+    else:
+        explicit_comment_out, explicit_comment_questionable = _nba_comment_status_flags(comment_lower)
+        is_probable = status == "Probable" or ("probable" in comment_lower)
     is_ongoing_absence = any(tok in comment_lower for tok in _NBA_ONGOING_ABSENCE_TOKENS)
 
     in_usage = 1 if stats is not None else 0
@@ -1099,9 +1137,9 @@ def _build_nba_injury_snapshot_row(
 
     # Mirror estimate_nba_injury_impact's exact L10 exposure source branch
     l10_source: str | None = None
-    is_probable = "probable" in comment_lower
     if (
-        not is_probable
+        status in NBA_ACTIVE_STATUSES
+        and not is_probable
         and stats is not None
         and player_gp is not None
         and player_gp > 0.0
@@ -1124,6 +1162,9 @@ def _build_nba_injury_snapshot_row(
         "captured_at": captured_at,
         "team": team,
         "player_name": player_name,
+        "source": source,
+        "report_time": report_time,
+        "reason": reason,
         "espn_athlete_id": _espn_athlete_id(athlete, stats),
         "position": position,
         "status": status,
@@ -1207,6 +1248,9 @@ def _upsert_nba_injury_snapshots(
         snap_date = str(row["snapshot_date_et"])
         game_info = team_games_by_et_date.get((snap_date, str(row["team"])))
         enriched = dict(row)
+        enriched.setdefault("source", "espn")
+        enriched.setdefault("report_time", None)
+        enriched.setdefault("reason", None)
         if game_info is not None:
             gid, ctime_str, ctime_dt = game_info
             if ctime_dt <= ref_now:
@@ -1225,13 +1269,13 @@ def _upsert_nba_injury_snapshots(
     conn.executemany(
         """
         INSERT INTO nba_injury_snapshots (
-            snapshot_date_et, captured_at, team, player_name, espn_athlete_id,
+            snapshot_date_et, captured_at, team, player_name, source, report_time, reason, espn_athlete_id,
             position, status, short_comment, reported_at, report_age_days,
             game_id, commence_time, min, pts, gmsc, off_share, player_gp, team_gp, league_gp,
             l10_played, l10_games, l10_source, explicit_out, explicit_questionable,
             is_ongoing_absence, in_usage, impact_points, model_version
         ) VALUES (
-            :snapshot_date_et, :captured_at, :team, :player_name, :espn_athlete_id,
+            :snapshot_date_et, :captured_at, :team, :player_name, :source, :report_time, :reason, :espn_athlete_id,
             :position, :status, :short_comment, :reported_at, :report_age_days,
             :game_id, :commence_time, :min, :pts, :gmsc, :off_share, :player_gp, :team_gp, :league_gp,
             :l10_played, :l10_games, :l10_source, :explicit_out, :explicit_questionable,
@@ -1239,6 +1283,9 @@ def _upsert_nba_injury_snapshots(
         )
         ON CONFLICT(snapshot_date_et, team, player_name) DO UPDATE SET
             captured_at = excluded.captured_at,
+            source = excluded.source,
+            report_time = excluded.report_time,
+            reason = excluded.reason,
             espn_athlete_id = excluded.espn_athlete_id,
             position = excluded.position,
             status = excluded.status,
@@ -1425,6 +1472,10 @@ def parse_espn_injuries(
                             l10_played=l10_played,
                             l10_games=l10_games,
                             impact=impact,
+                            source="espn",
+                            report_time=None,
+                            reason=injury_type or None,
+                            is_official_pdf=False,
                         )
                     )
 
@@ -1481,6 +1532,132 @@ def parse_espn_injuries(
     return records, team_totals
 
 
+def parse_nba_official_injuries(
+    report: Any,
+    usage_lookup: dict[str, dict[str, Any]] | None = None,
+    now: datetime | None = None,
+    nba_l10_presence: dict[str, tuple[int, int]] | None = None,
+    snapshot_sink: list[dict[str, Any]] | None = None,
+) -> tuple[list[dict[str, Any]], dict[str, dict[str, Any]], set[str]]:
+    """
+    Parse an official NBA Injury Report PDF (`NbaOfficialInjuryReport`) into:
+      - `records`: active NBA `team_injuries` rows (impact_points > 0, with v4 `impact_def` populated)
+      - `team_totals`: per-team summary for every submitted team (including 0.0 when all players are Available)
+      - `covered_teams`: set of canonical team names authoritatively covered by this official PDF
+        (teams marked `NOT YET SUBMITTED` are excluded so ESPN fallback can cover them).
+    """
+    from ingestors.nba_injury_pdf import select_upcoming_team_entries
+
+    ref_now = now or datetime.now(timezone.utc)
+    now_iso = ref_now.isoformat()
+    today_et = ref_now.astimezone(ZoneInfo("America/New_York")).date()
+    usage = usage_lookup or {}
+
+    league_games_played: float | None = None
+    if len(usage) >= 50:
+        gps = sorted(float(v.get("gp", 0.0)) for v in usage.values() if float(v.get("gp", 0.0)) > 0.0)
+        if gps:
+            league_games_played = gps[int(0.90 * (len(gps) - 1))]
+
+    nba_team_gp = _nba_team_games_played(usage)
+    l10_presence = nba_l10_presence or {}
+    report_ts_utc: datetime = report.report_time_utc
+    report_ts_iso = report_ts_utc.isoformat()
+    report_age_days = max(0.0, (ref_now - report_ts_utc).total_seconds() / 86400.0)
+
+    selected_entries, submitted_teams, _nys_teams = select_upcoming_team_entries(report, ref_now)
+
+    records: list[dict[str, Any]] = []
+    team_totals: dict[str, dict[str, Any]] = {}
+
+    for team in sorted(submitted_teams):
+        team_impact = 0.0
+        key_count = 0
+        team_gp_val = nba_team_gp.get(team)
+
+        for entry in selected_entries.get(team, []):
+            pkey = entry.player_key
+            stats = usage.get(pkey)
+            l10_played, l10_games = l10_presence.get(f"{team}|{pkey}", (None, None))
+
+            impact = estimate_nba_injury_impact(
+                entry.player_name,
+                entry.status,
+                usage,
+                is_recent=True,
+                short_comment=entry.reason,
+                today_et=today_et,
+                report_age_days=report_age_days,
+                league_games_played=league_games_played,
+                team_games_played=team_gp_val,
+                l10_played=l10_played,
+                l10_games=l10_games,
+                is_official_pdf=True,
+            )
+
+            if snapshot_sink is not None:
+                snapshot_sink.append(
+                    _build_nba_injury_snapshot_row(
+                        snapshot_date_et=entry.game_date or today_et.isoformat(),
+                        captured_at=now_iso,
+                        team=team,
+                        player_name=entry.player_name,
+                        athlete={},
+                        position="",
+                        status=entry.status,
+                        short_comment=entry.reason,
+                        reported_raw=report_ts_iso,
+                        report_age_days=report_age_days,
+                        stats=stats,
+                        team_gp=team_gp_val,
+                        league_gp=league_games_played,
+                        l10_played=l10_played,
+                        l10_games=l10_games,
+                        impact=impact,
+                        source="nba_pdf",
+                        report_time=report_ts_iso,
+                        reason=entry.reason or None,
+                        is_official_pdf=True,
+                    )
+                )
+
+            if impact <= 0.0:
+                continue
+
+            team_impact += impact
+            if impact >= 0.55:
+                key_count += 1
+
+            records.append(
+                {
+                    "sport": "NBA",
+                    "team": team,
+                    "player_name": entry.player_name,
+                    "position": "",
+                    "status": entry.status,
+                    "injury_type": entry.reason_category or "Injury/Illness",
+                    "short_comment": (entry.reason or "")[:240],
+                    "reported_at": report_ts_iso,
+                    "impact_points": round(impact, 2),
+                    "impact_def": None,
+                    "off_share": nba_offensive_share(stats),
+                    "is_recent": 1,
+                    "updated_at": now_iso,
+                }
+            )
+
+        capped_impact = round(min(team_impact, MAX_NBA_TEAM_INJURY_IMPACT), 2)
+        flag = 1 if (capped_impact >= 1.5 or key_count >= 2) else 0
+        team_totals[team] = {
+            "injury_flag": flag,
+            "impact_points": capped_impact,
+            "key_count": key_count,
+        }
+
+    _fill_nba_injury_def(records)
+    return records, team_totals, set(submitted_teams)
+
+
 def ingest_injuries(
     sport: str | None = None,
     db_path: Path | None = None,
@@ -1495,16 +1672,36 @@ def ingest_injuries(
         if not url:
             continue
 
+        ref_now = now or datetime.now(timezone.utc)
+        official_nba_report = None
+        if sp == "NBA":
+            try:
+                from ingestors.nba_injury_pdf import fetch_latest_nba_injury_pdf_before
+
+                official_nba_report = fetch_latest_nba_injury_pdf_before(
+                    ref_now, http_get=cffi_requests.get
+                )
+            except Exception as exc:
+                logger.warning("Official NBA injury PDF fetch failed (falling back to ESPN): %s", exc)
+                official_nba_report = None
+
+        payload: dict[str, Any] | None = None
         try:
             resp = cffi_requests.get(url, impersonate="chrome", timeout=20)
             resp.raise_for_status()
             payload = resp.json()
         except Exception as exc:
-            logger.error("Failed to fetch %s injury feed (%s): %s", sp, url, exc)
-            results[sp] = 0
-            continue
+            if sp == "NBA" and official_nba_report is not None:
+                logger.warning(
+                    "ESPN NBA injury feed unavailable (%s); using official NBA PDF only (report_time=%s).",
+                    exc,
+                    official_nba_report.report_time_utc.isoformat(),
+                )
+            else:
+                logger.error("Failed to fetch %s injury feed (%s): %s", sp, url, exc)
+                results[sp] = 0
+                continue
 
-        ref_now = now or datetime.now(timezone.utc)
         goalie_lookup: dict[str, dict[str, dict[str, float]]] | None = None
         nfl_qb_usage: dict[str, dict[str, Any]] | None = None
         nba_l10_presence: dict[str, tuple[int, int]] | None = None
@@ -1514,7 +1711,11 @@ def ingest_injuries(
             if usage_lookup:
                 try:
                     nba_l10_presence = _prefetch_nba_l10_presence(
-                        payload, usage_lookup, _load_nba_team_last10_dates(db_path=db_path)
+                        payload,
+                        usage_lookup,
+                        _load_nba_team_last10_dates(db_path=db_path),
+                        official_report=official_nba_report,
+                        ref_now=ref_now,
                     )
                 except Exception as exc:
                     logger.warning("NBA L10 injury presence prefetch failed (using fallback exposure): %s", exc)
@@ -1525,16 +1726,49 @@ def ingest_injuries(
         else:
             usage_lookup = {}
             nfl_qb_usage = _fetch_nfl_qb_usage()
-        records, team_summary = parse_espn_injuries(
-            sp,
-            payload,
-            usage_lookup=usage_lookup,
-            now=ref_now,
-            goalie_lookup=goalie_lookup,
-            nfl_qb_usage=nfl_qb_usage,
-            nba_l10_presence=nba_l10_presence,
-            snapshot_sink=nba_snapshots,
-        )
+
+        if sp == "NBA" and official_nba_report is not None:
+            pdf_records, pdf_summary, pdf_covered = parse_nba_official_injuries(
+                official_nba_report,
+                usage_lookup=usage_lookup,
+                now=ref_now,
+                nba_l10_presence=nba_l10_presence,
+                snapshot_sink=nba_snapshots,
+            )
+            records = list(pdf_records)
+            team_summary = dict(pdf_summary)
+            if payload is not None:
+                espn_snaps: list[dict[str, Any]] = []
+                espn_records, espn_summary = parse_espn_injuries(
+                    "NBA",
+                    payload,
+                    usage_lookup=usage_lookup,
+                    now=ref_now,
+                    nba_l10_presence=nba_l10_presence,
+                    snapshot_sink=espn_snaps,
+                )
+                # Official NBA PDF is authoritative for every submitted team (incl. Available clearances);
+                # ESPN fills only teams NOT YET SUBMITTED or not on the current official PDF slate.
+                for rec in espn_records:
+                    if rec["team"] not in pdf_covered:
+                        records.append(rec)
+                for tm, info in espn_summary.items():
+                    if tm not in pdf_covered:
+                        team_summary[tm] = info
+                if nba_snapshots is not None:
+                    nba_snapshots.extend(s for s in espn_snaps if s["team"] not in pdf_covered)
+                _fill_nba_injury_def(records)
+        else:
+            records, team_summary = parse_espn_injuries(
+                sp,
+                payload or {},
+                usage_lookup=usage_lookup,
+                now=ref_now,
+                goalie_lookup=goalie_lookup,
+                nfl_qb_usage=nfl_qb_usage,
+                nba_l10_presence=nba_l10_presence,
+                snapshot_sink=nba_snapshots,
+            )
 
         with db_session(db_path=db_path) as conn:
             conn.execute("DELETE FROM team_injuries WHERE sport = ?", (sp,))

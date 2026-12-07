@@ -272,6 +272,9 @@ CREATE TABLE IF NOT EXISTS nba_injury_snapshots (
     captured_at TEXT NOT NULL,
     team TEXT NOT NULL,
     player_name TEXT NOT NULL,
+    source TEXT NOT NULL DEFAULT 'espn',
+    report_time TEXT,
+    reason TEXT,
     espn_athlete_id TEXT,
     position TEXT,
     status TEXT NOT NULL,
@@ -718,6 +721,9 @@ def init_db(db_path: Path | None = None) -> dict[str, object]:
             conn.execute("ALTER TABLE team_injuries ADD COLUMN impact_def REAL;")
         snap_cols = {row[1] for row in conn.execute("PRAGMA table_info(nba_injury_snapshots);").fetchall()}
         for col_name, col_def in (
+            ("source", "TEXT NOT NULL DEFAULT 'espn'"),
+            ("report_time", "TEXT"),
+            ("reason", "TEXT"),
             ("espn_athlete_id", "TEXT"),
             ("position", "TEXT"),
             ("short_comment", "TEXT"),
