@@ -10233,4 +10233,336 @@ def test_nba_official_pdf_parser_version_cutoff_snapshots_and_offdef_split(
     assert res_espn_down["NBA"] == 1  # Kristaps Porzingis ingested despite ESPN 403!
 
 
+def test_nba_official_pdf_edge_cases_yesterday_skip_tomorrow_link_snapshot_replace_b2b_dst_and_surgery_parity(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """
+    Regression suite for NBA-1 review fixes:
+      1. Past-day completed PDF games (`game_date < today_et`) are never selected as authoritative today
+         and never block ESPN fallback (while already-started today games remain displayed post-tipoff).
+      2. Tomorrow evening games (`>= 7:00 PM ET`, UTC date = `today_et + 2`) match `games` in
+         `_upsert_nba_injury_snapshots` so `game_id` & `commence_time` are populated (not NULL).
+      3. Pre-tipoff authoritative PDF replaces earlier stale `espn`/v1 rows in `nba_injury_snapshots`
+         (dropped players, ESPN-vs-PDF spelling variants, and 0-injury healthy submissions), while
+         remaining 100% frozen once `commence_time <= ref_now`.
+      4. B2B team with `NOT YET SUBMITTED` on tonight's already-started game retains `team_game_commence_utc`
+         so tomorrow's upcoming submitted game is selected instead of tonight's started game.
+      5. DST fall-back (`2026-11-01 01:30 AM EST`, fold=1) reverse-probes in true 15-min UTC steps.
+      6. `_join_pdf_tokens` preserves `" - "` across page-wrapped reasons, `_parse_game_commence_utc` honors
+         explicit `AM`/`PM`, and duplicate player entries in one PDF are deduplicated.
+      7. `estimate_nba_injury_impact(..., is_official_pdf=True)` ignores ESPN `_NBA_ONGOING_ABSENCE_TOKENS`
+         (e.g. `"Surgery"` in official PDF reasons) in both early-season `<10` GP and gamelog-fallback paths.
+    """
+    import ingestors.injuries as inj_mod
+    from ingestors.injuries import (
+        _compute_nba_gmsc_off_def,
+        estimate_nba_injury_impact,
+        ingest_injuries,
+    )
+    from ingestors.nba_injury_pdf import (
+        _join_pdf_tokens,
+        _parse_game_commence_utc,
+        fetch_latest_nba_injury_pdf_before,
+        parse_nba_injury_pdf,
+        select_upcoming_team_entries,
+        split_nba_injury_reason,
+    )
+
+    # 1. Parser token join & explicit AM/PM game time
+    assert _join_pdf_tokens(["Injury/Illness -", "Right Knee; Soreness"]) == "Injury/Illness - Right Knee; Soreness"
+    assert split_nba_injury_reason(_join_pdf_tokens(["Injury/Illness -", "Right Knee; Soreness"])) == (
+        "Injury/Illness",
+        "Right Knee; Soreness",
+    )
+    assert _join_pdf_tokens(["Two-", "Way"]) == "Two-Way"
+    assert _parse_game_commence_utc("2026-01-15", "09:00 AM (ET)") == datetime(2026, 1, 15, 14, 0, tzinfo=timezone.utc)
+    assert _parse_game_commence_utc("2026-01-15", "12:00 PM (ET)") == datetime(2026, 1, 15, 17, 0, tzinfo=timezone.utc)
+    assert _parse_game_commence_utc("2026-01-15", "07:00 (ET)") == datetime(2026, 1, 16, 0, 0, tzinfo=timezone.utc)
+
+    # 2. Surgery reason parity in estimate_nba_injury_impact(..., is_official_pdf=True)
+    early_usage = {"starplayer": {"min": 32.0, "pts": 20.0, "gp": 5.0, "gmsc": 15.0, "team": "Boston Celtics"}}
+    assert estimate_nba_injury_impact(
+        "Star Player",
+        "Out",
+        early_usage,
+        is_recent=True,
+        short_comment="Injury/Illness - Left Knee Surgery",
+        report_age_days=0.0,
+        league_games_played=8.0,
+        team_games_played=8.0,
+        is_official_pdf=True,
+    ) == estimate_nba_injury_impact(
+        "Star Player",
+        "Out",
+        early_usage,
+        is_recent=True,
+        short_comment="",
+        report_age_days=0.0,
+        league_games_played=8.0,
+        team_games_played=8.0,
+        is_official_pdf=True,
+    )
+    mid_usage = {"starplayer": {"min": 32.0, "pts": 20.0, "gp": 14.0, "gmsc": 15.0, "team": "Boston Celtics"}}
+    assert estimate_nba_injury_impact(
+        "Star Player",
+        "Out",
+        mid_usage,
+        is_recent=True,
+        short_comment="Injury/Illness - Left Knee Surgery",
+        report_age_days=0.0,
+        league_games_played=20.0,
+        team_games_played=20.0,
+        l10_played=None,
+        l10_games=None,
+        is_official_pdf=True,
+    ) == estimate_nba_injury_impact(
+        "Star Player",
+        "Out",
+        mid_usage,
+        is_recent=True,
+        short_comment="",
+        report_age_days=0.0,
+        league_games_played=20.0,
+        team_games_played=20.0,
+        l10_played=None,
+        l10_games=None,
+        is_official_pdf=True,
+    )
+
+    # 3. Past-day completed game is NOT selected as authoritative today; B2B NYS on started game selects tomorrow
+    pdf_yday_and_b2b = _make_synthetic_nba_gembox_pdf(
+        "12/06/26 08:00 PM",
+        [
+            [
+                ("Game Date", "Game Time", "Matchup", "Team", "Player Name", "Current Status", "Reason"),
+                ("12/06/2026", "07:00 (ET)", "BOS@MIA", "Boston Celtics", "", "", "NOT YET SUBMITTED"),
+                ("", "", "", "Miami Heat", "Herro, Tyler", "Out", "Rest"),
+                ("12/07/2026", "07:30 (ET)", "BOS@NYK", "Boston Celtics", "Porzingis, Kristaps", "Out", "Injury/Illness - Knee"),
+                ("", "", "", "", "Porzingis, Kristaps", "Out", "Injury/Illness - Knee"),  # duplicate row dedup check
+            ]
+        ],
+    )
+    rep_b2b = parse_nba_injury_pdf(pdf_yday_and_b2b)
+    assert ("2026-12-06", "Boston Celtics") in rep_b2b.team_game_commence_utc
+    # At 8:05 PM ET Dec 6 (tonight's 7 PM game started): BOS picks tomorrow's submitted game; MIA keeps today's started game
+    sel_dec6, sub_dec6, nys_dec6 = select_upcoming_team_entries(
+        rep_b2b, datetime(2026, 12, 7, 1, 5, tzinfo=timezone.utc)
+    )
+    assert "Boston Celtics" in sub_dec6 and "Boston Celtics" not in nys_dec6
+    assert len(sel_dec6["Boston Celtics"]) == 1  # deduplicated
+    assert sel_dec6["Boston Celtics"][0].game_date == "2026-12-07"
+    assert "Miami Heat" in sub_dec6  # today's already-started game kept for post-tipoff display
+
+    # Next morning (10:00 AM ET Dec 7): MIA's Dec 6 game is YESTERDAY -> MUST NOT be selected!
+    sel_dec7, sub_dec7, _nys_dec7 = select_upcoming_team_entries(
+        rep_b2b, datetime(2026, 12, 7, 15, 0, tzinfo=timezone.utc)
+    )
+    assert "Miami Heat" not in sub_dec7 and "Miami Heat" not in sel_dec7
+    assert "Boston Celtics" in sub_dec7
+
+    # 4. DST fall-back reverse probe steps in true 15-min UTC increments (never jumps 75 min)
+    probed_urls: list[str] = []
+
+    class _403Resp:
+        status_code = 403
+        content = b""
+        text = ""
+
+    def _capture_get(url: str, **kw):
+        probed_urls.append(url)
+        return _403Resp()
+
+    # 2026-11-01 06:30 UTC = 01:30 AM EST (fold=1); 6 steps back = 06:30Z, 06:15Z, 06:00Z, 05:45Z, 05:30Z, 05:15Z
+    fetch_latest_nba_injury_pdf_before(
+        datetime(2026, 11, 1, 6, 30, tzinfo=timezone.utc),
+        http_get=_capture_get,
+        max_probe_steps=6,
+    )
+    # First 3 steps are 01:30, 01:15, 01:00 EST (fold=1); step 4 is 01:45 EDT (fold=0) -> proves 05:45Z was NOT skipped!
+    assert any("2026-11-01_01_45AM.pdf" in u for u in probed_urls[:6])
+
+    # 5. End-to-end DB test: tomorrow 7pm ET game_id linkage + pre-tipoff authoritative snapshot replace
+    #    (incl. dropped player, ESPN spelling mismatch, and 0-injury healthy team) + post-tipoff freeze!
+    db_file = tmp_path / "nba_pdf_fixes.db"
+    init_db(db_path=db_file)
+    with db_session(db_path=db_file) as conn:
+        conn.executemany(
+            "INSERT INTO games (game_id, sport, home_team, away_team, commence_time, status) VALUES (?, 'NBA', ?, ?, ?, 'scheduled')",
+            [
+                ("nba_bos_mia_dec6", "Miami Heat", "Boston Celtics", "2026-12-07T00:00:00+00:00"),  # Dec 6 7:00 PM ET
+                ("nba_gsw_nyk_dec7", "New York Knicks", "Golden State Warriors", "2026-12-08T00:00:00+00:00"),  # Dec 7 7:00 PM ET
+            ],
+        )
+        conn.executemany(
+            """
+            INSERT INTO team_stats (sport, team, updated_at, off_metric, def_metric, net_metric, pace_or_tempo, rest_days, injury_flag)
+            VALUES ('NBA', ?, '2026-12-06T12:00:00+00:00', 114.0, 110.0, 4.0, 100.0, 1, 0)
+            """,
+            [("Boston Celtics",), ("Miami Heat",), ("Golden State Warriors",), ("New York Knicks",)],
+        )
+
+    kp_off, kp_def = _compute_nba_gmsc_off_def(20.0, 7.0, 14.0, 4.0, 5.0, 7.0, 0.8, 2.0, 1.8, 2.5, 1.5)
+    usage = {
+        "alhorford": {"min": 28.0, "pts": 10.0, "gp": 18.0, "gmsc": 9.0, "gmsc_off": 6.0, "gmsc_def": 3.0, "team": "Boston Celtics"},
+        "pjwashington": {"min": 31.0, "pts": 14.0, "gp": 19.0, "gmsc": 11.0, "gmsc_off": 8.0, "gmsc_def": 3.0, "team": "Boston Celtics"},
+        "kristapsporzingis": {"min": 30.0, "pts": 20.0, "gp": 18.0, "gmsc": kp_off + kp_def, "gmsc_off": kp_off, "gmsc_def": kp_def, "team": "Boston Celtics"},
+        "stephencurry": {"min": 33.0, "pts": 25.0, "gp": 19.0, "gmsc": 19.0, "gmsc_off": 16.0, "gmsc_def": 3.0, "team": "Golden State Warriors"},
+        "bosiron": {"min": 30.0, "pts": 12.0, "gp": 20.0, "gmsc": 10.0, "team": "Boston Celtics"},
+        "gswiron": {"min": 30.0, "pts": 12.0, "gp": 20.0, "gmsc": 10.0, "team": "Golden State Warriors"},
+    }
+
+    class _Resp:
+        def __init__(self, status_code: int, content: bytes = b"", payload: dict | None = None):
+            self.status_code = status_code
+            self.content = content
+            self._payload = payload
+
+        def raise_for_status(self) -> None:
+            if self.status_code >= 400:
+                raise RuntimeError(f"HTTP {self.status_code}")
+
+        def json(self) -> dict:
+            assert self._payload is not None
+            return self._payload
+
+    # Step A (1:00 PM ET Dec 6): No PDF yet -> ESPN writes Al Horford + "P.J. Washington" for BOS
+    espn_step_a = {
+        "injuries": [
+            {
+                "displayName": "Boston Celtics",
+                "injuries": [
+                    {
+                        "status": "Out",
+                        "date": "2026-12-06T17:00Z",
+                        "shortComment": "Horford is out.",
+                        "details": {"type": "Rest"},
+                        "athlete": {"displayName": "Al Horford", "position": {"abbreviation": "C"}},
+                    },
+                    {
+                        "status": "Out",
+                        "date": "2026-12-06T17:00Z",
+                        "shortComment": "Washington is out.",
+                        "details": {"type": "Knee"},
+                        "athlete": {"displayName": "P.J. Washington", "position": {"abbreviation": "F"}},
+                    },
+                ],
+            }
+        ]
+    }
+    monkeypatch.setattr(inj_mod, "_fetch_nba_player_usage", lambda: usage)
+    monkeypatch.setattr(inj_mod, "_prefetch_nba_l10_presence", lambda *a, **kw: {})
+    monkeypatch.setattr(
+        inj_mod.cffi_requests,
+        "get",
+        lambda url, **kw: _Resp(200, payload=espn_step_a) if "site.api.espn.com" in url else _Resp(403),
+    )
+    ingest_injuries(sport="NBA", db_path=db_file, now=datetime(2026, 12, 6, 18, 0, tzinfo=timezone.utc))
+
+    # Step B (5:05 PM ET Dec 6, pre-tipoff): Official PDF arrives with:
+    #   - BOS: Porzingis Out + "Washington, PJ" Available (Horford dropped completely; spelling differs from ESPN!)
+    #   - GSW: Curry Questionable for TOMORROW Dec 7 7:00 PM ET (UTC Dec 8 00:00Z!)
+    pdf_step_b = _make_synthetic_nba_gembox_pdf(
+        "12/06/26 05:00 PM",
+        [
+            [
+                ("Game Date", "Game Time", "Matchup", "Team", "Player Name", "Current Status", "Reason"),
+                ("12/06/2026", "07:00 (ET)", "BOS@MIA", "Boston Celtics", "Porzingis, Kristaps", "Out", "Injury/Illness - Knee"),
+                ("", "", "", "", "Washington, PJ", "Available", "Injury/Illness - Knee"),
+                ("12/07/2026", "07:00 (ET)", "GSW@NYK", "Golden State Warriors", "Curry, Stephen", "Questionable", "Injury/Illness - Ankle"),
+            ]
+        ],
+    )
+    monkeypatch.setattr(
+        inj_mod.cffi_requests,
+        "get",
+        lambda url, **kw: (
+            _Resp(200, content=pdf_step_b)
+            if ("ak-static.cms.nba.com" in url and "05_00PM" in url)
+            else (_Resp(200, payload=espn_step_a) if "site.api.espn.com" in url else _Resp(403))
+        ),
+    )
+    ingest_injuries(sport="NBA", db_path=db_file, now=datetime(2026, 12, 6, 22, 5, tzinfo=timezone.utc))
+
+    with db_session(db_path=db_file, read_only=True) as conn:
+        bos_snaps = {
+            r["player_name"]: dict(r)
+            for r in conn.execute(
+                "SELECT * FROM nba_injury_snapshots WHERE snapshot_date_et='2026-12-06' AND team='Boston Celtics'"
+            ).fetchall()
+        }
+        gsw_snaps = {
+            r["player_name"]: dict(r)
+            for r in conn.execute(
+                "SELECT * FROM nba_injury_snapshots WHERE snapshot_date_et='2026-12-07' AND team='Golden State Warriors'"
+            ).fetchall()
+        }
+
+    # Stale ESPN "Al Horford" & "P.J. Washington" replaced cleanly by official PDF snapshot!
+    assert set(bos_snaps) == {"Kristaps Porzingis", "PJ Washington"}
+    assert bos_snaps["Kristaps Porzingis"]["source"] == "nba_pdf"
+    assert bos_snaps["PJ Washington"]["status"] == "Available"
+    # Tomorrow 7:00 PM ET game properly linked (game_id & commence_time populated!)
+    assert gsw_snaps["Stephen Curry"]["game_id"] == "nba_gsw_nyk_dec7"
+    assert gsw_snaps["Stephen Curry"]["commence_time"] == "2026-12-08T00:00:00+00:00"
+
+    # Step C (7:35 PM ET Dec 6, 35 min AFTER BOS@MIA tipoff!): New PDF arrives with BOS 0 injuries;
+    # pre-tipoff BOS snapshot MUST stay 100% frozen (NOT deleted and NOT overwritten)!
+    pdf_step_c_posttip = _make_synthetic_nba_gembox_pdf(
+        "12/06/26 07:30 PM",
+        [
+            [
+                ("Game Date", "Game Time", "Matchup", "Team", "Player Name", "Current Status", "Reason"),
+                ("12/06/2026", "07:00 (ET)", "BOS@MIA", "Miami Heat", "Herro, Tyler", "Out", "Injury/Illness - Foot"),
+            ]
+        ],
+    )
+    monkeypatch.setattr(
+        inj_mod.cffi_requests,
+        "get",
+        lambda url, **kw: (
+            _Resp(200, content=pdf_step_c_posttip)
+            if ("ak-static.cms.nba.com" in url and "07_30PM" in url)
+            else _Resp(403)
+        ),
+    )
+    ingest_injuries(sport="NBA", db_path=db_file, now=datetime(2026, 12, 7, 0, 35, tzinfo=timezone.utc))
+
+    with db_session(db_path=db_file, read_only=True) as conn:
+        bos_snaps_after = {
+            r["player_name"]: dict(r)
+            for r in conn.execute(
+                "SELECT * FROM nba_injury_snapshots WHERE snapshot_date_et='2026-12-06' AND team='Boston Celtics'"
+            ).fetchall()
+        }
+    assert bos_snaps_after == bos_snaps  # 100% frozen post-tipoff!
+
+    # Step D (5:35 PM ET Dec 6, PRE-tipoff for GSW Dec 7 game): GSW submits 0 injuries (only NYK row in GSW@NYK) ->
+    # pre-tipoff GSW snapshot for Dec 7 is cleanly cleared!
+    pdf_step_d_healthy = _make_synthetic_nba_gembox_pdf(
+        "12/06/26 05:30 PM",
+        [
+            [
+                ("Game Date", "Game Time", "Matchup", "Team", "Player Name", "Current Status", "Reason"),
+                ("12/07/2026", "07:00 (ET)", "GSW@NYK", "New York Knicks", "Brunson, Jalen", "Questionable", "Injury/Illness - Ankle"),
+            ]
+        ],
+    )
+    monkeypatch.setattr(
+        inj_mod.cffi_requests,
+        "get",
+        lambda url, **kw: (
+            _Resp(200, content=pdf_step_d_healthy)
+            if ("ak-static.cms.nba.com" in url and "05_30PM" in url)
+            else _Resp(403)
+        ),
+    )
+    ingest_injuries(sport="NBA", db_path=db_file, now=datetime(2026, 12, 6, 22, 35, tzinfo=timezone.utc))
+    with db_session(db_path=db_file, read_only=True) as conn:
+        gsw_after_healthy = conn.execute(
+            "SELECT * FROM nba_injury_snapshots WHERE snapshot_date_et='2026-12-07' AND team='Golden State Warriors'"
+        ).fetchall()
+    assert gsw_after_healthy == []
+
+
+
 

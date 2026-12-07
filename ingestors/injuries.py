@@ -836,8 +836,10 @@ def estimate_nba_injury_impact(
             return 0.0
         base *= 0.25 if "(rest)" in comment_lower or "rest" in comment_lower else 0.55
 
-    # Ongoing/multi-week wording detection
-    is_ongoing_absence = any(tok in comment_lower for tok in _NBA_ONGOING_ABSENCE_TOKENS)
+    # Ongoing/multi-week ESPN prose wording detection (skipped for authoritative game-specific official NBA PDFs)
+    is_ongoing_absence = (
+        False if is_official_pdf else any(tok in comment_lower for tok in _NBA_ONGOING_ABSENCE_TOKENS)
+    )
 
     # Game-based remaining-exposure scaling (when season GP sample >= 10 games):
     #   - Single continuous linear ramp season_exp on [0.15, 0.85] -> [0.0, 1.0] (no low-GP double-discount).
@@ -1123,10 +1125,11 @@ def _build_nba_injury_snapshot_row(
         explicit_comment_out = status in ("Out", "Doubtful")
         explicit_comment_questionable = status == "Questionable"
         is_probable = status == "Probable"
+        is_ongoing_absence = False
     else:
         explicit_comment_out, explicit_comment_questionable = _nba_comment_status_flags(comment_lower)
         is_probable = status == "Probable" or ("probable" in comment_lower)
-    is_ongoing_absence = any(tok in comment_lower for tok in _NBA_ONGOING_ABSENCE_TOKENS)
+        is_ongoing_absence = any(tok in comment_lower for tok in _NBA_ONGOING_ABSENCE_TOKENS)
 
     in_usage = 1 if stats is not None else 0
     mins = float(stats["min"]) if (stats is not None and stats.get("min") is not None) else None
@@ -1196,21 +1199,36 @@ def _upsert_nba_injury_snapshots(
     conn: Any,
     snapshot_rows: list[dict[str, Any]],
     ref_now: datetime,
+    replace_team_dates: set[tuple[str, str]] | None = None,
 ) -> int:
     """
     Persist daily NBA injury snapshots with pre-tipoff freeze:
       - Enrich each row with the team's NBA game_id and commence_time on snapshot_date_et (NULL if off-day).
-      - While commence_time > ref_now (or when the team has no game that ET day): UPSERT.
-      - Once commence_time <= ref_now (tipoff reached): skip so pre-tipoff rows stay frozen and post-game
-        injury reports never leak into that game's pre-game OOS snapshot.
+      - While commence_time > ref_now (or when the team has no game that ET day): UPSERT (and for
+        authoritative official-PDF `(snapshot_date_et, team)` pairs in `replace_team_dates`, replace
+        stale pre-tipoff rows so dropped players, ESPN-to-PDF spelling differences, and 0-injury
+        submissions never leave ghost rows behind).
+      - Once commence_time <= ref_now (tipoff reached): skip both delete & upsert so pre-tipoff rows
+        stay frozen and post-game injury reports never leak into that game's pre-game OOS snapshot.
     """
-    if not snapshot_rows:
+    if not snapshot_rows and not replace_team_dates:
         return 0
 
     et_tz = ZoneInfo("America/New_York")
     today_et = ref_now.astimezone(et_tz).date()
-    win_start = (today_et - timedelta(days=1)).isoformat()
-    win_end = (today_et + timedelta(days=2)).isoformat()
+    all_dates: list[date] = [today_et]
+    for row in snapshot_rows:
+        try:
+            all_dates.append(date.fromisoformat(str(row["snapshot_date_et"])))
+        except Exception:
+            pass
+    for sd, _tm in replace_team_dates or ():
+        try:
+            all_dates.append(date.fromisoformat(str(sd)))
+        except Exception:
+            pass
+    win_start = (min(all_dates) - timedelta(days=1)).isoformat()
+    win_end = (max(all_dates) + timedelta(days=2)).isoformat()
 
     game_rows = conn.execute(
         """
@@ -1242,6 +1260,17 @@ def _upsert_nba_injury_snapshots(
             prev = team_games_by_et_date.get(key)
             if prev is None or ct_dt < prev[2]:
                 team_games_by_et_date[key] = (gid, raw_ct, ct_dt)
+
+    if replace_team_dates:
+        for snap_date, team in sorted(replace_team_dates):
+            game_info = team_games_by_et_date.get((snap_date, team))
+            if game_info is not None and game_info[2] <= ref_now:
+                # Tipoff already reached for this team's ET game -> keep pre-tipoff snapshot frozen
+                continue
+            conn.execute(
+                "DELETE FROM nba_injury_snapshots WHERE snapshot_date_et = ? AND team = ?",
+                (snap_date, team),
+            )
 
     rows_to_upsert: list[dict[str, Any]] = []
     for row in snapshot_rows:
@@ -1538,6 +1567,7 @@ def parse_nba_official_injuries(
     now: datetime | None = None,
     nba_l10_presence: dict[str, tuple[int, int]] | None = None,
     snapshot_sink: list[dict[str, Any]] | None = None,
+    replace_team_dates_sink: set[tuple[str, str]] | None = None,
 ) -> tuple[list[dict[str, Any]], dict[str, dict[str, Any]], set[str]]:
     """
     Parse an official NBA Injury Report PDF (`NbaOfficialInjuryReport`) into:
@@ -1546,7 +1576,7 @@ def parse_nba_official_injuries(
       - `covered_teams`: set of canonical team names authoritatively covered by this official PDF
         (teams marked `NOT YET SUBMITTED` are excluded so ESPN fallback can cover them).
     """
-    from ingestors.nba_injury_pdf import select_upcoming_team_entries
+    from ingestors.nba_injury_pdf import select_upcoming_team_games
 
     ref_now = now or datetime.now(timezone.utc)
     now_iso = ref_now.isoformat()
@@ -1565,12 +1595,14 @@ def parse_nba_official_injuries(
     report_ts_iso = report_ts_utc.isoformat()
     report_age_days = max(0.0, (ref_now - report_ts_utc).total_seconds() / 86400.0)
 
-    selected_entries, submitted_teams, _nys_teams = select_upcoming_team_entries(report, ref_now)
+    selected_entries, submitted_teams, _nys_teams, chosen_dates = select_upcoming_team_games(report, ref_now)
 
     records: list[dict[str, Any]] = []
     team_totals: dict[str, dict[str, Any]] = {}
 
     for team in sorted(submitted_teams):
+        if replace_team_dates_sink is not None:
+            replace_team_dates_sink.add((chosen_dates.get(team) or today_et.isoformat(), team))
         team_impact = 0.0
         key_count = 0
         team_gp_val = nba_team_gp.get(team)
@@ -1706,6 +1738,7 @@ def ingest_injuries(
         nfl_qb_usage: dict[str, dict[str, Any]] | None = None
         nba_l10_presence: dict[str, tuple[int, int]] | None = None
         nba_snapshots: list[dict[str, Any]] | None = [] if sp == "NBA" else None
+        pdf_replace_team_dates: set[tuple[str, str]] = set()
         if sp == "NBA":
             usage_lookup = _fetch_nba_player_usage()
             if usage_lookup:
@@ -1734,6 +1767,7 @@ def ingest_injuries(
                 now=ref_now,
                 nba_l10_presence=nba_l10_presence,
                 snapshot_sink=nba_snapshots,
+                replace_team_dates_sink=pdf_replace_team_dates,
             )
             records = list(pdf_records)
             team_summary = dict(pdf_summary)
@@ -1806,15 +1840,20 @@ def ingest_injuries(
                     )
 
             # Persist raw NBA injury calibration snapshots in the same transaction; isolated via SAVEPOINT
-            if sp == "NBA" and nba_snapshots:
+            if sp == "NBA" and (nba_snapshots or pdf_replace_team_dates):
                 conn.execute("SAVEPOINT nba_injury_snapshots_sp")
                 try:
-                    snap_written = _upsert_nba_injury_snapshots(conn, nba_snapshots, ref_now)
+                    snap_written = _upsert_nba_injury_snapshots(
+                        conn,
+                        nba_snapshots or [],
+                        ref_now,
+                        replace_team_dates=pdf_replace_team_dates or None,
+                    )
                     conn.execute("RELEASE SAVEPOINT nba_injury_snapshots_sp")
                     logger.info(
                         "Persisted %d/%d NBA injury snapshots for %s ET.",
                         snap_written,
-                        len(nba_snapshots),
+                        len(nba_snapshots or []),
                         ref_now.astimezone(ZoneInfo("America/New_York")).date().isoformat(),
                     )
                 except Exception as exc:

@@ -53,7 +53,7 @@ _PDF_URL_RE = re.compile(
     r"(\d{4}-\d{2}-\d{2})_(\d{2})(?:_(\d{2}))?(AM|PM)\.pdf",
     re.I,
 )
-_GAME_TIME_RE = re.compile(r"(\d{1,2}:\d{2})\s*(?:\(ET\))?", re.I)
+_GAME_TIME_RE = re.compile(r"(\d{1,2}:\d{2})\s*(AM|PM)?\s*(?:\(ET\))?", re.I)
 
 # Standard NBA ET reporting slots for deep fallback when recent 4h window & index page are empty
 _STANDARD_SLOTS_ET: tuple[tuple[int, int], ...] = (
@@ -99,6 +99,7 @@ class NbaOfficialInjuryReport:
     entries: list[NbaOfficialInjuryEntry] = field(default_factory=list)
     submitted_team_games: set[tuple[str, str]] = field(default_factory=set)
     not_yet_submitted_team_games: set[tuple[str, str]] = field(default_factory=set)
+    team_game_commence_utc: dict[tuple[str, str], datetime] = field(default_factory=dict)
 
 
 def _unescape_pdf_literal(raw: str) -> str:
@@ -144,7 +145,7 @@ def _join_pdf_tokens(tokens: list[str]) -> str:
         return ""
     merged: list[str] = [cleaned[0]]
     for tok in cleaned[1:]:
-        if merged[-1].endswith("-") and len(merged[-1]) > 1:
+        if merged[-1].endswith("-") and len(merged[-1]) > 1 and not merged[-1].endswith(" -"):
             merged[-1] = merged[-1] + tok
         else:
             merged.append(tok)
@@ -202,12 +203,20 @@ def _parse_game_commence_utc(game_date_iso: str, game_time_et: str) -> datetime 
         hh, mm = int(hh_s), int(mm_s)
     except ValueError:
         return None
-    # Official NBA PDF Game Time uses 12-hour clock without AM/PM (e.g. '07:00 (ET)', '12:30 (ET)', '03:30 (ET)').
-    # NBA regular-season/playoff tipoffs in ET are between 12:00 PM and 11:30 PM (never 1 AM - 11 AM ET).
-    if 1 <= hh <= 11:
-        hh += 12
-    elif hh == 0:
-        hh = 12
+    # Official NBA PDF Game Time normally uses 12-hour clock without AM/PM (e.g. '07:00 (ET)', '12:30 (ET)'),
+    # where NBA tipoffs in ET are PM (12:00 PM - 11:30 PM). Respect explicit AM/PM when present (e.g. international games).
+    ampm = (m.group(2) or "").upper()
+    if ampm == "AM":
+        if hh == 12:
+            hh = 0
+    elif ampm == "PM":
+        if 1 <= hh <= 11:
+            hh += 12
+    else:
+        if 1 <= hh <= 11:
+            hh += 12
+        elif hh == 0:
+            hh = 12
     try:
         d_obj = date.fromisoformat(game_date_iso)
         dt_et = datetime(d_obj.year, d_obj.month, d_obj.day, hh, mm, tzinfo=ET_TZ)
@@ -298,6 +307,7 @@ def parse_nba_injury_pdf(
     submitted: set[tuple[str, str]] = set()
     not_yet_submitted: set[tuple[str, str]] = set()
     matchups_seen: set[tuple[str, str]] = set()
+    team_game_commence: dict[tuple[str, str], datetime] = {}
 
     cur_date_iso = ""
     cur_time_et = ""
@@ -373,6 +383,22 @@ def parse_nba_injury_pdf(
 
             if cur_date_iso and cur_matchup:
                 matchups_seen.add((cur_date_iso, cur_matchup))
+                row_commence = _parse_game_commence_utc(cur_date_iso, cur_time_et)
+                if row_commence is not None:
+                    away_tm, home_tm = _matchup_teams(cur_matchup)
+                    for tm in (away_tm, home_tm, cur_team):
+                        if tm:
+                            tg_k = (cur_date_iso, tm)
+                            prev_ct = team_game_commence.get(tg_k)
+                            if prev_ct is None or row_commence < prev_ct:
+                                team_game_commence[tg_k] = row_commence
+            elif cur_date_iso and cur_team and cur_time_et:
+                row_commence = _parse_game_commence_utc(cur_date_iso, cur_time_et)
+                if row_commence is not None:
+                    tg_k = (cur_date_iso, cur_team)
+                    prev_ct = team_game_commence.get(tg_k)
+                    if prev_ct is None or row_commence < prev_ct:
+                        team_game_commence[tg_k] = row_commence
 
             # Explicit NOT YET SUBMITTED marker
             if "NOT YET SUBMITTED" in f"{player_raw} {status_raw} {reason_raw}".upper():
@@ -485,6 +511,7 @@ def parse_nba_injury_pdf(
         entries=entries,
         submitted_team_games=submitted,
         not_yet_submitted_team_games=not_yet_submitted,
+        team_game_commence_utc=team_game_commence,
     )
 
 
@@ -593,18 +620,22 @@ def fetch_latest_nba_injury_pdf_before(
 
     tried: set[str] = set()
 
-    # 1. Direct CDN reverse probe on 15-minute (or 60-minute legacy) slots
+    # 1. Direct CDN reverse probe on 15-minute (or 60-minute legacy) slots, stepping in UTC so DST fall-back never skips an hour
     step_mins = 15 if use_minutes else 60
     floored_min = (cutoff_et.minute // step_mins) * step_mins
     slot_et = cutoff_et.replace(minute=floored_min, second=0, microsecond=0)
-    if strict_before and slot_et.astimezone(timezone.utc) >= cutoff:
-        slot_et -= timedelta(minutes=step_mins)
+    slot_utc = slot_et.astimezone(timezone.utc)
+    if strict_before and slot_utc >= cutoff:
+        slot_utc -= timedelta(minutes=step_mins)
 
     for _ in range(max_probe_steps):
-        if not _passes_cutoff(slot_et.astimezone(timezone.utc), cutoff, strict_before):
-            slot_et -= timedelta(minutes=step_mins)
+        cand_et = slot_utc.astimezone(ET_TZ)
+        cur_min_gran = cand_et.date() >= _MINUTE_GRANULARITY_SWITCH_DATE
+        cur_step_mins = 15 if cur_min_gran else 60
+        if not _passes_cutoff(slot_utc, cutoff, strict_before):
+            slot_utc -= timedelta(minutes=cur_step_mins)
             continue
-        url = build_nba_pdf_url(slot_et, minute_granularity=slot_et.date() >= _MINUTE_GRANULARITY_SWITCH_DATE)
+        url = build_nba_pdf_url(cand_et, minute_granularity=cur_min_gran)
         if url not in tried:
             tried.add(url)
             rep = _try_fetch_pdf(url, cutoff, strict_before=strict_before, http_get=getter, timeout=timeout)
@@ -616,7 +647,7 @@ def fetch_latest_nba_injury_pdf_before(
                     len(rep.entries),
                 )
                 return rep
-        slot_et -= timedelta(minutes=step_mins)
+        slot_utc -= timedelta(minutes=cur_step_mins)
 
     # 2. Index page discovery (handles overnight / morning ET gaps without scanning 40+ 15-min slots)
     for _ts, url in _discover_index_pdf_urls(
@@ -713,10 +744,10 @@ def select_latest_entries_before(
     return entries_by_tg, submitted, not_yet_submitted
 
 
-def select_upcoming_team_entries(
+def select_upcoming_team_games(
     report: NbaOfficialInjuryReport,
     ref_now: datetime,
-) -> tuple[dict[str, list[NbaOfficialInjuryEntry]], set[str], set[str]]:
+) -> tuple[dict[str, list[NbaOfficialInjuryEntry]], set[str], set[str], dict[str, str]]:
     """
     Select each team's target upcoming game from a single official NBA PDF report for live ingestion.
 
@@ -725,17 +756,20 @@ def select_upcoming_team_entries(
     commence_time is missing) so tomorrow's designations never pollute tonight's fair line.
     If all listed games for a team already started today (`game_date == today_et`), keeps today's game
     so post-tipoff displays stay populated (while `nba_injury_snapshots` freezes pre-tipoff rows).
+    Past-day completed games (`game_date < today_et`) are NEVER selected as authoritative today.
+
+    Returns `(selected_entries, submitted_teams, nys_teams, chosen_date_by_team)`.
     """
     now_utc = ref_now.astimezone(timezone.utc) if ref_now.tzinfo else ref_now.replace(tzinfo=timezone.utc)
     today_et_str = now_utc.astimezone(ET_TZ).date().isoformat()
 
-    by_team_game: dict[tuple[str, str], list[NbaOfficialInjuryEntry]] = {}
-    commence_by_tg: dict[tuple[str, str], datetime | None] = {}
+    by_team_game_dedup: dict[tuple[str, str], dict[str, NbaOfficialInjuryEntry]] = {}
+    commence_by_tg: dict[tuple[str, str], datetime | None] = dict(report.team_game_commence_utc)
     all_teams: set[str] = set()
 
     for entry in report.entries:
         tg = (entry.game_date, entry.team)
-        by_team_game.setdefault(tg, []).append(entry)
+        by_team_game_dedup.setdefault(tg, {})[entry.player_key] = entry
         if tg not in commence_by_tg or (
             entry.commence_time_utc is not None
             and (commence_by_tg[tg] is None or entry.commence_time_utc < commence_by_tg[tg])  # type: ignore[operator]
@@ -749,13 +783,14 @@ def select_upcoming_team_entries(
     selected_entries: dict[str, list[NbaOfficialInjuryEntry]] = {}
     submitted_teams: set[str] = set()
     nys_teams: set[str] = set()
+    chosen_date_by_team: dict[str, str] = {}
 
     for team in sorted(all_teams):
         tgs = sorted(
             {
                 tg
                 for tg in (
-                    set(by_team_game) | report.submitted_team_games | report.not_yet_submitted_team_games
+                    set(by_team_game_dedup) | report.submitted_team_games | report.not_yet_submitted_team_games
                 )
                 if tg[1] == team and tg[0]
             },
@@ -771,13 +806,30 @@ def select_upcoming_team_entries(
             if (commence_by_tg.get(tg) is not None and commence_by_tg[tg] > now_utc)  # type: ignore[operator]
             or (commence_by_tg.get(tg) is None and tg[0] >= today_et_str)
         ]
-        chosen = upcoming[0] if upcoming else tgs[-1]
+        if upcoming:
+            chosen = upcoming[0]
+        else:
+            # Only keep today's already-started games for post-tipoff display; never serve yesterday's finished games
+            today_tgs = [tg for tg in tgs if tg[0] == today_et_str]
+            if not today_tgs:
+                continue
+            chosen = today_tgs[-1]
 
         if chosen in report.not_yet_submitted_team_games:
             nys_teams.add(team)
             continue
 
         submitted_teams.add(team)
-        selected_entries[team] = by_team_game.get(chosen, [])
+        chosen_date_by_team[team] = chosen[0]
+        selected_entries[team] = list(by_team_game_dedup.get(chosen, {}).values())
 
+    return selected_entries, submitted_teams, nys_teams, chosen_date_by_team
+
+
+def select_upcoming_team_entries(
+    report: NbaOfficialInjuryReport,
+    ref_now: datetime,
+) -> tuple[dict[str, list[NbaOfficialInjuryEntry]], set[str], set[str]]:
+    """Backwards-compatible 3-tuple wrapper around `select_upcoming_team_games`."""
+    selected_entries, submitted_teams, nys_teams, _chosen_dates = select_upcoming_team_games(report, ref_now)
     return selected_entries, submitted_teams, nys_teams

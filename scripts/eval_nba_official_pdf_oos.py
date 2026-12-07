@@ -626,9 +626,12 @@ def run_audit(write_json: bool = True) -> dict[str, Any]:
                 sr["is_neutral"] = 1
         season_results.sort(key=lambda x: x["game_date"])
 
-        # Strictly causal version selection: latest < tipoff (preclose), latest <= tipoff - 18h (preopen), stale no-Available clear
-        inj_preclose: dict[str, dict[tuple[str, str], tuple[datetime, str, str, str, str]]] = defaultdict(dict)
-        inj_preopen: dict[str, dict[tuple[str, str], tuple[datetime, str, str, str, str]]] = defaultdict(dict)
+        # Strictly causal version selection matching production `select_latest_entries_before`:
+        # take the latest report_time snapshot per `(game_id, team)` strictly obeying `< tipoff`
+        # (preclose) or `<= tipoff - 18h` (preopen), so players dropped from a later official version
+        # never linger. `stale_no_avail` keeps latest non-Available status per player (no Available clearing).
+        inj_preclose_by_rt: dict[tuple[str, str], tuple[datetime, dict[str, tuple[datetime, str, str, str, str]]]] = {}
+        inj_preopen_by_rt: dict[tuple[str, str], tuple[datetime, dict[str, tuple[datetime, str, str, str, str]]]] = {}
         inj_stale_no_avail: dict[str, dict[tuple[str, str], tuple[datetime, str, str, str, str]]] = defaultdict(dict)
         for r in inj_df.to_dicts():
             gid = str(r["game_id"])
@@ -648,14 +651,32 @@ def run_audit(write_json: bool = True) -> dict[str, Any]:
             st = str(r["status"] or "").strip()
             rsn = f"{r.get('reason') or ''} {r.get('detail') or ''}".strip().lower()
             rec = (rt_u, tm, pid2name.get(pid, ""), st, rsn)
-            k = (tm, pid)
-            if k not in inj_preclose[gid] or rt_u > inj_preclose[gid][k][0]:
-                inj_preclose[gid][k] = rec
-            if st != "Available" and (k not in inj_stale_no_avail[gid] or rt_u > inj_stale_no_avail[gid][k][0]):
-                inj_stale_no_avail[gid][k] = rec
+            tg_key = (gid, tm)
+            prev_pc = inj_preclose_by_rt.get(tg_key)
+            if prev_pc is None or rt_u > prev_pc[0]:
+                inj_preclose_by_rt[tg_key] = (rt_u, {pid: rec})
+            elif rt_u == prev_pc[0]:
+                prev_pc[1][pid] = rec
+            if st != "Available":
+                k = (tm, pid)
+                if k not in inj_stale_no_avail[gid] or rt_u > inj_stale_no_avail[gid][k][0]:
+                    inj_stale_no_avail[gid][k] = rec
             if rt_u <= gi["tip"] - timedelta(hours=18):
-                if k not in inj_preopen[gid] or rt_u > inj_preopen[gid][k][0]:
-                    inj_preopen[gid][k] = rec
+                prev_po = inj_preopen_by_rt.get(tg_key)
+                if prev_po is None or rt_u > prev_po[0]:
+                    inj_preopen_by_rt[tg_key] = (rt_u, {pid: rec})
+                elif rt_u == prev_po[0]:
+                    prev_po[1][pid] = rec
+
+        inj_preclose: dict[str, dict[tuple[str, str], tuple[datetime, str, str, str, str]]] = defaultdict(dict)
+        for (gid, tm), (_rt, players_map) in inj_preclose_by_rt.items():
+            for pid, rec in players_map.items():
+                inj_preclose[gid][(tm, pid)] = rec
+
+        inj_preopen: dict[str, dict[tuple[str, str], tuple[datetime, str, str, str, str]]] = defaultdict(dict)
+        for (gid, tm), (_rt, players_map) in inj_preopen_by_rt.items():
+            for pid, rec in players_map.items():
+                inj_preopen[gid][(tm, pid)] = rec
 
         games_by_date: dict[str, list[dict[str, Any]]] = defaultdict(list)
         for gi in gid_info.values():
@@ -798,13 +819,15 @@ def run_audit(write_json: bool = True) -> dict[str, Any]:
                                 l10_g = len(t_l10) if ps else None
                                 v = _est_impact_param(st, rsn, ps, lg_gp, tgp.get(tm), l10_p, l10_g, cfg)
                                 # Bit-for-bit parity check vs production estimate_nba_injury_impact(..., is_official_pdf=True)
-                                if trk == "preclose" and cfg == PROD_CFG and usage and engine_parity_checked < 500:
+                                # passing real PDF reason text & report_age_days=0.0 (not blank strings!)
+                                if trk == "preclose" and cfg == PROD_CFG and usage and engine_parity_checked < 1000:
                                     prod_v = estimate_nba_injury_impact(
                                         pn,
                                         st,
                                         usage,
                                         is_recent=True,
-                                        short_comment="",
+                                        short_comment=rsn,
+                                        report_age_days=0.0,
                                         league_games_played=lg_gp,
                                         team_games_played=tgp.get(tm),
                                         l10_played=l10_p,
