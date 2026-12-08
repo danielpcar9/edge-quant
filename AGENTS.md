@@ -65,6 +65,7 @@
   - Day filter opens on `Hoy` automatically when today has scheduled games, falling back smoothly to `Todos` otherwise.
   - Non-today games show distinct `Mañana` / calendar-date badges and 24h local kickoff times.
 - **`Calc. MX` (`SignalDetailsPanel.tsx`):** Automatic breakeven price limits + tappable 5×4 EV+ matrix (`-105 / 1.95` to `-120 / 1.83`) that fits all 4 columns cleanly at `360px` width without horizontal clipping + manual custom override below.
+- **Live Scores in Mis picks (`frontend/worker/index.ts`, `hooks/useLiveScores.ts`, `utils/liveScores.ts`, `components/LivePickScore.tsx`):** `GET /api/live-scores?sport=nba|nfl|nhl&dates=YYYYMMDD` is a strict-allowlist proxy of the public ESPN scoreboard trimmed to `{id, date, state, detail, period, home/away {name, abbr, score, linescores}}`, edge-cached in `caches.default` 30 s (`s-maxage=30`), **0 KV writes**, `400` on invalid params, `502 {events: []}` on upstream failure. The client polls every 30 s only while the tab is visible and a pending pick started < 8 h ago. Live standing is provisional only: official grading/bankroll stay on `results.json` via `reconcileTrackedPicksWithAudit`, and `gradePickAgainstFinalScore` / `livePickStanding` share `scorePickAgainst` (keep `tests/liveScores.test.mjs` green).
 - **Silent Auto-Refresh (`App.tsx`):** Checks `/data/meta.json` on `visibilitychange`, `focus`, and 5-min visible intervals (0 KV writes) and refreshes silently when `exported_at` changes.
 
 ## 4. Verification, Testing & Git Workflow (Mandatory)

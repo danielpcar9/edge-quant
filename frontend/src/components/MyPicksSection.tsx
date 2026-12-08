@@ -49,6 +49,8 @@ import { AnimatedNumber } from './AnimatedNumber';
 import { BankrollEquityChart } from './BankrollEquityChart';
 import { DashedTeaserCard } from './DashedTeaserCard';
 import { LadderChallengeSection } from './LadderChallengeSection';
+import { LivePickScore } from './LivePickScore';
+import { useLiveScores } from '../hooks/useLiveScores';
 import { MatchupLogos, TeamLogo } from './TeamLogo';
 
 interface MyPicksSectionProps {
@@ -150,6 +152,7 @@ export function MyPicksSection({
   const importInputRef = useRef<HTMLInputElement | null>(null);
 
   const [subTab, setSubTab] = useState<MyPicksSubTab>('bankroll');
+  const liveScores = useLiveScores(picks);
   const [filter, setFilter] = useState<ResultFilter>('all');
   const [editingId, setEditingId] = useState<string | null>(null);
   const [correctingId, setCorrectingId] = useState<string | null>(null);
@@ -861,6 +864,8 @@ export function MyPicksSection({
               const oddsDraft = oddsDraftById[pick.id] ?? oddsStr;
               const commenceMs = Date.parse(pick.commence_time || '');
               const hasStarted = Number.isFinite(commenceMs) && commenceMs <= nowMs;
+              const live = res === 'pending' ? liveScores.get(pick.id) : undefined;
+              const showLive = Boolean(live && live.state !== 'pre');
 
               const isSpread =
                 pick.market === 'spreads' || pick.market === 'spreads_1h' || pick.market === 'moneyline';
@@ -1027,6 +1032,8 @@ export function MyPicksSection({
                     </div>
                   )}
 
+                  {showLive && live && <LivePickScore pick={pick} live={live} />}
+
                   {/* Bottom row: Automatic Outcome Status + Secondary Manual Correction / Edit / Remove */}
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex flex-wrap items-center gap-1.5">
@@ -1041,9 +1048,13 @@ export function MyPicksSection({
                             <Clock className="h-3.5 w-3.5 shrink-0 text-[#8B9BB8]" aria-hidden="true" />
                           )}
                           <span>
-                            {hasStarted
-                              ? 'Esperando marcador final (automático)'
-                              : 'Automático al terminar'}
+                            {showLive && live?.state === 'post'
+                              ? 'Final (provisional) · se califica automático'
+                              : showLive
+                                ? 'Se califica automático al terminar'
+                                : hasStarted
+                                  ? 'Esperando marcador final (automático)'
+                                  : 'Automático al terminar'}
                           </span>
                         </span>
                       ) : (

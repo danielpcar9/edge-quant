@@ -643,7 +643,7 @@ function normalizeTeamToken(name: string): string {
     .trim();
 }
 
-function teamMatchesLabel(teamName: string, label: string): boolean {
+export function teamMatchesLabel(teamName: string, label: string): boolean {
   const t = normalizeTeamToken(teamName);
   const l = normalizeTeamToken(label);
   if (!t || !l) return false;
@@ -682,6 +682,97 @@ function findMatchingFinishedGame(
   );
 }
 
+export interface ScoreSnapshot {
+  home_team: string;
+  away_team: string;
+  home_score: number;
+  away_score: number;
+}
+
+export type ScoredPickKind = 'total' | 'moneyline' | 'spread';
+
+export interface ScoredPick {
+  result: 'win' | 'loss' | 'push';
+  /** Signed cushion from the pick's point of view: > 0 = winning, < 0 = losing, 0 = on the line. */
+  delta: number;
+  kind: ScoredPickKind;
+  /** Parsed line (total or handicap); 0 for moneyline. */
+  line: number;
+  /** Totals only: whether the pick is the OVER. */
+  isOver?: boolean;
+  /** Totals only: combined score. */
+  total?: number;
+  /** Side picks only: whether the pick is the home team. */
+  isHome?: boolean;
+}
+
+/**
+ * Pure core shared by final grading and live standing: score a pick's side/line against a
+ * (possibly partial) home/away score. Returns null when the side or line cannot be parsed.
+ */
+export function scorePickAgainst(
+  pick: Pick<TrackedPick, 'market' | 'recommended_side' | 'recommended_team'>,
+  scores: ScoreSnapshot
+): ScoredPick | null {
+  const { home_score: homeScore, away_score: awayScore } = scores;
+  if (!Number.isFinite(homeScore) || !Number.isFinite(awayScore)) return null;
+
+  // Strip parenthesized tags such as "(1H)", "(-110)", "(+180)" before parsing numeric line
+  const cleanedSide = pick.recommended_side.replace(/\([^)]*\)/g, ' ').replace(/\s+/g, ' ').trim();
+  const upperSide = cleanedSide.toUpperCase();
+  const verdictOf = (delta: number): 'win' | 'loss' | 'push' =>
+    Math.abs(delta) < 1e-6 ? 'push' : delta > 0 ? 'win' : 'loss';
+
+  // 1. Totals (OVER / UNDER)
+  if (pick.market === 'totals' || pick.market === 'totals_1h') {
+    const isOver = upperSide.startsWith('OVER') || upperSide.startsWith('ALTAS');
+    const isUnder = upperSide.startsWith('UNDER') || upperSide.startsWith('BAJAS');
+    if (!isOver && !isUnder) return null;
+    const lineMatch = cleanedSide.match(/(\d+(?:\.\d+)?)/);
+    if (!lineMatch) return null;
+    const line = Number.parseFloat(lineMatch[1]);
+    if (!Number.isFinite(line)) return null;
+    const total = awayScore + homeScore;
+    const delta = isOver ? total - line : line - total;
+    return { result: verdictOf(delta), delta, kind: 'total', line, isOver, total };
+  }
+
+  // Determine picked team side (home vs away)
+  const homeMatch =
+    (pick.recommended_team && teamMatchesLabel(scores.home_team, pick.recommended_team)) ||
+    teamMatchesLabel(scores.home_team, cleanedSide);
+  const awayMatch =
+    (pick.recommended_team && teamMatchesLabel(scores.away_team, pick.recommended_team)) ||
+    teamMatchesLabel(scores.away_team, cleanedSide);
+  if (homeMatch === awayMatch) return null;
+  const isHome = Boolean(homeMatch);
+
+  const teamScore = isHome ? homeScore : awayScore;
+  const oppScore = isHome ? awayScore : homeScore;
+
+  // 2. Moneyline
+  if (pick.market === 'moneyline') {
+    const delta = teamScore - oppScore;
+    return { result: verdictOf(delta), delta, kind: 'moneyline', line: 0, isHome };
+  }
+
+  // 3. Spreads / Puck Line / 1H Spreads
+  let spreadLine: number | null = null;
+  if (/\b(PK|PICK|EVEN)\b/i.test(cleanedSide)) {
+    spreadLine = 0;
+  } else {
+    // Match signed handicap at the end or after team name (e.g. "-3.5", "+6.5", "0")
+    const spreadMatch = cleanedSide.match(/([+-]\s*\d+(?:\.\d+)?|\b0(?:\.0)?)\s*$/);
+    if (spreadMatch) {
+      spreadLine = Number.parseFloat(spreadMatch[1].replace(/\s+/g, ''));
+    }
+  }
+  if (spreadLine === null || !Number.isFinite(spreadLine)) return null;
+
+  const delta = teamScore - oppScore + spreadLine;
+  return { result: verdictOf(delta), delta, kind: 'spread', line: spreadLine, isHome };
+}
+
 /**
  * Deterministically grade a pick (spreads, totals, moneyline, spreads_1h, totals_1h)
  * against a finished game's final (or 1H) score.
@@ -704,70 +795,17 @@ export function gradePickAgainstFinalScore(
     return null;
   }
 
+  const scored = scorePickAgainst(pick, {
+    home_team: game.home_team,
+    away_team: game.away_team,
+    home_score: homeScore,
+    away_score: awayScore,
+  });
+  if (!scored) return null;
   const finalScore = isFirstHalf
     ? `1H ${awayScore}-${homeScore}`
     : `${awayScore}-${homeScore}`;
-
-  // Strip parenthesized tags such as "(1H)", "(-110)", "(+180)" before parsing numeric line
-  const cleanedSide = pick.recommended_side.replace(/\([^)]*\)/g, ' ').replace(/\s+/g, ' ').trim();
-  const upperSide = cleanedSide.toUpperCase();
-
-  // 1. Totals (OVER / UNDER)
-  if (pick.market === 'totals' || pick.market === 'totals_1h') {
-    const isOver = upperSide.startsWith('OVER') || upperSide.startsWith('ALTAS');
-    const isUnder = upperSide.startsWith('UNDER') || upperSide.startsWith('BAJAS');
-    if (!isOver && !isUnder) return null;
-    const lineMatch = cleanedSide.match(/(\d+(?:\.\d+)?)/);
-    if (!lineMatch) return null;
-    const line = Number.parseFloat(lineMatch[1]);
-    if (!Number.isFinite(line)) return null;
-    const total = awayScore + homeScore;
-    if (Math.abs(total - line) < 1e-6) {
-      return { result: 'push', final_score: finalScore };
-    }
-    const won = isOver ? total > line : total < line;
-    return { result: won ? 'win' : 'loss', final_score: finalScore };
-  }
-
-  // Determine picked team side (home vs away)
-  const homeMatch =
-    (pick.recommended_team && teamMatchesLabel(game.home_team, pick.recommended_team)) ||
-    teamMatchesLabel(game.home_team, cleanedSide);
-  const awayMatch =
-    (pick.recommended_team && teamMatchesLabel(game.away_team, pick.recommended_team)) ||
-    teamMatchesLabel(game.away_team, cleanedSide);
-  if (homeMatch === awayMatch) return null;
-
-  const teamScore = homeMatch ? homeScore : awayScore;
-  const oppScore = homeMatch ? awayScore : homeScore;
-
-  // 2. Moneyline
-  if (pick.market === 'moneyline') {
-    if (teamScore === oppScore) return { result: 'push', final_score: finalScore };
-    return { result: teamScore > oppScore ? 'win' : 'loss', final_score: finalScore };
-  }
-
-  // 3. Spreads / Puck Line / 1H Spreads
-  let spreadLine: number | null = null;
-  if (/\b(PK|PICK|EVEN)\b/i.test(cleanedSide)) {
-    spreadLine = 0;
-  } else {
-    // Match signed handicap at the end or after team name (e.g. "-3.5", "+6.5", "0")
-    const spreadMatch = cleanedSide.match(/([+-]\s*\d+(?:\.\d+)?|\b0(?:\.0)?)\s*$/);
-    if (spreadMatch) {
-      spreadLine = Number.parseFloat(spreadMatch[1].replace(/\s+/g, ''));
-    }
-  }
-  if (spreadLine === null || !Number.isFinite(spreadLine)) return null;
-
-  const adjustedMargin = teamScore - oppScore + spreadLine;
-  if (Math.abs(adjustedMargin) < 1e-6) {
-    return { result: 'push', final_score: finalScore };
-  }
-  return {
-    result: adjustedMargin > 0 ? 'win' : 'loss',
-    final_score: finalScore,
-  };
+  return { result: scored.result, final_score: finalScore };
 }
 
 /**

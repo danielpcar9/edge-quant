@@ -273,8 +273,143 @@ async function triggerRenderSync(
   return { ok: false, status: lastStatus, stage: 'sync', bodyText: lastBody };
 }
 
+
+const LIVE_SCORE_PATHS: Record<string, string> = {
+  nba: 'basketball/nba',
+  nfl: 'football/nfl',
+  nhl: 'hockey/nhl',
+};
+const LIVE_SCORE_TTL_SEC = 30;
+
+interface LiveTeamOut {
+  name: string;
+  abbr: string;
+  score: number | null;
+  linescores: number[];
+}
+
+interface LiveEventOut {
+  id: string;
+  date: string;
+  state: string;
+  detail: string;
+  period: number;
+  home: LiveTeamOut;
+  away: LiveTeamOut;
+}
+
+type JsonRecord = Record<string, unknown>;
+
+function asRecord(value: unknown): JsonRecord {
+  return value && typeof value === 'object' ? (value as JsonRecord) : {};
+}
+
+function toFiniteOrNull(value: unknown): number | null {
+  const n = typeof value === 'string' ? Number(value) : value;
+  return typeof n === 'number' && Number.isFinite(n) ? n : null;
+}
+
+function trimEspnTeam(raw: unknown): LiveTeamOut {
+  const comp = asRecord(raw);
+  const team = asRecord(comp.team);
+  const lines = Array.isArray(comp.linescores) ? comp.linescores : [];
+  return {
+    name: String(team.displayName ?? ''),
+    abbr: String(team.abbreviation ?? ''),
+    score: toFiniteOrNull(comp.score),
+    linescores: lines
+      .map((l) => toFiniteOrNull(asRecord(l).value))
+      .filter((v): v is number => v !== null),
+  };
+}
+
+function trimEspnScoreboard(payload: unknown): LiveEventOut[] {
+  const events = Array.isArray(asRecord(payload).events) ? (asRecord(payload).events as unknown[]) : [];
+  const out: LiveEventOut[] = [];
+  for (const raw of events) {
+    const ev = asRecord(raw);
+    const comps = Array.isArray(ev.competitions) ? ev.competitions : [];
+    const comp = asRecord(comps[0]);
+    const competitors = Array.isArray(comp.competitors) ? comp.competitors : [];
+    const home = competitors.find((c) => asRecord(c).homeAway === 'home');
+    const away = competitors.find((c) => asRecord(c).homeAway === 'away');
+    if (!home || !away) continue;
+    const status = asRecord(ev.status ?? comp.status);
+    const type = asRecord(status.type);
+    out.push({
+      id: String(ev.id ?? ''),
+      date: String(comp.date ?? ev.date ?? ''),
+      state: String(type.state ?? 'pre'),
+      detail: String(type.shortDetail ?? type.detail ?? ''),
+      period: toFiniteOrNull(status.period) ?? 0,
+      home: trimEspnTeam(home),
+      away: trimEspnTeam(away),
+    });
+  }
+  return out;
+}
+
+async function handleLiveScores(url: URL, ctx?: WorkerExecutionContext): Promise<Response> {
+  const sport = (url.searchParams.get('sport') ?? '').toLowerCase();
+  const dates = url.searchParams.get('dates') ?? '';
+  const espnPath = LIVE_SCORE_PATHS[sport];
+  if (!espnPath || !/^\d{8}$/.test(dates)) {
+    return jsonResponse({ error: 'invalid_params', events: [] }, 400);
+  }
+
+  // Canonical cache key so query-string noise never fragments the cache.
+  const cacheKey = new Request(`https://live-scores.cache/${sport}/${dates}`);
+  const cache = (globalThis as unknown as { caches?: { default?: Cache } }).caches?.default;
+  if (cache) {
+    const hit = await cache.match(cacheKey);
+    if (hit) {
+      const headers = new Headers(hit.headers);
+      headers.set('X-Live-Cache', 'hit');
+      return new Response(hit.body, { status: hit.status, headers });
+    }
+  }
+
+  let events: LiveEventOut[];
+  try {
+    const upstream = await fetch(
+      `https://site.api.espn.com/apis/site/v2/sports/${espnPath}/scoreboard?dates=${dates}`,
+      { headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(8000) }
+    );
+    if (!upstream.ok) {
+      return jsonResponse({ error: 'upstream_error', upstream_status: upstream.status, events: [] }, 502);
+    }
+    events = trimEspnScoreboard(await upstream.json());
+  } catch (err) {
+    console.error(
+      JSON.stringify({
+        event: 'live_scores_fetch_failed',
+        sport,
+        dates,
+        error: err instanceof Error ? err.message : String(err),
+      })
+    );
+    return jsonResponse({ error: 'upstream_error', events: [] }, 502);
+  }
+
+  const body = JSON.stringify({ sport, dates, fetched_at: new Date().toISOString(), events });
+  const response = new Response(body, {
+    status: 200,
+    headers: {
+      'Content-Type': 'application/json; charset=utf-8',
+      'Cache-Control': `public, max-age=15, s-maxage=${LIVE_SCORE_TTL_SEC}`,
+      'X-Live-Cache': 'miss',
+    },
+  });
+  if (cache) {
+    const put = cache.put(cacheKey, response.clone());
+    if (ctx) ctx.waitUntil(put);
+    else await put;
+  }
+  return response;
+}
+
 export default {
-  async fetch(request: Request, env: WorkerEnv): Promise<Response> {
+  async fetch(request: Request, env: WorkerEnv, ctx?: WorkerExecutionContext): Promise<Response> {
     const url = new URL(request.url);
     const { pathname } = url;
 
@@ -306,6 +441,11 @@ export default {
         });
       }
       return assetResp;
+    }
+
+    // 1b. Live scores proxy (ESPN public scoreboard, edge-cached 30 s, 0 KV writes)
+    if (request.method === 'GET' && pathname === '/api/live-scores') {
+      return handleLiveScores(url, ctx);
     }
 
     // 2. Public on-demand cloud refresh (rate-limited with KV cooldown)
