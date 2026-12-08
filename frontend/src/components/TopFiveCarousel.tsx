@@ -72,7 +72,7 @@ export function TopFiveCarousel({
   const [activeIdx, setActiveIdx] = useState(0);
   const [liveStatus, setLiveStatus] = useState('');
   const [expandedSignalId, setExpandedSignalId] = useState<string | null>(null);
-  const [expandedTab, setExpandedTab] = useState<DetailTabId>('resumen');
+  const [expandedTab, setExpandedTab] = useState<DetailTabId>('lectura');
   const [expandedTabNonce, setExpandedTabNonce] = useState(0);
   const [hoverSweepCount, setHoverSweepCount] = useState(0);
   const [poppingFollowId, setPoppingFollowId] = useState<string | null>(null);
@@ -393,15 +393,15 @@ export function TopFiveCarousel({
                       <button
                         type="button"
                         onClick={() => {
-                          if (isExpanded && expandedTab === 'resumen') {
+                          if (isExpanded && expandedTab === 'lectura') {
                             setExpandedSignalId(null);
                           } else {
                             setExpandedSignalId(id);
-                            setExpandedTab('resumen');
+                            setExpandedTab('lectura');
                             setExpandedTabNonce((n) => n + 1);
                           }
                         }}
-                        aria-expanded={isExpanded && expandedTab === 'resumen'}
+                        aria-expanded={isExpanded && expandedTab === 'lectura'}
                         className={`inline-flex min-h-[44px] flex-1 items-center justify-center gap-1 rounded-xl border px-2.5 py-1.5 text-small font-semibold transition-colors ${
                           isExpanded && expandedTab !== 'calc'
                             ? 'border-[#C8F135]/55 bg-[#C8F135]/12 text-[#C8F135]'
@@ -531,6 +531,8 @@ export function TopFiveCarousel({
                     lastUpdatedAt={lastUpdatedAt}
                     initialTab={expandedTab}
                     tabRequestNonce={expandedTabNonce}
+                    trackedIds={trackedIds}
+                    onToggleTrack={onToggleTrack}
                   />
                 </div>
               </motion.div>

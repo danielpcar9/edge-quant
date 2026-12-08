@@ -26,6 +26,10 @@ interface ShareSignalButtonProps {
   currentBankrollMxn?: number;
   oneUnitMxn?: number;
   nowMs?: number;
+  /** Idle label (defaults to "Compartir"). */
+  label?: string;
+  /** Stretch to the container width with a rounded-xl block shape. */
+  fullWidth?: boolean;
 }
 
 type AnchorCSSProperties = CSSProperties & {
@@ -83,6 +87,8 @@ export function ShareSignalButton({
   currentBankrollMxn = 0,
   oneUnitMxn = 0,
   nowMs,
+  label = 'Compartir',
+  fullWidth = false,
 }: ShareSignalButtonProps) {
   const [state, setState] = useState<ShareButtonState>('idle');
   const [activeMode, setActiveMode] = useState<ShareCardMode>('card');
@@ -304,7 +310,9 @@ export function ShareSignalButton({
         aria-controls={popoverId}
         aria-label={`Opciones para compartir ${signal.recommended_side}`}
         style={{ anchorName } as AnchorCSSProperties}
-        className={`inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1.5 rounded-full border text-small font-medium transition-colors disabled:cursor-wait disabled:opacity-70 ${
+        className={`inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1.5 border text-small font-medium transition-colors disabled:cursor-wait disabled:opacity-70 ${
+          fullWidth ? 'w-full rounded-xl font-semibold' : 'rounded-full'
+        } ${
           compact ? 'px-3 py-2' : 'px-3.5 py-2'
         } ${
           isSuccess
@@ -338,7 +346,7 @@ export function ShareSignalButton({
                   ? 'PNG guardado'
                   : state === 'error'
                     ? 'Reintentar'
-                    : 'Compartir'}
+                    : label}
         </span>
         {state === 'idle' && (
           <ChevronDown

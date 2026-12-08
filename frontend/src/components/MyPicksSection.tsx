@@ -940,6 +940,11 @@ export function MyPicksSection({
                           <span className="num rounded-md border border-white/[0.12] bg-white/[0.04] px-1.5 py-0.5 text-small font-semibold text-[#D1D5DB]">
                             {oddsStr}
                           </span>
+                          {pick.odds_estimated && (
+                            <span className="rounded-full border border-amber-300/40 bg-amber-400/14 px-2 py-0.5 text-caption font-semibold text-amber-200">
+                              momio por confirmar
+                            </span>
+                          )}
                           <span className="mono-nums text-small font-normal text-[#9CA3AF]">
                             {pick.sport}
                           </span>
@@ -1202,7 +1207,7 @@ export function MyPicksSection({
                             setOddsDraftById((prev) => ({ ...prev, [pick.id]: val }));
                             const parsed = parseAmericanOddsInput(val);
                             if (parsed !== null) {
-                              onUpdatePick(pick.id, { side_odds: parsed });
+                              onUpdatePick(pick.id, { side_odds: parsed, odds_estimated: false });
                             }
                           }}
                           className="mono-nums mt-1 w-full rounded-lg border border-white/[0.14] bg-[#12141A] px-2.5 py-1.5 text-body text-[#F3F4F6] sm:text-small"

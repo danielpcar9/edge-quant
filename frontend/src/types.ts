@@ -171,6 +171,10 @@ export interface ActiveSignal {
   away_recent_games?: RecentGameItem[];
   notes: string;
   sparkline: SparklinePoint[];
+  /** Frontend-only: Mis picks id for an alternate-line pick (`market:game_id:side:line`). */
+  track_id?: string;
+  /** Frontend-only: side_odds is a −110 placeholder because no book price exists for that alt line. */
+  odds_estimated?: boolean;
 }
 
 export interface ActiveSignalsResponse {

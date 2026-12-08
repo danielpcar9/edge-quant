@@ -121,6 +121,11 @@
   --chart-neutral: #CBD5E1;
   --chart-dot-stroke: #080C18;
 
+  /* "Nuestra lectura" (signal detail) chart tones */
+  --read-pick: #C8F135;
+  --read-other: #334155;
+  --read-marker: #F8FAFC;
+
   /* Table surfaces */
   --table-head-bg: #10192E;
   --table-sticky-bg: #10192E;
@@ -211,6 +216,9 @@
   --brand-check: #4D7C0F;
   --selection-bg: rgba(163, 230, 53, 0.38);
   --selection-text: #0B1224;
+  --read-pick: #84CC16;
+  --read-other: #CBD5E1;
+  --read-marker: #0B1224;
 
   --ambient-dot: rgba(15, 23, 42, 0.08);
   --ambient-overhead-cone: radial-gradient(ellipse 82% 42% at 50% -10%, rgba(132, 204, 22, 0.13), rgba(14, 165, 233, 0.06) 46%, transparent 74%);
@@ -960,11 +968,12 @@
   .details-tablist {
     display: flex;
     flex-wrap: nowrap;
-    gap: 0.25rem;
+    gap: 0.375rem;
     overflow-x: auto;
     scroll-snap-type: inline proximity;
+    scroll-padding-inline: 0.25rem;
     scrollbar-width: none;
-    border-bottom: 1px solid var(--divider-mid);
+    padding-block: 0.125rem;
   }
 
   .details-tablist::-webkit-scrollbar {
@@ -975,17 +984,208 @@
     position: relative;
     flex: none;
     scroll-snap-align: start;
+    border-radius: 9999px;
+    border: 1px solid var(--surface-border);
+    background: var(--seg-tray-bg);
+    color: var(--text-secondary);
+  }
+
+  .details-tab:hover {
+    color: var(--text-primary);
+    border-color: var(--surface-border-strong);
   }
 
   .details-tab[aria-selected="true"] {
-    color: var(--text-primary);
+    background: #C8F135;
+    border-color: transparent;
+    color: #080C18;
   }
 
-  .details-tab[aria-selected="true"]::after {
-    content: "";
-    position: absolute;
-    inset: auto 0 0;
-    border-block-end: 2.5px solid var(--accent-ink);
+  /* ---- "Nuestra lectura" signal detail (both themes via tokens) ---- */
+  .read-card {
+    background: var(--card-inset);
+    border: 1px solid var(--surface-border);
+    border-radius: 1rem;
+    padding: 1rem;
+  }
+
+  .read-tile {
+    background: var(--bg-surface);
+    border: 1px solid var(--surface-border);
+    border-radius: 0.75rem;
+  }
+
+  .read-tile-lime {
+    border-color: var(--accent-ink);
+  }
+
+  .read-eyebrow {
+    font-size: var(--text-caption);
+    line-height: var(--text-caption--line-height);
+    font-weight: 500;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--text-muted);
+  }
+
+  .read-tp { color: var(--text-primary); }
+  .read-ts { color: var(--text-secondary); }
+  .read-tm { color: var(--text-muted); }
+  .read-lime { color: var(--accent-ink); }
+
+  .read-logo {
+    background: var(--bg-surface);
+    border: 1px solid var(--surface-border-strong);
+  }
+
+  .read-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.375rem;
+    border-radius: 9999px;
+    border: 1px solid var(--surface-border);
+    background: var(--seg-tray-bg);
+    padding: 0.375rem 0.625rem;
+  }
+
+  .read-seg {
+    display: inline-flex;
+    gap: 2px;
+    padding: 2px;
+    border-radius: 9999px;
+    background: var(--seg-tray-bg);
+  }
+
+  .read-seg-btn {
+    min-height: var(--target-size);
+    padding-inline: 0.875rem;
+    border-radius: 9999px;
+    font-size: var(--text-small);
+    font-weight: 500;
+    color: var(--text-muted);
+  }
+
+  .read-seg-btn[aria-pressed="true"] {
+    background: var(--seg-active-bg);
+    color: var(--seg-active-text);
+    font-weight: 700;
+  }
+
+  .read-btn {
+    display: inline-flex;
+    min-height: var(--target-size);
+    min-width: 0;
+    align-items: center;
+    justify-content: center;
+    gap: 0.375rem;
+    border-radius: 0.75rem;
+    border: 1px solid var(--surface-border-strong);
+    padding-inline: 0.5rem;
+    font-size: var(--text-small);
+    font-weight: 700;
+    color: var(--text-primary);
+    transition: border-color 150ms ease, background-color 150ms ease;
+  }
+
+  .read-btn:hover {
+    border-color: var(--accent-ink);
+  }
+
+  .read-btn-primary {
+    background: #C8F135;
+    border-color: transparent;
+    color: #080C18;
+  }
+
+  .read-btn-primary:hover {
+    background: #D4F55C;
+    border-color: transparent;
+  }
+
+  .read-btn[aria-pressed="true"]:not(.read-btn-primary) {
+    border-color: var(--accent-ink);
+    color: var(--accent-ink);
+  }
+
+  .read-link {
+    color: var(--accent-ink);
+    font-weight: 600;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+
+  .read-range {
+    --fill: 50%;
+    appearance: none;
+    width: 100%;
+    height: var(--target-size);
+    background: transparent;
+    cursor: pointer;
+  }
+
+  .read-range::-webkit-slider-runnable-track {
+    height: 6px;
+    border-radius: 9999px;
+    background: linear-gradient(to right, var(--read-pick) var(--fill), var(--seg-tray-bg) var(--fill));
+    box-shadow: inset 0 0 0 1px var(--surface-border-strong);
+  }
+
+  .read-range::-moz-range-track {
+    height: 6px;
+    border-radius: 9999px;
+    background: linear-gradient(to right, var(--read-pick) var(--fill), var(--seg-tray-bg) var(--fill));
+    box-shadow: inset 0 0 0 1px var(--surface-border-strong);
+  }
+
+  .read-range::-webkit-slider-thumb {
+    appearance: none;
+    width: 24px;
+    height: 24px;
+    margin-top: -9px;
+    border-radius: 9999px;
+    background: #C8F135;
+    border: 3px solid var(--bg-canvas);
+    box-shadow: 0 0 0 1px var(--surface-border-strong);
+  }
+
+  .read-range::-moz-range-thumb {
+    width: 18px;
+    height: 18px;
+    border-radius: 9999px;
+    background: #C8F135;
+    border: 3px solid var(--bg-canvas);
+  }
+
+  .read-range:focus-visible {
+    outline: 2px solid var(--accent-focus);
+    outline-offset: 2px;
+    border-radius: 0.5rem;
+  }
+
+  .read-table th,
+  .read-table td {
+    padding-block: 0.5rem;
+    text-align: right;
+    border-bottom: 1px solid var(--divider-subtle);
+    color: var(--text-primary);
+    white-space: nowrap;
+  }
+
+  .read-table thead th {
+    font-size: var(--text-caption);
+    font-weight: 500;
+    color: var(--text-muted);
+    padding-inline-start: 0.5rem;
+  }
+
+  .read-table th:first-child {
+    text-align: left;
+    padding-inline-start: 0;
+  }
+
+  .read-table tbody tr:last-child th,
+  .read-table tbody tr:last-child td {
+    border-bottom: 0;
   }
 
   /* Native swipeable horizontal matchup chip strip (mobile momentum + snap) */

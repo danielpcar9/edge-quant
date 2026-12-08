@@ -205,7 +205,7 @@ export function ProjectionsTable({
   const [sortAnnouncement, setSortAnnouncement] = useState('');
   const [expandedGameId, setExpandedGameId] = useState<string | null>(null);
   const [selectedDesktopKey, setSelectedDesktopKey] = useState<string | null>(null);
-  const [inspectorTab, setInspectorTab] = useState<DetailTabId>('resumen');
+  const [inspectorTab, setInspectorTab] = useState<DetailTabId>('lectura');
   const [inspectorTabNonce, setInspectorTabNonce] = useState<number>(0);
   const [poppingFollowId, setPoppingFollowId] = useState<string | null>(null);
   const followPopTimerRef = useRef<number | null>(null);
@@ -438,7 +438,7 @@ export function ProjectionsTable({
       setExpandedGameId(rowKey);
       return;
     }
-    setInspectorTab('resumen');
+    setInspectorTab('lectura');
     setInspectorTabNonce((n) => n + 1);
     setSelectedDesktopKey((prev) => (prev === rowKey ? null : rowKey));
     setExpandedGameId((prev) => (prev === rowKey ? null : rowKey));
@@ -969,6 +969,8 @@ export function ProjectionsTable({
                                     staticMode={staticMode}
                                     nowMs={nowMs}
                                     lastUpdatedAt={lastUpdatedAt}
+                                    trackedIds={trackedIds}
+                                    onToggleTrack={onToggleTrack}
                                   />
                                 </div>
                               </motion.div>
@@ -1015,7 +1017,6 @@ export function ProjectionsTable({
               const inspHomeAbbr =
                 getTeamBranding(inspectedSignal.sport, inspectedSignal.home_team)?.abbr ??
                 getShortTeamMascot(inspectedSignal.home_team).slice(0, 3);
-              const inspSched = formatGameSchedule(inspectedSignal.commence_time, nowMs);
 
               return (
                 <div className="fixed inset-0 z-50 hidden lg:block">
@@ -1064,12 +1065,6 @@ export function ProjectionsTable({
                           <div className="mono-nums flex flex-wrap items-center gap-1.5 text-caption font-bold">
                             <span className="text-[#C8F135]">
                               DETALLE DE LA TABLA · {inspAwayAbbr} @ {inspHomeAbbr}
-                            </span>
-                            <span className="text-white/25" aria-hidden="true">
-                              ·
-                            </span>
-                            <span className="font-normal text-[#8B9BB8]">
-                              {inspectedSignal.sport} · {inspSched.fullLabel}
                             </span>
                           </div>
                           <h3 className="font-display-condensed mt-1 text-display font-extrabold text-[#F8FAFC]">
@@ -1190,6 +1185,8 @@ export function ProjectionsTable({
                         stackedLayout
                         initialTab={inspectorTab}
                         tabRequestNonce={inspectorTabNonce}
+                        trackedIds={trackedIds}
+                        onToggleTrack={onToggleTrack}
                       />
                     </div>
                   </motion.aside>

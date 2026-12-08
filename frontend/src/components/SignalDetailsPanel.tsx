@@ -7,7 +7,7 @@ import {
   Shield,
   Stethoscope,
 } from 'lucide-react';
-import type { ActiveSignal, OddsHistoryResponse, Sport } from '../types';
+import type { ActiveSignal, OddsHistoryResponse, SideComparison } from '../types';
 import {
   buildSignalSummaryContext,
   extractBookQuotes,
@@ -27,8 +27,27 @@ import { LineAxis } from './LineAxis';
 import { MoneySplitBar } from './MoneySplitBar';
 import { ProbabilityBridge } from './ProbabilityBridge';
 import { TeamLogo } from './TeamLogo';
+import { ShareSignalButton } from './ShareSignalButton';
+import { AltLinePricer } from './signal-detail/AltLinePricer';
+import { DetailHeader } from './signal-detail/DetailHeader';
+import { ProjectedBoxScore } from './signal-detail/ProjectedBoxScore';
+import { ReadDistribution } from './signal-detail/ReadDistribution';
+import { ReadScoreBar } from './signal-detail/ReadScoreBar';
+import { signedLine } from './signal-detail/readFormat';
+import { useSiblingSignal, type ReadKind } from '../hooks/useSiblingSignal';
+import {
+  parseOddsToProfitMultiplier,
+  MX_ODDS_PRESETS,
+  NHL_EXPECTED_OT_EN_DELTA,
+  noVigFirstProbPct,
+  applyNhlLivePrior,
+  buildMlOddsPresets,
+  evaluateLineOdds,
+  formatBreakevenOdds,
+  findTightestPlayableLine,
+} from '../utils/lineModel';
 
-export type DetailTabId = 'resumen' | 'mercado' | 'bajas' | 'calc';
+export type DetailTabId = 'lectura' | 'valor' | 'bajas' | 'box' | 'mercado' | 'calc';
 
 interface SignalDetailsPanelProps {
   signal: ActiveSignal;
@@ -40,455 +59,15 @@ interface SignalDetailsPanelProps {
   stackedLayout?: boolean;
   initialTab?: DetailTabId;
   tabRequestNonce?: number;
+  /** Mis picks wiring for the alt-line pricer "Seguir" buttons (hidden when absent). */
+  trackedIds?: Set<string>;
+  onToggleTrack?: (signal: ActiveSignal) => void;
+  /** Render the logos / time / line chips header (wrappers that already show it can turn it off). */
+  showHeader?: boolean;
 }
 
 const formatEvSigned = (v: number): string =>
   v >= 0 ? `+${v.toFixed(1)}%` : `−${Math.abs(v).toFixed(1)}%`;
-
-/** Closed-form exact Student-t CDF for integer degrees of freedom (matches backend). */
-function studentTCdf(t: number, df: number): number {
-  if (df > 200) {
-    const sign = t < 0 ? -1 : 1;
-    const x = Math.abs(t) / Math.SQRT2;
-    const k = 1 / (1 + 0.3275911 * x);
-    const y =
-      1 -
-      (((((1.061405429 * k - 1.453152027) * k + 1.421413741) * k - 0.284496736) * k +
-        0.254829592) *
-        k) *
-        Math.exp(-x * x);
-    return Math.max(0, Math.min(1, 0.5 * (1 + sign * y)));
-  }
-  const m = Math.round(df / 2);
-  const denom = t * t + df;
-  const x = t / Math.sqrt(denom);
-  const oneMinusX2 = df / denom;
-  let term = 1;
-  let acc = 1;
-  for (let k = 1; k < m; k += 1) {
-    term *= ((2 * k - 1) / (2 * k)) * oneMinusX2;
-    acc += term;
-  }
-  return Math.max(0, Math.min(1, 0.5 + 0.5 * x * acc));
-}
-
-function parseOddsToProfitMultiplier(raw: string): { b: number; impliedPct: number } | null {
-  const cleaned = raw.trim();
-  if (!cleaned) return null;
-  const val = Number(cleaned);
-  if (!Number.isFinite(val)) return null;
-
-  let b: number;
-  if (val >= 1.01 && val <= 25 && !cleaned.startsWith('+') && !cleaned.startsWith('-')) {
-    b = val - 1;
-  } else if (val <= -100) {
-    b = 100 / Math.abs(val);
-  } else if (val >= 100) {
-    b = val / 100;
-  } else {
-    return null;
-  }
-  return { b, impliedPct: (1 / (1 + b)) * 100 };
-}
-
-const MX_ODDS_PRESETS: { am: number; dec: string }[] = [
-  { am: -105, dec: '1.95' },
-  { am: -110, dec: '1.91' },
-  { am: -115, dec: '1.87' },
-  { am: -120, dec: '1.83' },
-];
-
-const OPENING_PRIOR_WEIGHT_BY_SPORT: Record<Sport, number> = {
-  NFL: 0.65,
-  NBA: 0.65,
-  NHL: 0.60,
-};
-const STUDENT_T_DF_BY_SPORT: Record<'NFL' | 'NBA', number> = {
-  NFL: 8,
-  NBA: 12,
-};
-const NHL_TIE_BOOST = 0.42;
-const NHL_EMPTY_NET_RATE = 0.35;
-const NHL_OT_LAMBDA_TILT = 0.08;
-const NHL_EXPECTED_OT_EN_DELTA = 0.29;
-
-function noVigFirstProbPct(oddsA?: number | null, oddsB?: number | null): number | null {
-  if (oddsA == null || oddsB == null || oddsA === 0 || oddsB === 0) return null;
-  const imp = (o: number) => (o < 0 ? Math.abs(o) / (Math.abs(o) + 100) : 100 / (o + 100));
-  const pa = imp(oddsA);
-  const pb = imp(oddsB);
-  const tot = pa + pb;
-  if (tot <= 0) return null;
-  return (pa / tot) * 100;
-}
-
-function poissonPmfArray(lam: number, maxK = 12): number[] {
-  const safeLam = Math.max(0.4, Math.min(8.0, lam));
-  const pmf: number[] = new Array(maxK + 1).fill(0);
-  let p = Math.exp(-safeLam);
-  pmf[0] = p;
-  for (let k = 1; k <= maxK; k += 1) {
-    p = (p * safeLam) / k;
-    pmf[k] = p;
-  }
-  return pmf;
-}
-
-function nhlCondOverProbExact(regSum: number, shareH: number, totalLine: number): number {
-  const safeSum = Math.max(1.0, regSum);
-  const sh = Math.min(0.75, Math.max(0.25, shareH));
-  const pmfH = poissonPmfArray(Math.max(0.4, safeSum * sh), 12);
-  const pmfA = poissonPmfArray(Math.max(0.4, safeSum * (1 - sh)), 12);
-  let pOver = 0;
-  let pUnder = 0;
-  for (let h = 0; h <= 12; h += 1) {
-    const ph = pmfH[h];
-    for (let a = 0; a <= 12; a += 1) {
-      const w = ph * pmfA[a] * (h === a ? 1 + NHL_TIE_BOOST : 1);
-      const d = h - a;
-      const rt = h + a;
-      if (d === 0) {
-        const ft = rt + 1;
-        if (ft > totalLine) pOver += w;
-        else if (ft < totalLine) pUnder += w;
-      } else if (d === 1 || d === -1) {
-        const ftEn = rt + 1;
-        if (ftEn > totalLine) pOver += w * NHL_EMPTY_NET_RATE;
-        else if (ftEn < totalLine) pUnder += w * NHL_EMPTY_NET_RATE;
-        if (rt > totalLine) pOver += w * (1 - NHL_EMPTY_NET_RATE);
-        else if (rt < totalLine) pUnder += w * (1 - NHL_EMPTY_NET_RATE);
-      } else {
-        if (rt > totalLine) pOver += w;
-        else if (rt < totalLine) pUnder += w;
-      }
-    }
-  }
-  const denom = pOver + pUnder;
-  return denom > 0 ? pOver / denom : 0.5;
-}
-
-function invertNhlRegSumForTotal(
-  totalLine: number,
-  overProbPct: number | null,
-  shareH = 0.5
-): number {
-  const target = Math.min(0.92, Math.max(0.08, (overProbPct ?? 50) / 100));
-  let lo = 2.4;
-  let hi = 11.0;
-  for (let i = 0; i < 26; i += 1) {
-    const mid = 0.5 * (lo + hi);
-    if (nhlCondOverProbExact(mid, shareH, totalLine) < target) {
-      lo = mid;
-    } else {
-      hi = mid;
-    }
-  }
-  return 0.5 * (lo + hi);
-}
-
-function applyNhlLivePrior(params: {
-  lambdaHome: number;
-  lambdaAway: number;
-  isTotals: boolean;
-  liveHomeMlProbPct?: number | null;
-  liveTotalLine?: number | null;
-  liveOverProbPct?: number | null;
-}): { lambdaHome: number; lambdaAway: number } {
-  const { isTotals, liveHomeMlProbPct, liveTotalLine, liveOverProbPct } = params;
-  let lh = params.lambdaHome;
-  let la = params.lambdaAway;
-  const priorW = OPENING_PRIOR_WEIGHT_BY_SPORT.NHL ?? 0.15;
-
-  if (!isTotals && liveHomeMlProbPct != null && liveHomeMlProbPct >= 5 && liveHomeMlProbPct <= 95) {
-    const openMarginEst = (liveHomeMlProbPct - 50) / 100 / 0.165;
-    const curMargin = lh - la;
-    const curSum = lh + la;
-    const blendedMargin = (1 - priorW) * curMargin + priorW * openMarginEst;
-    lh = (curSum + blendedMargin) / 2;
-    la = (curSum - blendedMargin) / 2;
-  }
-
-  if (isTotals && liveTotalLine != null && liveTotalLine > 2.5) {
-    const curSum = Math.max(2.0, lh + la);
-    const shareH = Math.min(0.75, Math.max(0.25, lh / curSum));
-    const openRegSum = invertNhlRegSumForTotal(liveTotalLine, liveOverProbPct ?? null, shareH);
-    const blendedSum = (1 - priorW) * curSum + priorW * openRegSum;
-    const scale = blendedSum / curSum;
-    lh *= scale;
-    la *= scale;
-  }
-
-  return {
-    lambdaHome: Math.max(1.2, Math.min(5.5, lh)),
-    lambdaAway: Math.max(1.2, Math.min(5.5, la)),
-  };
-}
-
-/** Exact discrete NHL Poisson + Dixon-Coles tie-boost + Empty-Net + OT/SO evaluator matching backend. */
-function evaluateNhlDiscreteLine(params: {
-  line: number;
-  oddsMultiplier: { b: number; impliedPct: number };
-  calcKey: string;
-  lambdaHome: number;
-  lambdaAway: number;
-  isTotals: boolean;
-  calcFair: number;
-}): { pWin: number; pLoss: number; ev: number; evPct: number; customEdge: number } {
-  const { line, oddsMultiplier, calcKey, lambdaHome, lambdaAway, isTotals, calcFair } = params;
-  const maxK = 12;
-  const pmfH = poissonPmfArray(lambdaHome, maxK);
-  const pmfA = poissonPmfArray(lambdaAway, maxK);
-
-  let norm = 0;
-  const joint: number[][] = [];
-  for (let h = 0; h <= maxK; h += 1) {
-    const row: number[] = [];
-    for (let a = 0; a <= maxK; a += 1) {
-      const val = pmfH[h] * pmfA[a] * (h === a ? 1 + NHL_TIE_BOOST : 1);
-      row.push(val);
-      norm += val;
-    }
-    joint.push(row);
-  }
-
-  const pOtHome = Math.min(0.62, Math.max(0.38, 0.5 + NHL_OT_LAMBDA_TILT * (lambdaHome - lambdaAway)));
-  let pWin = 0;
-  let pLoss = 0;
-
-  const accumOutcome = (finalH: number, finalA: number, weight: number) => {
-    let diff: number;
-    if (isTotals) {
-      const tot = finalH + finalA;
-      diff = calcKey === 'over' ? tot - line : line - tot;
-    } else {
-      const sideMargin = calcKey === 'home' ? finalH - finalA : finalA - finalH;
-      diff = sideMargin + line;
-    }
-    if (diff > 1e-6) pWin += weight;
-    else if (diff < -1e-6) pLoss += weight;
-  };
-
-  for (let h = 0; h <= maxK; h += 1) {
-    for (let a = 0; a <= maxK; a += 1) {
-      const w = joint[h][a] / norm;
-      const d = h - a;
-      if (d === 0) {
-        accumOutcome(h + 1, a, w * pOtHome);
-        accumOutcome(h, a + 1, w * (1 - pOtHome));
-      } else if (d === 1) {
-        accumOutcome(h + 1, a, w * NHL_EMPTY_NET_RATE);
-        accumOutcome(h, a, w * (1 - NHL_EMPTY_NET_RATE));
-      } else if (d === -1) {
-        accumOutcome(h, a + 1, w * NHL_EMPTY_NET_RATE);
-        accumOutcome(h, a, w * (1 - NHL_EMPTY_NET_RATE));
-      } else {
-        accumOutcome(h, a, w);
-      }
-    }
-  }
-
-  const ev = pWin * oddsMultiplier.b - pLoss;
-  const customEdge = isTotals
-    ? calcKey === 'over'
-      ? calcFair - line
-      : line - calcFair
-    : pWin * 100 - oddsMultiplier.impliedPct;
-  return { pWin, pLoss, ev, evPct: ev * 100, customEdge };
-}
-
-function buildMlOddsPresets(centerOdds: number): { am: number; dec: string }[] {
-  const raw = Number.isFinite(centerOdds) && centerOdds !== 0 ? Math.round(centerOdds / 5) * 5 : -110;
-  // Normalize -100 to +100 (even money 2.00) and map to continuous linear scale where 0 === +100
-  const normalizedBase = raw === -100 ? 100 : raw > -100 && raw < 100 ? -110 : raw;
-  const toLinear = (o: number) => (o < 0 ? o + 100 : o - 100);
-  const fromLinear = (v: number) => (v < 0 ? v - 100 : v + 100);
-  const baseLin = toLinear(normalizedBase);
-  return [-10, 0, 10, 20].map((delta) => {
-    const am = fromLinear(baseLin + delta);
-    const dec = am < 0 ? 1 + 100 / Math.abs(am) : 1 + am / 100;
-    return { am, dec: dec.toFixed(2) };
-  });
-}
-
-function evaluateLineOdds(params: {
-  line: number;
-  oddsMultiplier: { b: number; impliedPct: number };
-  calcKey: string;
-  calcFair: number;
-  openingLine?: number | null;
-  sport: Sport;
-  isTotals: boolean;
-  isFirstHalf: boolean;
-  isMoneyline?: boolean;
-  mlWinProbPct?: number;
-  nhlLambdaHome?: number | null;
-  nhlLambdaAway?: number | null;
-}): { pWin: number; pLoss: number; ev: number; evPct: number; customEdge: number } {
-  const {
-    line,
-    oddsMultiplier,
-    calcKey,
-    calcFair,
-    openingLine,
-    sport,
-    isTotals,
-    isFirstHalf,
-    isMoneyline = false,
-    mlWinProbPct,
-    nhlLambdaHome,
-    nhlLambdaAway,
-  } = params;
-
-  if (isMoneyline) {
-    const pWin = Math.min(0.99, Math.max(0.01, (mlWinProbPct ?? calcFair) / 100));
-    const pLoss = 1 - pWin;
-    const ev = pWin * oddsMultiplier.b - pLoss;
-    return {
-      pWin,
-      pLoss,
-      ev,
-      evPct: ev * 100,
-      customEdge: pWin * 100 - oddsMultiplier.impliedPct,
-    };
-  }
-
-  if (sport === 'NHL') {
-    const lamH = nhlLambdaHome ?? Math.max(1.5, ((isTotals ? calcFair : 6.1) - NHL_EXPECTED_OT_EN_DELTA) / 2);
-    const lamA = nhlLambdaAway ?? Math.max(1.5, ((isTotals ? calcFair : 6.1) - NHL_EXPECTED_OT_EN_DELTA) / 2);
-    return evaluateNhlDiscreteLine({
-      line,
-      oddsMultiplier,
-      calcKey,
-      lambdaHome: lamH,
-      lambdaAway: lamA,
-      isTotals,
-      calcFair,
-    });
-  }
-
-  const priorWeight = OPENING_PRIOR_WEIGHT_BY_SPORT[sport] ?? 0.15;
-  const df = STUDENT_T_DF_BY_SPORT[sport as 'NFL' | 'NBA'] ?? 10;
-  const effectiveFair =
-    openingLine !== undefined && openingLine !== null && Number.isFinite(openingLine)
-      ? (1 - priorWeight) * calcFair + priorWeight * openingLine
-      : calcFair;
-  let pWin: number;
-  let pLoss: number;
-  let customEdge: number;
-
-  if (isTotals) {
-    const sigma = isFirstHalf
-      ? sport === 'NFL'
-        ? 9.8
-        : 13.8
-      : sport === 'NFL'
-        ? 13.8
-        : 19.5;
-    const scale = sigma * Math.sqrt((df - 2) / df);
-    const mktTot = Math.round(line * 1e6) / 1e6;
-    const overCut = Math.floor(mktTot) + 0.5;
-    const underCut = Math.ceil(mktTot) - 0.5;
-    if (calcKey === 'over') {
-      pWin = 1 - studentTCdf((overCut - effectiveFair) / scale, df);
-      pLoss = studentTCdf((underCut - effectiveFair) / scale, df);
-      customEdge = calcFair - line;
-    } else {
-      pWin = studentTCdf((underCut - effectiveFair) / scale, df);
-      pLoss = 1 - studentTCdf((overCut - effectiveFair) / scale, df);
-      customEdge = line - calcFair;
-    }
-  } else {
-    const sigma = isFirstHalf
-      ? sport === 'NFL'
-        ? 9.6
-        : 9.8
-      : sport === 'NFL'
-        ? 13.5
-        : 13.8;
-    const scale = sigma * Math.sqrt((df - 2) / df);
-    const expectedMargin = -effectiveFair;
-    const negLine = Math.round(-line * 1e6) / 1e6;
-    const winCut = Math.floor(negLine) + 0.5;
-    const lossCut = Math.ceil(negLine) - 0.5;
-    pWin = 1 - studentTCdf((winCut - expectedMargin) / scale, df);
-    pLoss = studentTCdf((lossCut - expectedMargin) / scale, df);
-    customEdge = line - calcFair;
-  }
-
-  const ev = pWin * oddsMultiplier.b - pLoss;
-  return { pWin, pLoss, ev, evPct: ev * 100, customEdge };
-}
-
-function formatBreakevenOdds(pWin: number, pLoss: number): { american: string; decimal: string } | null {
-  if (pWin <= 0.02 || pLoss <= 0.02) return null;
-  const bMin = pLoss / pWin;
-  const dec = 1 + bMin;
-  if (!Number.isFinite(dec) || dec < 1.02 || dec > 50) return null;
-  const am = bMin < 1 ? -Math.round(100 / bMin) : Math.round(bMin * 100);
-  return {
-    american: am > 0 ? `+${am}` : `${am}`,
-    decimal: dec.toFixed(2),
-  };
-}
-
-function findTightestPlayableLine(params: {
-  marketLine: number;
-  calcKey: string;
-  calcFair: number;
-  openingLine?: number | null;
-  sport: Sport;
-  isTotals: boolean;
-  isFirstHalf: boolean;
-  nhlLambdaHome?: number | null;
-  nhlLambdaAway?: number | null;
-}): number | null {
-  const {
-    marketLine,
-    calcKey,
-    calcFair,
-    openingLine,
-    sport,
-    isTotals,
-    isFirstHalf,
-    nhlLambdaHome,
-    nhlLambdaAway,
-  } = params;
-  const stdOdds = { b: 100 / 110, impliedPct: (110 / 210) * 100 };
-  const baseHalf = Math.round(marketLine * 2) / 2;
-  const isOver = isTotals && calcKey === 'over';
-  const maxSteps = sport === 'NHL' ? 6 : 30;
-
-  // Walk from tighter lines to easier lines or vice-versa to find the exact boundary where EV > 0% at -110
-  let bestBoundary: number | null = null;
-  for (let step = -maxSteps; step <= maxSteps; step += 1) {
-    const candidate = Number((baseHalf + step * 0.5).toFixed(1));
-    if (isTotals && candidate <= 0) continue;
-    const res = evaluateLineOdds({
-      line: candidate,
-      oddsMultiplier: stdOdds,
-      calcKey,
-      calcFair,
-      openingLine,
-      sport,
-      isTotals,
-      isFirstHalf,
-      nhlLambdaHome,
-      nhlLambdaAway,
-    });
-    if (res.evPct > 0.05) {
-      if (bestBoundary === null) {
-        bestBoundary = candidate;
-      } else if (isOver) {
-        // Higher total is tighter for OVER
-        if (candidate > bestBoundary) bestBoundary = candidate;
-      } else {
-        // Lower line is tighter for Spreads and UNDER
-        if (candidate < bestBoundary) bestBoundary = candidate;
-      }
-    }
-  }
-  return bestBoundary;
-}
 
 export function SignalDetailsPanel({
   signal,
@@ -498,8 +77,11 @@ export function SignalDetailsPanel({
   lastUpdatedAt = null,
   hideLineAxis = false,
   stackedLayout = false,
-  initialTab = 'resumen',
+  initialTab = 'lectura',
   tabRequestNonce = 0,
+  trackedIds,
+  onToggleTrack,
+  showHeader = true,
 }: SignalDetailsPanelProps) {
   const [activeTab, setActiveTab] = useState<DetailTabId>(initialTab);
   const [lastTabNonce, setLastTabNonce] = useState<number>(tabRequestNonce);
@@ -599,6 +181,24 @@ export function SignalDetailsPanel({
     cleanedVerdictReason,
   } = summaryCtx;
 
+  const spreadSignal = useSiblingSignal(signal, 'spread', apiBaseUrl, staticMode);
+  const totalSignal = useSiblingSignal(signal, 'total', apiBaseUrl, staticMode);
+  const availableReadKinds: ReadKind[] = [
+    ...(spreadSignal ? (['spread'] as const) : []),
+    ...(totalSignal ? (['total'] as const) : []),
+  ];
+  const [preferredReadKind, setReadKind] = useState<ReadKind>(isTotals ? 'total' : 'spread');
+  const readKind: ReadKind = availableReadKinds.includes(preferredReadKind)
+    ? preferredReadKind
+    : (availableReadKinds[0] ?? preferredReadKind);
+  const ml = signal.moneyline;
+  const scoreLimeKey: 'home' | 'away' =
+    spreadSignal && (spreadSignal.side_key === 'home' || spreadSignal.side_key === 'away')
+      ? spreadSignal.side_key
+      : (ml?.home_win_prob_pct ?? 50) >= (ml?.away_win_prob_pct ?? 50)
+        ? 'home'
+        : 'away';
+
   const verifiedLabel = formatVerifiedAgo(lastUpdatedAt, nowMs);
   const hasDefensiveContext =
     (signal.away_defensive_context?.length ?? 0) > 0 ||
@@ -621,12 +221,14 @@ export function SignalDetailsPanel({
             : 'border-white/15 bg-white/[0.05] text-[#D1D5DB]';
 
   const tabs: { id: DetailTabId; label: string }[] = [
-    { id: 'resumen', label: 'Resumen' },
-    { id: 'mercado', label: 'Mercado' },
+    { id: 'lectura', label: 'Nuestra lectura' },
+    { id: 'valor', label: 'Jugadas de valor' },
     {
       id: 'bajas',
-      label: totalInjuries > 0 ? `Bajas (${totalInjuries})` : 'Bajas',
+      label: totalInjuries > 0 ? `Lesiones (${totalInjuries})` : 'Lesiones',
     },
+    { id: 'box', label: 'Box score' },
+    { id: 'mercado', label: 'Mercado' },
     { id: 'calc', label: 'Calc. MX' },
   ];
 
@@ -674,9 +276,29 @@ export function SignalDetailsPanel({
     return `-${trimmed}`;
   };
 
+  const headerLineChip = spreadSignal
+    ? `${spreadSignal.side_key === 'home' ? homeAbbr : awayAbbr} ${signedLine(spreadSignal.side_market_line)}`
+    : null;
+  const headerTotal =
+    totalSignal?.sides.find((s) => s.key === 'over')?.market_line ?? totalSignal?.current_line ?? null;
+  const readSignal = readKind === 'total' ? totalSignal : spreadSignal;
+  const readLimeKey: SideComparison['key'] | null = readSignal
+    ? readSignal.side_key
+    : null;
+
   return (
-    <div className="pt-2.5 text-left">
-      {/* Single-row accessible sub-tabs (selection follows focus, border-bottom indicator) */}
+    <div className="space-y-3 pt-2.5 text-left">
+      {showHeader && (
+        <DetailHeader
+          signal={signal}
+          nowMs={nowMs}
+          awayAbbr={awayAbbr}
+          homeAbbr={homeAbbr}
+          lineChip={headerLineChip}
+          totalChip={headerTotal}
+        />
+      )}
+      {/* Single-row accessible sub-tabs (selection follows focus, horizontal scroll) */}
       <div
         role="tablist"
         aria-label={`Secciones de detalle para ${signal.recommended_side}`}
@@ -697,7 +319,7 @@ export function SignalDetailsPanel({
               tabIndex={selected ? 0 : -1}
               onClick={() => selectTab(tab.id)}
               onKeyDown={(e) => handleTabKeyDown(e, idx)}
-              className="details-tab inline-flex min-h-[44px] items-center px-2.5 sm:px-3.5 text-small font-semibold text-[#9CA3AF] transition-colors hover:text-[#F3F4F6]"
+              className="details-tab inline-flex min-h-[44px] items-center px-3.5 text-small font-semibold transition-colors"
             >
               {tab.label}
             </button>
@@ -705,11 +327,51 @@ export function SignalDetailsPanel({
         })}
       </div>
 
-      {/* TAB 1: RESUMEN (LineAxis + Spread EV + 3 Pillars + 1-line Context Capsule + Best Price) */}
+      {/* TAB: NUESTRA LECTURA (fair score, model distribution, alt-line pricer, share, compact box) */}
+      <div role="tabpanel" aria-labelledby={`${idPrefix}-tab-lectura`} hidden={activeTab !== 'lectura'}>
+        <div className="space-y-3">
+          <ReadScoreBar signal={signal} awayAbbr={awayAbbr} homeAbbr={homeAbbr} limeKey={scoreLimeKey} />
+          {readSignal && readLimeKey && (
+            <ReadDistribution
+              signal={readSignal}
+              kind={readKind}
+              availableKinds={availableReadKinds}
+              onKindChange={setReadKind}
+              awayAbbr={awayAbbr}
+              homeAbbr={homeAbbr}
+              limeKey={readLimeKey}
+            />
+          )}
+          {readSignal && readLimeKey && (
+            <AltLinePricer
+              key={`${readSignal.market}:${readSignal.game_id}:${readLimeKey}`}
+              signal={readSignal}
+              primaryKey={readLimeKey}
+              trackedIds={trackedIds}
+              onToggleTrack={onToggleTrack}
+            />
+          )}
+          <ShareSignalButton signal={signal} nowMs={nowMs} label="Compartir esta lectura" fullWidth />
+          <ProjectedBoxScore
+            signal={signal}
+            awayAbbr={awayAbbr}
+            homeAbbr={homeAbbr}
+            marketTotal={headerTotal}
+            compact
+          />
+        </div>
+      </div>
+
+      {/* TAB: BOX SCORE (team projection, recent form, rest, defensive context) */}
+      <div role="tabpanel" aria-labelledby={`${idPrefix}-tab-box`} hidden={activeTab !== 'box'}>
+        <ProjectedBoxScore signal={signal} awayAbbr={awayAbbr} homeAbbr={homeAbbr} marketTotal={headerTotal} />
+      </div>
+
+      {/* TAB: JUGADAS DE VALOR (former Resumen: LineAxis + Spread EV + 3 Pillars + Context Capsule + Best Price) */}
       <div
         role="tabpanel"
-        aria-labelledby={`${idPrefix}-tab-resumen`}
-        hidden={activeTab !== 'resumen'}
+        aria-labelledby={`${idPrefix}-tab-valor`}
+        hidden={activeTab !== 'valor'}
       >
         <div className="space-y-4 pt-3.5">
           {/* 1-line compact context capsule + Best available line */}

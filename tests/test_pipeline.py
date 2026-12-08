@@ -4511,7 +4511,7 @@ def test_model_predictions_log_all_verdicts_and_grading(tmp_path: Path) -> None:
 def test_entrega_a_cdf_monotonicity_nhl_pmf_plumbing_and_raw_inputs(tmp_path: Path, monkeypatch) -> None:
     """
     Entrega A + B invariants (with NFL=0.65, NBA=0.65, NHL=0.60 active across backend & Calc. MX):
-      1. Active OPENING_PRIOR_WEIGHT_BY_SPORT == {'NFL': 0.65, 'NBA': 0.65, 'NHL': 0.60} synced 1:1 with SignalDetailsPanel.tsx.
+      1. Active OPENING_PRIOR_WEIGHT_BY_SPORT == {'NFL': 0.65, 'NBA': 0.65, 'NHL': 0.60} synced 1:1 with frontend lineModel.ts (Calc. MX / Nuestra lectura).
       2. 3/3 confluence with ev_pct <= 0 degrades to MAYBE (conf=62 > 58), never SKIP.
       3. Exact Student-t CDF is monotonic in edge, matches 2.06 pt NFL breakeven at active default w=0.65, and handles integer pushes.
       4. _nhl_lambdas_from_spread_total reads OPENING_PRIOR_WEIGHT_BY_SPORT['NHL'] (0.60) and Option A PMF inversion.
@@ -4544,7 +4544,7 @@ def test_entrega_a_cdf_monotonicity_nhl_pmf_plumbing_and_raw_inputs(tmp_path: Pa
     # 1. Production weights active (Entrega B) and synced 1:1 with frontend Calc. MX
     assert OPENING_PRIOR_WEIGHT == 0.15
     assert OPENING_PRIOR_WEIGHT_BY_SPORT == {"NFL": 0.65, "NBA": 0.65, "NHL": 0.60}
-    panel_src = (_Path(__file__).resolve().parents[1] / "frontend" / "src" / "components" / "SignalDetailsPanel.tsx").read_text(encoding="utf-8")
+    panel_src = (_Path(__file__).resolve().parents[1] / "frontend" / "src" / "utils" / "lineModel.ts").read_text(encoding="utf-8")
     m_fe = re.search(
         r"OPENING_PRIOR_WEIGHT_BY_SPORT:\s*Record<Sport,\s*number>\s*=\s*\{([^}]+)\}",
         panel_src,
@@ -7980,7 +7980,7 @@ def test_nba_spreads_live_line_anchor_no_stale_open_bias(tmp_path: Path, monkeyp
         assert kw["opening_side_line"] == kw["side_market_line"]
 
     # 4. Calc. MX keeps the per-sport live-line prior (no NBA spread zeroing).
-    panel = Path("frontend/src/components/SignalDetailsPanel.tsx").read_text(encoding="utf-8")
+    panel = Path("frontend/src/utils/lineModel.ts").read_text(encoding="utf-8")
     assert "const priorWeight = OPENING_PRIOR_WEIGHT_BY_SPORT[sport] ?? 0.15;" in panel
     assert not _re.search(r"sport === 'NBA' && !isTotals && !isMoneyline", panel)
 
@@ -8843,10 +8843,10 @@ def test_nhl_paso6_fix3_regulation_only_lambdas_no_ot_en_double_counting(monkeyp
         hg, ag, _ = simulate_nhl_joint_goals(lh, la, n_sims=20_000)
         assert float((hg + ag).mean()) == pytest.approx(fair.fair_total, abs=0.04)
 
-    # 3. Fallback _nhl_lambdas_from_spread_total and Calc. MX SignalDetailsPanel.tsx stay synced on 0.29
+    # 3. Fallback _nhl_lambdas_from_spread_total and Calc. MX lineModel.ts stay synced on 0.29
     fb_lh, fb_la = _nhl_lambdas_from_spread_total(0.0, 6.10)
     assert (fb_lh + fb_la) == pytest.approx(6.10 - NHL_EXPECTED_OT_EN_DELTA, abs=1e-6)
-    panel_src = (_Path(__file__).resolve().parents[1] / "frontend" / "src" / "components" / "SignalDetailsPanel.tsx").read_text(encoding="utf-8")
+    panel_src = (_Path(__file__).resolve().parents[1] / "frontend" / "src" / "utils" / "lineModel.ts").read_text(encoding="utf-8")
     m_delta = re.search(r"const\s+NHL_EXPECTED_OT_EN_DELTA\s*=\s*([0-9.]+);", panel_src)
     assert m_delta is not None and float(m_delta.group(1)) == pytest.approx(NHL_EXPECTED_OT_EN_DELTA, abs=1e-6)
 

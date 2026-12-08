@@ -1,0 +1,170 @@
+{
+ "nba_spread": {
+  "game_id": "nba_an_310259",
+  "market": "spreads",
+  "sport": "NBA",
+  "home_team": "Atlanta Hawks",
+  "away_team": "Boston Celtics",
+  "fair_line": 0.71,
+  "fair_total": 222.1,
+  "current_line": 5.5,
+  "side_key": "home",
+  "moneyline": {
+   "projected_home_pts": 107.7,
+   "projected_away_pts": 111.6,
+   "home_win_prob_pct": 38.3,
+   "away_win_prob_pct": 61.7,
+   "home_fair_odds": 161,
+   "away_fair_odds": -161,
+   "home_market_odds": 164,
+   "away_market_odds": -195,
+   "home_ev_pct": 1.11,
+   "away_ev_pct": -6.66
+  },
+  "nhl_context": null,
+  "sides": [
+   {
+    "key": "home",
+    "team": "Atlanta Hawks",
+    "market_line": 5.5,
+    "fair_line": 0.71,
+    "odds": -116,
+    "cover_prob_pct": 55.2
+   },
+   {
+    "key": "away",
+    "team": "Boston Celtics",
+    "market_line": -5.5,
+    "fair_line": -0.71,
+    "odds": -105,
+    "cover_prob_pct": 44.8
+   }
+  ]
+ },
+ "nfl_spread": {
+  "game_id": "nfl_an_291028",
+  "market": "spreads",
+  "sport": "NFL",
+  "home_team": "Philadelphia Eagles",
+  "away_team": "Indianapolis Colts",
+  "fair_line": -1.74,
+  "fair_total": 43.5,
+  "current_line": -3,
+  "side_key": "away",
+  "moneyline": {
+   "projected_home_pts": 22.4,
+   "projected_away_pts": 20,
+   "home_win_prob_pct": 58.4,
+   "away_win_prob_pct": 41.6,
+   "home_fair_odds": -140,
+   "away_fair_odds": 140,
+   "home_market_odds": -161,
+   "away_market_odds": 135,
+   "home_ev_pct": -5.33,
+   "away_ev_pct": -2.24
+  },
+  "nhl_context": null,
+  "sides": [
+   {
+    "key": "away",
+    "team": "Indianapolis Colts",
+    "market_line": 3,
+    "fair_line": 1.74,
+    "odds": -112,
+    "cover_prob_pct": 49.8
+   },
+   {
+    "key": "home",
+    "team": "Philadelphia Eagles",
+    "market_line": -3,
+    "fair_line": -1.74,
+    "odds": -105,
+    "cover_prob_pct": 46.9
+   }
+  ]
+ },
+ "nba_total": {
+  "game_id": "nba_an_310259",
+  "market": "totals",
+  "sport": "NBA",
+  "home_team": "Atlanta Hawks",
+  "away_team": "Boston Celtics",
+  "fair_line": 222.1,
+  "fair_total": 222.1,
+  "current_line": 217.5,
+  "side_key": "over",
+  "moneyline": {
+   "projected_home_pts": 107.7,
+   "projected_away_pts": 111.6,
+   "home_win_prob_pct": 38.3,
+   "away_win_prob_pct": 61.7,
+   "home_fair_odds": 161,
+   "away_fair_odds": -161,
+   "home_market_odds": 164,
+   "away_market_odds": -195,
+   "home_ev_pct": 1.11,
+   "away_ev_pct": -6.66
+  },
+  "nhl_context": null,
+  "sides": [
+   {
+    "key": "over",
+    "team": "OVER",
+    "market_line": 217.5,
+    "fair_line": 222.1,
+    "odds": -113,
+    "cover_prob_pct": 53.5
+   },
+   {
+    "key": "under",
+    "team": "UNDER",
+    "market_line": 217.5,
+    "fair_line": 222.1,
+    "odds": -107,
+    "cover_prob_pct": 46.5
+   }
+  ]
+ },
+ "nfl_spread_1h": {
+  "game_id": "nfl_an_291029",
+  "market": "spreads_1h",
+  "sport": "NFL",
+  "home_team": "Miami Dolphins",
+  "away_team": "Chicago Bears",
+  "fair_line": 3.78,
+  "fair_total": 20.1,
+  "current_line": 9.5,
+  "side_key": "home",
+  "moneyline": {
+   "projected_home_pts": 7.7,
+   "projected_away_pts": 14.7,
+   "home_win_prob_pct": 19.7,
+   "away_win_prob_pct": 80.3,
+   "home_fair_odds": 407,
+   "away_fair_odds": -407,
+   "home_market_odds": 1180,
+   "away_market_odds": -2200,
+   "home_ev_pct": 152.16,
+   "away_ev_pct": -16.05
+  },
+  "nhl_context": null,
+  "sides": [
+   {
+    "key": "home",
+    "team": "Miami Dolphins",
+    "market_line": 9.5,
+    "fair_line": 3.78,
+    "odds": 105,
+    "cover_prob_pct": 59.2
+   },
+   {
+    "key": "away",
+    "team": "Chicago Bears",
+    "market_line": -9.5,
+    "fair_line": -3.78,
+    "odds": -125,
+    "cover_prob_pct": 40.8
+   }
+  ]
+ }
+}

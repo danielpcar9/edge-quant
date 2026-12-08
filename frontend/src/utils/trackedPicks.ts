@@ -37,6 +37,8 @@ export interface TrackedPick {
   result_source?: 'manual' | 'auto';
   /** Optional final score tag (e.g. "24-17") attached by auto-detection. */
   final_score?: string | null;
+  /** Alt-line pick saved without a book price: side_odds is a −110 placeholder until the user edits it. */
+  odds_estimated?: boolean;
 }
 
 export interface BankrollConfig {
@@ -205,8 +207,19 @@ export function formatUnitsValue(units: number): string {
   return `${r}u`;
 }
 
-export function pickStorageId(signal: Pick<ActiveSignal, 'market' | 'game_id'>): string {
-  return `${signal.market}:${signal.game_id}`;
+export function pickStorageId(
+  signal: Pick<ActiveSignal, 'market' | 'game_id'> & { track_id?: string }
+): string {
+  return signal.track_id ?? `${signal.market}:${signal.game_id}`;
+}
+
+/** Mis picks id for an alternate line of one side, e.g. `spreads:123:home:3.5`. */
+export function altPickStorageId(
+  signal: Pick<ActiveSignal, 'market' | 'game_id'>,
+  sideKey: ActiveSignal['side_key'],
+  line: number
+): string {
+  return `${signal.market}:${signal.game_id}:${sideKey}:${Number(line.toFixed(1))}`;
 }
 
 export function getOneUnitMxn(cfg: BankrollConfig, referenceBankrollMxn: number): number {
@@ -539,6 +552,7 @@ export function signalToTrackedPick(
     } else {
       const levelMeta = getBettingLevelMeta(getBettingLevel(cfg));
       if (
+        !signal.odds_estimated &&
         typeof signal.cover_prob_pct === 'number' &&
         Number.isFinite(signal.cover_prob_pct) &&
         signal.cover_prob_pct > 0
@@ -592,6 +606,7 @@ export function signalToTrackedPick(
     result: 'pending',
     result_source: undefined,
     final_score: null,
+    ...(signal.odds_estimated ? { odds_estimated: true } : {}),
   };
 }
 
@@ -888,6 +903,7 @@ function normalizeLoadedPick(raw: unknown): TrackedPick | null {
     result: res,
     result_source: p.result_source === 'manual' || p.result_source === 'auto' ? p.result_source : undefined,
     final_score: typeof p.final_score === 'string' ? p.final_score : null,
+    ...(p.odds_estimated === true ? { odds_estimated: true } : {}),
   };
 }
 

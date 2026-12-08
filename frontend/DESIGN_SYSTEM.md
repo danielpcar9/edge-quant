@@ -51,6 +51,9 @@ Definidos en `:root`, `:root[data-theme="light"]` y `@supports (color: light-dar
 | **Heat Edge** | `--edge-heat-strong-*` | `rgba(200,241,53,0.22)` / `#D9F99D` | `rgba(132,204,22,0.28)` / `#2F4B0C` | `data/edge-strong` |
 | | `--edge-heat-mid-*` | `rgba(45,212,191,0.15)` / `#5EEAD4` | `rgba(13,148,136,0.14)` / `#0F766E` | `data/edge-mid` |
 | **L10 Bars** | `--l10-hit` / `--l10-miss` | `rgba(200,241,53,0.86)` / `rgba(251,113,133,0.56)` | `rgba(101,163,13,0.84)` / `rgba(225,29,72,0.42)` | `data/l10-*` |
+| **Nuestra lectura** | `--read-pick` (lado lima) | `#C8F135` | `#84CC16` | `chart/side-pick` |
+| | `--read-other` (otro lado) | `#334155` | `#CBD5E1` | `chart/side-other` |
+| | `--read-marker` (línea de mercado) | `#F8FAFC` | `#0B1224` | `chart/marker-market` |
 
 ### 1.3 Tipografía (`frontend/index.html`)
 - **UI & Títulos:** `Space Grotesk` (`400–700`).
@@ -71,6 +74,7 @@ Definidos en `:root`, `:root[data-theme="light"]` y `@supports (color: light-dar
 22 componentes funcionales React 19 + TypeScript (custom ligero, sin UI kits pesados ni Storybook):
 - **Chrome & Marca:** `BrandMark.tsx`, `ThemeToggle.tsx`, `InstallAppButton.tsx`, `AmbientGrid.tsx`, `DayFilterDropdown.tsx`.
 - **Señales & Visualización:** `HeroMetrics.tsx`, `TopFiveCarousel.tsx`, `ProjectionsTable.tsx`, `SignalDetailsPanel.tsx`, `LineAxis.tsx`, `ProbabilityBridge.tsx`, `MiniL10Bars.tsx`, `MoneySplitBar.tsx`, `PillarDots.tsx`, `AnimatedNumber.tsx`, `DashedTeaserCard.tsx`, `TeamLogo.tsx`, `ShareSignalButton.tsx`.
+- **Detalle de señal · Nuestra lectura (`components/signal-detail/`):** `DetailHeader.tsx` (logos, hora, chips de línea y total), `ReadScoreBar.tsx` (marcador justo, % de victoria y precio justo con barra dividida), `ReadDistribution.tsx` + `MarginHistogram.tsx` (distribución exacta del modelo con marcadores Mercado / Nuestra y toggle Spread/Total), `AltLinePricer.tsx` (slider de líneas alternas, % y precio justo por lado, Seguir línea alterna) y `ProjectedBoxScore.tsx`. Todo número sale de la señal: la matemática vive en `utils/lineModel.ts` (la misma de Calc. MX, paridad ≤ 0.05 pp con el backend en NFL/NBA, ver `tests/lineModel.test.mjs`) y el total del mercado llega de la señal hermana con `hooks/useSiblingSignal.ts`. Tabs del detalle (scroll horizontal): Nuestra lectura · Jugadas de valor · Lesiones · Box score · Mercado · Calc. MX. Clases `.read-*` en `index.css`.
 - **Vistas de Dominio:** `MyPicksSection.tsx`, `LadderChallengeSection.tsx`, `QuinielaSection.tsx`, `ClvAuditSection.tsx`, `CumulativeClvChart.tsx`, `HowItWorksPage.tsx`.
 
 ---
@@ -122,3 +126,4 @@ Definidos en `:root`, `:root[data-theme="light"]` y `@supports (color: light-dar
    cd frontend && npm run lint && npx tsc -b && VITE_STATIC_MODE=true npm run build
    ```
    + QA visual en Dark mode, Light mode y móvil `360px`.
+4. **Archivo de diseño:** variables `ODDSLOCK Dark` / `ODDSLOCK Light` (una colección por tema: el plan Starter solo permite 1 modo por colección) en https://www.figma.com/design/DzGyjvwTurShNV5cqfB9aT. Si el MCP de Figma alcanza su límite de llamadas, se valida con un mockup HTML con los mismos tokens antes de codificar.
