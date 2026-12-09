@@ -9,6 +9,7 @@ import {
 import type { ActiveSignal } from '../types';
 import { useRubberBand } from '../hooks/useRubberBand';
 import { primeSuccessPulse } from '../utils/motionFrequency';
+import { EASE_STANDARD, PANEL_CLOSE_S, PANEL_OPEN_S } from '../utils/motion';
 import {
   pickStorageId,
   type BankrollConfig,
@@ -489,7 +490,7 @@ export function TopFiveCarousel({
                   height: 'auto',
                   transition: prefersReducedMotion
                     ? { duration: 0 }
-                    : { duration: 0.22, ease: [0.16, 1, 0.3, 1] },
+                    : { duration: PANEL_OPEN_S, ease: EASE_STANDARD },
                 }}
                 exit={
                   prefersReducedMotion
@@ -497,14 +498,14 @@ export function TopFiveCarousel({
                     : {
                         opacity: 0,
                         height: 0,
-                        transition: { duration: 0.11, ease: [0.7, 0, 0.84, 0] },
+                        transition: { duration: PANEL_CLOSE_S, ease: EASE_STANDARD },
                       }
                 }
                 className="stage-focus overflow-hidden"
               >
                 <div className="mi-reveal elevated-card rounded-2xl p-3.5 sm:p-5">
-                  <div className="mb-2 flex items-center justify-between gap-2 border-b border-white/[0.08] pb-2">
-                    <p className="mono-nums text-small font-semibold text-[#F8FAFC]">
+                  <div className="mb-2 flex items-start justify-between gap-2 border-b border-white/[0.08] pb-2">
+                    <p className="mono-nums min-w-0 flex-1 pt-[13px] text-small font-semibold text-[#F8FAFC]">
                       Detalles · {expandedSignal.recommended_side}{' '}
                       <span className="font-normal text-[#8B9BB8]">
                         ({expandedSignal.away_team} @ {expandedSignal.home_team})
@@ -514,9 +515,9 @@ export function TopFiveCarousel({
                       type="button"
                       onClick={() => setExpandedSignalId(null)}
                       aria-label="Cerrar panel de detalles"
-                      className="inline-flex min-h-[44px] items-center gap-1 rounded-full border border-white/[0.14] px-2.5 text-small font-medium text-[#CBD5E1] hover:text-[#F8FAFC]"
+                      className="inline-flex min-h-[44px] shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-white/[0.14] px-2.5 text-small font-medium text-[#CBD5E1] hover:text-[#F8FAFC]"
                     >
-                      <X className="h-3.5 w-3.5" aria-hidden="true" />
+                      <X className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                       <span>Cerrar</span>
                     </button>
                   </div>

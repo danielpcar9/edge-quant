@@ -1,6 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useRubberBand } from '../hooks/useRubberBand';
 import { primeTabSwitch } from '../utils/motionFrequency';
+import { motion, useReducedMotion } from 'framer-motion';
 import {
   Award,
   ChevronRight,
@@ -22,6 +23,11 @@ import {
   normalizeAmericanOdds,
   displayBookName,
 } from '../utils/signalSummary';
+import {
+  EASE_STANDARD,
+  FOLLOW_THROUGH_BODY_DELAY_S,
+  FOLLOW_THROUGH_DELAY_S,
+} from '../utils/motion';
 import { fetchStaticGameHistory } from '../utils/staticFallback';
 import { formatVerifiedAgo } from '../utils/timeFormat';
 import { LineAxis } from './LineAxis';
@@ -289,49 +295,71 @@ export function SignalDetailsPanel({
   const readLimeKey: SideComparison['key'] | null = readSignal
     ? readSignal.side_key
     : null;
+  const prefersReducedMotion = useReducedMotion();
 
   return (
-    <div className="mi-tabpanels space-y-3 pt-2.5 text-left">
-      {showHeader && (
-        <DetailHeader
-          signal={signal}
-          nowMs={nowMs}
-          awayAbbr={awayAbbr}
-          homeAbbr={homeAbbr}
-          lineChip={headerLineChip}
-          totalChip={headerTotal}
-        />
-      )}
-      {/* Single-row accessible sub-tabs (selection follows focus, horizontal scroll) */}
-      <div
-        ref={tablistRef}
-        role="tablist"
-        aria-label={`Secciones de detalle para ${signal.recommended_side}`}
-        className="details-tablist"
+    <div className="space-y-3 pt-2.5 text-left">
+      <motion.div
+        className="space-y-3"
+        initial={prefersReducedMotion ? false : { opacity: 0, y: 6 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={
+          prefersReducedMotion
+            ? { duration: 0 }
+            : { duration: 0.2, delay: FOLLOW_THROUGH_DELAY_S, ease: EASE_STANDARD }
+        }
       >
-        {tabs.map((tab, idx) => {
-          const selected = activeTab === tab.id;
-          return (
-            <button
-              key={tab.id}
-              ref={(el) => {
-                tabRefs.current[tab.id] = el;
-              }}
-              id={`${idPrefix}-tab-${tab.id}`}
-              type="button"
-              role="tab"
-              aria-selected={selected}
-              tabIndex={selected ? 0 : -1}
-              onClick={() => selectTab(tab.id)}
-              onKeyDown={(e) => handleTabKeyDown(e, idx)}
-              className="details-tab inline-flex min-h-[44px] items-center px-3.5 text-small font-semibold transition-colors"
-            >
-              {tab.label}
-            </button>
-          );
-        })}
-      </div>
+        {showHeader && (
+          <DetailHeader
+            signal={signal}
+            nowMs={nowMs}
+            awayAbbr={awayAbbr}
+            homeAbbr={homeAbbr}
+            lineChip={headerLineChip}
+            totalChip={headerTotal}
+          />
+        )}
+        {/* Single-row accessible sub-tabs (selection follows focus, horizontal scroll) */}
+        <div
+          ref={tablistRef}
+          role="tablist"
+          aria-label={`Secciones de detalle para ${signal.recommended_side}`}
+          className="details-tablist"
+        >
+          {tabs.map((tab, idx) => {
+            const selected = activeTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                ref={(el) => {
+                  tabRefs.current[tab.id] = el;
+                }}
+                id={`${idPrefix}-tab-${tab.id}`}
+                type="button"
+                role="tab"
+                aria-selected={selected}
+                tabIndex={selected ? 0 : -1}
+                onClick={() => selectTab(tab.id)}
+                onKeyDown={(e) => handleTabKeyDown(e, idx)}
+                className="details-tab inline-flex min-h-[44px] items-center px-3.5 text-small font-semibold transition-colors"
+              >
+                {tab.label}
+              </button>
+            );
+          })}
+        </div>
+      </motion.div>
 
+      <motion.div
+        className="mi-tabpanels"
+        initial={prefersReducedMotion ? false : { opacity: 0, y: 8 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={
+          prefersReducedMotion
+            ? { duration: 0 }
+            : { duration: 0.22, delay: FOLLOW_THROUGH_BODY_DELAY_S, ease: EASE_STANDARD }
+        }
+      >
       {/* TAB: NUESTRA LECTURA (fair score, model distribution, alt-line pricer, share, compact box) */}
       <div role="tabpanel" aria-labelledby={`${idPrefix}-tab-lectura`} hidden={activeTab !== 'lectura'}>
         <div className="space-y-3">
@@ -1727,6 +1755,7 @@ export function SignalDetailsPanel({
           );
         })()}
       </div>
+      </motion.div>
     </div>
   );
 }

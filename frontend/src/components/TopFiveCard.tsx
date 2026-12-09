@@ -13,6 +13,7 @@ import {
   getShortTeamMascot,
   getSignalAxisValues,
 } from '../utils/signalSummary';
+import { EASE_STANDARD } from '../utils/motion';
 import { getTeamBranding } from '../utils/teamLogos';
 import { peekMotionIntensity } from '../utils/motionFrequency';
 import { followButtonLabel } from '../utils/followLabel';
@@ -590,7 +591,7 @@ export function TopFiveCard({
         transition={
           prefersReducedMotion
             ? { duration: 0 }
-            : { duration: 0.22, ease: [0.22, 1, 0.36, 1] }
+            : { duration: 0.22, ease: EASE_STANDARD }
         }
         className={`top5-slide elevated-card elevated-card-lift relative flex flex-col justify-between overflow-hidden rounded-2xl px-3.5 pt-3 pb-3.5 sm:p-4 ${
           isLeadPick

@@ -1,6 +1,7 @@
 import { motion, useReducedMotion } from 'framer-motion';
 import { AlertTriangle, Banknote, TrendingDown, Users } from 'lucide-react';
 import type { Sport } from '../types';
+import { EASE_STANDARD } from '../utils/motion';
 import { TeamLogo } from './TeamLogo';
 
 interface MoneySplitBarProps {
@@ -17,7 +18,7 @@ interface MoneySplitBarProps {
   opponentMoneyPct: number | null;
 }
 
-const SPRING = { type: 'spring' as const, stiffness: 280, damping: 28 };
+const BAR_TRANSITION = { duration: 0.24, ease: EASE_STANDARD };
 
 function shortTeamLabel(name: string, isTotals: boolean): string {
   if (isTotals) return name;
@@ -147,7 +148,7 @@ export function MoneySplitBar({
             }`}
             initial={{ width: prefersReducedMotion ? `${sideBetsW}%` : '50%' }}
             animate={{ width: `${sideBetsW}%` }}
-            transition={prefersReducedMotion ? { duration: 0 } : SPRING}
+            transition={prefersReducedMotion ? { duration: 0 } : BAR_TRANSITION}
           />
           <motion.div
             className={`h-full rounded-r-full ${
@@ -155,7 +156,7 @@ export function MoneySplitBar({
             }`}
             initial={{ width: prefersReducedMotion ? `${oppBetsW}%` : '50%' }}
             animate={{ width: `${oppBetsW}%` }}
-            transition={prefersReducedMotion ? { duration: 0 } : SPRING}
+            transition={prefersReducedMotion ? { duration: 0 } : BAR_TRANSITION}
           />
         </div>
       </div>
@@ -206,7 +207,7 @@ export function MoneySplitBar({
             }`}
             initial={{ width: prefersReducedMotion ? `${sideMoneyW}%` : '50%' }}
             animate={{ width: `${sideMoneyW}%` }}
-            transition={prefersReducedMotion ? { duration: 0 } : { ...SPRING, delay: 0.05 }}
+            transition={prefersReducedMotion ? { duration: 0 } : { ...BAR_TRANSITION, delay: 0.05 }}
           />
           <motion.div
             className={`h-full rounded-r-full ${
@@ -218,7 +219,7 @@ export function MoneySplitBar({
             }`}
             initial={{ width: prefersReducedMotion ? `${oppMoneyW}%` : '50%' }}
             animate={{ width: `${oppMoneyW}%` }}
-            transition={prefersReducedMotion ? { duration: 0 } : { ...SPRING, delay: 0.05 }}
+            transition={prefersReducedMotion ? { duration: 0 } : { ...BAR_TRANSITION, delay: 0.05 }}
           />
         </div>
       </div>

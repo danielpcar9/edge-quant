@@ -15,6 +15,16 @@ import {
   isActionableSignal,
   displayBookName,
 } from '../utils/signalSummary';
+import {
+  DRAWER_CLOSE_S,
+  DRAWER_OPEN_S,
+  EASE_STANDARD,
+  PANEL_CLOSE_S,
+  PANEL_OPEN_S,
+  SCRIM_CLOSE_S,
+  SCRIM_OPEN_S,
+  rowStaggerDelay,
+} from '../utils/motion';
 import { getTeamBranding } from '../utils/teamLogos';
 import { formatGameSchedule } from '../utils/timeFormat';
 import { peekMotionIntensity, primeSuccessPulse } from '../utils/motionFrequency';
@@ -614,7 +624,7 @@ export function ProjectionsTable({
               </thead>
 
               <tbody>
-                {sortedSignals.map((signal) => {
+                {sortedSignals.map((signal, idx) => {
                   const rowKey = `${signal.market}:${signal.game_id}`;
                   const isExpanded = expandedGameId === rowKey;
                   const isDesktopSelected = inspectedKey === rowKey;
@@ -654,14 +664,21 @@ export function ProjectionsTable({
                     <Fragment key={rowKey}>
                       <motion.tr
                         layout={prefersReducedMotion ? false : 'position'}
+                        initial={prefersReducedMotion ? false : { opacity: 0, y: 8 }}
+                        animate={{ opacity: 1, y: 0 }}
                         transition={
                           prefersReducedMotion
                             ? { duration: 0 }
-                            : { layout: { duration: 0.24, ease: [0.16, 1, 0.3, 1] } }
+                            : {
+                                duration: 0.2,
+                                delay: rowStaggerDelay(idx),
+                                ease: EASE_STANDARD,
+                                layout: { duration: 0.22, ease: EASE_STANDARD },
+                              }
                         }
                         onClick={() => handleRowSelect(rowKey)}
                         aria-selected={isDesktopSelected}
-                        className={`stage-dimmable proj-data-row proj-row-reveal cursor-pointer transition-colors ${
+                        className={`stage-dimmable proj-data-row cursor-pointer transition-colors ${
                           isExpanded ? 'bg-white/[0.04]' : ''
                         } ${
                           isDesktopSelected
@@ -856,7 +873,7 @@ export function ProjectionsTable({
                                   height: 'auto',
                                   transition: prefersReducedMotion
                                     ? { duration: 0 }
-                                    : { duration: 0.22, ease: [0.16, 1, 0.3, 1] },
+                                    : { duration: PANEL_OPEN_S, ease: EASE_STANDARD },
                                 }}
                                 exit={
                                   prefersReducedMotion
@@ -864,7 +881,7 @@ export function ProjectionsTable({
                                     : {
                                         opacity: 0,
                                         height: 0,
-                                        transition: { duration: 0.11, ease: [0.7, 0, 0.84, 0] },
+                                        transition: { duration: PANEL_CLOSE_S, ease: EASE_STANDARD },
                                       }
                                 }
                                 className="overflow-hidden"
@@ -1038,11 +1055,15 @@ export function ProjectionsTable({
                     initial={prefersReducedMotion ? false : { opacity: 0 }}
                     animate={{
                       opacity: 1,
-                      transition: prefersReducedMotion ? { duration: 0 } : { duration: 0.2 },
+                      transition: prefersReducedMotion
+                        ? { duration: 0 }
+                        : { duration: SCRIM_OPEN_S, ease: EASE_STANDARD },
                     }}
                     exit={{
                       opacity: 0,
-                      transition: prefersReducedMotion ? { duration: 0 } : { duration: 0.11 },
+                      transition: prefersReducedMotion
+                        ? { duration: 0 }
+                        : { duration: SCRIM_CLOSE_S, ease: EASE_STANDARD },
                     }}
                     className="fixed inset-0 bg-[#020617]/70 backdrop-blur-[2px]"
                   />
@@ -1062,7 +1083,7 @@ export function ProjectionsTable({
                       clipPath: 'inset(0% 0% 0% 0%)',
                       transition: prefersReducedMotion
                         ? { duration: 0 }
-                        : { duration: 0.3, ease: [0.16, 1, 0.3, 1] },
+                        : { duration: DRAWER_OPEN_S, ease: EASE_STANDARD },
                       transitionEnd: { clipPath: 'none' },
                     }}
                     exit={
@@ -1070,7 +1091,7 @@ export function ProjectionsTable({
                         ? { opacity: 0, transition: { duration: 0 } }
                         : {
                             x: '100%',
-                            transition: { duration: 0.12, ease: [0.7, 0, 0.84, 0] },
+                            transition: { duration: DRAWER_CLOSE_S, ease: EASE_STANDARD },
                           }
                     }
                     className="elevated-card fixed inset-y-0 right-0 flex w-full max-w-[500px] flex-col border-l border-white/[0.12] p-5 shadow-2xl"

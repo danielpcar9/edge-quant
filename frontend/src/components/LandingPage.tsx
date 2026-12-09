@@ -14,6 +14,7 @@ import {
   TrendingUp,
 } from 'lucide-react';
 import type { ActiveSignal, ClvValidationResponse } from '../types';
+import { EASE_STANDARD } from '../utils/motion';
 import {
   formatCondensedPickHeadline,
   formatEdgeValue,
@@ -236,7 +237,7 @@ export function LandingPage({
               transition={
                 prefersReducedMotion
                   ? { duration: 0 }
-                  : { duration: 0.24, ease: [0.16, 1, 0.3, 1] }
+                  : { duration: 0.24, ease: EASE_STANDARD }
               }
               className="mono-nums inline-flex items-center gap-2 rounded-full border border-[#C8F135]/35 bg-[#C8F135]/10 px-3 py-1 text-caption font-bold text-[#C8F135]"
             >
@@ -253,7 +254,7 @@ export function LandingPage({
                 transition={
                   prefersReducedMotion
                     ? { duration: 0 }
-                    : { duration: 0.26, delay: 0.04, ease: [0.16, 1, 0.3, 1] }
+                    : { duration: 0.26, delay: 0.04, ease: EASE_STANDARD }
                 }
               >
                 LÍNEAS CON VENTAJA
@@ -265,7 +266,7 @@ export function LandingPage({
                 transition={
                   prefersReducedMotion
                     ? { duration: 0 }
-                    : { duration: 0.26, delay: 0.09, ease: [0.16, 1, 0.3, 1] }
+                    : { duration: 0.26, delay: 0.09, ease: EASE_STANDARD }
                 }
               >
                 ANTES DEL CIERRE.
@@ -278,7 +279,7 @@ export function LandingPage({
               transition={
                 prefersReducedMotion
                   ? { duration: 0 }
-                  : { duration: 0.26, delay: 0.14, ease: [0.16, 1, 0.3, 1] }
+                  : { duration: 0.26, delay: 0.14, ease: EASE_STANDARD }
               }
               className="max-w-[54ch] text-body leading-relaxed text-[#CBD5E1]"
             >
@@ -294,7 +295,7 @@ export function LandingPage({
               transition={
                 prefersReducedMotion
                   ? { duration: 0 }
-                  : { duration: 0.26, delay: 0.19, ease: [0.16, 1, 0.3, 1] }
+                  : { duration: 0.26, delay: 0.19, ease: EASE_STANDARD }
               }
               className="flex flex-wrap items-center gap-3 pt-1"
             >

@@ -31,7 +31,7 @@ import { ProjectionsTable } from './components/ProjectionsTable';
 import { QuinielaSection } from './components/QuinielaSection';
 import { ThemeToggle } from './components/ThemeToggle';
 import { MorphIcon } from './components/MorphIcon';
-import { peekMotionIntensity, primeTabSwitch, scaledDuration } from './utils/motionFrequency';
+import { peekMotionIntensity, primeTabSwitch } from './utils/motionFrequency';
 import {
   bootstrapUserCloudSync,
   stableAccountDigest,
@@ -61,6 +61,12 @@ import {
   fetchAllMarketsSignals,
   fetchStaticDashboard,
 } from './utils/staticFallback';
+import {
+  DROPDOWN_CLOSE_S,
+  DROPDOWN_OPEN_S,
+  EASE_STANDARD,
+  PANEL_CLOSE_S,
+} from './utils/motion';
 import {
   loadLadderState,
   reconcileLadderWithAudit,
@@ -108,7 +114,7 @@ interface ToastItem {
 
 const API_BASE = import.meta.env.VITE_API_URL ?? '';
 const FORCE_STATIC = import.meta.env.VITE_STATIC_MODE === 'true';
-const SPRING = { type: 'spring' as const, stiffness: 300, damping: 30 };
+const TAB_TRANSITION = { duration: 0.2, ease: EASE_STANDARD };
 const GUEST_MODE_KEY = 'oddslock_guest_mode_v1';
 
 const SPORT_TABS: { id: SportFilter; label: string; shortLabel: string }[] = [
@@ -1483,14 +1489,14 @@ export default function App() {
                           key={`desk-${item.badge}-${badgePulseNonce}`}
                           initial={
                             badgePulseNonce > 0 && !prefersReducedMotion
-                              ? { scale: 0.72, opacity: 0.5 }
+                              ? { scale: 0.95, opacity: 0.7 }
                               : false
                           }
                           animate={{ scale: 1, opacity: 1 }}
                           transition={
                             prefersReducedMotion
                               ? { duration: 0 }
-                              : { type: 'spring', stiffness: 540, damping: 20 }
+                              : { duration: 0.16, ease: EASE_STANDARD }
                           }
                           className="inline-block"
                         >
@@ -1504,11 +1510,7 @@ export default function App() {
                     {isCurrent && (
                       <motion.span
                         layoutId="mainViewUnderline"
-                        transition={
-                          prefersReducedMotion
-                            ? { duration: 0 }
-                            : { type: 'tween', duration: scaledDuration(0.28, navMotionIntensity), ease: [0.22, 1, 0.36, 1] }
-                        }
+                        transition={prefersReducedMotion ? { duration: 0 } : TAB_TRANSITION}
                         className="absolute right-2.5 bottom-0 left-2.5 h-[2.5px] rounded-t-full bg-[#C8F135]"
                       />
                     )}
@@ -1578,70 +1580,94 @@ export default function App() {
                     )}
                   </button>
 
-                  {accountMenuOpen && (
-                    <div
-                      role="menu"
-                      className="elevated-card absolute right-0 mt-2 w-60 overflow-hidden rounded-2xl border border-white/[0.14] p-2 shadow-2xl"
-                    >
-                      <div className="border-b border-white/[0.08] px-2.5 py-2">
-                        <p className="truncate text-small font-bold text-[#F8FAFC]">
-                          {authUser.displayName || 'Cuenta ODDSLOCK'}
-                        </p>
-                        {authUser.email && (
-                          <p className="mono-nums truncate text-caption text-[#8B9BB8]">
-                            {authUser.email}
+                  <AnimatePresence>
+                    {accountMenuOpen && (
+                      <motion.div
+                        role="menu"
+                        style={{ transformOrigin: 'top right' }}
+                        initial={
+                          prefersReducedMotion ? false : { opacity: 0, y: -4, scale: 0.95 }
+                        }
+                        animate={{
+                          opacity: 1,
+                          y: 0,
+                          scale: 1,
+                          transition: prefersReducedMotion
+                            ? { duration: 0 }
+                            : { duration: DROPDOWN_OPEN_S, ease: EASE_STANDARD },
+                        }}
+                        exit={
+                          prefersReducedMotion
+                            ? { opacity: 0, transition: { duration: 0 } }
+                            : {
+                                opacity: 0,
+                                y: -4,
+                                scale: 0.95,
+                                transition: { duration: DROPDOWN_CLOSE_S, ease: EASE_STANDARD },
+                              }
+                        }
+                        className="elevated-card absolute right-0 mt-2 w-60 overflow-hidden rounded-2xl border border-white/[0.14] p-2 shadow-2xl"
+                      >
+                        <div className="border-b border-white/[0.08] px-2.5 py-2">
+                          <p className="truncate text-small font-bold text-[#F8FAFC]">
+                            {authUser.displayName || 'Cuenta ODDSLOCK'}
                           </p>
-                        )}
-                        <p className="mono-nums mt-1.5 inline-flex items-center gap-1 text-caption font-semibold text-teal-300">
-                          <Cloud className="h-3 w-3" aria-hidden="true" />
-                          <span>
-                            {cloudSyncStatus === 'migrating'
-                              ? 'Migrando progreso local...'
-                              : cloudSyncStatus === 'syncing'
-                                ? 'Guardando en la nube...'
-                                : cloudSyncStatus === 'error'
-                                  ? 'Sync pendiente · modo local activo'
-                                  : 'Sincronizado en Firestore'}
-                          </span>
-                        </p>
-                      </div>
+                          {authUser.email && (
+                            <p className="mono-nums truncate text-caption text-[#8B9BB8]">
+                              {authUser.email}
+                            </p>
+                          )}
+                          <p className="mono-nums mt-1.5 inline-flex items-center gap-1 text-caption font-semibold text-teal-300">
+                            <Cloud className="h-3 w-3" aria-hidden="true" />
+                            <span>
+                              {cloudSyncStatus === 'migrating'
+                                ? 'Migrando progreso local...'
+                                : cloudSyncStatus === 'syncing'
+                                  ? 'Guardando en la nube...'
+                                  : cloudSyncStatus === 'error'
+                                    ? 'Sync pendiente · modo local activo'
+                                    : 'Sincronizado en Firestore'}
+                            </span>
+                          </p>
+                        </div>
 
-                      <div className="mt-1 space-y-0.5">
-                        {liveBankrollSummary.oneUnitMxn > 0 && (
+                        <div className="mt-1 space-y-0.5">
+                          {liveBankrollSummary.oneUnitMxn > 0 && (
+                            <button
+                              type="button"
+                              role="menuitem"
+                              onClick={() => {
+                                setAccountMenuOpen(false);
+                                handleSelectView('mispicks');
+                              }}
+                              className="mono-nums flex min-h-[44px] w-full items-center justify-between gap-2 rounded-xl px-2.5 text-left text-caption font-semibold text-[#C8F135] transition-colors hover:bg-white/[0.06]"
+                            >
+                              <span>Bank {formatMxn(liveBankrollSummary.currentBankrollMxn)}</span>
+                              <span className="text-[#CBD5E1]">1u = {formatMxn(liveBankrollSummary.oneUnitMxn)}</span>
+                            </button>
+                          )}
                           <button
                             type="button"
                             role="menuitem"
-                            onClick={() => {
-                              setAccountMenuOpen(false);
-                              handleSelectView('mispicks');
-                            }}
-                            className="mono-nums flex min-h-[44px] w-full items-center justify-between gap-2 rounded-xl px-2.5 text-left text-caption font-semibold text-[#C8F135] transition-colors hover:bg-white/[0.06]"
+                            onClick={handleOpenLanding}
+                            className="flex min-h-[44px] w-full items-center gap-2 rounded-xl px-2.5 text-left text-small font-medium text-[#CBD5E1] transition-colors hover:bg-white/[0.06] hover:text-[#F8FAFC]"
                           >
-                            <span>Bank {formatMxn(liveBankrollSummary.currentBankrollMxn)}</span>
-                            <span className="text-[#CBD5E1]">1u = {formatMxn(liveBankrollSummary.oneUnitMxn)}</span>
+                            <Sparkles className="h-3.5 w-3.5 text-[#C8F135]" aria-hidden="true" />
+                            <span>Ver portada</span>
                           </button>
-                        )}
-                        <button
-                          type="button"
-                          role="menuitem"
-                          onClick={handleOpenLanding}
-                          className="flex min-h-[44px] w-full items-center gap-2 rounded-xl px-2.5 text-left text-small font-medium text-[#CBD5E1] transition-colors hover:bg-white/[0.06] hover:text-[#F8FAFC]"
-                        >
-                          <Sparkles className="h-3.5 w-3.5 text-[#C8F135]" aria-hidden="true" />
-                          <span>Ver portada</span>
-                        </button>
-                        <button
-                          type="button"
-                          role="menuitem"
-                          onClick={() => void handleSignOut()}
-                          className="flex min-h-[44px] w-full items-center gap-2 rounded-xl px-2.5 text-left text-small font-semibold text-rose-300 transition-colors hover:bg-rose-500/12"
-                        >
-                          <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
-                          <span>Cerrar sesión</span>
-                        </button>
-                      </div>
-                    </div>
-                  )}
+                          <button
+                            type="button"
+                            role="menuitem"
+                            onClick={() => void handleSignOut()}
+                            className="flex min-h-[44px] w-full items-center gap-2 rounded-xl px-2.5 text-left text-small font-semibold text-rose-300 transition-colors hover:bg-rose-500/12"
+                          >
+                            <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
+                            <span>Cerrar sesión</span>
+                          </button>
+                        </div>
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
                 </div>
               ) : (
                 <button
@@ -1690,7 +1716,7 @@ export default function App() {
                         {isActive && (
                           <motion.span
                             layoutId="marketFilterPill"
-                            transition={prefersReducedMotion ? { duration: 0 } : SPRING}
+                            transition={prefersReducedMotion ? { duration: 0 } : TAB_TRANSITION}
                             className="filter-pill-lime absolute inset-0 -z-10 rounded-full"
                           />
                         )}
@@ -1758,7 +1784,7 @@ export default function App() {
                       {isActive && (
                         <motion.span
                           layoutId="sportFilterPill"
-                          transition={prefersReducedMotion ? { duration: 0 } : SPRING}
+                          transition={prefersReducedMotion ? { duration: 0 } : TAB_TRANSITION}
                           className="filter-pill-lime absolute inset-0 -z-10 rounded-full"
                         />
                       )}
@@ -2082,14 +2108,14 @@ export default function App() {
                         key={`mob-${item.badge}-${badgePulseNonce}`}
                         initial={
                           badgePulseNonce > 0 && !prefersReducedMotion
-                            ? { scale: 0.72, opacity: 0.5 }
+                            ? { scale: 0.95, opacity: 0.7 }
                             : false
                         }
                         animate={{ scale: 1, opacity: 1 }}
                         transition={
                           prefersReducedMotion
                             ? { duration: 0 }
-                            : { type: 'spring', stiffness: 540, damping: 20 }
+                            : { duration: 0.16, ease: EASE_STANDARD }
                         }
                         className="mono-nums -top-1.5 -right-2.5 absolute rounded-full bg-[#C8F135] px-1.5 text-caption leading-tight font-bold text-[#080C18]"
                       >
@@ -2127,14 +2153,14 @@ export default function App() {
                   <motion.div
                     key={toast.id}
                     role="status"
-                    initial={prefersReducedMotion ? false : { opacity: 0, y: 14, scale: 0.94 }}
+                    initial={prefersReducedMotion ? false : { opacity: 0, y: 12, scale: 0.95 }}
                     animate={{
                       opacity: isFront || toastsPaused ? 1 : 0.72,
                       y: yOffset,
                       scale: scaleVal,
                       transition: prefersReducedMotion
                         ? { duration: 0 }
-                        : { duration: 0.2, ease: [0.16, 1, 0.3, 1] },
+                        : { duration: 0.2, ease: EASE_STANDARD },
                     }}
                     exit={
                       prefersReducedMotion
@@ -2142,8 +2168,8 @@ export default function App() {
                         : {
                             opacity: 0,
                             y: 8,
-                            scale: 0.94,
-                            transition: { duration: 0.11, ease: [0.7, 0, 0.84, 0] },
+                            scale: 0.95,
+                            transition: { duration: PANEL_CLOSE_S, ease: EASE_STANDARD },
                           }
                     }
                     style={{ zIndex: 30 - idx }}

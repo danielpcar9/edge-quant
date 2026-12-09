@@ -20,6 +20,13 @@ import {
   signUpWithEmail,
   type AuthUserSummary,
 } from '../utils/firebase';
+import {
+  EASE_STANDARD,
+  PANEL_CLOSE_S,
+  PANEL_OPEN_S,
+  SCRIM_CLOSE_S,
+  SCRIM_OPEN_S,
+} from '../utils/motion';
 import { BrandLockup } from './BrandMark';
 
 export type AuthModalMode = 'login' | 'signup' | 'reset';
@@ -175,11 +182,15 @@ export function AuthModal({
             initial={prefersReducedMotion ? false : { opacity: 0 }}
             animate={{
               opacity: 1,
-              transition: prefersReducedMotion ? { duration: 0 } : { duration: 0.2 },
+              transition: prefersReducedMotion
+                ? { duration: 0 }
+                : { duration: SCRIM_OPEN_S, ease: EASE_STANDARD },
             }}
             exit={{
               opacity: 0,
-              transition: prefersReducedMotion ? { duration: 0 } : { duration: 0.11 },
+              transition: prefersReducedMotion
+                ? { duration: 0 }
+                : { duration: SCRIM_CLOSE_S, ease: EASE_STANDARD },
             }}
             className="fixed inset-0 bg-[#020617]/75 backdrop-blur-[3px]"
           />
@@ -189,11 +200,7 @@ export function AuthModal({
             role="dialog"
             aria-modal="true"
             aria-labelledby={`${idBase}-title`}
-            initial={
-              prefersReducedMotion
-                ? false
-                : { opacity: 0.4, y: 12, scale: 0.98, clipPath: 'inset(0% 0% 100% 0% round 24px)' }
-            }
+            initial={prefersReducedMotion ? false : { opacity: 0, y: 10, scale: 0.95 }}
             animate={{
               opacity: 1,
               y: 0,
@@ -201,7 +208,7 @@ export function AuthModal({
               clipPath: 'inset(0% 0% 0% 0% round 24px)',
               transition: prefersReducedMotion
                 ? { duration: 0 }
-                : { duration: 0.32, ease: [0.16, 1, 0.3, 1] },
+                : { duration: PANEL_OPEN_S, ease: EASE_STANDARD },
               transitionEnd: { clipPath: 'none' },
             }}
             exit={
@@ -209,9 +216,9 @@ export function AuthModal({
                 ? { opacity: 0, transition: { duration: 0 } }
                 : {
                     opacity: 0,
-                    y: 8,
-                    scale: 0.96,
-                    transition: { duration: 0.11, ease: [0.7, 0, 0.84, 0] },
+                    y: 6,
+                    scale: 0.95,
+                    transition: { duration: PANEL_CLOSE_S, ease: EASE_STANDARD },
                   }
             }
             className="elevated-card relative z-10 w-full max-w-[430px] overflow-hidden rounded-2xl border border-white/[0.14] p-5 shadow-2xl sm:rounded-3xl sm:p-6"
