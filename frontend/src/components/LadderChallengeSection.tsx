@@ -378,9 +378,9 @@ export function LadderChallengeSection({
         {/* SETUP FORM (when no active ladder) */}
         {!active ? (
           <div className="mt-4 space-y-4">
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-12">
               {/* Initial Stake */}
-              <div>
+              <div className="lg:col-span-3">
                 <label htmlFor={initInputId} className="block text-small font-medium text-[#D1D5DB]">
                   Monto inicial (MXN)
                 </label>
@@ -424,7 +424,7 @@ export function LadderChallengeSection({
               </div>
 
               {/* Target Goal */}
-              <div>
+              <div className="lg:col-span-3">
                 <label htmlFor={targetInputId} className="block text-small font-medium text-[#D1D5DB]">
                   Objetivo de la escalera (MXN)
                 </label>
@@ -464,7 +464,7 @@ export function LadderChallengeSection({
               </div>
 
               {/* Nivel de riesgo (Conservador / Normal / Agresiva) */}
-              <div>
+              <div className="sm:col-span-2 lg:col-span-6">
                 <p className="text-small font-medium text-[#D1D5DB]">Nivel de riesgo</p>
                 <div className="mt-1.5 grid grid-cols-1 gap-1.5 sm:grid-cols-3">
                   {LADDER_LEVELS.map((lvl) => {
@@ -478,21 +478,21 @@ export function LadderChallengeSection({
                           setDraftMode(lvl.mode);
                           setDraftVaultPct(lvl.vaultPct);
                         }}
-                        className={`min-h-[44px] rounded-xl border px-2.5 py-2 text-left text-small font-semibold transition-colors ${
+                        className={`flex min-h-[44px] min-w-0 flex-col items-start justify-start overflow-hidden rounded-xl border px-2.5 py-2 text-left text-small font-semibold transition-colors ${
                           isSel
                             ? 'border-[#C8F135]/55 bg-[#C8F135]/14 text-[#C8F135]'
                             : 'border-white/[0.12] bg-white/[0.03] text-[#D1D5DB] hover:border-white/25'
                         }`}
                       >
-                        <span className="flex items-center justify-between gap-1">
-                          <span>{lvl.label}</span>
+                        <span className="flex w-full flex-wrap items-center justify-between gap-x-1.5 gap-y-1">
+                          <span className="min-w-0">{lvl.label}</span>
                           {lvl.id === 'normal' && (
-                            <span className="rounded-full border border-[#C8F135]/40 bg-[#C8F135]/12 px-1.5 py-0.5 text-caption font-bold text-[#C8F135]">
+                            <span className="max-w-full shrink-0 rounded-full border border-[#C8F135]/40 bg-[#C8F135]/12 px-1.5 py-0.5 text-caption leading-none font-bold text-[#C8F135]">
                               Recomendado
                             </span>
                           )}
                         </span>
-                        <span className="mt-0.5 block text-caption font-normal text-[#9CA3AF]">
+                        <span className="mt-1 block text-caption font-normal text-[#9CA3AF]">
                           {lvl.shortDesc}
                         </span>
                       </button>
