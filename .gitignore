@@ -29,3 +29,6 @@ frontend/.wrangler/
 
 # Local CLV report exports (never commit)
 reports/clv_report_*.csv
+
+# Local UI QA captures (never commit, see AGENTS.md)
+screenshots/
