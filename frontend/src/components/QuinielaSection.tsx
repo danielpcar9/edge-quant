@@ -1,4 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { motion, useReducedMotion } from 'framer-motion';
 import {
   Check,
   Copy,
@@ -24,6 +25,7 @@ import {
   type QuinielaCutoffs,
   type QuinielaQuestionType,
 } from '../utils/quinielaSolver';
+import { EASE_STANDARD, rowStaggerDelay } from '../utils/motion';
 import { formatGameSchedule } from '../utils/timeFormat';
 import { peekMotionIntensity, primeSuccessPulse } from '../utils/motionFrequency';
 import { UNDO_DURATION_MS, UNDO_LABEL, type Notify } from '../utils/notify';
@@ -112,6 +114,7 @@ function QuinielaCard({
   onSelectOption,
   onRemove,
 }: QuinielaCardProps) {
+  const prefersReducedMotion = useReducedMotion();
   const idBase = useId();
   const gameSelectId = `${idBase}-game`;
   // Pulso de éxito al votar: la MISMA opción crece y vuelve; el voto se guarda al instante.
@@ -165,7 +168,16 @@ function QuinielaCard({
         : 'grid-cols-2 sm:grid-cols-5';
 
   return (
-    <article className="mi-reveal elevated-card flex flex-col justify-between rounded-2xl p-4 sm:p-5">
+    <motion.article
+      initial={prefersReducedMotion ? false : { opacity: 0, y: 8 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={
+        prefersReducedMotion
+          ? { duration: 0 }
+          : { duration: 0.2, delay: rowStaggerDelay(index), ease: EASE_STANDARD }
+      }
+      className="mi-reveal elevated-card flex flex-col justify-between rounded-2xl p-4 sm:p-5"
+    >
       <div>
         {/* Card top bar: slot number + logos + matchup + kickoff + remove */}
         <div className="flex items-start justify-between gap-2">
@@ -648,7 +660,7 @@ function QuinielaCard({
           </details>
         )}
       </div>
-    </article>
+    </motion.article>
   );
 }
 
@@ -689,6 +701,7 @@ export function QuinielaSection({
   onOpenHowItWorks,
   onNotify,
 }: QuinielaSectionProps) {
+  const prefersReducedMotion = useReducedMotion();
   const games = useMemo(() => data?.games ?? [], [data]);
   const modelMeta = data?.model_meta;
   const validationRows = useMemo(
@@ -883,8 +896,15 @@ export function QuinielaSection({
                 const home = row.game.home_team.split(' ').slice(-1)[0];
                 const chosen = row.selectedOption;
                 return (
-                  <li
+                  <motion.li
                     key={`sum-${row.item.id}`}
+                    initial={prefersReducedMotion ? false : { opacity: 0, y: 6 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={
+                      prefersReducedMotion
+                        ? { duration: 0 }
+                        : { duration: 0.18, delay: rowStaggerDelay(idx), ease: EASE_STANDARD }
+                    }
                     className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-2 text-small ${
                       chosen
                         ? 'border-[#C8F135]/40 bg-[#C8F135]/10'
@@ -912,7 +932,7 @@ export function QuinielaSection({
                         {row.best?.label ?? '—'} · {row.best?.prob.toFixed(0) ?? '0'}%
                       </span>
                     )}
-                  </li>
+                  </motion.li>
                 );
               })}
             </ol>

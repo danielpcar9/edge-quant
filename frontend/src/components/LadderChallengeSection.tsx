@@ -37,6 +37,7 @@ import {
   type LadderStep,
   type LadderStepResult,
 } from '../utils/ladderChallenge';
+import { CELEBRATE_SPRING, EASE_STANDARD, PANEL_CLOSE_S } from '../utils/motion';
 import { formatGameSchedule } from '../utils/timeFormat';
 import {
   americanToDecimalNet,
@@ -132,6 +133,7 @@ export function LadderChallengeSection({
   const [oddsDraftByStepId, setOddsDraftByStepId] = useState<Record<string, string>>({});
   const [confirmingKey, setConfirmingKey] = useState<string | null>(null);
   const confirmTimerRef = useRef<number | null>(null);
+  const [isLaunching, setIsLaunching] = useState(false);
   const prefersReducedMotion = useReducedMotion();
 
   useEffect(() => {
@@ -256,21 +258,23 @@ export function LadderChallengeSection({
       draftVaultPct
     );
     onChangeLadderState({ ...ladderState, active: nextChallenge });
+    setIsLaunching(false);
   };
 
-  /** Acción rara: el mismo botón pulsa con anillo (≤ 360 ms) y el reto arranca a los 260 ms. */
+  /** Acción rara: anticipación breve (120 ms) + pulso celebratorio antes de iniciar el reto. */
   const handleStartLadder = () => {
-    if (startTimerRef.current !== null) return;
+    if (startTimerRef.current !== null || isLaunching) return;
     if (prefersReducedMotion) {
       commitStartLadder();
       return;
     }
+    setIsLaunching(true);
     setStartPulse(primeSuccessPulse('ladder-start'));
     startTimerRef.current = window.setTimeout(() => {
       startTimerRef.current = null;
       setStartPulse('');
       commitStartLadder();
-    }, 260);
+    }, 220);
   };
 
   const handlePickForNextStep = (signal: ActiveSignal) => {
@@ -613,8 +617,10 @@ export function LadderChallengeSection({
 
               <button
                 type="button"
+                disabled={isLaunching}
+                data-launching={isLaunching ? 'true' : undefined}
                 onClick={handleStartLadder}
-                className={`btn-overshoot mi-thumb-cta-block cta-close-shadow inline-flex min-h-[44px] items-center gap-1.5 rounded-full bg-[#C8F135] px-4 py-2 text-small font-bold text-[#090A0D] transition-opacity hover:opacity-90 sm:w-auto ${startPulse}`}
+                className={`btn-launch-anticipate mi-thumb-cta-block cta-close-shadow inline-flex min-h-[44px] items-center gap-1.5 rounded-full bg-[#C8F135] px-4 py-2 text-small font-bold text-[#090A0D] transition-opacity hover:opacity-90 disabled:opacity-90 sm:w-auto ${startPulse}`}
               >
                 <Play className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>Iniciar reto escalera</span>
@@ -624,12 +630,21 @@ export function LadderChallengeSection({
         ) : (
           /* ACTIVE LADDER DASHBOARD */
           metrics && (
-            <div className="mi-reveal mt-4 space-y-4">
+            <motion.div
+              initial={prefersReducedMotion ? false : { opacity: 0, y: 10 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={
+                prefersReducedMotion
+                  ? { duration: 0 }
+                  : { duration: 0.24, ease: EASE_STANDARD }
+              }
+              className="mi-reveal mt-4 space-y-4"
+            >
               {/* Stop-rule Banners */}
               {metrics.targetReached && (
                 <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#C8F135]/55 bg-[#C8F135]/14 px-4 py-3">
                   <div className="flex items-start gap-2.5 text-small">
-                    <Trophy className="mt-0.5 h-5 w-5 shrink-0 text-[#C8F135]" aria-hidden="true" />
+                    <Trophy className="ladder-step-celebrate mt-0.5 h-5 w-5 shrink-0 text-[#C8F135]" aria-hidden="true" />
                     <div>
                       <p className="text-body font-bold text-[#F3F4F6]">
                         ¡Meta cumplida! Detente aquí y cobra tu escalera.
@@ -781,7 +796,7 @@ export function LadderChallengeSection({
                   </p>
                 </div>
               </div>
-            </div>
+            </motion.div>
           )
         )}
       </div>
@@ -1185,18 +1200,28 @@ export function LadderChallengeSection({
                     key={step.id}
                     layout={prefersReducedMotion ? false : 'position'}
                     initial={
-                      prefersReducedMotion ? false : { opacity: 0, y: -8, scale: 0.975 }
+                      prefersReducedMotion ? false : { opacity: 0, y: 8 }
                     }
-                    animate={{ opacity: 1, y: 0, scale: 1 }}
+                    animate={{
+                      opacity: 1,
+                      y: 0,
+                      transition: prefersReducedMotion
+                        ? { duration: 0 }
+                        : { duration: 0.2, ease: EASE_STANDARD },
+                    }}
                     exit={
                       prefersReducedMotion
-                        ? { opacity: 0 }
-                        : { opacity: 0, scale: 0.975 }
+                        ? { opacity: 0, transition: { duration: 0 } }
+                        : {
+                            opacity: 0,
+                            y: -4,
+                            transition: { duration: PANEL_CLOSE_S, ease: EASE_STANDARD },
+                          }
                     }
                     transition={
                       prefersReducedMotion
                         ? { duration: 0 }
-                        : { duration: 0.22, ease: [0.22, 1, 0.36, 1] }
+                        : { layout: { duration: 0.2, ease: EASE_STANDARD } }
                     }
                     className="space-y-2.5 py-3"
                   >
@@ -1274,12 +1299,12 @@ export function LadderChallengeSection({
                           >
                             {pill.value === 'win' && isAct && (
                               <motion.span
-                                initial={prefersReducedMotion ? false : { scale: 0.55, opacity: 0 }}
-                                animate={{ scale: [0.55, 1.18, 1], opacity: 1 }}
+                                initial={prefersReducedMotion ? false : { scale: 0.85, opacity: 0 }}
+                                animate={{ scale: 1, opacity: 1 }}
                                 transition={
                                   prefersReducedMotion
                                     ? { duration: 0 }
-                                    : { duration: 0.24, ease: [0.16, 1, 0.3, 1] }
+                                    : CELEBRATE_SPRING
                                 }
                                 className="inline-flex items-center"
                               >

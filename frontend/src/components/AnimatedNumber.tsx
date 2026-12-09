@@ -9,8 +9,8 @@ interface AnimatedNumberProps {
   className?: string;
 }
 
-function easeOutCubic(t: number): number {
-  return 1 - Math.pow(1 - t, 3);
+function easeInOutCubic(t: number): number {
+  return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
 }
 
 export function AnimatedNumber({
@@ -70,7 +70,7 @@ export function AnimatedNumber({
       if (startTs === null) startTs = now;
       const elapsed = now - startTs;
       const progress = Math.min(1, elapsed / clampedDuration);
-      const eased = easeOutCubic(progress);
+      const eased = easeInOutCubic(progress);
       const current = start + (safeTarget - start) * eased;
       displayedRef.current = progress >= 1 ? safeTarget : current;
 

@@ -178,7 +178,7 @@ export function LadderProgressTrack({
                   isCurrent
                     ? 'border-[#C8F135]/55 bg-[#C8F135]/12 ring-1 ring-[#C8F135]/25'
                     : isWon
-                      ? 'border-teal-400/45 bg-teal-500/12'
+                      ? 'ladder-step-celebrate border-teal-400/45 bg-teal-500/12'
                       : isGoal
                         ? 'border-sky-400/35 bg-sky-500/10'
                         : 'border-white/[0.10] bg-white/[0.03]'

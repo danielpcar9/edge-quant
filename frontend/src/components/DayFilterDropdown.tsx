@@ -242,7 +242,7 @@ export function DayFilterDropdown({
           {triggerLabel} <span className="opacity-80">({triggerCount})</span>
         </span>
         <ChevronDown
-          className={`h-3 w-3 shrink-0 opacity-80 transition-transform ${
+          className={`h-3 w-3 shrink-0 opacity-80 transition-transform duration-[180ms] ${
             isOpen ? 'rotate-180' : ''
           }`}
           aria-hidden="true"

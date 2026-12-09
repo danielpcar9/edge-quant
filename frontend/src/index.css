@@ -27,6 +27,7 @@
   --color-text-primary: #F8FAFC;
   --color-text-muted: #64748B;
   --color-text-secondary: #8B9BB8;
+  --default-transition-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
 }
 
 @property --spot-inner {
@@ -58,6 +59,7 @@
   color-scheme: dark;
   interpolate-size: allow-keywords;
   --target-size: 44px;
+  --ease-standard: cubic-bezier(0.4, 0, 0.2, 1);
 
   /* Dark fallback values for browsers without CSS light-dark() */
   --bg-canvas: #060A14;
@@ -439,7 +441,7 @@
 
 @media (prefers-reduced-motion: no-preference) {
   .top-bar {
-    transition: transform 220ms ease;
+    transition: transform 220ms var(--ease-standard);
   }
 }
 
@@ -565,13 +567,13 @@
     inset: 0;
     border-radius: 9999px;
     background-color: var(--dot-active);
-    animation: live-halo-pulse 3.2s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+    animation: live-halo-pulse 3.2s var(--ease-standard) infinite;
     will-change: transform, opacity;
   }
 }
 
 .elevated-card-interactive {
-  transition: border-color 180ms ease, background-color 180ms ease, box-shadow 180ms ease;
+  transition: border-color 180ms var(--ease-standard), background-color 180ms var(--ease-standard), box-shadow 180ms var(--ease-standard);
 }
 
 .elevated-card-interactive:hover {
@@ -581,8 +583,7 @@
 
 @media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
   .elevated-card-lift {
-    transition: transform 240ms cubic-bezier(0.34, 1.56, 0.64, 1), border-color 180ms ease, box-shadow 200ms ease;
-    transition-timing-function: linear(0, 0.48 18%, 1.05 52%, 0.99 78%, 1), ease, ease;
+    transition: transform 200ms var(--ease-standard), border-color 180ms var(--ease-standard), box-shadow 200ms var(--ease-standard);
   }
 
   .elevated-card-lift:hover {
@@ -645,7 +646,7 @@
 
 .ambient-drift-active {
   @media (prefers-reduced-motion: no-preference) {
-    animation: subtle-drift 28s ease-in-out infinite;
+    animation: subtle-drift 28s var(--ease-standard) infinite;
   }
 }
 
@@ -729,32 +730,45 @@
 
 @media (prefers-reduced-motion: no-preference) {
   .hero-stagger-1 {
-    animation: hero-rise-in 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+    animation: hero-rise-in 220ms var(--ease-standard) both;
   }
 
   .hero-stagger-2 {
-    animation: hero-rise-in 260ms cubic-bezier(0.22, 1, 0.36, 1) 45ms both;
+    animation: hero-rise-in 240ms var(--ease-standard) 45ms both;
   }
 
   .hero-stagger-3 {
-    animation: hero-rise-in 260ms cubic-bezier(0.22, 1, 0.36, 1) 95ms both;
+    animation: hero-rise-in 240ms var(--ease-standard) 95ms both;
   }
 
   .l10-bar-rise {
-    animation: l10-bar-rise 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+    animation: l10-bar-rise 220ms var(--ease-standard) both;
   }
 
   @supports ((animation-timeline: scroll()) and (animation-range: entry)) {
     .ambient-parallax-far {
-      animation: ambient-far-shift linear both;
+      animation: ambient-far-shift var(--ease-standard) both;
       animation-timeline: scroll(root block);
       animation-range: 0px 1600px;
     }
 
     .header-scroll-depth {
-      animation: header-elevate linear both;
+      animation: header-elevate var(--ease-standard) both;
       animation-timeline: scroll(root block);
       animation-range: 0px 48px;
+    }
+  }
+  @supports ((animation-timeline: view()) and (animation-range: entry)) {
+    .reveal-depth-section {
+      animation: section-depth-reveal var(--ease-standard) both;
+      animation-timeline: view();
+      animation-range: entry 0% entry 24%;
+    }
+
+    .proj-row-reveal:not(.pick-row-pop-in) {
+      animation: proj-row-unfold var(--ease-standard) both;
+      animation-timeline: view();
+      animation-range: entry 0% entry 24%;
     }
   }
 }
@@ -763,8 +777,8 @@
   @supports ((animation-timeline: view()) and (animation-range: entry)) {
     .top5-slide {
       animation:
-        top5-slide-depth linear both,
-        mi-mask-wipe var(--mi-dur-reveal) var(--mi-ease-out) backwards;
+        top5-slide-depth var(--ease-standard) both,
+        mi-mask-wipe var(--mi-dur-reveal) var(--ease-standard) backwards;
       animation-timeline: view(inline), auto;
     }
   }
@@ -776,16 +790,35 @@
   outline-offset: 3px;
 }
 
-/* Tactile press feedback on buttons without altering hover or focus states */
+/* Tactile press feedback & subtle squash-and-stretch on UI buttons/toggles (never stretch model numbers) */
 @media (prefers-reduced-motion: no-preference) {
   :where(button:not(:disabled)) {
-    transition-property: color, background-color, border-color, box-shadow, opacity, scale;
-    transition-duration: 150ms;
-    transition-timing-function: ease-out;
+    transition-property: color, background-color, border-color, box-shadow, opacity, scale, transform;
+    transition-duration: 140ms;
+    transition-timing-function: var(--ease-standard);
   }
 
-  :where(button:not(:disabled)):active {
-    scale: 0.97;
+  :where(button:not(:disabled):not(.l10-bar-btn):not(.btn-launch-anticipate):not(.num):not(.mono-nums):not(:has(.num)):not(:has(.edge-giant-num)):not(:has(.mono-nums))):active {
+    scale: 1.03 0.97;
+    transition-duration: 100ms;
+    transition-timing-function: var(--ease-standard);
+  }
+
+  .theme-toggle-btn:not(:disabled):active {
+    scale: 1.04 0.96;
+    transition-duration: 100ms;
+    transition-timing-function: var(--ease-standard);
+  }
+
+  .btn-launch-anticipate:not(:disabled):hover {
+    transform: translateY(-1px);
+  }
+
+  .btn-launch-anticipate:not(:disabled):active,
+  .btn-launch-anticipate[data-launching="true"] {
+    transform: translateY(1.5px) scale(1.035, 0.945);
+    transition-duration: 110ms;
+    transition-timing-function: var(--ease-standard);
   }
 }
 
@@ -805,7 +838,7 @@
   border-radius: inherit;
   border: 1.5px solid var(--spotlight-border);
   background: var(--spotlight-radial);
-  transition: --spot-inner 0.22s ease-out, --spot-outer 0.22s ease-out;
+  transition: --spot-inner 0.22s var(--ease-standard), --spot-outer 0.22s var(--ease-standard);
   -webkit-mask-image: radial-gradient(
     circle at var(--mouse-x, 50%) var(--mouse-y, 50%),
     black var(--spot-inner, 0%),
@@ -876,7 +909,41 @@
   }
 }
 
-/* Selective pick pop-in (opt-in motion); success pulse lives in the Micro-interacciones block */
+/* Subtle settle on Seguir + celebratory-only bounce for Reto Escalera completion milestones */
+@keyframes btn-overshoot-confirm {
+  0% {
+    transform: scale(0.97);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes ladder-step-celebrate {
+  0% {
+    transform: scale(0.96);
+  }
+  50% {
+    transform: scale(1.045);
+  }
+  78% {
+    transform: scale(0.99);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes popover-enter-95 {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.95);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
 @keyframes pick-pop-in {
   0% {
     opacity: 0;
@@ -901,34 +968,51 @@
 
 @media (prefers-reduced-motion: no-preference) {
   .hero-light-sweep-run::before {
-    animation: hero-light-sweep 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
+    animation: hero-light-sweep 280ms var(--ease-standard) both;
   }
 
   .btn-overshoot {
     transition-property: color, background-color, border-color, box-shadow, opacity, scale;
-    transition-duration: 150ms, 150ms, 150ms, 150ms, 150ms, 220ms;
-    transition-timing-function: ease-out, ease-out, ease-out, ease-out, ease-out, cubic-bezier(0.34, 1.56, 0.64, 1);
-    transition-timing-function: ease-out, ease-out, ease-out, ease-out, ease-out, linear(0, 0.48 18%, 1.07 48%, 0.985 75%, 1);
+    transition-duration: 150ms;
+    transition-timing-function: var(--ease-standard);
   }
 
   .btn-overshoot:not(:disabled):active {
-    scale: 0.95;
-    transition-duration: 75ms;
-    transition-timing-function: ease-out;
+    scale: 0.97;
+    transition-duration: 90ms;
+    transition-timing-function: var(--ease-standard);
   }
 
+  .btn-overshoot-pop {
+    animation: btn-overshoot-confirm 160ms var(--ease-standard) both;
+  }
+
+  .ladder-step-celebrate {
+    animation: ladder-step-celebrate 320ms var(--ease-standard) both;
+  }
   .pick-pop-in {
-    animation: pick-pop-in 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+    animation: pick-pop-in 200ms var(--ease-standard) both;
   }
 
   .pick-row-pop-in {
-    animation: pick-row-pop-in 220ms ease-out both;
+    animation: pick-row-pop-in 200ms var(--ease-standard) both;
   }
 }
 
 @media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
   .btn-overshoot:not(:disabled):hover {
-    scale: 1.025;
+    scale: 1.015;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .share-popover,
+  .l10-tooltip,
+  .ladder-step-celebrate,
+  .btn-launch-anticipate {
+    animation: none !important;
+    transition: none !important;
+    transform: none !important;
   }
 }
 
@@ -1053,7 +1137,7 @@
     font-size: var(--text-small);
     font-weight: 700;
     color: var(--text-primary);
-    transition: border-color 150ms ease, background-color 150ms ease;
+    transition: border-color 150ms var(--ease-standard), background-color 150ms var(--ease-standard);
   }
 
   .read-btn:hover {
@@ -1291,7 +1375,7 @@
     width: 6px;
     border-radius: 9999px;
     background-color: var(--dot-inactive);
-    transition: width 180ms ease, background-color 180ms ease;
+    transition: width 180ms var(--ease-standard), background-color 180ms var(--ease-standard);
   }
 
   .top5-dot-btn[aria-current="true"] .top5-dot-indicator {
@@ -1388,7 +1472,7 @@
 
   @media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
     .proj-row-shift {
-      transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
+      transition: transform 180ms var(--ease-standard);
     }
 
     .projections-table tbody tr.proj-data-row:hover .proj-row-shift,
@@ -1408,7 +1492,7 @@
     opacity: 0;
     transform: translate3d(6px, 0, 0);
     pointer-events: none;
-    transition: opacity 160ms ease-out, transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
+    transition: opacity 160ms var(--ease-standard), transform 180ms var(--ease-standard);
   }
 
   .proj-row-quick-action[data-always-visible="true"],
@@ -1422,7 +1506,7 @@
   @media (prefers-reduced-motion: reduce) {
     .proj-row-quick-action {
       transform: none;
-      transition: opacity 120ms ease;
+      transition: opacity 120ms var(--ease-standard);
     }
   }
 
@@ -1522,6 +1606,13 @@
     background-color: var(--l10-tooltip-bg);
     border: 1px solid var(--l10-tooltip-border);
     box-shadow: var(--l10-tooltip-shadow);
+    transform-origin: center bottom;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .l10-tooltip {
+    animation: popover-enter-95 160ms var(--ease-standard) both;
   }
 }
 
@@ -1545,7 +1636,7 @@
 
 @supports (animation-timeline: scroll()) {
   .filter-bar-scroller {
-    animation: reveal-filter-fade-start linear both, hide-filter-fade-end linear both;
+    animation: reveal-filter-fade-start var(--ease-standard) both, hide-filter-fade-end var(--ease-standard) both;
     animation-timeline: scroll(self inline);
     animation-range: 0 var(--fade-size), calc(100% - var(--fade-size)) 100%;
   }
@@ -1553,7 +1644,7 @@
 
 @supports not (animation-timeline: scroll()) {
   .filter-bar-scroller {
-    transition: --fade-start 0.2s ease, --fade-end 0.2s ease;
+    transition: --fade-start 0.2s var(--ease-standard), --fade-end 0.2s var(--ease-standard);
   }
   .filter-bar-scroller.more-start {
     --fade-start: var(--fade-size);
@@ -1645,8 +1736,8 @@
     opacity: 0;
     transform: translateY(-4px) scale(0.95);
     transition:
-      opacity 110ms cubic-bezier(0.7, 0, 0.84, 0),
-      transform 110ms cubic-bezier(0.7, 0, 0.84, 0),
+      opacity 110ms var(--ease-standard),
+      transform 110ms var(--ease-standard),
       overlay 110ms allow-discrete,
       display 110ms allow-discrete;
   }
@@ -1655,8 +1746,8 @@
     opacity: 1;
     transform: translateY(0) scale(1);
     transition:
-      opacity 180ms cubic-bezier(0.16, 1, 0.3, 1),
-      transform 180ms cubic-bezier(0.16, 1, 0.3, 1),
+      opacity 180ms var(--ease-standard),
+      transform 180ms var(--ease-standard),
       overlay 180ms allow-discrete,
       display 180ms allow-discrete;
   }
@@ -1666,6 +1757,10 @@
       opacity: 0;
       transform: translateY(-4px) scale(0.95);
     }
+  }
+
+  .share-popover:not([popover]) {
+    animation: popover-enter-95 180ms var(--ease-standard) both;
   }
 }
 
@@ -1679,7 +1774,7 @@
 
 .share-popover-item {
   color: var(--text-primary);
-  transition: background-color 140ms ease, border-color 140ms ease;
+  transition: background-color 140ms var(--ease-standard), border-color 140ms var(--ease-standard);
 }
 
 .share-popover-item:hover,
@@ -1715,39 +1810,12 @@
   }
 }
 
-@media (prefers-reduced-motion: no-preference) {
-  .share-popover[popover] {
-    opacity: 0;
-    transition: opacity 0.14s ease, display 0.14s, overlay 0.14s;
-    transition-behavior: allow-discrete;
-  }
-
-  @supports selector(:popover-open) {
-    .share-popover[popover] {
-      translate: 0 -0.25rem;
-      transition: opacity 0.14s ease, translate 0.14s ease, display 0.14s, overlay 0.14s;
-      transition-behavior: allow-discrete;
-    }
-
-    .share-popover[popover]:popover-open {
-      opacity: 1;
-      translate: 0 0;
-      transition-duration: 0.11s;
-
-      @starting-style {
-        opacity: 0;
-        translate: 0 -0.25rem;
-      }
-    }
-  }
-}
-
 /* Sortable table header indicator driven directly by th[aria-sort] */
 th .sort-indicator {
   display: inline-flex;
   align-items: center;
   opacity: 0.55;
-  transition: transform 150ms ease, opacity 150ms ease, color 150ms ease;
+  transition: transform 150ms var(--ease-standard), opacity 150ms var(--ease-standard), color 150ms var(--ease-standard);
 }
 
 th[aria-sort="ascending"] .sort-indicator {
@@ -1932,13 +2000,13 @@ th[aria-sort="descending"] .sort-indicator {
 
 @media (prefers-reduced-motion: no-preference) {
   .clv-guide-details > summary::before {
-    transition: rotate 0.2s ease;
+    transition: rotate 0.2s var(--ease-standard);
   }
 
   .clv-guide-details::details-content {
     transition: block-size, content-visibility, display;
-    transition-duration: 0.28s;
-    transition-timing-function: ease-in-out;
+    transition-duration: 0.24s;
+    transition-timing-function: var(--ease-standard);
     transition-behavior: allow-discrete;
   }
 }
@@ -2539,7 +2607,7 @@ th[aria-sort="descending"] .sort-indicator {
 
 @media (prefers-reduced-motion: no-preference) {
   .landing-3d-stage {
-    transition: transform 220ms cubic-bezier(0.16, 1, 0.3, 1);
+    transition: transform 220ms var(--ease-standard);
   }
 
   .landing-3d-layer-mid {
@@ -2693,8 +2761,8 @@ th[aria-sort="descending"] .sort-indicator {
      (acciones frecuentes decaen; acciones raras como iniciar reto o compartir no). */
   --mi-pulse-peak: 1.08;
   --mi-ring-size: 0px;
-  --mi-ease-out: cubic-bezier(0.22, 1, 0.36, 1);
-  --mi-ease-spring: cubic-bezier(0.34, 1.42, 0.64, 1);
+  --mi-ease-out: cubic-bezier(0.4, 0, 0.2, 1);
+  --mi-ease-spring: cubic-bezier(0.4, 0, 0.2, 1);
   --mi-dur-pulse: 320ms;
   --mi-dur-reveal: 360ms;
   --stage-dim-opacity: 0.38;
@@ -2778,16 +2846,14 @@ th[aria-sort="descending"] .sort-indicator {
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  /* Sustituye el antiguo overshoot de "Seguir"/"Elegir": ahora es un pulso que crece. */
-  .btn-overshoot-pop,
   .mi-pulse {
-    animation: mi-success-pulse var(--mi-dur-pulse) var(--mi-ease-out) both;
+    animation: mi-success-pulse var(--mi-dur-pulse) var(--ease-standard) both;
   }
 
   .mi-pulse-rare {
     animation:
-      mi-success-pulse 360ms var(--mi-ease-out) both,
-      mi-success-ring 380ms ease-out both;
+      mi-success-pulse 360ms var(--ease-standard) both,
+      mi-success-ring 380ms var(--ease-standard) both;
   }
 
   .mi-reveal {
@@ -2831,16 +2897,16 @@ th[aria-sort="descending"] .sort-indicator {
   @supports ((animation-timeline: view()) and (animation-range: entry)) {
     .reveal-depth-section {
       animation:
-        section-depth-reveal linear both,
-        mi-mask-wipe linear backwards;
+        section-depth-reveal var(--ease-standard) both,
+        mi-mask-wipe var(--ease-standard) backwards;
       animation-timeline: view(), view();
       animation-range: entry 0% entry 24%, entry 0% entry 34%;
     }
 
     .proj-row-reveal:not(.pick-row-pop-in) {
       animation:
-        proj-row-unfold linear both,
-        mi-mask-wipe linear backwards;
+        proj-row-unfold var(--ease-standard) both,
+        mi-mask-wipe var(--ease-standard) backwards;
       animation-timeline: view(), view();
       animation-range: entry 0% entry 24%, entry 0% entry 30%;
     }
@@ -2868,7 +2934,7 @@ th[aria-sort="descending"] .sort-indicator {
    bloque .stage-dimmable que no lo contenga se atenúa. Solo un elemento brilla. */
 .stage-dimmable,
 .stage-dimmable-chrome > * {
-  transition: opacity 220ms ease-out, filter 220ms ease-out;
+  transition: opacity 220ms var(--ease-standard), filter 220ms var(--ease-standard);
 }
 
 /* Barras fijas/sticky (header, filtros, nav inferior): se atenúan sus hijos, no el
@@ -2939,7 +3005,7 @@ body:has(.stage-modal-open) .stage-dimmable-chrome > * {
 
 @media (prefers-reduced-motion: no-preference) {
   .team-logo-img {
-    transition: opacity 160ms ease-out;
+    transition: opacity 160ms var(--ease-standard);
   }
 }
 

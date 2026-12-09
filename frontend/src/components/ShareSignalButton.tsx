@@ -355,7 +355,7 @@ export function ShareSignalButton({
         </span>
         {state === 'idle' && (
           <ChevronDown
-            className={`h-3 w-3 shrink-0 opacity-75 transition-transform ${
+            className={`h-3 w-3 shrink-0 opacity-75 transition-transform duration-[180ms] ${
               isOpen ? 'rotate-180' : ''
             }`}
             aria-hidden="true"

@@ -17,6 +17,7 @@ import {
   X,
 } from 'lucide-react';
 import type { ActiveSignal } from '../types';
+import { EASE_STANDARD, PANEL_CLOSE_S, rowStaggerDelay } from '../utils/motion';
 import {
   normalizeLadderState,
   type LadderState,
@@ -192,13 +193,13 @@ export function MyPicksSection({
       opacity: 1,
       transition: prefersReducedMotion
         ? { duration: 0 }
-        : { duration: 0.14, ease: [0.16, 1, 0.3, 1] },
+        : { duration: 0.16, ease: EASE_STANDARD },
     },
     exit: {
       opacity: 0,
       transition: prefersReducedMotion
         ? { duration: 0 }
-        : { duration: 0.08, ease: [0.7, 0, 0.84, 0] },
+        : { duration: 0.09, ease: EASE_STANDARD },
     },
   };
 
@@ -488,7 +489,7 @@ export function MyPicksSection({
                 transition={
                   prefersReducedMotion
                     ? { duration: 0 }
-                    : { type: 'spring', stiffness: 420, damping: 32, mass: 0.8 }
+                    : { duration: 0.2, ease: EASE_STANDARD }
                 }
                 className="seg-pill-active absolute inset-0 -z-10 rounded-full"
               />
@@ -525,7 +526,7 @@ export function MyPicksSection({
                 transition={
                   prefersReducedMotion
                     ? { duration: 0 }
-                    : { type: 'spring', stiffness: 420, damping: 32, mass: 0.8 }
+                    : { duration: 0.2, ease: EASE_STANDARD }
                 }
                 className="seg-pill-active absolute inset-0 -z-10 rounded-full"
               />
@@ -879,7 +880,7 @@ export function MyPicksSection({
         {filteredPicks.length > 0 ? (
           <ul className="mt-3 divide-y divide-white/[0.08]">
             <AnimatePresence initial={false}>
-              {filteredPicks.map((pick) => {
+              {filteredPicks.map((pick, idx) => {
               const res: PickResult = pick.result ?? 'pending';
               const calc = calculatePickMxn(pick, bankroll, summary.currentBankrollMxn);
               const sched = formatGameSchedule(pick.commence_time, nowMs);
@@ -927,18 +928,28 @@ export function MyPicksSection({
                   key={pick.id}
                   layout={prefersReducedMotion ? false : 'position'}
                   initial={
-                    prefersReducedMotion ? false : { opacity: 0, y: -6, scale: 0.98 }
+                    prefersReducedMotion ? false : { opacity: 0, y: 8 }
                   }
-                  animate={{ opacity: 1, y: 0, scale: 1 }}
+                  animate={{
+                    opacity: 1,
+                    y: 0,
+                    transition: prefersReducedMotion
+                      ? { duration: 0 }
+                      : { duration: 0.2, delay: rowStaggerDelay(idx), ease: EASE_STANDARD },
+                  }}
                   exit={
                     prefersReducedMotion
-                      ? { opacity: 0 }
-                      : { opacity: 0, scale: 0.98 }
+                      ? { opacity: 0, transition: { duration: 0 } }
+                      : {
+                          opacity: 0,
+                          y: -4,
+                          transition: { duration: PANEL_CLOSE_S, ease: EASE_STANDARD },
+                        }
                   }
                   transition={
                     prefersReducedMotion
                       ? { duration: 0 }
-                      : { duration: 0.2, ease: [0.22, 1, 0.36, 1] }
+                      : { layout: { duration: 0.2, ease: EASE_STANDARD } }
                   }
                   className={`mi-reveal space-y-3 py-3.5 ${
                     highlightedNewIds.has(pick.id) ? 'pick-pop-in' : ''
@@ -1095,12 +1106,12 @@ export function MyPicksSection({
                         >
                           {res === 'win' && (
                             <motion.span
-                              initial={prefersReducedMotion ? false : { scale: 0.55, opacity: 0 }}
-                              animate={{ scale: [0.55, 1.18, 1], opacity: 1 }}
+                              initial={prefersReducedMotion ? false : { scale: 0.95, opacity: 0 }}
+                              animate={{ scale: 1, opacity: 1 }}
                               transition={
                                 prefersReducedMotion
                                   ? { duration: 0 }
-                                  : { duration: 0.24, ease: [0.16, 1, 0.3, 1] }
+                                  : { duration: 0.18, ease: EASE_STANDARD }
                               }
                               className="inline-flex items-center"
                             >
