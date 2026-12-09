@@ -124,7 +124,7 @@ Solo frontend; ninguna cifra del modelo se anima (EV, ROI, CLV y unidades del mo
 | Principio | Implementación | Dónde |
 | --- | --- | --- |
 | 1. Pulso de éxito | `primeSuccessPulse(action)` fija `--mi-pulse-peak` y el MISMO botón recibe `.btn-overshoot-pop` / `.mi-pulse` (`mi-success-pulse`, 320 ms). Nunca se cambia por otro elemento ni por un texto de «guardado». | Seguir (Top 5, tabla, cajón, línea alterna), Elegir escalón, Iniciar reto, voto de quiniela |
-| 2. Ícono con crossfade + blur | `<MorphIcon stateKey>` superpone ambos estados (`.mi-morph`, ≤ 220 ms, blur 4 px escalado por frecuencia). | Seguir/Siguiendo, compartir, copiar, tema, tabs de Mis picks, nav inferior |
+| 2. Ícono con crossfade + blur | `<MorphIcon stateKey>` superpone ambos estados (`.mi-morph`, ≤ 220 ms, blur 4 px escalado por frecuencia). | Seguir/Siguiendo, compartir, copiar, tema, tabs de Mis picks, pastilla de navegación inferior |
 | 3. Rubber band | `useRubberBand(ref, {axis})` / `<RubberScroll>`: rueda/trackpad y táctil en los bordes con resistencia tipo iOS (máx. 56 px) y muelle de 420 ms; mueve hijos con `translate` (no pisa `transform` de Framer) y pone `overscroll-behavior: none` en ese eje. | Carrusel Top 5, tabs del detalle, scroll del cajón de detalle |
 | 4. Reveal con máscara | `.mi-reveal` (wipe vertical), `.mi-reveal-inline` / `.mi-tab-reveal` (wipe lateral), `clipPath` de Framer en modales/cajón; fill `backwards` para que la máscara desaparezca al terminar y no recorte sombras. | Tarjetas Top 5, panel de detalle, filas de Mis picks, tarjetas de quiniela, popover de compartir, AuthModal, cajón |
 | 5. Escenificar el foco | `.stage-root:has(.stage-focus)` atenúa todo `.stage-dimmable` que no contenga el foco; barras fijas usan `.stage-dimmable-chrome` (se atenúan los hijos, el fondo sigue opaco). Modales: `.stage-modal-open` + scrim. | Detalle inline (Top 5 y tabla móvil), cajón de escritorio, AuthModal |
@@ -150,6 +150,22 @@ Solo frontend; no cambia el modelo, los datos ni la lógica de negocio.
 | 8. Tablas en móvil | Tabla Modelo vs Mercado: columna «Partido» fija (`th[scope=row]` sticky, fondo `--table-sticky-bg`). Box score proyectado: `.read-table-scroll` deja «Equipo» fija con fondo `--card-inset` y región desplazable enfocable. | `ProjectionsTable`, `ProjectedBoxScore` |
 
 Pruebas: `node --test frontend/tests/uxTips.test.mjs`.
+
+## 6.3 Navegación inferior móvil: pastilla flotante neón (`src/components/NeonNavIcon.tsx`, bloque *Navegación inferior móvil* de `index.css`)
+
+Solo móvil (< 768 px); en tablet y escritorio la navegación sigue en el encabezado. Mismos destinos, nombres y orden: Partidos, Mis picks, Quiniela, Auditoría.
+
+| Elemento | Especificación |
+| --- | --- |
+| Contenedor | `.neon-dock`: fijo, centrado, a `12px + safe-area` del borde inferior y 12 px de los lados. `.neon-dock-pill`: `min(100%, 420px)`, radio completo, padding 4 px, fondo opaco `#0A0F1E` (Dark) / `#0F172A` (Light, sigue oscuro para conservar el neón), borde `slate-400/16`, sombra `0 14px 34px` + `0 2px 8px`. |
+| Destinos | Rejilla de 4 columnas; cada botón ocupa 1/4 (82 × 60 px en 360 px, ≥ 44 px). Etiqueta Space Grotesk 11 px (`--text-caption`), 600; activa 700. |
+| Iconos | SVG de línea 24 px, trazo 1.75, `--neon` / `--neon-2` por destino: Partidos rayo lima `#C8F135` + balón `#C7D2FE`; Mis picks boleto `#22D3EE` + palomita `#67E8F9`; Quiniela trofeo `#FBBF24`; Auditoría gráfica `#A78BFA` + lupa `#22D3EE`. |
+| Activo | Icono al 100 % con glow (`drop-shadow` del color neón), etiqueta en su neón (`#C8F135`, `#67E8F9`, `#FCD34D`, `#C4B5FD`, todos ≥ 9:1) y línea de 18 × 2 px con glow bajo la etiqueta (indicador que no depende solo del color). |
+| Inactivo | Icono al 50 % y `saturate(.55)`; etiqueta `#94A3B8` (7.6:1); hover sube a 78 % / `#CBD5E1`. |
+| Foco y movimiento | `:focus-visible` anillo lima interior; transiciones de color/opacidad 180 ms solo con `prefers-reduced-motion: no-preference`; el icono cambia con `MorphIcon`. |
+| Espacio reservado | Footer `pb-[calc(7rem+safe-area)]`, `scroll-padding-bottom: 6.5rem`, toasts a `6rem + safe-area`: el final de la página y los CTA quedan por encima de la pastilla. |
+
+Figma: pendiente de replicar en `DzGyjvwTurShNV5cqfB9aT` (la sesión MCP alcanzó el límite del plan Starter).
 
 ## 7. Flujo Operativo Figma MCP
 

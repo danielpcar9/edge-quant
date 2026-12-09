@@ -2,8 +2,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, MotionConfig, motion, useReducedMotion } from 'framer-motion';
 import {
   ArrowRight,
-  BarChart3,
-  Bookmark,
   Cloud,
   CloudOff,
   Loader2,
@@ -13,8 +11,6 @@ import {
   Play,
   RefreshCw,
   Sparkles,
-  Trophy,
-  Zap,
 } from 'lucide-react';
 import { AmbientGrid } from './components/AmbientGrid';
 import { AuthModal, type AuthModalMode } from './components/AuthModal';
@@ -24,6 +20,7 @@ import { DayFilterDropdown } from './components/DayFilterDropdown';
 import { HeroMetrics } from './components/HeroMetrics';
 import { HowItWorksPage } from './components/HowItWorksPage';
 import { InstallAppButton } from './components/InstallAppButton';
+import { NeonNavIcon, type NeonNavId } from './components/NeonNavIcon';
 import { isActionableSignal } from './utils/signalSummary';
 import { LandingPage } from './components/LandingPage';
 import { MyPicksSection } from './components/MyPicksSection';
@@ -1997,7 +1994,7 @@ export default function App() {
           )}
         </main>
 
-        <footer className="stage-dimmable border-t border-white/[0.08] pt-6 pb-[calc(5.25rem+env(safe-area-inset-bottom,0px))] text-center text-small text-[#9CA3AF] md:pb-8">
+        <footer className="stage-dimmable border-t border-white/[0.08] pt-6 pb-[calc(7rem+env(safe-area-inset-bottom,0px))] text-center text-small text-[#9CA3AF] md:pb-8">
           <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-center gap-4 px-3.5 sm:justify-between sm:px-8">
             <div className="flex flex-wrap items-center justify-center gap-3">
               <p className="mono-nums">
@@ -2040,42 +2037,23 @@ export default function App() {
           </div>
         </footer>
 
-        {/* Mobile-only fixed bottom navigation bar (clean navy bar + lime active icon/text) */}
-        <nav
-          aria-label="Navegación principal móvil"
-          className="stage-dimmable-chrome fixed inset-x-0 bottom-0 z-40 border-t border-white/[0.10] bg-[#080C18]/96 pr-[env(safe-area-inset-right,0px)] pb-[env(safe-area-inset-bottom,0px)] pl-[env(safe-area-inset-left,0px)] backdrop-blur-md md:hidden"
-        >
-          <div className="mx-auto grid max-w-md grid-cols-4">
+        {/* Mobile-only floating neon pill navigation (centered, separated from the bottom edge) */}
+        <nav aria-label="Navegación principal móvil" className="stage-dimmable-chrome neon-dock md:hidden">
+          <div className="neon-dock-pill">
             {mobileNavItems.map((item) => {
               const isCurrent = activeView === item.id;
-              const Icon =
-                item.id === 'senales'
-                  ? Zap
-                  : item.id === 'mispicks'
-                    ? Bookmark
-                    : item.id === 'quiniela'
-                      ? Trophy
-                      : BarChart3;
               return (
                 <button
                   key={item.id}
                   type="button"
+                  data-nav={item.id}
                   aria-current={isCurrent ? 'page' : undefined}
                   onClick={() => handleSelectView(item.id)}
-                  className={`relative flex min-h-[58px] flex-col items-center justify-center gap-1 pt-2 pb-1.5 text-caption transition-colors ${
-                    isCurrent ? 'font-bold text-[#C8F135]' : 'font-medium text-[#8B9BB8] hover:text-[#F8FAFC]'
-                  }`}
+                  className="neon-dock-item"
                 >
-                  {/* Non-color-alone top bar indicator for active view (WCAG 1.4.1) */}
-                  {isCurrent && (
-                    <span
-                      aria-hidden="true"
-                      className="absolute top-0 h-[2.5px] w-7 rounded-b-full bg-[#C8F135]"
-                    />
-                  )}
                   <span className="relative inline-flex items-center justify-center">
                     <MorphIcon stateKey={isCurrent ? 'on' : 'off'} intensity={navMotionIntensity}>
-                      <Icon className="h-5 w-5" strokeWidth={isCurrent ? 2.5 : 2} aria-hidden="true" />
+                      <NeonNavIcon id={item.id as NeonNavId} />
                     </MorphIcon>
                     {item.badge !== undefined && (
                       <motion.span
@@ -2091,13 +2069,15 @@ export default function App() {
                             ? { duration: 0 }
                             : { type: 'spring', stiffness: 540, damping: 20 }
                         }
-                        className="mono-nums -top-1.5 -right-2.5 absolute rounded-full bg-[#C8F135] px-1.5 text-caption leading-tight font-bold text-[#080C18]"
+                        className="mono-nums neon-dock-badge"
                       >
                         {item.badge}
                       </motion.span>
                     )}
                   </span>
-                  <span>{item.label}</span>
+                  <span className="neon-dock-label">{item.label}</span>
+                  {/* Indicador no solo de color (WCAG 1.4.1): línea con glow bajo la etiqueta activa */}
+                  <span aria-hidden="true" className="neon-dock-underline" />
                 </button>
               );
             })}
@@ -2115,7 +2095,7 @@ export default function App() {
           onMouseLeave={() => setToastsPaused(false)}
           onFocusCapture={() => setToastsPaused(true)}
           onBlurCapture={() => setToastsPaused(false)}
-          className="pointer-events-none fixed right-4 bottom-20 left-4 z-50 mx-auto w-[min(356px,calc(100vw-2rem))] md:right-5 md:bottom-5 md:left-auto md:mx-0"
+          className="pointer-events-none fixed right-4 bottom-[calc(6rem+env(safe-area-inset-bottom,0px))] left-4 z-50 mx-auto w-[min(356px,calc(100vw-2rem))] md:right-5 md:bottom-5 md:left-auto md:mx-0"
         >
           <div className="relative flex flex-col-reverse">
             <AnimatePresence initial={false}>

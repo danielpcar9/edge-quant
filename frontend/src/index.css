@@ -324,7 +324,7 @@
   html {
     container-type: scroll-state;
     scroll-padding-top: calc(4.75rem + env(safe-area-inset-top, 0px));
-    scroll-padding-bottom: calc(4.75rem + env(safe-area-inset-bottom, 0px));
+    scroll-padding-bottom: calc(6.5rem + env(safe-area-inset-bottom, 0px));
   }
 
   @media (min-width: 768px) {
@@ -3022,4 +3022,113 @@ body:has(.stage-modal-open) .stage-dimmable-chrome > * {
   background-color: var(--card-inset);
   padding-inline-end: 0.75rem;
   box-shadow: inset -1px 0 0 var(--divider-subtle);
+}
+
+/* Navegación inferior móvil: pastilla flotante neón (Partidos, Mis picks, Quiniela, Auditoría).
+   Fondo oscuro en Dark y Light para que el neón conserve contraste; separada del borde
+   inferior y del safe area; cada destino ocupa 1/4 del ancho (≥ 76 × 60 px en 360 px). */
+.neon-dock {
+  position: fixed;
+  inset-inline: 0;
+  bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+  z-index: 40;
+  display: flex;
+  justify-content: center;
+  padding-inline: calc(12px + env(safe-area-inset-left, 0px)) calc(12px + env(safe-area-inset-right, 0px));
+  pointer-events: none;
+}
+.neon-dock-pill {
+  pointer-events: auto;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  inline-size: min(100%, 420px);
+  padding: 4px;
+  border-radius: 9999px;
+  background: #0A0F1E;
+  border: 1px solid rgba(148, 163, 184, 0.16);
+  box-shadow: 0 14px 34px rgba(0, 0, 0, 0.55), 0 2px 8px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+}
+:root[data-theme="light"] .neon-dock-pill {
+  background: #0F172A;
+  border-color: #0F172A;
+  box-shadow: 0 14px 32px rgba(15, 23, 42, 0.28), 0 2px 8px rgba(15, 23, 42, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+.neon-dock-item {
+  --neon: #C8F135;
+  --neon-2: #C7D2FE;
+  --neon-label: #C8F135;
+  position: relative;
+  display: flex;
+  min-block-size: 60px;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  padding-block: 6px 8px;
+  border-radius: 9999px;
+  color: #94A3B8;
+  font-size: var(--text-caption);
+  font-weight: 600;
+  line-height: 1.1;
+  -webkit-tap-highlight-color: transparent;
+}
+.neon-dock-item[data-nav="mispicks"] { --neon: #22D3EE; --neon-2: #67E8F9; --neon-label: #67E8F9; }
+.neon-dock-item[data-nav="quiniela"] { --neon: #FBBF24; --neon-2: #FDE68A; --neon-label: #FCD34D; }
+.neon-dock-item[data-nav="auditoria"] { --neon: #A78BFA; --neon-2: #22D3EE; --neon-label: #C4B5FD; }
+.neon-dock-icon {
+  inline-size: 24px;
+  block-size: 24px;
+  opacity: 0.5;
+  filter: saturate(0.55);
+}
+.neon-dock-label { white-space: nowrap; }
+.neon-dock-underline {
+  position: absolute;
+  bottom: 4px;
+  inline-size: 18px;
+  block-size: 2px;
+  border-radius: 9999px;
+  background: var(--neon);
+  box-shadow: 0 0 6px var(--neon), 0 0 12px var(--neon);
+  opacity: 0;
+  transform: scaleX(0.4);
+}
+.neon-dock-item:hover .neon-dock-icon { opacity: 0.78; }
+.neon-dock-item:hover { color: #CBD5E1; }
+.neon-dock-item[aria-current="page"] { color: var(--neon-label); font-weight: 700; }
+.neon-dock-item[aria-current="page"] .neon-dock-icon {
+  opacity: 1;
+  filter: drop-shadow(0 0 3px var(--neon)) drop-shadow(0 0 7px color-mix(in srgb, var(--neon) 55%, transparent));
+}
+.neon-dock-item[aria-current="page"] .neon-dock-underline { opacity: 1; transform: scaleX(1); }
+.neon-dock-item:focus-visible {
+  outline: 2px solid var(--accent-focus);
+  outline-offset: -3px;
+}
+.neon-dock-badge {
+  position: absolute;
+  top: -6px;
+  right: -12px;
+  min-inline-size: 18px;
+  border-radius: 9999px;
+  background: #22D3EE;
+  padding-inline: 5px;
+  color: #04131A;
+  font-size: var(--text-caption);
+  font-weight: 700;
+  line-height: 16px;
+  text-align: center;
+  box-shadow: 0 0 0 2px #0A0F1E;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .neon-dock-item,
+  .neon-dock-icon { transition: color 180ms ease, opacity 180ms ease, filter 180ms ease; }
+  .neon-dock-underline { transition: opacity 200ms ease, transform 220ms cubic-bezier(0.16, 1, 0.3, 1); }
+}
+:root[data-theme="light"] .neon-dock-item:focus-visible { outline-color: #C8F135; }
+/* En tablet/escritorio la navegación vive en el encabezado (igual que antes). */
+@media (min-width: 768px) {
+  .neon-dock { display: none; }
 }
