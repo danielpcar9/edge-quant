@@ -221,7 +221,7 @@ export function AuthModal({
                     transition: { duration: PANEL_CLOSE_S, ease: EASE_STANDARD },
                   }
             }
-            className="elevated-card relative z-10 w-full max-w-[430px] overflow-hidden rounded-2xl border border-white/[0.14] p-5 shadow-2xl sm:rounded-3xl sm:p-6"
+            className="elevated-card depth-raised modal-dvh relative z-10 w-full max-w-[430px] overflow-hidden rounded-2xl border border-white/[0.14] p-5 shadow-2xl sm:rounded-3xl sm:p-6"
           >
             {/* Header */}
             <div className="flex items-start justify-between gap-3">

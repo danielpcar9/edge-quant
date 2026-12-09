@@ -78,10 +78,15 @@
   --text-primary: #F8FAFC;
   --text-secondary: #CBD5E1;
   --text-muted: #8B9BB8;
-  --surface-border: rgba(148, 163, 184, 0.15);
-  --surface-border-strong: rgba(148, 163, 184, 0.28);
-  --divider-subtle: rgba(148, 163, 184, 0.11);
-  --divider-mid: rgba(148, 163, 184, 0.16);
+  /* Bordes con alpha (truco 2): blanco translúcido en Dark, negro translúcido en Light. */
+  --line-1: rgb(255 255 255 / 0.09);
+  --line-2: rgb(255 255 255 / 0.13);
+  --line-3: rgb(255 255 255 / 0.18);
+  --line-4: rgb(255 255 255 / 0.28);
+  --surface-border: var(--line-2);
+  --surface-border-strong: var(--line-4);
+  --divider-subtle: var(--line-1);
+  --divider-mid: var(--line-2);
   --seg-tray-bg: #0D1426;
   --seg-active-bg: #F8FAFC;
   --seg-active-text: #080C18;
@@ -134,7 +139,7 @@
   --table-row-hover: #162340;
   --table-card-bg: rgba(16, 25, 46, 0.96);
   --table-card-head-bg: #162340;
-  --table-border-row: rgba(148, 163, 184, 0.10);
+  --table-border-row: var(--line-1);
 
   /* Carousel pagination dots */
   --dot-inactive: rgba(148, 163, 184, 0.35);
@@ -205,10 +210,14 @@
   --text-primary: #0B1224;
   --text-secondary: #334155;
   --text-muted: #475569;
-  --surface-border: rgba(15, 23, 42, 0.10);
-  --surface-border-strong: rgba(15, 23, 42, 0.22);
-  --divider-subtle: rgba(15, 23, 42, 0.08);
-  --divider-mid: rgba(15, 23, 42, 0.12);
+  --line-1: rgb(0 0 0 / 0.08);
+  --line-2: rgb(0 0 0 / 0.11);
+  --line-3: rgb(0 0 0 / 0.15);
+  --line-4: rgb(0 0 0 / 0.24);
+  --surface-border: var(--line-2);
+  --surface-border-strong: var(--line-4);
+  --divider-subtle: var(--line-1);
+  --divider-mid: var(--line-2);
   --seg-tray-bg: #E2E8F0;
   --seg-active-bg: #0F172A;
   --seg-active-text: #FFFFFF;
@@ -254,7 +263,7 @@
   --table-row-hover: #F1F5F9;
   --table-card-bg: #FFFFFF;
   --table-card-head-bg: #F8FAFC;
-  --table-border-row: rgba(15, 23, 42, 0.08);
+  --table-border-row: var(--line-1);
   --dot-inactive: rgba(15, 23, 42, 0.24);
   --dot-active: #4D7C0F;
 
@@ -2122,15 +2131,15 @@ th[aria-sort="descending"] .sort-indicator {
   }
   .border-white\/\[0\.08\],
   .border-white\/\[0\.09\] {
-    border-color: rgba(148, 163, 184, 0.14);
+    border-color: var(--line-1);
   }
   .border-white\/\[0\.10\],
   .border-white\/\[0\.12\] {
-    border-color: rgba(148, 163, 184, 0.16);
+    border-color: var(--line-2);
   }
   .border-white\/\[0\.14\],
   .border-white\/15 {
-    border-color: rgba(148, 163, 184, 0.22);
+    border-color: var(--line-3);
   }
 }
 
@@ -2445,18 +2454,18 @@ th[aria-sort="descending"] .sort-indicator {
   }
   .border-white\/\[0\.08\],
   .border-white\/\[0\.09\] {
-    border-color: rgba(15, 23, 42, 0.10);
+    border-color: var(--line-1);
   }
   .border-white\/10,
   .border-white\/\[0\.10\],
   .border-white\/\[0\.12\] {
-    border-color: rgba(15, 23, 42, 0.13);
+    border-color: var(--line-2);
   }
   .border-white\/\[0\.14\],
   .border-white\/15,
   .border-white\/\[0\.15\],
   .border-white\/\[0\.18\] {
-    border-color: rgba(15, 23, 42, 0.18);
+    border-color: var(--line-3);
   }
   .ring-\[\#080C18\] {
     --tw-ring-color: #FFFFFF;
@@ -2489,7 +2498,7 @@ th[aria-sort="descending"] .sort-indicator {
   }
   .hover\:border-white\/25:hover,
   .hover\:border-white\/30:hover {
-    border-color: rgba(15, 23, 42, 0.28);
+    border-color: var(--line-4);
   }
   .hover\:border-\[\#C8F135\]\/40:hover,
   .hover\:border-\[\#C8F135\]\/50:hover {
@@ -3197,4 +3206,153 @@ body:has(.stage-modal-open) .stage-dimmable-chrome > * {
 /* En tablet/escritorio la navegación vive en el encabezado (igual que antes). */
 @media (min-width: 768px) {
   .neon-dock { display: none; }
+}
+
+/* ==========================================================================
+   TRUCOS CSS (solo presentación; no cambian datos ni lógica)
+   ========================================================================== */
+
+/* 1) Radio concéntrico: radio interno = radio externo − padding (mínimo 6 px).
+   .cc-1 = tarjeta externa; .cc-2 = caja dentro de ella; .cc-3 = caja dentro de .cc-2. */
+.cc-1 {
+  --cc-r: 28px;
+  --cc-p: 16px;
+  border-radius: var(--cc-r);
+  padding: var(--cc-p);
+}
+.cc-1.cc-detail { --cc-r: 28px; --cc-p: 14px; }
+.cc-1.cc-detail-row { --cc-r: 22px; --cc-p: 10px; }
+@media (min-width: 640px) {
+  .cc-1 { --cc-r: 36px; --cc-p: 24px; }
+  .cc-1.cc-detail { --cc-r: 32px; --cc-p: 20px; }
+  .cc-1.cc-detail-row { --cc-r: 26px; --cc-p: 14px; }
+}
+.cc-2,
+.cc-1 .read-card {
+  --cc2-r: max(calc(var(--cc-r, 28px) - var(--cc-p, 16px)), 6px);
+  border-radius: var(--cc2-r);
+}
+.cc-2 { --cc2-p: 12px; }
+@media (min-width: 640px) {
+  .cc-2 { --cc2-p: 16px; }
+}
+.cc-1 .read-card { --cc2-p: 1rem; }
+.cc-3,
+.cc-1 .read-card .read-tile {
+  border-radius: max(calc(var(--cc2-r, 12px) - var(--cc2-p, 12px)), 6px);
+}
+
+/* 3 + 9) Degradados en OKLCH (solo en elementos nuevos; la paleta existente sigue en hex).
+   Barra de score: el lado de nuestra lectura va de lima a turquesa sin pasar por gris. */
+.read-score-pick-away {
+  background: linear-gradient(to right in oklch, oklch(0.91 0.21 124), oklch(0.8 0.14 178));
+}
+.read-score-pick-home {
+  background: linear-gradient(to left in oklch, oklch(0.91 0.21 124), oklch(0.8 0.14 178));
+}
+:root[data-theme="light"] .read-score-pick-away {
+  background: linear-gradient(to right in oklch, oklch(0.65 0.18 131), oklch(0.6 0.11 182));
+}
+:root[data-theme="light"] .read-score-pick-home {
+  background: linear-gradient(to left in oklch, oklch(0.65 0.18 131), oklch(0.6 0.11 182));
+}
+
+/* Pastilla neón: superficie y línea activa en OKLCH; el borde es alpha (truco 2). */
+.neon-dock-pill {
+  background: oklch(0.23 0.037 266) linear-gradient(to bottom in oklch, oklch(0.255 0.04 266), oklch(0.205 0.035 266));
+  border-color: rgb(255 255 255 / 0.1);
+}
+:root[data-theme="light"] .neon-dock-pill {
+  background: oklch(0.265 0.04 266) linear-gradient(to bottom in oklch, oklch(0.31 0.04 266), oklch(0.22 0.04 266));
+  border-color: rgb(0 0 0 / 0.2);
+}
+.neon-dock-underline {
+  inline-size: 22px;
+  background: linear-gradient(to right in oklch, var(--neon), var(--neon-2));
+}
+
+/* 4) Peso del icono = peso del texto de al lado (400→1.5, 500→1.75, 600→2, 700→2.25, 800→2.5). */
+:root { --icon-stroke: 1.5; }
+.font-normal { --icon-stroke: 1.5; }
+.font-medium { --icon-stroke: 1.75; }
+.font-semibold { --icon-stroke: 2; }
+.font-bold { --icon-stroke: 2.25; }
+.font-extrabold { --icon-stroke: 2.5; }
+.read-btn,
+.share-popover-item { --icon-stroke: 2; }
+:is(button, a, [role="tab"], [role="button"], label, summary) svg.lucide {
+  stroke-width: var(--icon-stroke);
+}
+.neon-dock-item { --icon-stroke: 2; }
+.neon-dock-item[aria-current="page"] { --icon-stroke: 2.25; }
+.neon-dock-icon { stroke-width: var(--icon-stroke); }
+
+/* 5) Bordes difuminados en scrollers horizontales: la máscara solo se desvanece
+   del lado donde queda contenido (data-fade-* lo pone useEdgeFade). */
+@property --fade-s {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 0px;
+}
+@property --fade-e {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 0px;
+}
+.edge-fade {
+  --fade-size: 40px;
+  -webkit-mask-image: linear-gradient(to right, transparent 0, #000 var(--fade-s), #000 calc(100% - var(--fade-e)), transparent 100%);
+  mask-image: linear-gradient(to right, transparent 0, #000 var(--fade-s), #000 calc(100% - var(--fade-e)), transparent 100%);
+}
+.details-tablist.edge-fade { --fade-size: 28px; }
+.edge-fade[data-fade-start="true"] { --fade-s: var(--fade-size); }
+.edge-fade[data-fade-end="true"] { --fade-e: var(--fade-size); }
+@media (prefers-reduced-motion: no-preference) {
+  .edge-fade { transition: --fade-s 200ms ease, --fade-e 200ms ease; }
+}
+
+/* 7) Profundidad en Dark con superficies más claras, no con sombras (en oscuro casi no
+   se ven). Escala: lienzo #060A14 < tarjeta #10192E < bloque interno #141E36 < capa
+   elevada (modal, cajón, avisos, popover) #18233F. En Light se conservan las sombras. */
+:root:not([data-theme="light"]) {
+  --card-inset: #141E36;
+  --surface-raised: #18233F;
+  --depth-mid-shadow: inset 0 1px 0 rgb(255 255 255 / 0.06);
+  --depth-close-shadow: inset 0 1px 0 rgb(200 241 53 / 0.24);
+  --depth-inset-shadow: inset 0 1px 0 rgb(255 255 255 / 0.05);
+}
+:root:not([data-theme="light"]) .depth-raised,
+:root:not([data-theme="light"]) .share-popover {
+  background-color: var(--surface-raised) !important;
+  box-shadow: inset 0 1px 0 var(--line-2) !important;
+}
+:root:not([data-theme="light"]) .elevated-card-close {
+  background-color: var(--surface-raised);
+}
+:root:not([data-theme="light"]) .neon-dock-pill {
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.08);
+}
+/* Al escenificar el foco, la pastilla se oscurece sin volverse translúcida. */
+.stage-root:has(.stage-focus) .neon-dock > *,
+body:has(.stage-modal-open) .neon-dock > * {
+  opacity: 1;
+  filter: brightness(0.55) saturate(0.55);
+}
+
+/* 8) 100dvh en móvil: el modal y el cajón de detalle no saltan con la barra del navegador. */
+.modal-dvh {
+  max-height: calc(100vh - 1.75rem);
+  max-height: calc(100dvh - 1.75rem);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+@media (min-width: 640px) {
+  .modal-dvh {
+    max-height: calc(100vh - 3rem);
+    max-height: calc(100dvh - 3rem);
+  }
+}
+.sheet-dvh {
+  height: 100vh;
+  height: 100dvh;
 }

@@ -283,11 +283,11 @@ Mobile-first at 360px: no horizontal overflow (`scrollWidth === innerWidth`), to
 
 ## Elevation & Depth
 
-Depth is layered far / mid / close: ambient grid and glow behind, cards in the middle, interactive chips and numbers in front. Cards use a navy surface, a 1px border (`rgba(148,163,184,0.15)`) and a soft shadow; inset wells sit below the card surface. `backdrop-filter` is used only from 640px up to keep 60fps on small phones.
+Depth is layered far / mid / close: ambient grid and glow behind, cards in the middle, interactive chips and numbers in front. Cards use a navy surface, a 1px border (`rgba(148,163,184,0.15)`) and a soft shadow; inset wells sit below the card surface. `backdrop-filter` is used only from 640px up to keep 60fps on small phones. In Dark mode, raised layers (toasts, modals, drawer, popovers) get a lighter surface (`#18233F`) and an inner top highlight instead of drop shadows, which barely show on navy. Borders use alpha tokens (white alpha in Dark, black alpha in Light) so they adapt to both themes.
 
 ## Shapes
 
-Rounded but not bubbly: 0.5rem for chips and inputs, 0.75rem for inset wells, 1.5rem for cards, fully rounded pills for buttons, badges and segmented controls.
+Rounded but not bubbly: 0.5rem for chips and inputs, 0.75rem for inset wells, 1.5rem for cards, fully rounded pills for buttons, badges and segmented controls. Nested cards use concentric radii: inner radius = outer radius − padding (minimum 6px).
 
 ## Motion & Micro-interactions
 

@@ -53,8 +53,15 @@ export function ReadScoreBar({ signal, awayAbbr, homeAbbr, limeKey }: ReadScoreB
         role="img"
         aria-label={`${awayAbbr} gana ${pct(awayWin)}, ${homeAbbr} gana ${pct(homeWin)}`}
       >
-        <span style={{ flexGrow: awayWin, background: awayTone }} />
-        <span style={{ flexGrow: homeWin, background: homeTone }} />
+        {/* Lado de nuestra lectura: degradado en OKLCH (sin zona gris en medio); el otro lado, tono neutro. */}
+        <span
+          className={limeKey === 'away' ? 'read-score-pick read-score-pick-away' : 'read-score-other'}
+          style={{ flexGrow: awayWin, background: limeKey === 'away' ? undefined : awayTone }}
+        />
+        <span
+          className={limeKey === 'home' ? 'read-score-pick read-score-pick-home' : 'read-score-other'}
+          style={{ flexGrow: homeWin, background: limeKey === 'home' ? undefined : homeTone }}
+        />
       </div>
       <div className="flex items-start justify-between gap-2">
         <div>

@@ -157,15 +157,31 @@ Solo móvil (< 768 px); en tablet y escritorio la navegación sigue en el encabe
 
 | Elemento | Especificación |
 | --- | --- |
-| Contenedor | `.neon-dock`: fijo, centrado, a `12px + safe-area` del borde inferior y 12 px de los lados. `.neon-dock-pill`: `min(100%, 420px)`, radio completo, padding 4 px, fondo opaco `#0A0F1E` (Dark) / `#0F172A` (Light, sigue oscuro para conservar el neón), borde `slate-400/16`, sombra `0 14px 34px` + `0 2px 8px`. |
+| Contenedor | `.neon-dock`: fijo, centrado, a `12px + safe-area` del borde inferior y 12 px de los lados. `.neon-dock-pill`: `min(100%, 420px)`, radio completo, padding 4 px, fondo opaco con degradado OKLCH `oklch(0.255 0.04 266) → oklch(0.205 0.035 266)` (Dark) / `oklch(0.31 0.04 266) → oklch(0.22 0.04 266)` (Light, sigue oscuro para conservar el neón) sobre un color sólido de respaldo, borde alpha `rgb(255 255 255 / 0.1)` / `rgb(0 0 0 / 0.2)`; en Dark la profundidad es un brillo interior (sin sombra proyectada). |
 | Destinos | Rejilla de 4 columnas; cada botón ocupa 1/4 (82 × 60 px en 360 px, ≥ 44 px). Etiqueta Space Grotesk 11 px (`--text-caption`), 600; activa 700. |
 | Iconos | SVG de línea 24 px, trazo 1.75, `--neon` / `--neon-2` por destino: Partidos rayo lima `#C8F135` + balón `#C7D2FE`; Mis picks boleto `#22D3EE` + palomita `#67E8F9`; Quiniela trofeo `#FBBF24`; Auditoría gráfica `#A78BFA` + lupa `#22D3EE`. |
-| Activo | Icono al 100 % con glow (`drop-shadow` del color neón), etiqueta en su neón (`#C8F135`, `#67E8F9`, `#FCD34D`, `#C4B5FD`, todos ≥ 9:1) y línea de 18 × 2 px con glow bajo la etiqueta (indicador que no depende solo del color). |
+| Activo | Icono al 100 % con glow (`drop-shadow` del color neón), etiqueta en su neón (`#C8F135`, `#67E8F9`, `#FCD34D`, `#C4B5FD`, todos ≥ 9:1) y línea de 22 × 2 px (degradado `in oklch` `--neon → --neon-2`) con glow bajo la etiqueta (indicador que no depende solo del color). |
 | Inactivo | Icono al 50 % y `saturate(.55)`; etiqueta `#94A3B8` (7.6:1); hover sube a 78 % / `#CBD5E1`. |
 | Foco y movimiento | `:focus-visible` anillo lima interior; transiciones de color/opacidad 180 ms solo con `prefers-reduced-motion: no-preference`; el icono cambia con `MorphIcon`. |
 | Espacio reservado | Footer `pb-[calc(7rem+safe-area)]`, `scroll-padding-bottom: 6.5rem`, toasts a `6rem + safe-area`: el final de la página y los CTA quedan por encima de la pastilla. |
 
 Figma: pendiente de replicar en `DzGyjvwTurShNV5cqfB9aT` (la sesión MCP alcanzó el límite del plan Starter).
+
+## 6.4 Trucos CSS (`src/hooks/useEdgeFade.ts`, bloque *TRUCOS CSS* de `index.css`)
+
+Solo frontend: no cambia modelo, datos ni lógica.
+
+| Truco | Regla |
+| --- | --- |
+| Radio concéntrico | `.cc-1` (tarjeta externa: `--cc-r`/`--cc-p`, 28/16 px; 36/24 px desde 640 px; detalle `.cc-detail` 28/14 → 32/20, fila móvil `.cc-detail-row` 22/10 → 26/14). `.cc-2` y `.read-card` dentro de `.cc-1`: `max(r − p, 6px)`. `.cc-3` y `.read-tile`: `max(r₂ − p₂, 6px)`. Se usa en el detalle (Top 5, tabla, drawer) y en el Reto Escalera. |
+| Bordes alpha | Tokens `--line-1..4`: Dark `rgb(255 255 255 / .09 .13 .18 .28)`, Light `rgb(0 0 0 / .08 .11 .15 .24)`. `--surface-border`, `--divider-*` y los `border-white/*` remapeados apuntan a ellos. |
+| Degradados OKLCH | `linear-gradient(… in oklch, …)` solo en la pastilla neón (fondo y subrayado) y en la barra de score de *Nuestra lectura* (lado del pick). La paleta existente **no** se migra a OKLCH. |
+| Peso de icono = texto | `--icon-stroke` por peso de fuente: 400 → 1.5, 500 → 1.75, 600 → 2, 700 → 2.25, 800 → 2.5; aplica a `svg.lucide` dentro de botones, tabs y enlaces, y a los iconos de la pastilla (2 / 2.25 activo). |
+| Bordes difuminados | `.edge-fade` + `useEdgeFade(ref)`: `mask-image` lineal de 40 px (28 px en tabs) solo en el lado con contenido oculto (`data-fade-start` / `data-fade-end`, tolerancia 8 px). Top 5 y tabs de Detalles. Transición solo con `prefers-reduced-motion: no-preference`. |
+| Blur al cambiar icono | Todo intercambio de icono pasa por `MorphIcon` (sync en la nube, pausa del fondo animado, pastilla). |
+| Profundidad en Dark | Superficies más claras en vez de sombras: `--card-inset #141E36`, `--surface-raised #18233F` (`.depth-raised`: toasts, modales, drawer, popover de compartir) y brillo interior `inset 0 1px 0`. Light conserva sus sombras. |
+| 100dvh | `.modal-dvh` (`max-height: calc(100dvh − 1.75rem)`, 3 rem desde 640 px) y `.sheet-dvh` (`height: 100dvh`), con `100vh` como respaldo. |
+| No usar | `mix-blend-mode: multiply` (no hay fotos de producto con fondo blanco). |
 
 ## 7. Flujo Operativo Figma MCP
 

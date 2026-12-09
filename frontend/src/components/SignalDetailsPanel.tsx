@@ -1,5 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useRubberBand } from '../hooks/useRubberBand';
+import { useEdgeFade } from '../hooks/useEdgeFade';
 import { primeTabSwitch } from '../utils/motionFrequency';
 import { motion, useReducedMotion } from 'framer-motion';
 import {
@@ -102,6 +103,7 @@ export function SignalDetailsPanel({
   const tabRefs = useRef<Partial<Record<DetailTabId, HTMLButtonElement | null>>>({});
   const tablistRef = useRef<HTMLDivElement>(null);
   useRubberBand(tablistRef, { axis: 'x', max: 40 });
+  useEdgeFade(tablistRef);
 
   const isMoneyline = signal.market === 'moneyline';
   const isTotals = signal.market === 'totals' || signal.market === 'totals_1h';
@@ -324,7 +326,7 @@ export function SignalDetailsPanel({
           ref={tablistRef}
           role="tablist"
           aria-label={`Secciones de detalle para ${signal.recommended_side}`}
-          className="details-tablist"
+          className="details-tablist edge-fade"
         >
           {tabs.map((tab, idx) => {
             const selected = activeTab === tab.id;

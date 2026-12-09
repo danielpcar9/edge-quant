@@ -1568,13 +1568,23 @@ export default function App() {
                         {userInitial}
                       </span>
                     )}
-                    {cloudSyncStatus === 'syncing' || cloudSyncStatus === 'migrating' ? (
-                      <Loader2 className="h-3.5 w-3.5 animate-spin text-[#C8F135]" aria-hidden="true" />
-                    ) : cloudSyncStatus === 'error' ? (
-                      <CloudOff className="h-3.5 w-3.5 text-amber-300" aria-hidden="true" />
-                    ) : (
-                      <Cloud className="h-3.5 w-3.5 text-teal-300" aria-hidden="true" />
-                    )}
+                    <MorphIcon
+                      stateKey={
+                        cloudSyncStatus === 'syncing' || cloudSyncStatus === 'migrating'
+                          ? 'sync'
+                          : cloudSyncStatus === 'error'
+                            ? 'error'
+                            : 'ok'
+                      }
+                    >
+                      {cloudSyncStatus === 'syncing' || cloudSyncStatus === 'migrating' ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin text-[#C8F135]" aria-hidden="true" />
+                      ) : cloudSyncStatus === 'error' ? (
+                        <CloudOff className="h-3.5 w-3.5 text-amber-300" aria-hidden="true" />
+                      ) : (
+                        <Cloud className="h-3.5 w-3.5 text-teal-300" aria-hidden="true" />
+                      )}
+                    </MorphIcon>
                   </button>
 
                   <AnimatePresence>
@@ -2047,17 +2057,14 @@ export default function App() {
                 onClick={() => setBgPaused((p) => !p)}
                 className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-white/[0.12] bg-[#12141A] px-3.5 text-small font-medium text-[#D1D5DB] transition-colors hover:border-white/25 hover:text-[#F3F4F6]"
               >
-                {bgPaused ? (
-                  <>
+                <MorphIcon stateKey={bgPaused ? 'paused' : 'playing'}>
+                  {bgPaused ? (
                     <Play className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span>Activar fondo animado</span>
-                  </>
-                ) : (
-                  <>
+                  ) : (
                     <Pause className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span>Pausar fondo animado</span>
-                  </>
-                )}
+                  )}
+                </MorphIcon>
+                <span>{bgPaused ? 'Activar fondo animado' : 'Pausar fondo animado'}</span>
               </button>
             )}
           </div>
@@ -2153,7 +2160,7 @@ export default function App() {
                           }
                     }
                     style={{ zIndex: 30 - idx }}
-                    className={`pointer-events-auto flex w-full items-center justify-between gap-2.5 rounded-2xl border border-[#C8F135]/45 bg-[#10192E] px-3.5 py-2.5 text-small shadow-xl ${
+                    className={`depth-raised pointer-events-auto flex w-full items-center justify-between gap-2.5 rounded-2xl border border-[#C8F135]/45 bg-[#10192E] px-3.5 py-2.5 text-small shadow-xl ${
                       idx === 0 ? 'relative' : 'absolute inset-x-0 bottom-0'
                     }`}
                   >

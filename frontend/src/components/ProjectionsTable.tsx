@@ -887,7 +887,7 @@ export function ProjectionsTable({
                                 className="overflow-hidden"
                               >
                                 <div className="mi-reveal max-w-[calc(100vw-26px)] space-y-3 border-b border-white/[0.08] px-2.5 py-3 sm:max-w-none sm:px-5 sm:py-4">
-                                  <div className="navy-inset rounded-xl p-2.5 sm:p-3.5">
+                                  <div className="navy-inset cc-1 cc-detail-row">
                                     <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                                       <div className="min-w-0 flex-1 space-y-2">
                                         <div className="flex flex-wrap items-center gap-1.5">
@@ -1094,7 +1094,7 @@ export function ProjectionsTable({
                             transition: { duration: DRAWER_CLOSE_S, ease: EASE_STANDARD },
                           }
                     }
-                    className="elevated-card fixed inset-y-0 right-0 flex w-full max-w-[500px] flex-col border-l border-white/[0.12] p-5 shadow-2xl"
+                    className="elevated-card depth-raised sheet-dvh fixed inset-y-0 right-0 flex w-full max-w-[500px] flex-col border-l border-white/[0.12] p-5 shadow-2xl"
                   >
                     {/* Drawer Header */}
                     <div className="space-y-2.5 border-b border-white/[0.08] pb-3.5">

@@ -8,6 +8,7 @@ import {
 } from 'lucide-react';
 import type { ActiveSignal } from '../types';
 import { useRubberBand } from '../hooks/useRubberBand';
+import { useEdgeFade } from '../hooks/useEdgeFade';
 import { primeSuccessPulse } from '../utils/motionFrequency';
 import { EASE_STANDARD, PANEL_CLOSE_S, PANEL_OPEN_S } from '../utils/motion';
 import {
@@ -62,6 +63,7 @@ export function TopFiveCarousel({
   const prefersReducedMotion = useReducedMotion();
   const trackRef = useRef<HTMLDivElement>(null);
   useRubberBand(trackRef, { axis: 'x' });
+  useEdgeFade(trackRef, [signals.length]);
   const slideRefs = useRef<(HTMLElement | null)[]>([]);
   const heroRectRef = useRef<DOMRect | null>(null);
   const lastSweepAtRef = useRef(0);
@@ -343,7 +345,7 @@ export function TopFiveCarousel({
             tabIndex={0}
             role="group"
             aria-label="Tarjetas del Top 5"
-            className="stage-dimmable top5-carousel-track -mx-1 px-1 py-0.5"
+            className="stage-dimmable top5-carousel-track edge-fade -mx-1 px-1 py-0.5"
             onFocus={(e) => {
               // Foco visible: si el control enfocado vive en una tarjeta cortada, trae
               // esa tarjeta completa a la vista (scroll-snap no lo hace por sí solo).
@@ -503,7 +505,7 @@ export function TopFiveCarousel({
                 }
                 className="stage-focus overflow-hidden"
               >
-                <div className="mi-reveal elevated-card rounded-2xl p-3.5 sm:p-5">
+                <div className="mi-reveal elevated-card cc-1 cc-detail">
                   <div className="mb-2 flex items-start justify-between gap-2 border-b border-white/[0.08] pb-2">
                     <p className="mono-nums min-w-0 flex-1 pt-[13px] text-small font-semibold text-[#F8FAFC]">
                       Detalles · {expandedSignal.recommended_side}{' '}

@@ -388,7 +388,7 @@ export function LadderChallengeSection({
   return (
     <div className="space-y-4">
       {/* 1. SETUP OR ACTIVE LADDER HEADER CARD */}
-      <div className="elevated-card rounded-2xl p-4 sm:rounded-3xl sm:p-6">
+      <div className="elevated-card cc-1">
         <div className="flex flex-wrap items-start justify-between gap-3 border-b border-white/[0.08] pb-4">
           <div>
             <p className="mono-nums text-small font-semibold tracking-[0.14em] text-[#9CA3AF] uppercase">
@@ -462,7 +462,7 @@ export function LadderChallengeSection({
                       }
                     }
                   }}
-                  className={`mono-nums w-full rounded-xl border border-white/[0.14] bg-[#090A0D]/75 px-3 py-2 text-body text-[#F3F4F6] ${initError ? 'input-invalid' : ''}`}
+                  className={`mono-nums w-full cc-2 border border-white/[0.14] bg-[#090A0D]/75 px-3 py-2 text-body text-[#F3F4F6] ${initError ? 'input-invalid' : ''}`}
                 />
                 </div>
                 <FieldHint id={`${initInputId}-hint`} hint="En pesos, sin centavos: $100" error={initError} />
@@ -508,7 +508,7 @@ export function LadderChallengeSection({
                       const v = Number(e.target.value);
                       if (Number.isFinite(v) && v >= 0) setDraftTargetMxn(v);
                     }}
-                    className={`mono-nums w-full rounded-xl border border-white/[0.14] bg-[#090A0D]/75 px-3 py-2 text-body text-[#F3F4F6] ${targetError ? 'input-invalid' : ''}`}
+                    className={`mono-nums w-full cc-2 border border-white/[0.14] bg-[#090A0D]/75 px-3 py-2 text-body text-[#F3F4F6] ${targetError ? 'input-invalid' : ''}`}
                   />
                 </div>
                 <FieldHint id={`${targetInputId}-hint`} hint="Mayor que el monto inicial: $1,000" error={targetError} />
@@ -549,7 +549,7 @@ export function LadderChallengeSection({
                           setDraftMode(lvl.mode);
                           setDraftVaultPct(lvl.vaultPct);
                         }}
-                        className={`flex min-h-[44px] min-w-0 flex-col items-start justify-start overflow-hidden rounded-xl border px-2.5 py-2 text-left text-small font-semibold transition-colors ${
+                        className={`flex min-h-[44px] min-w-0 flex-col items-start justify-start overflow-hidden cc-2 border px-2.5 py-2 text-left text-small font-semibold transition-colors ${
                           isSel
                             ? 'border-[#C8F135]/55 bg-[#C8F135]/14 text-[#C8F135]'
                             : 'border-white/[0.12] bg-white/[0.03] text-[#D1D5DB] hover:border-white/25'
@@ -577,7 +577,7 @@ export function LadderChallengeSection({
             {exceedsSafetyCap && (
               <div
                 role="alert"
-                className="flex items-start gap-2 rounded-xl border border-amber-300/45 bg-amber-400/12 px-3.5 py-2.5 text-small text-amber-200"
+                className="flex items-start gap-2 cc-2 border border-amber-300/45 bg-amber-400/12 px-3.5 py-2.5 text-small text-amber-200"
               >
                 <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
                 <p>
@@ -600,7 +600,7 @@ export function LadderChallengeSection({
             />
 
             {/* Quick Pre-start Summary + CTA */}
-            <div className="navy-inset flex flex-wrap items-center justify-between gap-3 rounded-xl px-3.5 py-3">
+            <div className="navy-inset flex flex-wrap items-center justify-between gap-3 cc-2 px-3.5 py-3">
               <div className="mono-nums space-y-0.5 text-small text-[#D1D5DB]">
                 <p>
                   Plan estimado: <strong className="text-[#F3F4F6]">{roadmap.stepsRemaining} escalones</strong>{' '}
@@ -642,7 +642,7 @@ export function LadderChallengeSection({
             >
               {/* Stop-rule Banners */}
               {metrics.targetReached && (
-                <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#C8F135]/55 bg-[#C8F135]/14 px-4 py-3">
+                <div className="flex flex-wrap items-center justify-between gap-3 cc-2 border border-[#C8F135]/55 bg-[#C8F135]/14 px-4 py-3">
                   <div className="flex items-start gap-2.5 text-small">
                     <Trophy className="ladder-step-celebrate mt-0.5 h-5 w-5 shrink-0 text-[#C8F135]" aria-hidden="true" />
                     <div>
@@ -668,7 +668,7 @@ export function LadderChallengeSection({
               )}
 
               {metrics.isBusted && (
-                <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rose-400/45 bg-rose-500/14 px-4 py-3">
+                <div className="flex flex-wrap items-center justify-between gap-3 cc-2 border border-rose-400/45 bg-rose-500/14 px-4 py-3">
                   <div className="text-small">
                     <p className="text-body font-bold text-rose-300">Escalera detenida por pérdida en escalón</p>
                     <p className="mono-nums mt-0.5 text-[#D1D5DB]">
@@ -688,7 +688,7 @@ export function LadderChallengeSection({
               )}
 
               {!metrics.targetReached && !metrics.isBusted && metrics.houseMoneyUnlocked && (
-                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-teal-400/40 bg-teal-500/14 px-3.5 py-2.5 text-small text-teal-200">
+                <div className="flex flex-wrap items-center justify-between gap-2 cc-2 border border-teal-400/40 bg-teal-500/14 px-3.5 py-2.5 text-small text-teal-200">
                   <span className="flex items-center gap-2">
                     <ShieldCheck className="h-4 w-4 shrink-0 text-teal-300" aria-hidden="true" />
                     <span>
@@ -729,7 +729,7 @@ export function LadderChallengeSection({
 
               {/* 4 KPI tiles (unified midnight-navy tokens) */}
               <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
-                <div className="navy-inset rounded-xl p-3">
+                <div className="navy-inset cc-2 p-3">
                   <p className="text-caption font-medium text-[#8B9BB8]">En juego (siguiente paso)</p>
                   <p className="mono-nums mt-1 text-title font-bold text-[#F8FAFC]">
                     <AnimatedNumber
@@ -743,7 +743,7 @@ export function LadderChallengeSection({
                   </p>
                 </div>
 
-                <div className="navy-inset rounded-xl p-3">
+                <div className="navy-inset cc-2 p-3">
                   <p className="text-caption font-medium text-[#8B9BB8]">Guardado seguro</p>
                   <p className="mono-nums mt-1 text-title font-bold text-teal-300">
                     <AnimatedNumber
@@ -759,7 +759,7 @@ export function LadderChallengeSection({
                   </p>
                 </div>
 
-                <div className="navy-inset rounded-xl p-3">
+                <div className="navy-inset cc-2 p-3">
                   <p className="text-caption font-medium text-[#8B9BB8]">Total acumulado</p>
                   <p className="mono-nums mt-1 text-title font-bold text-[#F8FAFC]">
                     <AnimatedNumber
@@ -786,7 +786,7 @@ export function LadderChallengeSection({
                   </p>
                 </div>
 
-                <div className="navy-inset rounded-xl p-3">
+                <div className="navy-inset cc-2 p-3">
                   <p className="text-caption font-medium text-[#8B9BB8]">Paso actual</p>
                   <p className="mono-nums mt-1 text-title font-bold text-[#C8F135]">
                     {metrics.targetReached ? '¡Meta!' : `#${metrics.nextStepNumber}`}
@@ -802,7 +802,7 @@ export function LadderChallengeSection({
       </div>
 
       {/* 2. EV+ LADDER PICK SUGGESTIONS ENGINE */}
-      <div className="elevated-card rounded-2xl p-4 sm:rounded-3xl sm:p-6">
+      <div className="elevated-card cc-1">
         <div className="flex flex-wrap items-start justify-between gap-3 border-b border-white/[0.08] pb-3.5">
           <div>
             <p className="mono-nums text-small font-semibold tracking-[0.14em] text-[#9CA3AF] uppercase">
@@ -848,7 +848,7 @@ export function LadderChallengeSection({
         </div>
 
         {active && metrics?.hasPendingStep && (
-          <div className="mt-3 rounded-xl border border-sky-400/45 bg-sky-500/14 px-3.5 py-2.5 text-small text-sky-300">
+          <div className="mt-3 cc-2 border border-sky-400/45 bg-sky-500/14 px-3.5 py-2.5 text-small text-sky-300">
             Tienes un escalón pendiente en curso. Marca su resultado abajo antes de asignar el siguiente escalón
             (así nunca encadenas dos partidos al mismo tiempo).
           </div>
@@ -856,8 +856,8 @@ export function LadderChallengeSection({
 
         {signalsLoading && allSignals.length === 0 ? (
           <div className="mt-4 space-y-2.5">
-            <div className="h-28 animate-pulse rounded-xl bg-white/[0.04]" />
-            <div className="h-20 animate-pulse rounded-xl bg-white/[0.04]" />
+            <div className="h-28 animate-pulse cc-2 bg-white/[0.04]" />
+            <div className="h-20 animate-pulse cc-2 bg-white/[0.04]" />
           </div>
         ) : candidates.length > 0 ? (
           <div className="mt-4 space-y-3">
@@ -882,7 +882,7 @@ export function LadderChallengeSection({
               return (
                 <article
                   key={`${s.market}:${s.game_id}`}
-                  className={`rounded-2xl border p-3.5 sm:p-4 ${
+                  className={`cc-2 border p-3.5 sm:p-4 ${
                     isTop
                       ? 'border-[#C8F135]/55 bg-[#C8F135]/10'
                       : 'border-white/[0.10] bg-[#090A0D]/55'
@@ -1019,7 +1019,7 @@ export function LadderChallengeSection({
         ) : (
           /* NO ELIGIBLE PICKS TODAY -> PROTECT THE LADDER! */
           <div className="mt-4 space-y-3">
-            <div className="rounded-2xl border border-amber-300/40 bg-amber-400/12 p-4">
+            <div className="cc-2 border border-amber-300/40 bg-amber-400/12 p-4">
               <p className="flex items-center gap-2 text-body font-bold text-amber-200">
                 <ShieldCheck className="h-4 w-4 shrink-0" aria-hidden="true" />
                 <span>Hoy NO juegues escalera — espera un mejor spot</span>
@@ -1062,7 +1062,7 @@ export function LadderChallengeSection({
 
       {/* 3. STEP-BY-STEP ROADMAP PROJECTION */}
       {roadmap.steps.length > 0 && (
-        <div className="elevated-card rounded-2xl p-4 sm:rounded-3xl sm:p-6">
+        <div className="elevated-card cc-1">
           <div className="flex flex-wrap items-end justify-between gap-2 border-b border-white/[0.08] pb-3">
             <div>
               <p className="mono-nums text-small font-semibold tracking-[0.14em] text-[#9CA3AF] uppercase">
@@ -1110,7 +1110,7 @@ export function LadderChallengeSection({
             })}
           </div>
 
-          <div className="mt-3 overflow-x-auto rounded-xl border border-white/[0.08] bg-[#090A0D]/55">
+          <div className="mt-3 overflow-x-auto cc-2 border border-white/[0.08] bg-[#090A0D]/55">
             <table className="w-full min-w-[480px] border-collapse text-left text-small">
               <thead>
                 <tr className="border-b border-white/[0.08] text-[#9CA3AF]">
@@ -1181,7 +1181,7 @@ export function LadderChallengeSection({
 
       {/* 4. ACTIVE LADDER STEP-BY-STEP LOG */}
       {active && active.steps.length > 0 && (
-        <div className="elevated-card rounded-2xl p-4 sm:rounded-3xl sm:p-6">
+        <div className="elevated-card cc-1">
           <h3 className="border-b border-white/[0.08] pb-3 text-body font-bold text-[#F3F4F6] sm:text-title">
             Bitácora de escalones ({active.steps.length})
           </h3>
@@ -1425,7 +1425,7 @@ export function LadderChallengeSection({
 
       {/* 5. LADDER HISTORY */}
       {ladderState.history.length > 0 && (
-        <div className="elevated-card rounded-2xl p-4 sm:rounded-3xl sm:p-6">
+        <div className="elevated-card cc-1">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.08] pb-3">
             <h3 className="flex items-center gap-2 text-body font-bold text-[#F3F4F6]">
               <History className="h-4 w-4 text-[#C8F135]" aria-hidden="true" />

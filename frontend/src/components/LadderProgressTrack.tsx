@@ -126,7 +126,7 @@ export function LadderProgressTrack({
   const omittedCount = nodes.length > 6 ? nodes.length - 5 : 0;
 
   return (
-    <div className="navy-inset rounded-2xl p-3 sm:p-4">
+    <div className="navy-inset cc-2 p-3 sm:p-4">
       <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2">
           <span className="mono-nums text-caption font-semibold tracking-[0.14em] text-[#8B9BB8] uppercase">
@@ -168,13 +168,13 @@ export function LadderProgressTrack({
               {showOmittedBefore && (
                 <div
                   aria-hidden="true"
-                  className="hidden items-center justify-center rounded-xl border border-dashed border-white/[0.14] px-2 text-caption font-bold text-[#8B9BB8] lg:flex"
+                  className="hidden items-center justify-center cc-3 border border-dashed border-white/[0.14] px-2 text-caption font-bold text-[#8B9BB8] lg:flex"
                 >
                   +{omittedCount}
                 </div>
               )}
               <div
-                className={`flex w-full min-w-0 flex-col justify-between rounded-xl border px-2.5 py-2 transition-colors ${
+                className={`flex w-full min-w-0 flex-col justify-between cc-3 border px-2.5 py-2 transition-colors ${
                   isCurrent
                     ? 'border-[#C8F135]/55 bg-[#C8F135]/12 ring-1 ring-[#C8F135]/25'
                     : isWon
