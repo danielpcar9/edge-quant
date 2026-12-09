@@ -100,6 +100,17 @@ export function TopFiveCarousel({
     signals.find((s) => pickStorageId(s) === expandedSignalId) ?? null;
 
   useEffect(() => {
+    if (!expandedSignal || typeof document === 'undefined') return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setExpandedSignalId(null);
+      }
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, [expandedSignal]);
+
+  useEffect(() => {
     if (!leadId || prefersReducedMotion) return;
     lastSweepAtRef.current = Date.now();
   }, [leadId, prefersReducedMotion]);
