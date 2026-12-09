@@ -29,6 +29,9 @@ export function TeamLogo({
     urlKey: string;
     stage: LogoStage;
   }>({ urlKey: '', stage: 'svg' });
+  // Texto antes que assets: la insignia con la abreviatura se pinta al instante y el
+  // logo aparece encima solo cuando terminó de cargar (nunca un hueco en blanco).
+  const [loadedSrc, setLoadedSrc] = useState<string | null>(null);
 
   if (!branding) return null;
 
@@ -63,7 +66,7 @@ export function TeamLogo({
           borderColor: `${branding.color}80`,
           backgroundColor: `${branding.color}26`,
         }}
-        className={`mono-nums inline-flex shrink-0 items-center justify-center rounded-full border text-caption font-bold text-[#F3F4F6] ${className}`}
+        className={`team-logo-badge mono-nums inline-flex shrink-0 items-center justify-center rounded-full border text-caption font-bold ${className}`}
       >
         {branding.abbr.slice(0, 3)}
       </span>
@@ -80,12 +83,28 @@ export function TeamLogo({
     ? 'var(--logo-shadow-dark)'
     : 'var(--logo-shadow)';
 
+  const isLoaded = !deferLoad && loadedSrc === src;
+  // Escala tipográfica del sistema (mín. 11 px): caption en logos chicos, small en grandes.
+  const badgeTextClass = size >= 40 ? 'text-small' : 'text-caption';
+
   return (
     <span
       aria-hidden="true"
       style={{ width: size, height: size }}
-      className={`inline-flex shrink-0 items-center justify-center ${className}`}
+      className={`team-logo relative inline-flex shrink-0 items-center justify-center ${className}`}
     >
+      {!isLoaded && (
+        <span
+          style={{
+            borderColor: `${branding.color}80`,
+            backgroundColor: `${branding.color}26`,
+          }}
+          className={`team-logo-badge mono-nums absolute inset-0 inline-flex items-center justify-center rounded-full border leading-none font-bold ${badgeTextClass}`}
+        >
+          {/* Logos chicos (< 26 px, junto al nombre completo): inicial; grandes: abreviatura. */}
+          {size < 26 ? branding.abbr.slice(0, 1) : branding.abbr.slice(0, 3)}
+        </span>
+      )}
       <img
         src={deferLoad ? undefined : src}
         alt=""
@@ -98,7 +117,9 @@ export function TeamLogo({
         fetchPriority={fetchPriorityProp}
         decoding="async"
         onError={handleError}
-        className="h-full w-full shrink-0 object-contain select-none"
+        onLoad={() => setLoadedSrc(src)}
+        data-loaded={isLoaded ? 'true' : 'false'}
+        className="team-logo-img relative h-full w-full shrink-0 object-contain select-none"
         style={{ filter: dropShadow }}
       />
     </span>

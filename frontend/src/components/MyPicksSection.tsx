@@ -46,10 +46,12 @@ import {
 } from '../utils/trackedPicks';
 import { formatGameSchedule } from '../utils/timeFormat';
 import { peekMotionIntensity, primeTabSwitch } from '../utils/motionFrequency';
+import type { Notify } from '../utils/notify';
 import { AnimatedNumber } from './AnimatedNumber';
 import { BankrollEquityChart } from './BankrollEquityChart';
 import { DashedTeaserCard } from './DashedTeaserCard';
 import { LadderChallengeSection } from './LadderChallengeSection';
+import { FieldHint, ODDS_FORMAT_ERROR, ODDS_FORMAT_HINT } from './FieldHint';
 import { MorphIcon } from './MorphIcon';
 import { LivePickScore } from './LivePickScore';
 import { useLiveScores } from '../hooks/useLiveScores';
@@ -69,6 +71,8 @@ interface MyPicksSectionProps {
   onUpdatePick: (id: string, patch: Partial<TrackedPick>) => void;
   onResetAutoGrade?: (id: string) => void;
   onRemovePick: (id: string) => void;
+  /** Toast compartido para «Deshacer» en el Reto Escalera. */
+  onNotify?: Notify;
   onClearAll: () => void;
   onImportBackup: (
     bankroll: BankrollConfig,
@@ -140,6 +144,7 @@ export function MyPicksSection({
   onUpdatePick,
   onResetAutoGrade,
   onRemovePick,
+  onNotify,
   onClearAll,
   onImportBackup,
   onChangeLadderState,
@@ -570,6 +575,7 @@ export function MyPicksSection({
                 nowMs={nowMs}
                 onChangeLadderState={onChangeLadderState}
                 onRefreshSignals={onRefreshLadderSignals}
+                onNotify={onNotify}
               />
             </motion.div>
           ) : (
@@ -881,6 +887,7 @@ export function MyPicksSection({
               const isEditing = editingId === pick.id;
               const isCorrecting = correctingId === pick.id;
               const oddsDraft = oddsDraftById[pick.id] ?? oddsStr;
+              const oddsInvalid = oddsDraft.trim() !== '' && parseAmericanOddsInput(oddsDraft) === null;
               const commenceMs = Date.parse(pick.commence_time || '');
               const hasStarted = Number.isFinite(commenceMs) && commenceMs <= nowMs;
               const live = res === 'pending' ? liveScores.get(pick.id) : undefined;
@@ -966,7 +973,7 @@ export function MyPicksSection({
                           </span>
                           {pick.odds_estimated && (
                             <span className="rounded-full border border-amber-300/40 bg-amber-400/14 px-2 py-0.5 text-caption font-semibold text-amber-200">
-                              momio por confirmar
+                              momio por confirmar · formato -110
                             </span>
                           )}
                           <span className="mono-nums text-small font-normal text-[#9CA3AF]">
@@ -1149,7 +1156,7 @@ export function MyPicksSection({
                         }`}
                       >
                         <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
-                        <span>{isEditing ? 'Listo' : 'Editar'}</span>
+                        <span>{isEditing ? 'Cerrar edición' : pick.odds_estimated ? 'Confirmar momio' : 'Editar momio y monto'}</span>
                       </button>
 
                       <button
@@ -1225,12 +1232,15 @@ export function MyPicksSection({
                           htmlFor={`edit-odds-${pick.id}`}
                           className="block text-caption font-medium text-[#9CA3AF]"
                         >
-                          Cuota actual de tu casa (ej. -110 o +100)
+                          {pick.odds_estimated ? 'Confirma el momio de tu casa' : 'Cuota actual de tu casa'}
                         </label>
                         <input
                           id={`edit-odds-${pick.id}`}
                           type="text"
                           inputMode="text"
+                          placeholder="-110"
+                          aria-describedby={`edit-odds-${pick.id}-hint`}
+                          aria-invalid={oddsInvalid ? true : undefined}
                           value={oddsDraft}
                           onChange={(e) => {
                             const val = e.target.value;
@@ -1240,7 +1250,12 @@ export function MyPicksSection({
                               onUpdatePick(pick.id, { side_odds: parsed, odds_estimated: false });
                             }
                           }}
-                          className="mono-nums mt-1 w-full rounded-lg border border-white/[0.14] bg-[#12141A] px-2.5 py-1.5 text-body text-[#F3F4F6] sm:text-small"
+                          className={`mono-nums mt-1 w-full rounded-lg border border-white/[0.14] bg-[#12141A] px-2.5 py-1.5 text-body text-[#F3F4F6] sm:text-small ${oddsInvalid ? 'input-invalid' : ''}`}
+                        />
+                        <FieldHint
+                          id={`edit-odds-${pick.id}-hint`}
+                          hint={ODDS_FORMAT_HINT}
+                          error={oddsInvalid ? ODDS_FORMAT_ERROR : null}
                         />
                       </div>
 
@@ -1251,12 +1266,16 @@ export function MyPicksSection({
                         >
                           Cuánto apostaste (MXN)
                         </label>
+                        <div className="money-field mt-1">
+                        <span className="money-prefix mono-nums text-small" aria-hidden="true">$</span>
                         <input
                           id={`edit-mxn-${pick.id}`}
                           type="number"
                           min="0"
                           step="5"
                           inputMode="decimal"
+                          placeholder="100"
+                          aria-describedby={`edit-mxn-${pick.id}-hint`}
                           value={calc.riskMxn}
                           onChange={(e) => {
                             const m = Number(e.target.value);
@@ -1268,8 +1287,10 @@ export function MyPicksSection({
                               stake_units: nextUnits,
                             });
                           }}
-                          className="mono-nums mt-1 w-full rounded-lg border border-white/[0.14] bg-[#12141A] px-2.5 py-1.5 text-body text-[#F3F4F6] sm:text-small"
+                          className="mono-nums w-full rounded-lg border border-white/[0.14] bg-[#12141A] px-2.5 py-1.5 text-body text-[#F3F4F6] sm:text-small"
                         />
+                        </div>
+                        <FieldHint id={`edit-mxn-${pick.id}-hint`} hint="En pesos: $100" />
                       </div>
                     </div>
                   )}

@@ -1912,6 +1912,7 @@ export default function App() {
                 onClearAll={handleClearTracked}
                 onImportBackup={handleImportTrackedBackup}
                 onChangeLadderState={handleChangeLadderState}
+                onNotify={pushToast}
                 onOpenLadderTab={handleOpenLadderTab}
                 onRefreshLadderSignals={() => void loadLadderSignals(true)}
                 onGoToSignals={() => handleSelectView('senales')}
@@ -1949,6 +1950,7 @@ export default function App() {
                 savedBallot={quinielaBallot.items}
                 onChangeBallot={handleChangeQuinielaBallot}
                 onOpenHowItWorks={() => handleSelectView('como-funciona')}
+                onNotify={pushToast}
               />
             </>
           )}

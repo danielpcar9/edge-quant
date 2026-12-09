@@ -1264,7 +1264,8 @@
   :root[data-theme="light"] .top5-cta-secondary {
     border-color: rgba(63, 98, 18, 0.42);
     background-color: rgba(132, 204, 22, 0.14);
-    color: #3F6212;
+    /* #365314: ≥ 4.5:1 incluso en tarjetas laterales atenuadas del carrusel móvil. */
+    color: #365314;
   }
 
   :root[data-theme="light"] .top5-cta-secondary:hover {
@@ -1436,8 +1437,8 @@
     color: var(--edge-heat-mid-text);
   }
 
+  /* Solo strong/mid de jugadas accionables llevan fondo: low, neg y SKIP no. */
   .edge-heat-low {
-    background-color: var(--edge-heat-low-bg);
     color: var(--edge-heat-low-text);
   }
 
@@ -1446,8 +1447,11 @@
   }
 
   .edge-heat-neg {
-    background-color: var(--edge-heat-neg-bg);
     color: var(--edge-heat-neg-text);
+  }
+
+  .edge-heat-plain {
+    color: var(--text-secondary);
   }
 
   .dashed-teaser {
@@ -2917,4 +2921,105 @@ body:has(.stage-modal-open) .stage-dimmable-chrome > * {
     width: 100%;
     justify-content: center;
   }
+}
+
+/* ===========================================================================
+   UX tips (ODDSLOCK) — texto antes que assets, foco visible, contraste por
+   estado, tablas legibles en móvil, pistas de formato.
+   ======================================================================== */
+
+/* 1) Logos: insignia de texto inmediata; la imagen entra cuando carga. */
+.team-logo-badge {
+  color: var(--text-primary);
+}
+
+.team-logo-img[data-loaded="false"] {
+  opacity: 0;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .team-logo-img {
+    transition: opacity 160ms ease-out;
+  }
+}
+
+/* 5) Pistas de formato y errores de campo (contraste AA en ambos temas). */
+.field-hint {
+  color: var(--text-muted);
+}
+
+.field-error {
+  color: #FDA4AF;
+}
+
+:root[data-theme="light"] .field-error {
+  color: #BE123C;
+}
+
+.money-field {
+  position: relative;
+}
+
+.money-field > .money-prefix {
+  pointer-events: none;
+  position: absolute;
+  top: 50%;
+  left: 0.75rem;
+  transform: translateY(-50%);
+  color: var(--text-muted);
+  font-weight: 600;
+}
+
+.money-field > input {
+  padding-left: 1.6rem;
+}
+
+.input-invalid {
+  border-color: #FB7185 !important;
+}
+
+:root[data-theme="light"] .input-invalid {
+  border-color: #E11D48 !important;
+}
+
+/* 6) Foco visible del teclado en todo control, incluso dentro de contenedores con
+   scroll (que recortarían un outline externo): campos, tabs, carrusel y tabla. */
+:where(input, select, textarea):focus-visible {
+  outline: 2px solid var(--accent-focus);
+  outline-offset: 2px;
+}
+
+.top5-carousel-track :focus-visible,
+.details-tablist :focus-visible {
+  outline-offset: 1px;
+}
+
+.details-tablist {
+  padding-block: 4px;
+}
+
+.projections-table-wrapper :focus-visible {
+  outline-offset: -3px;
+}
+
+/* Diálogos: el contenedor que recibe el foco al abrir muestra un anillo interior. */
+[role="dialog"]:focus-visible {
+  outline: 2px solid var(--accent-focus);
+  outline-offset: -2px;
+}
+
+/* UX tip 8 — tablas de lectura (box score proyectado) legibles en móvil:
+   la columna Equipo queda fija al desplazar horizontalmente, con fondo opaco
+   del mismo tono de la tarjeta (Dark y Light) y un borde que marca el corte. */
+.read-table-scroll {
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+}
+.read-table-scroll .read-table th:first-child {
+  position: sticky;
+  inset-inline-start: 0;
+  z-index: 1;
+  background-color: var(--card-inset);
+  padding-inline-end: 0.75rem;
+  box-shadow: inset -1px 0 0 var(--divider-subtle);
 }

@@ -18,6 +18,7 @@ import {
 import { getTeamBranding } from '../utils/teamLogos';
 import { formatGameSchedule } from '../utils/timeFormat';
 import { peekMotionIntensity, primeSuccessPulse } from '../utils/motionFrequency';
+import { followButtonLabel } from '../utils/followLabel';
 import {
   formatMxn,
   pickStorageId,
@@ -128,7 +129,14 @@ function getEdgeHeatTier(signal: ActiveSignal): EdgeHeatTier {
   return 'low';
 }
 
-function getEdgeHeatClass(tier: EdgeHeatTier): string {
+/**
+ * Resalta solo las diferencias: el fondo de color se reserva para las jugadas
+ * accionables (PICK/VALOR) con ventaja fuerte o confirmada por la línea justa.
+ * SKIP, ventajas bajas y negativas quedan sin fondo, para que el ojo vaya directo
+ * a lo que cambia entre opciones y no a cada fila.
+ */
+function getEdgeHeatClass(tier: EdgeHeatTier, isSkip: boolean): string {
+  if (isSkip) return 'edge-heat-cell edge-heat-plain';
   if (tier === 'strong') return 'edge-heat-cell edge-heat-strong';
   if (tier === 'mid') return 'edge-heat-cell edge-heat-mid';
   if (tier === 'low') return 'edge-heat-cell edge-heat-low';
@@ -459,7 +467,7 @@ export function ProjectionsTable({
         <p className="text-small text-[#8B9BB8]">
           {marketSubtitle}{' '}
           <span className="hidden sm:inline">
-            Solo la columna de ventaja va en color; haz clic en cualquier partido para abrir el Detalle de la tabla y Calc. MX.
+            Solo se colorea la ventaja de las jugadas accionables; haz clic en cualquier partido para abrir el Detalle de la tabla y Calc. MX.
           </span>
         </p>
       </div>
@@ -614,7 +622,7 @@ export function ProjectionsTable({
                   const unit = getEdgeUnit(signal);
                   const edgeParts = formatEdgeDisplayParts(signal.stat_edge, unit);
                   const heatTier = getEdgeHeatTier(signal);
-                  const heatClass = getEdgeHeatClass(heatTier);
+                  const heatClass = getEdgeHeatClass(heatTier, signal.verdict === 'SKIP');
                   const formatted = formatModelAndMarketCell(signal);
                   const formattedCompact = formatModelAndMarketCell(signal, true);
                   const bridge = computeProbabilityBridgeMetrics({
@@ -770,7 +778,7 @@ export function ProjectionsTable({
                           className={`mono-nums whitespace-nowrap px-2 py-2 text-right sm:px-2.5 sm:py-2.5 ${heatClass}`}
                         >
                           <span className="inline-flex items-baseline justify-end gap-0.5 sm:gap-1">
-                            {heatTier === 'strong' && (
+                            {heatTier === 'strong' && signal.verdict !== 'SKIP' && (
                               <span aria-hidden="true" className="self-center text-caption leading-none">
                                 ▲
                               </span>
@@ -824,11 +832,11 @@ export function ProjectionsTable({
                                   <Bookmark className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                                 )}
                               </MorphIcon>
-                              <span>{isTracked ? 'Siguiendo' : 'Seguir'}</span>
+                              <span>{followButtonLabel(signal, isTracked)}</span>
                             </button>
                           ) : (
                             <span className="mono-nums inline-flex items-center gap-1 text-caption font-semibold text-[#8B9BB8]">
-                              Detalle →
+                              Ver detalle →
                             </span>
                           )}
                         </td>
@@ -949,7 +957,7 @@ export function ProjectionsTable({
                                                 <Bookmark className="h-4 w-4" aria-hidden="true" />
                                               )}
                                             </MorphIcon>
-                                            <span>{isTracked ? 'Siguiendo' : 'Seguir'}</span>
+                                            <span>{followButtonLabel(signal, isTracked)}</span>
                                           </button>
                                         )}
                                         <ShareSignalButton
@@ -1165,9 +1173,7 @@ export function ProjectionsTable({
                             )}
                           </MorphIcon>
                           <span>
-                            {inspTracked
-                              ? `Siguiendo · ${inspStakeTxt}`
-                              : `Seguir en Mis picks · ${inspStakeTxt}`}
+                            {`${followButtonLabel(inspectedSignal, inspTracked)} · ${inspStakeTxt}`}
                           </span>
                         </button>
                       )}

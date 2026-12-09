@@ -15,6 +15,7 @@ import {
 } from '../utils/signalSummary';
 import { getTeamBranding } from '../utils/teamLogos';
 import { peekMotionIntensity } from '../utils/motionFrequency';
+import { followButtonLabel } from '../utils/followLabel';
 import { formatGameSchedule } from '../utils/timeFormat';
 import {
   formatMxn,
@@ -469,7 +470,7 @@ export function TopFiveCard({
                       }
                     }
               }
-              className="num h-[48px] w-full rounded-xl sm:h-[44px] border border-white/[0.14] bg-[#090A0D]/75 pt-3.5 pr-5 pl-2 text-left text-base leading-none font-bold text-[#F8FAFC] focus:border-[#C8F135]/60 focus:outline-none sm:text-small"
+              className="num h-[48px] w-full rounded-xl sm:h-[44px] border border-white/[0.14] bg-[#090A0D]/75 pt-3.5 pr-5 pl-2 text-left text-base leading-none font-bold text-[#F8FAFC] focus:border-[#C8F135]/60 sm:text-small"
             />
             <span
               aria-hidden="true"
@@ -516,7 +517,7 @@ export function TopFiveCard({
             {/* Mobile: MXN amount drops to a 2nd line inside the 44px CTA instead of truncating */}
             <span className="flex min-w-0 flex-col items-center leading-tight sm:flex-row sm:gap-1">
               <span className="whitespace-nowrap">
-                {isTracked ? 'Siguiendo' : 'Seguir'} · {stakeStr}
+                {followButtonLabel(signal, isTracked)} · {stakeStr}
               </span>
               {stakeMxnPreview > 0 && (
                 <span className="text-caption font-semibold whitespace-nowrap opacity-85 sm:text-small sm:font-bold sm:opacity-100">

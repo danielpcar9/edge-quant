@@ -26,6 +26,7 @@ import {
 } from '../utils/quinielaSolver';
 import { formatGameSchedule } from '../utils/timeFormat';
 import { peekMotionIntensity, primeSuccessPulse } from '../utils/motionFrequency';
+import { UNDO_DURATION_MS, UNDO_LABEL, type Notify } from '../utils/notify';
 import { MorphIcon } from './MorphIcon';
 import { DashedTeaserCard } from './DashedTeaserCard';
 import { MatchupLogos } from './TeamLogo';
@@ -41,6 +42,8 @@ interface QuinielaSectionProps {
       | ((prevItems: QuinielaBallotItem[]) => QuinielaBallotItem[])
   ) => void;
   onOpenHowItWorks?: () => void;
+  /** Toast compartido: cambiar/quitar respuesta, quitar pregunta o restaurar semana se deshacen. */
+  onNotify?: Notify;
 }
 
 const MARGIN_PRESETS: { label: string; cuts: [number, number] }[] = [
@@ -684,6 +687,7 @@ export function QuinielaSection({
   savedBallot,
   onChangeBallot,
   onOpenHowItWorks,
+  onNotify,
 }: QuinielaSectionProps) {
   const games = useMemo(() => data?.games ?? [], [data]);
   const modelMeta = data?.model_meta;
@@ -728,7 +732,18 @@ export function QuinielaSection({
     ]);
   };
 
+  /** Undo, no confirm: el cambio se aplica ya y el toast ofrece volver al estado previo. */
+  const offerUndo = (message: string, snapshot: QuinielaBallotItem[]) => {
+    onNotify?.({
+      message,
+      actionLabel: UNDO_LABEL,
+      durationMs: UNDO_DURATION_MS,
+      onAction: () => onChangeBallot(snapshot),
+    });
+  };
+
   const handleResetWeek = () => {
+    offerUndo('Semana restaurada', ballot);
     onChangeBallot(buildDefaultBallot(games));
   };
 
@@ -1049,7 +1064,21 @@ export function QuinielaSection({
                   })
                 );
               }}
-              onSelectOption={(optionKey) =>
+              onSelectOption={(optionKey) => {
+                const prevKey = row.item.selectedOptionKey;
+                if (prevKey) {
+                  const prevLabel = row.options.find((o) => o.key === prevKey)?.label ?? prevKey;
+                  const nextLabel =
+                    prevKey === optionKey
+                      ? null
+                      : (row.options.find((o) => o.key === optionKey)?.label ?? optionKey);
+                  offerUndo(
+                    nextLabel
+                      ? `Respuesta cambiada: ${prevLabel} → ${nextLabel}`
+                      : `Respuesta quitada: ${prevLabel}`,
+                    ballot
+                  );
+                }
                 updateBallot((prev) =>
                   prev.map((it) => {
                     if (it.id !== row.item.id) return it;
@@ -1062,11 +1091,12 @@ export function QuinielaSection({
                       ...(nextSel ? { selectedOptionKey: nextSel } : {}),
                     };
                   })
-                )
-              }
-              onRemove={() =>
-                updateBallot((prev) => prev.filter((it) => it.id !== row.item.id))
-              }
+                );
+              }}
+              onRemove={() => {
+                offerUndo(`Pregunta #${idx + 1} quitada`, ballot);
+                updateBallot((prev) => prev.filter((it) => it.id !== row.item.id));
+              }}
             />
           ))}
         </div>

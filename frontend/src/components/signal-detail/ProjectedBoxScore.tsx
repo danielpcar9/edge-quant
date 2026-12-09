@@ -62,7 +62,7 @@ export function ProjectedBoxScore({ signal, awayAbbr, homeAbbr, marketTotal, com
         {hasForm ? `. A favor y en contra: promedio de ${unit} en los últimos ${n} partidos` : ''}. No hay proyección por
         jugador.
       </p>
-      <div className="overflow-x-auto">
+      <div className="read-table-scroll" tabIndex={0} role="region" aria-label="Box score proyectado, desplazable">
         <table className="read-table w-full text-small">
           <thead>
             <tr>

@@ -343,6 +343,21 @@ export function TopFiveCarousel({
             role="group"
             aria-label="Tarjetas del Top 5"
             className="stage-dimmable top5-carousel-track -mx-1 px-1 py-0.5"
+            onFocus={(e) => {
+              // Foco visible: si el control enfocado vive en una tarjeta cortada, trae
+              // esa tarjeta completa a la vista (scroll-snap no lo hace por sí solo).
+              const slide = (e.target as HTMLElement).closest<HTMLElement>('.top5-slide');
+              const track = trackRef.current;
+              if (!slide || !track) return;
+              const sr = slide.getBoundingClientRect();
+              const tr = track.getBoundingClientRect();
+              if (sr.left < tr.left - 1 || sr.right > tr.right + 1) {
+                track.scrollTo({
+                  left: track.scrollLeft + (sr.left - tr.left) - 4,
+                  behavior: prefersReducedMotion ? 'auto' : 'smooth',
+                });
+              }
+            }}
           >
             {signals.map((signal, idx) => {
               const id = pickStorageId(signal);
@@ -412,7 +427,7 @@ export function TopFiveCarousel({
                             : 'border-white/[0.14] bg-white/[0.04] text-[#CBD5E1] hover:border-white/25 hover:text-[#F8FAFC]'
                         }`}
                       >
-                        <span>{isExpanded ? 'Ocultar' : 'Detalles'}</span>
+                        <span>{isExpanded ? 'Ocultar detalles' : 'Ver detalles'}</span>
                         <ChevronDown
                           className={`h-3.5 w-3.5 transition-transform ${
                             isExpanded ? 'rotate-180' : ''

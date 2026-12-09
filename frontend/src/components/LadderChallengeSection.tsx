@@ -17,6 +17,8 @@ import {
 } from 'lucide-react';
 import type { ActiveSignal } from '../types';
 import { peekMotionIntensity, primeSuccessPulse } from '../utils/motionFrequency';
+import { UNDO_DURATION_MS, UNDO_LABEL, type Notify } from '../utils/notify';
+import { FieldHint, ODDS_FORMAT_ERROR, ODDS_FORMAT_HINT } from './FieldHint';
 import { MorphIcon } from './MorphIcon';
 import {
   computeLadderMetrics,
@@ -48,6 +50,8 @@ import { LadderProgressTrack } from './LadderProgressTrack';
 import { MatchupLogos, TeamLogo } from './TeamLogo';
 
 interface LadderChallengeSectionProps {
+  /** Toast compartido: quitar escalón, descartar reto o borrar historial se deshacen con «Deshacer». */
+  onNotify?: Notify;
   ladderState: LadderState;
   allSignals: ActiveSignal[];
   signalsLoading: boolean;
@@ -105,6 +109,7 @@ export function LadderChallengeSection({
   nowMs,
   onChangeLadderState,
   onRefreshSignals,
+  onNotify,
 }: LadderChallengeSectionProps) {
   const initInputId = useId();
   const targetInputId = useId();
@@ -112,6 +117,12 @@ export function LadderChallengeSection({
   // Setup draft state (used when creating a new ladder)
   const [draftInitialMxn, setDraftInitialMxn] = useState<number>(100);
   const [draftTargetMxn, setDraftTargetMxn] = useState<number>(1000);
+  // Errores solo de presentación (la validación de negocio no cambia).
+  const initError = draftInitialMxn > 0 && draftInitialMxn < 10 ? 'El monto mínimo es $10' : null;
+  const targetError =
+    draftTargetMxn > 0 && draftInitialMxn > 0 && draftTargetMxn <= draftInitialMxn
+      ? `El objetivo debe ser mayor que ${formatMxn(draftInitialMxn)}`
+      : null;
   const [draftMode, setDraftMode] = useState<LadderMode>('vault');
   const [draftVaultPct, setDraftVaultPct] = useState<number>(25);
   const [roadmapOddsOverride, setRoadmapOddsOverride] = useState<number | null>(null);
@@ -288,8 +299,20 @@ export function LadderChallengeSection({
     });
   };
 
+  /** Undo, no confirm: guarda el estado previo y ofrece «Deshacer» en el toast. */
+  const offerUndo = (message: string, snapshot: LadderState) => {
+    onNotify?.({
+      message,
+      actionLabel: UNDO_LABEL,
+      durationMs: UNDO_DURATION_MS,
+      onAction: () => onChangeLadderState(snapshot),
+    });
+  };
+
   const handleRemoveStep = (stepId: string) => {
     if (!active) return;
+    const removed = active.steps.find((s) => s.id === stepId);
+    offerUndo(removed ? `Escalón #${removed.stepNumber} quitado` : 'Escalón quitado', ladderState);
     const filtered = active.steps
       .filter((s) => s.id !== stepId)
       .map((s, idx) => ({ ...s, stepNumber: idx + 1 }));
@@ -315,6 +338,7 @@ export function LadderChallengeSection({
 
   const handleDiscardActive = () => {
     if (!active) return;
+    offerUndo('Reto cerrado', ladderState);
     if (active.steps.length > 0 && metrics) {
       const autoStatus = metrics.targetReached
         ? 'completed'
@@ -328,6 +352,7 @@ export function LadderChallengeSection({
   };
 
   const handleDeleteHistoryItem = (id: string) => {
+    offerUndo('Reto borrado del historial', ladderState);
     onChangeLadderState({
       ...ladderState,
       history: ladderState.history.filter((h) => h.id !== id),
@@ -397,7 +422,7 @@ export function LadderChallengeSection({
                 className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-white/[0.14] bg-white/[0.04] px-3 py-2 text-small font-medium text-[#D1D5DB] transition-colors hover:border-rose-400/45 hover:text-rose-300"
               >
                 <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>{active.steps.length > 0 ? 'Cerrar reto' : 'Cancelar'}</span>
+                <span>{active.steps.length > 0 ? 'Cerrar reto' : 'Cancelar reto'}</span>
               </button>
             </div>
           )}
@@ -412,12 +437,17 @@ export function LadderChallengeSection({
                 <label htmlFor={initInputId} className="block text-small font-medium text-[#D1D5DB]">
                   Monto inicial (MXN)
                 </label>
+                <div className="money-field mt-1.5">
+                <span className="money-prefix mono-nums text-body" aria-hidden="true">$</span>
                 <input
                   id={initInputId}
                   type="number"
                   min="10"
                   step="50"
                   inputMode="decimal"
+                  placeholder="100"
+                  aria-describedby={`${initInputId}-hint`}
+                  aria-invalid={initError ? true : undefined}
                   value={draftInitialMxn === 0 ? '' : draftInitialMxn}
                   onChange={(e) => {
                     const v = Number(e.target.value);
@@ -428,8 +458,10 @@ export function LadderChallengeSection({
                       }
                     }
                   }}
-                  className="mono-nums mt-1.5 w-full rounded-xl border border-white/[0.14] bg-[#090A0D]/75 px-3 py-2 text-body text-[#F3F4F6]"
+                  className={`mono-nums w-full rounded-xl border border-white/[0.14] bg-[#090A0D]/75 px-3 py-2 text-body text-[#F3F4F6] ${initError ? 'input-invalid' : ''}`}
                 />
+                </div>
+                <FieldHint id={`${initInputId}-hint`} hint="En pesos, sin centavos: $100" error={initError} />
                 <div className="mt-1.5 flex flex-wrap gap-1">
                   {INITIAL_PRESETS.map((amt) => (
                     <button
@@ -456,19 +488,26 @@ export function LadderChallengeSection({
                 <label htmlFor={targetInputId} className="block text-small font-medium text-[#D1D5DB]">
                   Objetivo de la escalera (MXN)
                 </label>
-                <input
-                  id={targetInputId}
-                  type="number"
-                  min="20"
-                  step="100"
-                  inputMode="decimal"
-                  value={draftTargetMxn === 0 ? '' : draftTargetMxn}
-                  onChange={(e) => {
-                    const v = Number(e.target.value);
-                    if (Number.isFinite(v) && v >= 0) setDraftTargetMxn(v);
-                  }}
-                  className="mono-nums mt-1.5 w-full rounded-xl border border-white/[0.14] bg-[#090A0D]/75 px-3 py-2 text-body text-[#F3F4F6]"
-                />
+                <div className="money-field mt-1.5">
+                  <span className="money-prefix mono-nums text-body" aria-hidden="true">$</span>
+                  <input
+                    id={targetInputId}
+                    type="number"
+                    min="20"
+                    step="100"
+                    inputMode="decimal"
+                    placeholder="1000"
+                    aria-describedby={`${targetInputId}-hint`}
+                    aria-invalid={targetError ? true : undefined}
+                    value={draftTargetMxn === 0 ? '' : draftTargetMxn}
+                    onChange={(e) => {
+                      const v = Number(e.target.value);
+                      if (Number.isFinite(v) && v >= 0) setDraftTargetMxn(v);
+                    }}
+                    className={`mono-nums w-full rounded-xl border border-white/[0.14] bg-[#090A0D]/75 px-3 py-2 text-body text-[#F3F4F6] ${targetError ? 'input-invalid' : ''}`}
+                  />
+                </div>
+                <FieldHint id={`${targetInputId}-hint`} hint="Mayor que el monto inicial: $1,000" error={targetError} />
                 <div className="mt-1.5 flex flex-wrap gap-1">
                   {TARGET_MULTIPLIERS.map((mult) => {
                     const targetVal = roundMoney(Math.max(10, draftInitialMxn) * mult);
@@ -1293,11 +1332,14 @@ export function LadderChallengeSection({
                           htmlFor={`ladder-odds-${step.id}`}
                           className="block text-caption font-medium text-[#9CA3AF]"
                         >
-                          Cuota actual de tu casa (ej. -110 o +100)
+                          Cuota actual de tu casa
                         </label>
                         <input
                           id={`ladder-odds-${step.id}`}
                           type="text"
+                          placeholder="-110"
+                          aria-describedby={`ladder-odds-${step.id}-hint`}
+                          aria-invalid={oddsDraft.trim() !== '' && parseAmericanOddsInput(oddsDraft) === null ? true : undefined}
                           value={oddsDraft}
                           onChange={(e) => {
                             const val = e.target.value;
@@ -1307,7 +1349,14 @@ export function LadderChallengeSection({
                               handleUpdateStep(step.id, { side_odds: parsed });
                             }
                           }}
-                          className="mono-nums mt-1 w-full rounded-lg border border-white/[0.14] bg-[#12141A] px-2.5 py-1.5 text-body text-[#F3F4F6] sm:text-small"
+                          className={`mono-nums mt-1 w-full rounded-lg border border-white/[0.14] bg-[#12141A] px-2.5 py-1.5 text-body text-[#F3F4F6] sm:text-small ${
+                            oddsDraft.trim() !== '' && parseAmericanOddsInput(oddsDraft) === null ? 'input-invalid' : ''
+                          }`}
+                        />
+                        <FieldHint
+                          id={`ladder-odds-${step.id}-hint`}
+                          hint={ODDS_FORMAT_HINT}
+                          error={oddsDraft.trim() !== '' && parseAmericanOddsInput(oddsDraft) === null ? ODDS_FORMAT_ERROR : null}
                         />
                       </div>
                       <div>
@@ -1317,21 +1366,27 @@ export function LadderChallengeSection({
                         >
                           Cuánto apostaste (MXN)
                         </label>
-                        <input
-                          id={`ladder-stake-${step.id}`}
-                          type="number"
-                          min="0"
-                          step="5"
-                          inputMode="decimal"
-                          value={step.stake_mxn}
-                          onChange={(e) => {
-                            const v = Number(e.target.value);
-                            if (Number.isFinite(v) && v >= 0) {
-                              handleUpdateStep(step.id, { stake_mxn: roundMoney(v) });
-                            }
-                          }}
-                          className="mono-nums mt-1 w-full rounded-lg border border-white/[0.14] bg-[#12141A] px-2.5 py-1.5 text-body text-[#F3F4F6] sm:text-small"
-                        />
+                        <div className="money-field mt-1">
+                          <span className="money-prefix mono-nums text-small" aria-hidden="true">$</span>
+                          <input
+                            id={`ladder-stake-${step.id}`}
+                            type="number"
+                            min="0"
+                            step="5"
+                            inputMode="decimal"
+                            placeholder="100"
+                            aria-describedby={`ladder-stake-${step.id}-hint`}
+                            value={step.stake_mxn}
+                            onChange={(e) => {
+                              const v = Number(e.target.value);
+                              if (Number.isFinite(v) && v >= 0) {
+                                handleUpdateStep(step.id, { stake_mxn: roundMoney(v) });
+                              }
+                            }}
+                            className="mono-nums w-full rounded-lg border border-white/[0.14] bg-[#12141A] px-2.5 py-1.5 text-body text-[#F3F4F6] sm:text-small"
+                          />
+                        </div>
+                        <FieldHint id={`ladder-stake-${step.id}-hint`} hint="En pesos: $100" />
                       </div>
                     </div>
                   )}

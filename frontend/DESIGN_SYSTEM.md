@@ -134,6 +134,23 @@ Solo frontend; ninguna cifra del modelo se anima (EV, ROI, CLV y unidades del mo
 
 `prefers-reduced-motion: reduce`: sin escalas, máscaras, rubber band ni blur (MorphIcon solo cruza opacidad; la atenuación de foco cambia sin transición). Pruebas: `node --test frontend/tests/microInteractions.test.mjs`.
 
+## 6.2 Reglas UX (`src/utils/notify.ts`, `src/utils/followLabel.ts`, `src/components/FieldHint.tsx`, `src/components/TeamLogo.tsx`, bloque *UX tips* de `index.css`)
+
+Solo frontend; no cambia el modelo, los datos ni la lógica de negocio.
+
+| Regla | Implementación | Dónde |
+| --- | --- | --- |
+| 1. Texto antes que assets | `TeamLogo` pinta al instante una insignia con la abreviatura y el color del equipo (`.team-logo-badge`); el `<img>` se superpone con `opacity: 0` hasta `onLoad` (`data-loaded`). Nombre, línea, total y precio justo nunca esperan una imagen. | Top 5, tabla Modelo vs Mercado, detalle, Mis picks |
+| 2. Deshacer, no confirmar | Toast con «Deshacer» (`UNDO_LABEL`, `UNDO_DURATION_MS = 6000`) vía `onNotify`. Sin pop-ups para: dejar de seguir, quitar pick, quitar escalón, cerrar reto, cambiar/quitar respuesta o pregunta de quiniela, restaurar semana. La confirmación queda solo para lo irreversible. | `App.tsx`, `MyPicksSection`, `LadderChallengeSection`, `QuinielaSection` |
+| 3. Resaltar solo diferencias | En la tabla solo se colorea la ventaja de jugadas accionables (`getEdgeHeatClass`); SKIP usa `.edge-heat-plain` y sin ▲; `.edge-heat-low/neg` solo cambian el color del texto. | `ProjectionsTable` |
+| 4. Botones descriptivos | `followButtonLabel(signal, tracked)` → «Seguir ATL +3.0», «Siguiendo Over 48.5 1H», «Seguir ATL ML»; «Iniciar reto escalera», «Cancelar reto», «Confirmar momio», «Ver detalles», «Ver detalle →». | Top 5, tabla, cajón, Mis picks, Reto Escalera |
+| 5. Formato por adelantado | `<FieldHint hint error>` bajo cada campo: momio `Formato americano: -110 o +150` (placeholder `-110`), montos con prefijo `$` (`.money-field`) y pista `En pesos: $100`; el error (`role="alert"`, `.field-error`, `.input-invalid`) aparece solo con un valor inválido. | Momio por confirmar, Reto Escalera (monto inicial, objetivo, escalón) |
+| 6. Foco visible | `:where(input, select, textarea):focus-visible` con anillo `--accent-focus`; offsets internos en carrusel, tabs del detalle, tabla y diálogos para que el anillo no se recorte; el carrusel desplaza la tarjeta enfocada a la vista. | Tabs, modales, tarjeta y panel de detalle |
+| 7. Contraste por estado | Hover, deshabilitado, placeholder y texto sobre imagen ≥ 4.5:1 en Dark y Light (`.top5-cta-secondary` Light → `#365314`; error `#FDA4AF` Dark / `#BE123C` Light). | Global |
+| 8. Tablas en móvil | Tabla Modelo vs Mercado: columna «Partido» fija (`th[scope=row]` sticky, fondo `--table-sticky-bg`). Box score proyectado: `.read-table-scroll` deja «Equipo» fija con fondo `--card-inset` y región desplazable enfocable. | `ProjectionsTable`, `ProjectedBoxScore` |
+
+Pruebas: `node --test frontend/tests/uxTips.test.mjs`.
+
 ## 7. Flujo Operativo Figma MCP
 
 1. **Figma → Código (`figma-design-to-code`):** usar variables de `frontend/src/index.css`, íconos de `lucide-react`, `.mono-nums` en cifras, y validar Dark/Light/`360px`.
