@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
-import { ArrowDownUp, Bookmark, BookmarkCheck, Calculator, ChevronDown, Clock, X } from 'lucide-react';
+import { ArrowDownUp, Bookmark, BookmarkCheck, ChevronDown, Clock, X } from 'lucide-react';
 import type { ActiveSignal, EdgeUnit, MarketFilter } from '../types';
 import {
   formatCondensedPickHeadline,
@@ -17,6 +17,7 @@ import {
 } from '../utils/signalSummary';
 import { getTeamBranding } from '../utils/teamLogos';
 import { formatGameSchedule } from '../utils/timeFormat';
+import { peekMotionIntensity, primeSuccessPulse } from '../utils/motionFrequency';
 import {
   formatMxn,
   pickStorageId,
@@ -25,9 +26,11 @@ import {
   type TrackedPick,
 } from '../utils/trackedPicks';
 import { DashedTeaserCard } from './DashedTeaserCard';
+import { MorphIcon } from './MorphIcon';
 import { PillarDots } from './PillarDots';
 import { ShareSignalButton } from './ShareSignalButton';
 import { SignalDetailsPanel, type DetailTabId } from './SignalDetailsPanel';
+import { RubberScroll } from './RubberScroll';
 import { MatchupLogos } from './TeamLogo';
 
 interface ProjectionsTableProps {
@@ -308,12 +311,14 @@ export function ProjectionsTable({
       if (followPopTimerRef.current !== null) {
         window.clearTimeout(followPopTimerRef.current);
       }
+      primeSuccessPulse('follow');
       setPoppingFollowId(id);
       followPopTimerRef.current = window.setTimeout(() => {
         setPoppingFollowId(null);
         followPopTimerRef.current = null;
-      }, 260);
+      }, 340);
     }
+    // Optimista: el estado local cambia en este mismo tick; el sync con Firebase va después.
     onToggleTrack(signal);
   };
 
@@ -446,7 +451,7 @@ export function ProjectionsTable({
 
   return (
     <div className="space-y-2.5">
-      <div className="space-y-2">
+      <div className="stage-dimmable space-y-2">
         <h3 id={headingId} className="visually-hidden">
           Comparativa modelo vs mercado ordenada por ventaja
         </h3>
@@ -476,7 +481,7 @@ export function ProjectionsTable({
               <caption className="visually-hidden">
                 Comparativa de proyecciones del modelo frente al mercado ordenada por ventaja
               </caption>
-              <thead>
+              <thead className="stage-dimmable">
                 <tr className="text-caption font-semibold text-[#8B9BB8]">
                   <th
                     scope="col"
@@ -648,7 +653,7 @@ export function ProjectionsTable({
                         }
                         onClick={() => handleRowSelect(rowKey)}
                         aria-selected={isDesktopSelected}
-                        className={`proj-data-row proj-row-reveal cursor-pointer transition-colors ${
+                        className={`stage-dimmable proj-data-row proj-row-reveal cursor-pointer transition-colors ${
                           isExpanded ? 'bg-white/[0.04]' : ''
                         } ${
                           isDesktopSelected
@@ -812,11 +817,13 @@ export function ProjectionsTable({
                                   : 'cta-close-shadow bg-[#C8F135] text-[#080C18] hover:opacity-90'
                               }`}
                             >
-                              {isTracked ? (
-                                <BookmarkCheck className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                              ) : (
-                                <Bookmark className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                              )}
+                              <MorphIcon stateKey={isTracked ? 'on' : 'off'} intensity={peekMotionIntensity('follow')}>
+                                {isTracked ? (
+                                  <BookmarkCheck className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                                ) : (
+                                  <Bookmark className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                                )}
+                              </MorphIcon>
                               <span>{isTracked ? 'Siguiendo' : 'Seguir'}</span>
                             </button>
                           ) : (
@@ -830,7 +837,7 @@ export function ProjectionsTable({
                       {/* Mobile & Tablet (< lg) inline accordion details (Fast closing: 220ms open, 110ms close) */}
                       <AnimatePresence initial={false}>
                         {isExpanded && (
-                          <tr className="bg-[#0B1224] lg:hidden">
+                          <tr className="stage-focus bg-[#0B1224] lg:hidden">
                             <td colSpan={7} className="p-0">
                               <motion.div
                                 initial={
@@ -854,7 +861,7 @@ export function ProjectionsTable({
                                 }
                                 className="overflow-hidden"
                               >
-                                <div className="max-w-[calc(100vw-26px)] space-y-3 border-b border-white/[0.08] px-2.5 py-3 sm:max-w-none sm:px-5 sm:py-4">
+                                <div className="mi-reveal max-w-[calc(100vw-26px)] space-y-3 border-b border-white/[0.08] px-2.5 py-3 sm:max-w-none sm:px-5 sm:py-4">
                                   <div className="navy-inset rounded-xl p-2.5 sm:p-3.5">
                                     <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                                       <div className="min-w-0 flex-1 space-y-2">
@@ -921,13 +928,13 @@ export function ProjectionsTable({
                                         </div>
                                       </div>
 
-                                      <div className="flex shrink-0 flex-wrap items-center gap-2">
+                                      <div className="flex w-full shrink-0 items-center gap-2 sm:w-auto sm:flex-wrap">
                                         {!isSkip && (
                                           <button
                                             type="button"
                                             onClick={() => handleFollowClick(signal)}
                                             aria-pressed={isTracked}
-                                            className={`btn-overshoot inline-flex min-h-[44px] items-center gap-1.5 rounded-full px-3.5 text-small font-bold transition-colors ${
+                                            className={`btn-overshoot mi-thumb-cta inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-full px-3.5 text-small font-bold sm:flex-none transition-colors ${
                                               poppingFollowId === id ? 'btn-overshoot-pop' : ''
                                             } ${
                                               isTracked
@@ -935,17 +942,13 @@ export function ProjectionsTable({
                                                 : 'bg-[#C8F135] text-[#080C18] hover:opacity-90'
                                             }`}
                                           >
-                                            {isTracked ? (
-                                              <BookmarkCheck
-                                                className="h-3.5 w-3.5"
-                                                aria-hidden="true"
-                                              />
-                                            ) : (
-                                              <Bookmark
-                                                className="h-3.5 w-3.5"
-                                                aria-hidden="true"
-                                              />
-                                            )}
+                                            <MorphIcon stateKey={isTracked ? 'on' : 'off'} intensity={peekMotionIntensity('follow')}>
+                                              {isTracked ? (
+                                                <BookmarkCheck className="h-4 w-4" aria-hidden="true" />
+                                              ) : (
+                                                <Bookmark className="h-4 w-4" aria-hidden="true" />
+                                              )}
+                                            </MorphIcon>
                                             <span>{isTracked ? 'Siguiendo' : 'Seguir'}</span>
                                           </button>
                                         )}
@@ -985,7 +988,7 @@ export function ProjectionsTable({
             </table>
           </div>
 
-          <p className="mono-nums text-caption text-[#8B9BB8]">
+          <p className="stage-dimmable mono-nums text-caption text-[#8B9BB8]">
             <span className="lg:hidden">
               Toca cualquier partido para ver el monto sugerido, las señales, compartir y Calc. MX.
             </span>
@@ -1019,7 +1022,7 @@ export function ProjectionsTable({
                 getShortTeamMascot(inspectedSignal.home_team).slice(0, 3);
 
               return (
-                <div className="fixed inset-0 z-50 hidden lg:block">
+                <div className="stage-modal-open fixed inset-0 z-50 hidden lg:block">
                   {/* Dark Scrim (ui-principles #10: 68% opacity for dark UI, fast-closing) */}
                   <motion.div
                     aria-hidden="true"
@@ -1041,12 +1044,18 @@ export function ProjectionsTable({
                     role="dialog"
                     aria-modal="true"
                     aria-label="Detalle de la tabla y Calc. MX"
-                    initial={prefersReducedMotion ? false : { x: '100%' }}
+                    initial={
+                      prefersReducedMotion
+                        ? false
+                        : { x: 48, clipPath: 'inset(0% 0% 0% 100%)' }
+                    }
                     animate={{
                       x: 0,
+                      clipPath: 'inset(0% 0% 0% 0%)',
                       transition: prefersReducedMotion
                         ? { duration: 0 }
-                        : { duration: 0.24, ease: [0.16, 1, 0.3, 1] },
+                        : { duration: 0.3, ease: [0.16, 1, 0.3, 1] },
+                      transitionEnd: { clipPath: 'none' },
                     }}
                     exit={
                       prefersReducedMotion
@@ -1106,7 +1115,7 @@ export function ProjectionsTable({
                         </div>
                       </div>
 
-                      {/* Quick Status + Direct Calc. MX + Share */}
+                      {/* Quick Status + Share (Calc. MX vive como tab del panel: una sola ruta) */}
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div className="flex flex-wrap items-center gap-1.5">
                           <PillarDots
@@ -1122,17 +1131,6 @@ export function ProjectionsTable({
                         </div>
 
                         <div className="flex items-center gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setInspectorTab('calc');
-                              setInspectorTabNonce((n) => n + 1);
-                            }}
-                            className="mono-nums inline-flex min-h-[44px] items-center gap-1 rounded-full border border-[#C8F135]/40 bg-[#C8F135]/10 px-2.5 text-caption font-bold text-[#C8F135] transition-colors hover:bg-[#C8F135]/20"
-                          >
-                            <Calculator className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                            <span>Calc. MX</span>
-                          </button>
                           <ShareSignalButton
                             signal={inspectedSignal}
                             compact
@@ -1151,7 +1149,7 @@ export function ProjectionsTable({
                           type="button"
                           onClick={() => handleFollowClick(inspectedSignal)}
                           aria-pressed={inspTracked}
-                          className={`btn-overshoot mono-nums inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-xl px-3.5 py-2 text-small font-bold transition-colors ${
+                          className={`btn-overshoot mono-nums inline-flex min-h-[48px] w-full items-center justify-center gap-1.5 rounded-xl px-3.5 py-2 text-small font-bold transition-colors ${
                             poppingFollowId === inspId ? 'btn-overshoot-pop' : ''
                           } ${
                             inspTracked
@@ -1159,11 +1157,13 @@ export function ProjectionsTable({
                               : 'cta-close-shadow bg-[#C8F135] text-[#080C18] hover:opacity-90'
                           }`}
                         >
-                          {inspTracked ? (
-                            <BookmarkCheck className="h-4 w-4 shrink-0" aria-hidden="true" />
-                          ) : (
-                            <Bookmark className="h-4 w-4 shrink-0" aria-hidden="true" />
-                          )}
+                          <MorphIcon stateKey={inspTracked ? 'on' : 'off'} intensity={peekMotionIntensity('follow')}>
+                            {inspTracked ? (
+                              <BookmarkCheck className="h-4 w-4 shrink-0" aria-hidden="true" />
+                            ) : (
+                              <Bookmark className="h-4 w-4 shrink-0" aria-hidden="true" />
+                            )}
+                          </MorphIcon>
                           <span>
                             {inspTracked
                               ? `Siguiendo · ${inspStakeTxt}`
@@ -1174,7 +1174,7 @@ export function ProjectionsTable({
                     </div>
 
                     {/* Scrollable Embedded SignalDetailsPanel */}
-                    <div className="mt-3 min-h-0 flex-1 overflow-y-auto pr-1">
+                    <RubberScroll axis="y" className="mt-3 min-h-0 flex-1 overflow-y-auto pr-1">
                       <SignalDetailsPanel
                         key={inspectedKey ?? 'empty'}
                         signal={inspectedSignal}
@@ -1188,7 +1188,7 @@ export function ProjectionsTable({
                         trackedIds={trackedIds}
                         onToggleTrack={onToggleTrack}
                       />
-                    </div>
+                    </RubberScroll>
                   </motion.aside>
                 </div>
               );

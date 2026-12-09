@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import {
-  Calculator,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
   X,
 } from 'lucide-react';
 import type { ActiveSignal } from '../types';
+import { useRubberBand } from '../hooks/useRubberBand';
+import { primeSuccessPulse } from '../utils/motionFrequency';
 import {
   pickStorageId,
   type BankrollConfig,
@@ -59,6 +60,7 @@ export function TopFiveCarousel({
 }: TopFiveCarouselProps) {
   const prefersReducedMotion = useReducedMotion();
   const trackRef = useRef<HTMLDivElement>(null);
+  useRubberBand(trackRef, { axis: 'x' });
   const slideRefs = useRef<(HTMLElement | null)[]>([]);
   const heroRectRef = useRef<DOMRect | null>(null);
   const lastSweepAtRef = useRef(0);
@@ -263,12 +265,14 @@ export function TopFiveCarousel({
       if (followPopTimerRef.current !== null) {
         window.clearTimeout(followPopTimerRef.current);
       }
+      primeSuccessPulse('follow');
       setPoppingFollowId(id);
       followPopTimerRef.current = window.setTimeout(() => {
         setPoppingFollowId(null);
         followPopTimerRef.current = null;
-      }, 260);
+      }, 340);
     }
+    // Optimista: el estado local cambia en este mismo tick; el sync con Firebase va después.
     onToggleTrack(signal, chosenUnits);
   };
 
@@ -279,7 +283,7 @@ export function TopFiveCarousel({
       className="space-y-3"
     >
       {/* Header: Condensed title + honest counts + desktop carousel controls */}
-      <div className="flex flex-wrap items-end justify-between gap-2">
+      <div className="stage-dimmable flex flex-wrap items-end justify-between gap-2">
         <div>
           <h2 className="font-display-condensed text-display font-extrabold text-[#F8FAFC]">
             {heading}
@@ -338,7 +342,7 @@ export function TopFiveCarousel({
             tabIndex={0}
             role="group"
             aria-label="Tarjetas del Top 5"
-            className="top5-carousel-track -mx-1 px-1 py-0.5"
+            className="stage-dimmable top5-carousel-track -mx-1 px-1 py-0.5"
           >
             {signals.map((signal, idx) => {
               const id = pickStorageId(signal);
@@ -393,7 +397,7 @@ export function TopFiveCarousel({
                       <button
                         type="button"
                         onClick={() => {
-                          if (isExpanded && expandedTab === 'lectura') {
+                          if (isExpanded) {
                             setExpandedSignalId(null);
                           } else {
                             setExpandedSignalId(id);
@@ -401,42 +405,20 @@ export function TopFiveCarousel({
                             setExpandedTabNonce((n) => n + 1);
                           }
                         }}
-                        aria-expanded={isExpanded && expandedTab === 'lectura'}
+                        aria-expanded={isExpanded}
                         className={`inline-flex min-h-[44px] flex-1 items-center justify-center gap-1 rounded-xl border px-2.5 py-1.5 text-small font-semibold transition-colors ${
-                          isExpanded && expandedTab !== 'calc'
+                          isExpanded
                             ? 'border-[#C8F135]/55 bg-[#C8F135]/12 text-[#C8F135]'
                             : 'border-white/[0.14] bg-white/[0.04] text-[#CBD5E1] hover:border-white/25 hover:text-[#F8FAFC]'
                         }`}
                       >
-                        <span>{isExpanded && expandedTab !== 'calc' ? 'Ocultar' : 'Detalles'}</span>
+                        <span>{isExpanded ? 'Ocultar' : 'Detalles'}</span>
                         <ChevronDown
                           className={`h-3.5 w-3.5 transition-transform ${
-                            isExpanded && expandedTab !== 'calc' ? 'rotate-180' : ''
+                            isExpanded ? 'rotate-180' : ''
                           }`}
                           aria-hidden="true"
                         />
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => {
-                          if (isExpanded && expandedTab === 'calc') {
-                            setExpandedSignalId(null);
-                          } else {
-                            setExpandedSignalId(id);
-                            setExpandedTab('calc');
-                            setExpandedTabNonce((n) => n + 1);
-                          }
-                        }}
-                        aria-expanded={isExpanded && expandedTab === 'calc'}
-                        className={`mono-nums inline-flex min-h-[44px] items-center justify-center gap-1 rounded-xl border px-3 py-1.5 text-small font-semibold transition-colors ${
-                          isExpanded && expandedTab === 'calc'
-                            ? 'border-[#C8F135]/55 bg-[#C8F135]/12 text-[#C8F135]'
-                            : 'border-white/[0.14] bg-white/[0.04] text-[#CBD5E1] hover:border-[#C8F135]/45 hover:text-[#C8F135]'
-                        }`}
-                      >
-                        <Calculator className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                        <span className="whitespace-nowrap">Calc. MX</span>
                       </button>
 
                       <ShareSignalButton
@@ -461,7 +443,7 @@ export function TopFiveCarousel({
           {signals.length > 1 && (
             <nav
               aria-label="Seleccionar jugada del Top 5"
-              className="flex items-center justify-center gap-1"
+              className="stage-dimmable flex items-center justify-center gap-1"
             >
               {signals.map((sig, i) => {
                 const isActive = activeIdx === i;
@@ -503,9 +485,9 @@ export function TopFiveCarousel({
                         transition: { duration: 0.11, ease: [0.7, 0, 0.84, 0] },
                       }
                 }
-                className="overflow-hidden"
+                className="stage-focus overflow-hidden"
               >
-                <div className="elevated-card rounded-2xl p-3.5 sm:p-5">
+                <div className="mi-reveal elevated-card rounded-2xl p-3.5 sm:p-5">
                   <div className="mb-2 flex items-center justify-between gap-2 border-b border-white/[0.08] pb-2">
                     <p className="mono-nums text-small font-semibold text-[#F8FAFC]">
                       Detalles · {expandedSignal.recommended_side}{' '}

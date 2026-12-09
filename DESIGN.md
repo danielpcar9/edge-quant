@@ -291,7 +291,7 @@ Rounded but not bubbly: 0.5rem for chips and inputs, 0.75rem for inset wells, 1.
 
 ## Motion & Micro-interactions
 
-Subtle and fast: 150ms for hover/press feedback, 250ms with a soft overshoot for state changes, numbers count up in about 260ms. Table rows reveal as they enter the viewport; on desktop a hovered row shifts slightly and shows the follow action. All motion respects `prefers-reduced-motion`. No diagonal entrances, no image parallax, no custom cursor effects.
+Subtle and fast, every visual response starts immediately and finishes under 400ms, optimistic before any cloud sync. A confirmed action (follow, save, vote, start the ladder) pulses the same button: it grows and settles in about 320ms, never swapping to another element or a "saved" label. Frequent actions (follow, save, switching tabs) pulse and wipe less each time they are repeated; rare actions (starting the ladder, sharing) keep the full pulse plus a lime ring. State icons crossfade with a short blur. Cards, the signal detail and modals enter with a mask wipe, not a plain fade. Scroll edges of tabs, the carousel and the detail drawer stretch with resistance and spring back. When a signal detail or a modal is open, everything else dims so only one element is lit. Model numbers never count or animate. All motion respects `prefers-reduced-motion` (no scale, mask or rubber band; color change only). No diagonal entrances, no image parallax, no custom cursor effects.
 
 ## Voice & Content Strategy
 

@@ -1,4 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useRubberBand } from '../hooks/useRubberBand';
+import { primeTabSwitch } from '../utils/motionFrequency';
 import {
   Award,
   ChevronRight,
@@ -22,7 +24,6 @@ import {
 } from '../utils/signalSummary';
 import { fetchStaticGameHistory } from '../utils/staticFallback';
 import { formatVerifiedAgo } from '../utils/timeFormat';
-import { AnimatedNumber } from './AnimatedNumber';
 import { LineAxis } from './LineAxis';
 import { MoneySplitBar } from './MoneySplitBar';
 import { ProbabilityBridge } from './ProbabilityBridge';
@@ -93,6 +94,8 @@ export function SignalDetailsPanel({
   const [historyData, setHistoryData] = useState<OddsHistoryResponse | null>(null);
   const [loadingHistory, setLoadingHistory] = useState(true);
   const tabRefs = useRef<Partial<Record<DetailTabId, HTMLButtonElement | null>>>({});
+  const tablistRef = useRef<HTMLDivElement>(null);
+  useRubberBand(tablistRef, { axis: 'x', max: 40 });
 
   const isMoneyline = signal.market === 'moneyline';
   const isTotals = signal.market === 'totals' || signal.market === 'totals_1h';
@@ -233,6 +236,7 @@ export function SignalDetailsPanel({
   ];
 
   const selectTab = (next: DetailTabId, moveFocus = false) => {
+    if (next !== activeTab) primeTabSwitch();
     setActiveTab(next);
     const btn = tabRefs.current[next];
     if (btn) {
@@ -287,7 +291,7 @@ export function SignalDetailsPanel({
     : null;
 
   return (
-    <div className="space-y-3 pt-2.5 text-left">
+    <div className="mi-tabpanels space-y-3 pt-2.5 text-left">
       {showHeader && (
         <DetailHeader
           signal={signal}
@@ -300,6 +304,7 @@ export function SignalDetailsPanel({
       )}
       {/* Single-row accessible sub-tabs (selection follows focus, horizontal scroll) */}
       <div
+        ref={tablistRef}
         role="tablist"
         aria-label={`Secciones de detalle para ${signal.recommended_side}`}
         className="details-tablist"
@@ -492,7 +497,7 @@ export function SignalDetailsPanel({
                           : 'text-[#D1D5DB]'
                   }`}
                 >
-                  Valor <AnimatedNumber value={signal.ev_pct} format={formatEvSigned} durationMs={220} />{' '}
+                  Valor {formatEvSigned(signal.ev_pct)}{' '}
                   <span className="text-small font-normal text-[#9CA3AF]">
                     ({formatOdds(signal.side_odds)})
                   </span>
@@ -1310,11 +1315,7 @@ export function SignalDetailsPanel({
                     {currentEval.evPct > 0 ? (
                       <>
                         {isMoneyline ? 'Con valor en ML (' : `Con valor en ${formatLine(calcMarketLine)} (`}
-                        <AnimatedNumber
-                          value={currentEval.evPct}
-                          format={formatEvSigned}
-                          durationMs={220}
-                        />
+                        {formatEvSigned(currentEval.evPct)}
                         {` a ${isMoneyline || useDynamicOddsPresets ? formatOdds(calcSideOdds) : '-110'})`}
                       </>
                     ) : isMoneyline ? (
@@ -1695,11 +1696,7 @@ export function SignalDetailsPanel({
                                 : 'text-[#9CA3AF]'
                           }`}
                         >
-                          <AnimatedNumber
-                            value={custom.evPct}
-                            format={formatEvSigned}
-                            durationMs={200}
-                          />{' '}
+                          {formatEvSigned(custom.evPct)}{' '}
                           ({formatEdgeValue(custom.customEdge, edgeUnit)})
                         </p>
                       </div>

@@ -6,6 +6,7 @@ import {
   readStoredTheme,
   type ThemeMode,
 } from '../utils/theme';
+import { MorphIcon } from './MorphIcon';
 
 /**
  * Accessible dark/light theme toggle button (dark default).
@@ -47,11 +48,13 @@ export function ThemeToggle() {
       title={actionLabel}
       className="theme-toggle-btn inline-flex h-[44px] w-[44px] shrink-0 items-center justify-center rounded-full border border-white/[0.14] bg-[#12141A] text-[#F3F4F6] transition-colors hover:border-[#C8F135]/50 hover:text-[#C8F135]"
     >
-      {isDark ? (
-        <Sun className="h-4 w-4 shrink-0" aria-hidden="true" />
-      ) : (
-        <Moon className="h-4 w-4 shrink-0" aria-hidden="true" />
-      )}
+      <MorphIcon stateKey={theme}>
+        {isDark ? (
+          <Sun className="h-4 w-4 shrink-0" aria-hidden="true" />
+        ) : (
+          <Moon className="h-4 w-4 shrink-0" aria-hidden="true" />
+        )}
+      </MorphIcon>
     </button>
   );
 }

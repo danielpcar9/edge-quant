@@ -45,10 +45,12 @@ import {
   type TrackedPick,
 } from '../utils/trackedPicks';
 import { formatGameSchedule } from '../utils/timeFormat';
+import { peekMotionIntensity, primeTabSwitch } from '../utils/motionFrequency';
 import { AnimatedNumber } from './AnimatedNumber';
 import { BankrollEquityChart } from './BankrollEquityChart';
 import { DashedTeaserCard } from './DashedTeaserCard';
 import { LadderChallengeSection } from './LadderChallengeSection';
+import { MorphIcon } from './MorphIcon';
 import { LivePickScore } from './LivePickScore';
 import { useLiveScores } from '../hooks/useLiveScores';
 import { MatchupLogos, TeamLogo } from './TeamLogo';
@@ -465,7 +467,10 @@ export function MyPicksSection({
             role="tab"
             aria-selected={subTab === 'bankroll'}
             aria-controls={`${bankrollId}-panel-bankroll`}
-            onClick={() => setSubTab('bankroll')}
+            onClick={() => {
+              if (subTab !== 'bankroll') primeTabSwitch();
+              setSubTab('bankroll');
+            }}
             className={`relative z-10 inline-flex min-h-[44px] items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 text-small font-bold transition-colors sm:px-3.5 ${
               subTab === 'bankroll'
                 ? 'seg-btn-active'
@@ -483,7 +488,13 @@ export function MyPicksSection({
                 className="seg-pill-active absolute inset-0 -z-10 rounded-full"
               />
             )}
-            <Bookmark className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            <MorphIcon stateKey={subTab === 'bankroll' ? 'on' : 'off'} intensity={peekMotionIntensity('tab')}>
+              <Bookmark
+                className="h-3.5 w-3.5 shrink-0"
+                strokeWidth={subTab === 'bankroll' ? 2.6 : 2}
+                aria-hidden="true"
+              />
+            </MorphIcon>
             <span>Seguimiento y dinero</span>
           </button>
           <button
@@ -493,6 +504,7 @@ export function MyPicksSection({
             aria-selected={subTab === 'ladder'}
             aria-controls={`${bankrollId}-panel-ladder`}
             onClick={() => {
+              if (subTab !== 'ladder') primeTabSwitch();
               setSubTab('ladder');
               onOpenLadderTab();
             }}
@@ -513,7 +525,13 @@ export function MyPicksSection({
                 className="seg-pill-active absolute inset-0 -z-10 rounded-full"
               />
             )}
-            <Flame className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            <MorphIcon stateKey={subTab === 'ladder' ? 'on' : 'off'} intensity={peekMotionIntensity('tab')}>
+              <Flame
+                className="h-3.5 w-3.5 shrink-0"
+                strokeWidth={subTab === 'ladder' ? 2.6 : 2}
+                aria-hidden="true"
+              />
+            </MorphIcon>
             <span>Reto Escalera</span>
             {ladderState.active && (
               <span
@@ -542,6 +560,7 @@ export function MyPicksSection({
               initial="enter"
               animate="center"
               exit="exit"
+              className="mi-tab-reveal"
             >
               <LadderChallengeSection
                 ladderState={ladderState}
@@ -563,7 +582,7 @@ export function MyPicksSection({
               initial="enter"
               animate="center"
               exit="exit"
-              className="space-y-4"
+              className="mi-tab-reveal space-y-4"
             >
           <div className="elevated-card rounded-2xl p-4 sm:rounded-3xl sm:p-6">
         {/* Header + Export / Import / Clear actions */}
@@ -914,7 +933,7 @@ export function MyPicksSection({
                       ? { duration: 0 }
                       : { duration: 0.2, ease: [0.22, 1, 0.36, 1] }
                   }
-                  className={`space-y-3 py-3.5 ${
+                  className={`mi-reveal space-y-3 py-3.5 ${
                     highlightedNewIds.has(pick.id) ? 'pick-pop-in' : ''
                   }`}
                 >

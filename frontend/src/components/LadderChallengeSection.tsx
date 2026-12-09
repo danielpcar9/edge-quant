@@ -3,6 +3,7 @@ import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import {
   AlertTriangle,
   Check,
+  CheckCheck,
   CheckCircle2,
   Flame,
   History,
@@ -15,6 +16,8 @@ import {
   Trophy,
 } from 'lucide-react';
 import type { ActiveSignal } from '../types';
+import { peekMotionIntensity, primeSuccessPulse } from '../utils/motionFrequency';
+import { MorphIcon } from './MorphIcon';
 import {
   computeLadderMetrics,
   computeNextStepStake,
@@ -225,7 +228,16 @@ export function LadderChallengeSection({
     };
   }, [ladderState.history]);
 
-  const handleStartLadder = () => {
+  const [startPulse, setStartPulse] = useState<'' | 'mi-pulse' | 'mi-pulse-rare'>('');
+  const startTimerRef = useRef<number | null>(null);
+  useEffect(
+    () => () => {
+      if (startTimerRef.current !== null) window.clearTimeout(startTimerRef.current);
+    },
+    []
+  );
+
+  const commitStartLadder = () => {
     const nextChallenge = createLadderChallenge(
       draftInitialMxn,
       draftTargetMxn,
@@ -233,6 +245,21 @@ export function LadderChallengeSection({
       draftVaultPct
     );
     onChangeLadderState({ ...ladderState, active: nextChallenge });
+  };
+
+  /** Acción rara: el mismo botón pulsa con anillo (≤ 360 ms) y el reto arranca a los 260 ms. */
+  const handleStartLadder = () => {
+    if (startTimerRef.current !== null) return;
+    if (prefersReducedMotion) {
+      commitStartLadder();
+      return;
+    }
+    setStartPulse(primeSuccessPulse('ladder-start'));
+    startTimerRef.current = window.setTimeout(() => {
+      startTimerRef.current = null;
+      setStartPulse('');
+      commitStartLadder();
+    }, 260);
   };
 
   const handlePickForNextStep = (signal: ActiveSignal) => {
@@ -317,6 +344,7 @@ export function LadderChallengeSection({
       handlePickForNextStep(signal);
       return;
     }
+    primeSuccessPulse('save');
     setConfirmingKey(key);
     if (confirmTimerRef.current !== null) {
       window.clearTimeout(confirmTimerRef.current);
@@ -547,7 +575,7 @@ export function LadderChallengeSection({
               <button
                 type="button"
                 onClick={handleStartLadder}
-                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full bg-[#C8F135] px-4 py-2 text-small font-bold text-[#090A0D] transition-opacity hover:opacity-90"
+                className={`btn-overshoot mi-thumb-cta-block cta-close-shadow inline-flex min-h-[44px] items-center gap-1.5 rounded-full bg-[#C8F135] px-4 py-2 text-small font-bold text-[#090A0D] transition-opacity hover:opacity-90 sm:w-auto ${startPulse}`}
               >
                 <Play className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>Iniciar reto escalera</span>
@@ -557,7 +585,7 @@ export function LadderChallengeSection({
         ) : (
           /* ACTIVE LADDER DASHBOARD */
           metrics && (
-            <div className="mt-4 space-y-4">
+            <div className="mi-reveal mt-4 space-y-4">
               {/* Stop-rule Banners */}
               {metrics.targetReached && (
                 <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#C8F135]/55 bg-[#C8F135]/14 px-4 py-3">
@@ -856,7 +884,7 @@ export function LadderChallengeSection({
                         (confirmingKey !== null && !isConfirming)
                       }
                       onClick={() => handleSelectStepWithOvershoot(s)}
-                      className={`btn-overshoot inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-full px-4 py-2 text-small font-bold transition-colors disabled:opacity-40 ${
+                      className={`btn-overshoot mi-thumb-cta inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-full px-4 py-2 text-small font-bold transition-colors disabled:opacity-40 ${
                         isConfirming
                           ? 'btn-overshoot-pop bg-[#C8F135] text-[#090A0D]'
                           : isTop
@@ -864,8 +892,14 @@ export function LadderChallengeSection({
                             : 'border border-[#C8F135]/50 bg-[#C8F135]/14 text-[#C8F135] hover:bg-[#C8F135]/20'
                       }`}
                     >
-                      <Check className="h-3.5 w-3.5" aria-hidden="true" />
-                      <span>{isConfirming ? 'Elegido ✓' : `Elegir para ${currentStepLabel}`}</span>
+                      <MorphIcon stateKey={isConfirming ? 'done' : 'idle'} intensity={peekMotionIntensity('save')}>
+                        {isConfirming ? (
+                          <CheckCheck className="h-4 w-4" aria-hidden="true" />
+                        ) : (
+                          <Check className="h-4 w-4" aria-hidden="true" />
+                        )}
+                      </MorphIcon>
+                      <span>{`Elegir para ${currentStepLabel}`}</span>
                     </button>
                   </div>
 

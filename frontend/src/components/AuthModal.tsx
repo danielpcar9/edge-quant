@@ -165,7 +165,7 @@ export function AuthModal({
   return createPortal(
     <AnimatePresence>
       {open && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-3.5 sm:p-6">
+        <div className="stage-modal-open fixed inset-0 z-50 flex items-center justify-center p-3.5 sm:p-6">
           {/* Dark Scrim (ui-principles #10: ~72% opacity on dark UI, fast closing) */}
           <motion.div
             aria-hidden="true"
@@ -189,14 +189,20 @@ export function AuthModal({
             role="dialog"
             aria-modal="true"
             aria-labelledby={`${idBase}-title`}
-            initial={prefersReducedMotion ? false : { opacity: 0, y: 12, scale: 0.96 }}
+            initial={
+              prefersReducedMotion
+                ? false
+                : { opacity: 0.4, y: 12, scale: 0.98, clipPath: 'inset(0% 0% 100% 0% round 24px)' }
+            }
             animate={{
               opacity: 1,
               y: 0,
               scale: 1,
+              clipPath: 'inset(0% 0% 0% 0% round 24px)',
               transition: prefersReducedMotion
                 ? { duration: 0 }
-                : { duration: 0.22, ease: [0.16, 1, 0.3, 1] },
+                : { duration: 0.32, ease: [0.16, 1, 0.3, 1] },
+              transitionEnd: { clipPath: 'none' },
             }}
             exit={
               prefersReducedMotion

@@ -30,6 +30,8 @@ import { MyPicksSection } from './components/MyPicksSection';
 import { ProjectionsTable } from './components/ProjectionsTable';
 import { QuinielaSection } from './components/QuinielaSection';
 import { ThemeToggle } from './components/ThemeToggle';
+import { MorphIcon } from './components/MorphIcon';
+import { peekMotionIntensity, primeTabSwitch, scaledDuration } from './utils/motionFrequency';
 import {
   bootstrapUserCloudSync,
   stableAccountDigest,
@@ -180,6 +182,12 @@ export default function App() {
   const accountMenuRef = useRef<HTMLDivElement | null>(null);
 
   const [activeView, setActiveView] = useState<AppView>(() => parseHashView());
+  const activeViewRef = useRef<AppView>(activeView);
+  useEffect(() => {
+    activeViewRef.current = activeView;
+  }, [activeView]);
+  // Principio 6: cambiar de vista es frecuente → el subrayado/íconos animan menos con el uso.
+  const [navMotionIntensity, setNavMotionIntensity] = useState(1);
   const [sportFilter, setSportFilter] = useState<SportFilter>('ALL');
   const [baseMarket, setBaseMarket] = useState<BaseMarketFilter>('spreads');
   const [periodFilter, setPeriodFilter] = useState<PeriodFilter>('full');
@@ -278,6 +286,8 @@ export default function App() {
 
   const handleSelectView = useCallback(
     (nextView: AppView) => {
+      setNavMotionIntensity(nextView !== activeViewRef.current ? primeTabSwitch() : peekMotionIntensity('tab'));
+      activeViewRef.current = nextView;
       setActiveView(nextView);
       const nextHash = viewToHash(nextView);
       if (typeof window !== 'undefined') {
@@ -1399,7 +1409,7 @@ export default function App() {
 
   return (
     <MotionConfig reducedMotion="user">
-      <div className="relative min-h-dvh text-[#F8FAFC]">
+      <div className="stage-root relative min-h-dvh text-[#F8FAFC]">
         <a
           href="#main-content"
           className="visually-hidden fixed top-4 left-4 z-50 rounded-xl bg-[#C8F135] px-4 py-2 text-body font-bold text-[#080C18]"
@@ -1421,7 +1431,7 @@ export default function App() {
         ) : (
           <>
         {/* Compact Sticky Top Header (single row at 360px + minimalist desktop nav) */}
-        <header className="header-scroll-depth sticky top-0 z-40 border-b border-white/[0.08] bg-[#080C18]/92 pt-[env(safe-area-inset-top,0px)] backdrop-blur-md">
+        <header className="stage-dimmable-chrome header-scroll-depth sticky top-0 z-40 border-b border-white/[0.08] bg-[#080C18]/92 pt-[env(safe-area-inset-top,0px)] backdrop-blur-md">
           <div className="mx-auto flex h-14 max-w-7xl flex-nowrap items-center justify-between gap-2 px-3 sm:px-8">
             {/* Brand + Desktop Freshness */}
             <div className="flex min-w-0 shrink-0 items-center gap-2.5">
@@ -1494,7 +1504,11 @@ export default function App() {
                     {isCurrent && (
                       <motion.span
                         layoutId="mainViewUnderline"
-                        transition={prefersReducedMotion ? { duration: 0 } : SPRING}
+                        transition={
+                          prefersReducedMotion
+                            ? { duration: 0 }
+                            : { type: 'tween', duration: scaledDuration(0.28, navMotionIntensity), ease: [0.22, 1, 0.36, 1] }
+                        }
                         className="absolute right-2.5 bottom-0 left-2.5 h-[2.5px] rounded-t-full bg-[#C8F135]"
                       />
                     )}
@@ -1646,7 +1660,7 @@ export default function App() {
 
         {/* Non-clipped 2-row Filter Bar on Mobile (< md) + Single-Row Sticky Command Bar on Desktop (md+) */}
         {activeView === 'senales' && (
-          <div className="border-b border-white/[0.08] bg-[#080C18]/92 backdrop-blur-md md:sticky md:top-14 md:z-30">
+          <div className="stage-dimmable-chrome border-b border-white/[0.08] bg-[#080C18]/92 backdrop-blur-md md:sticky md:top-14 md:z-30">
             <div
               ref={filterScrollerRef}
               className="mx-auto flex max-w-7xl flex-col gap-1.5 px-3.5 py-2 sm:px-8 md:flex-row md:flex-nowrap md:items-center md:gap-2"
@@ -1820,7 +1834,7 @@ export default function App() {
                 aria-label="Tablero Modelo vs Mercado"
                 className="mt-4 space-y-3 sm:mt-6"
               >
-                <div className="flex flex-wrap items-center justify-between gap-2.5">
+                <div className="stage-dimmable flex flex-wrap items-center justify-between gap-2.5">
                   <h2 className="font-display-condensed text-display font-extrabold text-[#F8FAFC]">
                     MODELO VS MERCADO
                   </h2>
@@ -1981,7 +1995,7 @@ export default function App() {
           )}
         </main>
 
-        <footer className="border-t border-white/[0.08] pt-6 pb-[calc(5.25rem+env(safe-area-inset-bottom,0px))] text-center text-small text-[#9CA3AF] md:pb-8">
+        <footer className="stage-dimmable border-t border-white/[0.08] pt-6 pb-[calc(5.25rem+env(safe-area-inset-bottom,0px))] text-center text-small text-[#9CA3AF] md:pb-8">
           <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-center gap-4 px-3.5 sm:justify-between sm:px-8">
             <div className="flex flex-wrap items-center justify-center gap-3">
               <p className="mono-nums">
@@ -2027,7 +2041,7 @@ export default function App() {
         {/* Mobile-only fixed bottom navigation bar (clean navy bar + lime active icon/text) */}
         <nav
           aria-label="Navegación principal móvil"
-          className="fixed inset-x-0 bottom-0 z-40 border-t border-white/[0.10] bg-[#080C18]/96 pr-[env(safe-area-inset-right,0px)] pb-[env(safe-area-inset-bottom,0px)] pl-[env(safe-area-inset-left,0px)] backdrop-blur-md md:hidden"
+          className="stage-dimmable-chrome fixed inset-x-0 bottom-0 z-40 border-t border-white/[0.10] bg-[#080C18]/96 pr-[env(safe-area-inset-right,0px)] pb-[env(safe-area-inset-bottom,0px)] pl-[env(safe-area-inset-left,0px)] backdrop-blur-md md:hidden"
         >
           <div className="mx-auto grid max-w-md grid-cols-4">
             {mobileNavItems.map((item) => {
@@ -2058,7 +2072,9 @@ export default function App() {
                     />
                   )}
                   <span className="relative inline-flex items-center justify-center">
-                    <Icon className="h-5 w-5" aria-hidden="true" />
+                    <MorphIcon stateKey={isCurrent ? 'on' : 'off'} intensity={navMotionIntensity}>
+                      <Icon className="h-5 w-5" strokeWidth={isCurrent ? 2.5 : 2} aria-hidden="true" />
+                    </MorphIcon>
                     {item.badge !== undefined && (
                       <motion.span
                         key={`mob-${item.badge}-${badgePulseNonce}`}

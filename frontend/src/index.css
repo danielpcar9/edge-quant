@@ -757,27 +757,15 @@
       animation-range: 0px 48px;
     }
   }
-
-  @supports ((animation-timeline: view()) and (animation-range: entry)) {
-    .reveal-depth-section {
-      animation: section-depth-reveal linear both;
-      animation-timeline: view();
-      animation-range: entry 0% entry 24%;
-    }
-
-    .proj-row-reveal:not(.pick-row-pop-in) {
-      animation: proj-row-unfold linear both;
-      animation-timeline: view();
-      animation-range: entry 0% entry 24%;
-    }
-  }
 }
 
 @media (max-width: 1023px) and (prefers-reduced-motion: no-preference) {
   @supports ((animation-timeline: view()) and (animation-range: entry)) {
     .top5-slide {
-      animation: top5-slide-depth linear both;
-      animation-timeline: view(inline);
+      animation:
+        top5-slide-depth linear both,
+        mi-mask-wipe var(--mi-dur-reveal) var(--mi-ease-out) backwards;
+      animation-timeline: view(inline), auto;
     }
   }
 }
@@ -888,22 +876,7 @@
   }
 }
 
-/* Elastic overshoot for Seguir & Elegir escalón + selective pick pop-in (opt-in motion) */
-@keyframes btn-overshoot-confirm {
-  0% {
-    transform: scale(0.95);
-  }
-  48% {
-    transform: scale(1.055);
-  }
-  78% {
-    transform: scale(0.99);
-  }
-  100% {
-    transform: scale(1);
-  }
-}
-
+/* Selective pick pop-in (opt-in motion); success pulse lives in the Micro-interacciones block */
 @keyframes pick-pop-in {
   0% {
     opacity: 0;
@@ -942,10 +915,6 @@
     scale: 0.95;
     transition-duration: 75ms;
     transition-timing-function: ease-out;
-  }
-
-  .btn-overshoot-pop {
-    animation: btn-overshoot-confirm 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
   }
 
   .pick-pop-in {
@@ -2708,3 +2677,244 @@ th[aria-sort="descending"] .sort-indicator {
   -webkit-backdrop-filter: none !important;
 }
 
+
+/* ===========================================================================
+   Micro-interacciones (ODDSLOCK) — pulse, morph, mask reveal, rubber band,
+   focus staging. Todo es opt-in bajo prefers-reduced-motion: no-preference;
+   con reduce no hay escalas, máscaras ni desplazamientos (solo cambio de color).
+   Nunca se animan cifras del modelo: solo contenedores, íconos y botones.
+   ======================================================================== */
+:root {
+  /* Intensidad del pulso de éxito: la ajusta utils/motionFrequency.ts por acción
+     (acciones frecuentes decaen; acciones raras como iniciar reto o compartir no). */
+  --mi-pulse-peak: 1.08;
+  --mi-ring-size: 0px;
+  --mi-ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --mi-ease-spring: cubic-bezier(0.34, 1.42, 0.64, 1);
+  --mi-dur-pulse: 320ms;
+  --mi-dur-reveal: 360ms;
+  --stage-dim-opacity: 0.38;
+}
+
+:root[data-theme="light"] {
+  --stage-dim-opacity: 0.42;
+}
+
+/* 1) Pulso de éxito: el MISMO botón crece y vuelve (≤ 320 ms). */
+@keyframes mi-success-pulse {
+  0% {
+    scale: 1;
+  }
+  40% {
+    scale: var(--mi-pulse-peak, 1.08);
+  }
+  72% {
+    scale: calc(1 - (var(--mi-pulse-peak, 1.08) - 1) * 0.2);
+  }
+  100% {
+    scale: 1;
+  }
+}
+
+/* Anillo lima solo para acciones raras (iniciar reto, compartir). */
+@keyframes mi-success-ring {
+  0% {
+    box-shadow: 0 0 0 0 rgba(200, 241, 53, 0.55);
+  }
+  100% {
+    box-shadow: 0 0 0 var(--mi-ring-size, 10px) rgba(200, 241, 53, 0);
+  }
+}
+
+/* 4) Reveal con máscara: wipe vertical suave (la máscara solo existe mientras corre). */
+@keyframes mi-mask-wipe {
+  from {
+    -webkit-mask-image: linear-gradient(to bottom, #000 0 50%, transparent 62% 100%);
+    mask-image: linear-gradient(to bottom, #000 0 50%, transparent 62% 100%);
+    -webkit-mask-size: 100% 260%;
+    mask-size: 100% 260%;
+    -webkit-mask-repeat: no-repeat;
+    mask-repeat: no-repeat;
+    -webkit-mask-position: 0 100%;
+    mask-position: 0 100%;
+  }
+  to {
+    -webkit-mask-image: linear-gradient(to bottom, #000 0 50%, transparent 62% 100%);
+    mask-image: linear-gradient(to bottom, #000 0 50%, transparent 62% 100%);
+    -webkit-mask-size: 100% 260%;
+    mask-size: 100% 260%;
+    -webkit-mask-repeat: no-repeat;
+    mask-repeat: no-repeat;
+    -webkit-mask-position: 0 0;
+    mask-position: 0 0;
+  }
+}
+
+@keyframes mi-mask-wipe-inline {
+  from {
+    -webkit-mask-image: linear-gradient(to right, #000 0 50%, transparent 62% 100%);
+    mask-image: linear-gradient(to right, #000 0 50%, transparent 62% 100%);
+    -webkit-mask-size: 260% 100%;
+    mask-size: 260% 100%;
+    -webkit-mask-repeat: no-repeat;
+    mask-repeat: no-repeat;
+    -webkit-mask-position: 100% 0;
+    mask-position: 100% 0;
+  }
+  to {
+    -webkit-mask-image: linear-gradient(to right, #000 0 50%, transparent 62% 100%);
+    mask-image: linear-gradient(to right, #000 0 50%, transparent 62% 100%);
+    -webkit-mask-size: 260% 100%;
+    mask-size: 260% 100%;
+    -webkit-mask-repeat: no-repeat;
+    mask-repeat: no-repeat;
+    -webkit-mask-position: 0 0;
+    mask-position: 0 0;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  /* Sustituye el antiguo overshoot de "Seguir"/"Elegir": ahora es un pulso que crece. */
+  .btn-overshoot-pop,
+  .mi-pulse {
+    animation: mi-success-pulse var(--mi-dur-pulse) var(--mi-ease-out) both;
+  }
+
+  .mi-pulse-rare {
+    animation:
+      mi-success-pulse 360ms var(--mi-ease-out) both,
+      mi-success-ring 380ms ease-out both;
+  }
+
+  .mi-reveal {
+    animation: mi-mask-wipe var(--mi-dur-reveal) var(--mi-ease-out) backwards;
+  }
+
+  .mi-reveal-inline {
+    animation: mi-mask-wipe-inline var(--mi-dur-reveal) var(--mi-ease-out) backwards;
+  }
+
+  .mi-reveal.pick-pop-in {
+    animation:
+      pick-pop-in 220ms var(--mi-ease-out) both,
+      mi-mask-wipe var(--mi-dur-reveal) var(--mi-ease-out) backwards;
+  }
+
+  /* Tarjetas Top 5: wipe con máscara al montar (en móvil se combina con la
+     animación scroll-driven del carrusel, ver .top5-slide arriba). */
+  @media (min-width: 1024px) {
+    .top5-slide {
+      animation: mi-mask-wipe var(--mi-dur-reveal) var(--mi-ease-out) backwards;
+    }
+  }
+
+  .mi-tab-reveal {
+    animation: mi-mask-wipe-inline var(--mi-tab-dur, 300ms) var(--mi-ease-out) backwards;
+  }
+
+  /* Tabs del detalle: el panel visible entra con wipe lateral cada vez que deja de
+     estar [hidden]; la duración decae con la frecuencia de uso (--mi-tab-dur). */
+  .mi-tabpanels > [role="tabpanel"]:not([hidden]) {
+    animation: mi-mask-wipe-inline var(--mi-tab-dur, 300ms) var(--mi-ease-out) backwards;
+  }
+
+  /* Escalonado corto para listas (máx. 4 pasos → siempre < 400 ms de inicio). */
+  .mi-reveal-stagger > .mi-reveal:nth-child(2) { animation-delay: 30ms; }
+  .mi-reveal-stagger > .mi-reveal:nth-child(3) { animation-delay: 60ms; }
+  .mi-reveal-stagger > .mi-reveal:nth-child(n + 4) { animation-delay: 80ms; }
+
+  /* Las tarjetas que ya entran con scroll-driven animation también se revelan con máscara. */
+  @supports ((animation-timeline: view()) and (animation-range: entry)) {
+    .reveal-depth-section {
+      animation:
+        section-depth-reveal linear both,
+        mi-mask-wipe linear backwards;
+      animation-timeline: view(), view();
+      animation-range: entry 0% entry 24%, entry 0% entry 34%;
+    }
+
+    .proj-row-reveal:not(.pick-row-pop-in) {
+      animation:
+        proj-row-unfold linear both,
+        mi-mask-wipe linear backwards;
+      animation-timeline: view(), view();
+      animation-range: entry 0% entry 24%, entry 0% entry 30%;
+    }
+  }
+}
+
+/* 2) Ícono con crossfade + blur (MorphIcon.tsx superpone ambos estados en la misma celda). */
+.mi-morph {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+}
+
+.mi-morph > * {
+  grid-area: 1 / 1;
+}
+
+/* 3) Rubber band: hooks/useRubberBand.ts mueve los hijos con la propiedad `translate`
+   (no choca con `transform` de Framer) y los suelta con un muelle corto. */
+.mi-rubber-release > * {
+  transition: translate 420ms var(--mi-ease-spring);
+}
+
+/* 5) Escenificar el foco: cuando hay un elemento .stage-focus (detalle abierto) todo
+   bloque .stage-dimmable que no lo contenga se atenúa. Solo un elemento brilla. */
+.stage-dimmable,
+.stage-dimmable-chrome > * {
+  transition: opacity 220ms ease-out, filter 220ms ease-out;
+}
+
+/* Barras fijas/sticky (header, filtros, nav inferior): se atenúan sus hijos, no el
+   fondo, para que la barra siga siendo opaca y nada se transparente por debajo. */
+.stage-root:has(.stage-focus) .stage-dimmable-chrome > * {
+  opacity: var(--stage-dim-opacity);
+  filter: saturate(0.55);
+}
+
+.stage-root:has(.stage-focus) .stage-dimmable-chrome:hover > *,
+.stage-root:has(.stage-focus) .stage-dimmable-chrome:focus-within > * {
+  opacity: 0.85;
+  filter: none;
+}
+
+.stage-root:has(.stage-focus) .stage-dimmable:not(.stage-focus):not(:has(.stage-focus)) {
+  opacity: var(--stage-dim-opacity);
+  filter: saturate(0.55);
+}
+
+.stage-root:has(.stage-focus) .stage-dimmable:not(.stage-focus):not(:has(.stage-focus)):hover,
+.stage-root:has(.stage-focus) .stage-dimmable:not(.stage-focus):not(:has(.stage-focus)):focus-within {
+  opacity: 0.72;
+}
+
+/* Mientras un modal está abierto (AuthModal / cajón) el fondo ya tiene su scrim;
+   además el resto de la app pierde saturación para que solo el modal brille. */
+body:has(.stage-modal-open) .stage-dimmable,
+body:has(.stage-modal-open) .stage-dimmable-chrome > * {
+  filter: saturate(0.4);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .stage-dimmable,
+  .stage-dimmable-chrome > *,
+  .mi-rubber-release > * {
+    transition: none !important;
+  }
+}
+
+/* 7) Ley de Fitts: en móvil los CTA principales (Seguir, Guardar, Iniciar reto) crecen
+   a 48 px de alto y ocupan el ancho disponible, al alcance del pulgar. */
+@media (max-width: 639px) {
+  .mi-thumb-cta {
+    min-height: 48px;
+  }
+
+  .mi-thumb-cta-block {
+    min-height: 48px;
+    width: 100%;
+    justify-content: center;
+  }
+}

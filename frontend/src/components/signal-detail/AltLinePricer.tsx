@@ -1,4 +1,4 @@
-import { useId, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Check, Plus } from 'lucide-react';
 import type { ActiveSignal, SideComparison } from '../../types';
 import {
@@ -11,6 +11,8 @@ import {
 } from '../../utils/lineModel';
 import { altPickStorageId, pickStorageId } from '../../utils/trackedPicks';
 import { pct, sideLineLabel, signedLine, signedOdds } from './readFormat';
+import { peekMotionIntensity, primeSuccessPulse } from '../../utils/motionFrequency';
+import { MorphIcon } from '../MorphIcon';
 
 interface AltLinePricerProps {
   /** Spreads or totals signal (same game, same half). */
@@ -35,6 +37,14 @@ export function AltLinePricer({ signal, primaryKey, trackedIds, onToggleTrack }:
   const marketLine = primary?.market_line ?? 0;
   const [line, setLine] = useState<number>(marketLine);
   const sliderId = useId();
+  const [pulsingId, setPulsingId] = useState<string | null>(null);
+  const pulseTimerRef = useRef<number | null>(null);
+  useEffect(
+    () => () => {
+      if (pulseTimerRef.current !== null) window.clearTimeout(pulseTimerRef.current);
+    },
+    []
+  );
   const helpId = `${sliderId}-help`;
 
   const probs = useMemo((): { a: LineProb; b: LineProb } | null => {
@@ -130,10 +140,20 @@ export function AltLinePricer({ signal, primaryKey, trackedIds, onToggleTrack }:
                 key={side.key}
                 type="button"
                 aria-pressed={tracked}
-                onClick={() => onToggleTrack(isMain ? signal : altLineSignal(signal, side, sideLine, p, id))}
-                className={`read-btn ${lime ? 'read-btn-primary' : ''}`}
+                onClick={() => {
+                  if (!tracked) {
+                    primeSuccessPulse('follow');
+                    if (pulseTimerRef.current !== null) window.clearTimeout(pulseTimerRef.current);
+                    setPulsingId(id);
+                    pulseTimerRef.current = window.setTimeout(() => setPulsingId(null), 340);
+                  }
+                  onToggleTrack(isMain ? signal : altLineSignal(signal, side, sideLine, p, id));
+                }}
+                className={`read-btn mi-thumb-cta ${lime ? 'read-btn-primary' : ''} ${pulsingId === id ? 'mi-pulse' : ''}`}
               >
-                {tracked ? <Check className="h-4 w-4 shrink-0" aria-hidden="true" /> : <Plus className="h-4 w-4 shrink-0" aria-hidden="true" />}
+                <MorphIcon stateKey={tracked ? 'on' : 'off'} intensity={peekMotionIntensity('follow')}>
+                  {tracked ? <Check className="h-4 w-4 shrink-0" aria-hidden="true" /> : <Plus className="h-4 w-4 shrink-0" aria-hidden="true" />}
+                </MorphIcon>
                 <span className="truncate">
                   {tracked ? 'Siguiendo' : 'Seguir'} <span className="num">{label}</span>
                 </span>

@@ -19,7 +19,6 @@ import type {
   PeriodFilter,
   SportFilter,
 } from '../types';
-import { AnimatedNumber } from './AnimatedNumber';
 import { CumulativeClvChart } from './CumulativeClvChart';
 import { DashedTeaserCard } from './DashedTeaserCard';
 import { MatchupLogos, TeamLogo } from './TeamLogo';
@@ -584,19 +583,11 @@ export function ClvAuditSection({
                 }`}
               >
                 {health.bucket.win_rate_pct.toFixed(1)}% ·{' '}
-                <AnimatedNumber
-                  value={health.bucket.net_units}
-                  format={(v) => `${v >= 0 ? '+' : '−'}${Math.abs(v).toFixed(2)}u`}
-                  durationMs={260}
-                />
+                {`${health.bucket.net_units >= 0 ? '+' : '−'}${Math.abs(health.bucket.net_units).toFixed(2)}u`}
               </p>
               <p className="mt-1.5 text-small text-[#9CA3AF]">
                 ROI{' '}
-                <AnimatedNumber
-                  value={health.bucket.roi_pct}
-                  format={(v) => `${v >= 0 ? '+' : '−'}${Math.abs(v).toFixed(1)}%`}
-                  durationMs={260}
-                />
+                {`${health.bucket.roi_pct >= 0 ? '+' : '−'}${Math.abs(health.bucket.roi_pct).toFixed(1)}%`}
                 {health.isMoneyline ? ' (momio tomado exacto)' : ' (punto de equilibrio 52.4%)'}
               </p>
             </div>

@@ -1,4 +1,4 @@
-import { useId, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import {
   Check,
   Copy,
@@ -25,6 +25,8 @@ import {
   type QuinielaQuestionType,
 } from '../utils/quinielaSolver';
 import { formatGameSchedule } from '../utils/timeFormat';
+import { peekMotionIntensity, primeSuccessPulse } from '../utils/motionFrequency';
+import { MorphIcon } from './MorphIcon';
 import { DashedTeaserCard } from './DashedTeaserCard';
 import { MatchupLogos } from './TeamLogo';
 
@@ -109,6 +111,27 @@ function QuinielaCard({
 }: QuinielaCardProps) {
   const idBase = useId();
   const gameSelectId = `${idBase}-game`;
+  // Pulso de éxito al votar: la MISMA opción crece y vuelve; el voto se guarda al instante.
+  const [pulsingKey, setPulsingKey] = useState<string | null>(null);
+  const pulseTimerRef = useRef<number | null>(null);
+  useEffect(
+    () => () => {
+      if (pulseTimerRef.current !== null) window.clearTimeout(pulseTimerRef.current);
+    },
+    []
+  );
+  const handleVote = (optionKey: string) => {
+    if (item.selectedOptionKey !== optionKey) {
+      primeSuccessPulse('vote');
+      if (pulseTimerRef.current !== null) window.clearTimeout(pulseTimerRef.current);
+      setPulsingKey(optionKey);
+      pulseTimerRef.current = window.setTimeout(() => {
+        setPulsingKey(null);
+        pulseTimerRef.current = null;
+      }, 340);
+    }
+    onSelectOption(optionKey);
+  };
   const typeSelectId = `${idBase}-type`;
 
   const template =
@@ -139,7 +162,7 @@ function QuinielaCard({
         : 'grid-cols-2 sm:grid-cols-5';
 
   return (
-    <article className="elevated-card flex flex-col justify-between rounded-2xl p-4 sm:p-5">
+    <article className="mi-reveal elevated-card flex flex-col justify-between rounded-2xl p-4 sm:p-5">
       <div>
         {/* Card top bar: slot number + logos + matchup + kickoff + remove */}
         <div className="flex items-start justify-between gap-2">
@@ -270,8 +293,8 @@ function QuinielaCard({
                 key={opt.key}
                 type="button"
                 aria-pressed={isSelected}
-                onClick={() => onSelectOption(opt.key)}
-                className={`relative flex min-h-[44px] cursor-pointer flex-col items-center justify-between overflow-hidden rounded-xl border px-2.5 py-2.5 text-center transition-colors ${
+                onClick={() => handleVote(opt.key)}
+                className={`relative flex min-h-[44px] cursor-pointer ${pulsingKey === opt.key ? 'mi-pulse' : ''} flex-col items-center justify-between overflow-hidden rounded-xl border px-2.5 py-2.5 text-center transition-colors ${
                   isFullWidthTie ? 'col-span-2 sm:col-span-3' : ''
                 } ${
                   isSelected
@@ -301,7 +324,9 @@ function QuinielaCard({
                 </span>
                 {isSelected ? (
                   <span className="mono-nums mt-0.5 inline-flex items-center justify-center gap-0.5 text-caption font-bold text-[#C8F135] uppercase">
-                    <Check className="h-3 w-3 shrink-0" aria-hidden="true" />
+                    <MorphIcon stateKey="sel" intensity={peekMotionIntensity('vote')}>
+                      <Check className="h-3 w-3 shrink-0" aria-hidden="true" />
+                    </MorphIcon>
                     <span>{opt.isBest ? 'Elegida · ★' : 'Elegida'}</span>
                   </span>
                 ) : opt.isBest ? (
@@ -742,6 +767,7 @@ export function QuinielaSection({
     ];
     try {
       await navigator.clipboard.writeText(lines.join('\n'));
+      primeSuccessPulse('share');
       setCopied(true);
       window.setTimeout(() => setCopied(false), 2200);
     } catch {
@@ -793,19 +819,19 @@ export function QuinielaSection({
               type="button"
               onClick={handleCopySummary}
               disabled={resolvedRows.length === 0}
-              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-teal-400/45 bg-teal-500/14 px-3.5 py-2 text-small font-semibold text-teal-200 transition-colors hover:border-teal-400/75 disabled:opacity-50"
+              className={`${copied ? 'mi-pulse-rare' : ''} inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-teal-400/45 bg-teal-500/14 px-3.5 py-2 text-small font-semibold text-teal-200 transition-colors hover:border-teal-400/75 disabled:opacity-50`}
             >
-              {copied ? (
-                <>
+              <MorphIcon stateKey={copied ? 'copied' : 'idle'}>
+                {copied ? (
                   <Check className="h-3.5 w-3.5 text-teal-300" aria-hidden="true" />
-                  <span>Copiado</span>
-                </>
-              ) : (
-                <>
+                ) : (
                   <Copy className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>Copiar resumen</span>
-                </>
-              )}
+                )}
+              </MorphIcon>
+              <span>Copiar resumen</span>
+              <span role="status" className="visually-hidden">
+                {copied ? 'Resumen copiado' : ''}
+              </span>
             </button>
 
             <button
@@ -961,7 +987,7 @@ export function QuinielaSection({
           }
         />
       ) : (
-        <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
+        <div className="mi-reveal-stagger grid grid-cols-1 gap-4 xl:grid-cols-2">
           {resolvedRows.map((row, idx) => (
             <QuinielaCard
               key={row.item.id}

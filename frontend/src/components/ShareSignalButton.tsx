@@ -1,6 +1,8 @@
 import { type CSSProperties, useCallback, useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Check, ChevronDown, FileText, LayoutTemplate, Loader2, Share2 } from 'lucide-react';
+import { primeSuccessPulse } from '../utils/motionFrequency';
+import { MorphIcon } from './MorphIcon';
 import type { ActiveSignal } from '../types';
 import { type ShareCardMode, shareOrDownloadSignalCard } from '../utils/shareSignalCard';
 import type { BankrollConfig, TrackedPick } from '../utils/trackedPicks';
@@ -234,6 +236,7 @@ export function ShareSignalButton({
         setState('idle');
         return;
       }
+      primeSuccessPulse('share');
       setState(outcome === 'shared' ? 'shared' : outcome === 'copied' ? 'copied' : 'downloaded');
       timerRef.current = window.setTimeout(() => setState('idle'), 2200);
     } catch {
@@ -310,7 +313,7 @@ export function ShareSignalButton({
         aria-controls={popoverId}
         aria-label={`Opciones para compartir ${signal.recommended_side}`}
         style={{ anchorName } as AnchorCSSProperties}
-        className={`inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1.5 border text-small font-medium transition-colors disabled:cursor-wait disabled:opacity-70 ${
+        className={`${isSuccess ? 'mi-pulse-rare' : ''} inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1.5 border text-small font-medium transition-colors disabled:cursor-wait disabled:opacity-70 ${
           fullWidth ? 'w-full rounded-xl font-semibold' : 'rounded-full'
         } ${
           compact ? 'px-3 py-2' : 'px-3.5 py-2'
@@ -324,13 +327,15 @@ export function ShareSignalButton({
                 : 'border-white/[0.14] bg-white/[0.04] text-[#E5E7EB] hover:border-[#C8F135]/50 hover:text-[#C8F135]'
         }`}
       >
-        {state === 'generating' ? (
-          <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-[#C8F135]" aria-hidden="true" />
-        ) : isSuccess ? (
-          <Check className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-        ) : (
-          <Share2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-        )}
+        <MorphIcon stateKey={state === 'generating' ? 'gen' : isSuccess ? 'ok' : 'idle'}>
+          {state === 'generating' ? (
+            <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-[#C8F135]" aria-hidden="true" />
+          ) : isSuccess ? (
+            <Check className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+          ) : (
+            <Share2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+          )}
+        </MorphIcon>
         <span className={iconOnlyMobile && state === 'idle' ? 'hidden sm:inline' : undefined}>
           {state === 'generating'
             ? activeMode === 'card'
@@ -364,7 +369,7 @@ export function ShareSignalButton({
           ref={popoverRef}
           popover="auto"
           style={{ positionAnchor: anchorName } as AnchorCSSProperties}
-          className="share-popover w-[252px] max-w-[calc(100vw-24px)] rounded-2xl p-1.5"
+          className="share-popover mi-reveal w-[252px] max-w-[calc(100vw-24px)] rounded-2xl p-1.5"
         >
           {popoverBody}
         </div>
@@ -375,7 +380,7 @@ export function ShareSignalButton({
           <div
             id={popoverId}
             ref={popoverRef}
-            className="share-popover fixed w-[252px] max-w-[calc(100vw-24px)] rounded-2xl p-1.5"
+            className="share-popover mi-reveal fixed w-[252px] max-w-[calc(100vw-24px)] rounded-2xl p-1.5"
           >
             {popoverBody}
           </div>,

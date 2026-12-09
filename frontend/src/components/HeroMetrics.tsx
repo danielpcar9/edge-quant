@@ -7,7 +7,6 @@ import type {
   SportFilter,
 } from '../types';
 import type { BankrollConfig, TrackedPick } from '../utils/trackedPicks';
-import { AnimatedNumber } from './AnimatedNumber';
 import { TopFiveCarousel } from './TopFiveCarousel';
 
 interface HeroMetricsProps {
@@ -103,7 +102,7 @@ export function HeroMetrics({
   return (
     <section aria-label="Resumen del día" className="space-y-3 pt-2.5 pb-1 sm:space-y-4 sm:pt-4 sm:pb-2">
       {/* Single balanced hero row on desktop: bold headline left + compact verified OOS strip right */}
-      <div className="flex flex-col gap-2.5 lg:flex-row lg:items-center lg:justify-between lg:gap-4">
+      <div className="stage-dimmable flex flex-col gap-2.5 lg:flex-row lg:items-center lg:justify-between lg:gap-4">
         <h1 className="font-display-condensed hidden text-display leading-[0.95] font-extrabold tracking-tight text-[#F8FAFC] sm:block">
           LÍNEAS CON VENTAJA{' '}
           <span className="text-[#C8F135]">ANTES DEL CIERRE.</span>
@@ -161,11 +160,7 @@ export function HeroMetrics({
                       roi > 0 ? 'text-[#C8F135]' : roi < 0 ? 'text-rose-400' : 'text-[#F8FAFC]'
                     }`}
                   >
-                    <AnimatedNumber
-                      value={roi}
-                      format={(v) => (v >= 0 ? `+${v.toFixed(1)}%` : `${v.toFixed(1)}%`)}
-                      durationMs={220}
-                    />
+                    {roi >= 0 ? `+${roi.toFixed(1)}%` : `${roi.toFixed(1)}%`}
                   </strong>{' '}
                   <span className="text-[#8B9BB8]">Rendimiento</span>
                 </span>

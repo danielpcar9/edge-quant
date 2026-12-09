@@ -14,6 +14,7 @@ import {
   getSignalAxisValues,
 } from '../utils/signalSummary';
 import { getTeamBranding } from '../utils/teamLogos';
+import { peekMotionIntensity } from '../utils/motionFrequency';
 import { formatGameSchedule } from '../utils/timeFormat';
 import {
   formatMxn,
@@ -24,8 +25,8 @@ import {
   type BankrollConfig,
   type TrackedPick,
 } from '../utils/trackedPicks';
-import { AnimatedNumber } from './AnimatedNumber';
 import { LineAxis } from './LineAxis';
+import { MorphIcon } from './MorphIcon';
 import { MiniL10Bars } from './MiniL10Bars';
 import { PillarDots } from './PillarDots';
 import { MatchupLogos, TeamLogo } from './TeamLogo';
@@ -334,13 +335,11 @@ export function TopFiveCard({
             }`}
           >
             {isLead && !staticRender ? (
-              <AnimatedNumber
-                value={signal.ev_pct}
-                format={(v) =>
-                  v >= 0 ? `+${v.toFixed(1)}%` : `−${Math.abs(v).toFixed(1)}%`
-                }
-                durationMs={220}
-              />
+              <span>
+                {signal.ev_pct >= 0
+                  ? `+${signal.ev_pct.toFixed(1)}%`
+                  : `−${Math.abs(signal.ev_pct).toFixed(1)}%`}
+              </span>
             ) : signal.ev_pct >= 0 ? (
               `+${signal.ev_pct.toFixed(1)}%`
             ) : (
@@ -470,7 +469,7 @@ export function TopFiveCard({
                       }
                     }
               }
-              className="num h-[44px] w-full rounded-xl border border-white/[0.14] bg-[#090A0D]/75 pt-3.5 pr-5 pl-2 text-left text-base leading-none font-bold text-[#F8FAFC] focus:border-[#C8F135]/60 focus:outline-none sm:text-small"
+              className="num h-[48px] w-full rounded-xl sm:h-[44px] border border-white/[0.14] bg-[#090A0D]/75 pt-3.5 pr-5 pl-2 text-left text-base leading-none font-bold text-[#F8FAFC] focus:border-[#C8F135]/60 focus:outline-none sm:text-small"
             />
             <span
               aria-hidden="true"
@@ -487,7 +486,7 @@ export function TopFiveCard({
                 : () => onFollowClick(signal, chosenUnits)
             }
             aria-pressed={isTracked}
-            className={`btn-overshoot mono-nums inline-flex min-h-[44px] min-w-0 flex-1 items-center justify-center gap-1.5 rounded-xl px-3 py-1 text-small sm:px-3.5 sm:py-2 font-bold transition-colors ${
+            className={`btn-overshoot mi-thumb-cta mono-nums inline-flex min-h-[44px] min-w-0 flex-1 items-center justify-center gap-1.5 rounded-xl px-3 py-1 text-small sm:px-3.5 sm:py-2 font-bold transition-colors ${
               isPoppingFollow ? 'btn-overshoot-pop' : ''
             } ${
               isTracked
@@ -506,23 +505,13 @@ export function TopFiveCard({
                 )}
               </span>
             ) : (
-              <motion.span
-                key={isTracked ? 'tracked' : 'untracked'}
-                initial={prefersReducedMotion ? false : { scale: 0.75 }}
-                animate={{ scale: 1 }}
-                transition={
-                  prefersReducedMotion
-                    ? { duration: 0 }
-                    : { type: 'spring', stiffness: 460, damping: 22 }
-                }
-                className="inline-flex items-center"
-              >
+              <MorphIcon stateKey={isTracked ? 'tracked' : 'untracked'} intensity={peekMotionIntensity('follow')}>
                 {isTracked ? (
                   <BookmarkCheck className="h-4 w-4 shrink-0" aria-hidden="true" />
                 ) : (
                   <Bookmark className="h-4 w-4 shrink-0" aria-hidden="true" />
                 )}
-              </motion.span>
+              </MorphIcon>
             )}
             {/* Mobile: MXN amount drops to a 2nd line inside the 44px CTA instead of truncating */}
             <span className="flex min-w-0 flex-col items-center leading-tight sm:flex-row sm:gap-1">

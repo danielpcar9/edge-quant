@@ -117,6 +117,23 @@ Definidos en `:root`, `:root[data-theme="light"]` y `@supports (color: light-dar
 
 ---
 
+## 6.1 Micro-interacciones (`src/utils/motionFrequency.ts`, `src/components/MorphIcon.tsx`, `src/hooks/useRubberBand.ts`, `src/components/RubberScroll.tsx`, bloque *Micro-interacciones* de `index.css`)
+
+Solo frontend; ninguna cifra del modelo se anima (EV, ROI, CLV y unidades del modelo se muestran fijas). Todo el feedback empieza en el mismo tick y termina en < 400 ms; el estado local es optimista y el sync con Firebase llega después.
+
+| Principio | Implementación | Dónde |
+| --- | --- | --- |
+| 1. Pulso de éxito | `primeSuccessPulse(action)` fija `--mi-pulse-peak` y el MISMO botón recibe `.btn-overshoot-pop` / `.mi-pulse` (`mi-success-pulse`, 320 ms). Nunca se cambia por otro elemento ni por un texto de «guardado». | Seguir (Top 5, tabla, cajón, línea alterna), Elegir escalón, Iniciar reto, voto de quiniela |
+| 2. Ícono con crossfade + blur | `<MorphIcon stateKey>` superpone ambos estados (`.mi-morph`, ≤ 220 ms, blur 4 px escalado por frecuencia). | Seguir/Siguiendo, compartir, copiar, tema, tabs de Mis picks, nav inferior |
+| 3. Rubber band | `useRubberBand(ref, {axis})` / `<RubberScroll>`: rueda/trackpad y táctil en los bordes con resistencia tipo iOS (máx. 56 px) y muelle de 420 ms; mueve hijos con `translate` (no pisa `transform` de Framer) y pone `overscroll-behavior: none` en ese eje. | Carrusel Top 5, tabs del detalle, scroll del cajón de detalle |
+| 4. Reveal con máscara | `.mi-reveal` (wipe vertical), `.mi-reveal-inline` / `.mi-tab-reveal` (wipe lateral), `clipPath` de Framer en modales/cajón; fill `backwards` para que la máscara desaparezca al terminar y no recorte sombras. | Tarjetas Top 5, panel de detalle, filas de Mis picks, tarjetas de quiniela, popover de compartir, AuthModal, cajón |
+| 5. Escenificar el foco | `.stage-root:has(.stage-focus)` atenúa todo `.stage-dimmable` que no contenga el foco; barras fijas usan `.stage-dimmable-chrome` (se atenúan los hijos, el fondo sigue opaco). Modales: `.stage-modal-open` + scrim. | Detalle inline (Top 5 y tabla móvil), cajón de escritorio, AuthModal |
+| 6. Frecuencia de uso | `consumeMotionIntensity` (sessionStorage `oddslock_motion_freq_v1`): frecuentes 1 → 0.78ⁿ (piso 0.3), pico 1.08 → 1.025; raras (`ladder-start`, `share`) siempre 1.11 + anillo lima (`.mi-pulse-rare`). Tabs: `primeTabSwitch()` acorta `--mi-tab-dur` de 380 ms a ~170 ms. | Todas las anteriores |
+| 7. Ley de Fitts | `.mi-thumb-cta` (48 px en < 640 px) y `.mi-thumb-cta-block` (48 px + ancho completo). | Seguir, Elegir escalón, Iniciar reto escalera, Seguir de línea alterna |
+| 8. Ley de Hick | Se quitó el botón «Calc. MX» duplicado de la tarjeta Top 5 y del encabezado del cajón: Calc. MX vive como tab del detalle (una sola ruta). | Top 5, cajón de la tabla |
+
+`prefers-reduced-motion: reduce`: sin escalas, máscaras, rubber band ni blur (MorphIcon solo cruza opacidad; la atenuación de foco cambia sin transición). Pruebas: `node --test frontend/tests/microInteractions.test.mjs`.
+
 ## 7. Flujo Operativo Figma MCP
 
 1. **Figma → Código (`figma-design-to-code`):** usar variables de `frontend/src/index.css`, íconos de `lucide-react`, `.mono-nums` en cifras, y validar Dark/Light/`360px`.
