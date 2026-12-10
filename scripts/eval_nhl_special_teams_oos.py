@@ -71,6 +71,13 @@ W5_GRID: tuple[float, ...] = (0.50, 0.65, 0.80)
 KPP_GRID: tuple[float, ...] = (0.5, 0.75, 1.0)
 KPK_GRID: tuple[float, ...] = (0.5, 0.75, 1.0)
 KPEN_GRID: tuple[float, ...] = (0.5, 1.0)
+# Edge-of-grid extension (pre-registered 2026-12-10, `--extended`): production picked w_5v5 = 0.80 (highest) and
+# k_pp = k_pk = 0.50 (lowest). Baseline becomes the shipped config instead of the pooled pre-situational rebuild.
+EXT_W5_GRID: tuple[float, ...] = (0.50, 0.65, 0.80, 0.90, 1.00)
+EXT_K_GRID: tuple[float, ...] = (0.25, 0.35, 0.5, 0.75, 1.0)
+EXT_OUT_JSON = _ROOT / "validation" / "nhl_special_teams_grid_ext_oos_results.json"
+PROD_SIT = {"w_5v5": 0.80, "w_st": 0.50, "w_other": 0.50, "k_pp": 0.5, "k_pk": 0.5, "k_pen": 1.0}
+BASE_KEY: str | None = None  # None = pooled rebuild (original audit); else a variant key used as the baseline
 W_ST = 0.50
 W_OTHER = 0.50
 ANCHOR = {"w_5v5": 0.50, "w_st": 0.50, "w_other": 0.50, "k_pp": 1.0, "k_pk": 1.0, "k_pen": 1.0}
@@ -262,7 +269,8 @@ def run_nested(rows: list[dict[str, Any]], variants: dict[str, list[dict[str, An
     for test in (2025, 2026):
         tr_idx = [i for i, r in enumerate(rows) if r["season"] < test]
         te_idx = [i for i, r in enumerate(rows) if r["season"] == test]
-        base_tr = nh.evaluate_arm([rows[i] for i in tr_idx], **PROD_ARM)
+        base_rows = variants[BASE_KEY] if BASE_KEY else rows
+        base_tr = nh.evaluate_arm([base_rows[i] for i in tr_idx], **PROD_ARM)
         base_br = _comb_brier(base_tr)
         scores = []
         for p in grid:
@@ -275,7 +283,7 @@ def run_nested(rows: list[dict[str, Any]], variants: dict[str, list[dict[str, An
             sel = max(ok, key=lambda x: x[2])[0] if ok else ANCHOR
         te_rows = [rows[i] for i in te_idx]
         s_ev = nh.evaluate_arm([variants[_cfg_key(sel)][i] for i in te_idx], **PROD_ARM)
-        b_ev = nh.evaluate_arm(te_rows, **PROD_ARM)
+        b_ev = nh.evaluate_arm([base_rows[i] for i in te_idx], **PROD_ARM)
         c_ev = nh.evaluate_arm([variants[anchor_key][i] for i in te_idx], **PROD_ARM)
         d = [r["date"] for r in te_rows]
         folds.append({
@@ -369,8 +377,20 @@ def _load_rows(lag_days: int, apply_injuries: bool, s_df, g_df, df_home, an_look
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.strip().splitlines()[0])
-    ap.add_argument("--out", type=Path, default=OUT_JSON)
+    ap.add_argument("--out", type=Path, default=None)
+    ap.add_argument("--extended", action="store_true", help="edge-of-grid extension; baseline = shipped NHL_SIT_* config")
     args = ap.parse_args()
+    global W5_GRID, KPP_GRID, KPK_GRID, BASE_KEY
+    if args.extended:
+        from ingestors.stats_nhl import NHL_SIT_K_PEN, NHL_SIT_K_PK, NHL_SIT_K_PP, NHL_SIT_W_5V5, NHL_SIT_W_OTHER, NHL_SIT_W_ST
+
+        live = {"w_5v5": NHL_SIT_W_5V5, "w_st": NHL_SIT_W_ST, "w_other": NHL_SIT_W_OTHER, "k_pp": NHL_SIT_K_PP, "k_pk": NHL_SIT_K_PK, "k_pen": NHL_SIT_K_PEN}
+        assert live == PROD_SIT, live
+        W5_GRID, KPP_GRID, KPK_GRID = EXT_W5_GRID, EXT_K_GRID, EXT_K_GRID
+        BASE_KEY = _cfg_key(PROD_SIT)
+        nh.B_BOOT = 4000  # pre-registered protocol for the extension: game-day bootstrap B = 4,000
+    if args.out is None:
+        args.out = EXT_OUT_JSON if args.extended else OUT_JSON
     t0 = time.time()
 
     s_df, g_df = nh._ensure_nhl_player_gamelogs()
@@ -390,6 +410,7 @@ def main() -> None:
         "grid": {"w_5v5": W5_GRID, "k_pp": KPP_GRID, "k_pk": KPK_GRID, "k_pen": KPEN_GRID, "w_st": W_ST, "w_other": W_OTHER,
                  "anchor_C": ANCHOR},
         "bootstrap": {"unit": "game day", "B": nh.B_BOOT, "seed": nh.SEED},
+        "baseline": ("shipped special-teams config " + BASE_KEY) if BASE_KEY else "pooled all-situations rebuild",
     }
 
     runs: dict[str, Any] = {}

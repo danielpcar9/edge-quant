@@ -100,6 +100,11 @@ INJURED_SLICE_MIN = 1.0
 # ----------------------------------------------------------------------------------------------------------------------
 # Pre-registered per-player offensive share
 # ----------------------------------------------------------------------------------------------------------------------
+# Optional hook (used by scripts/eval_nba_1h_scale_sigma_oos.py): called with the per-game rows once production
+# parity is asserted; its return value replaces the audit output.
+ROWS_HOOK: Any = None
+
+
 def gmsc_off_def(avg: dict[str, float]) -> tuple[float, float]:
     """GameScore decomposition (ESPN-compatible, 0.40 * REB split 25/75 offense/defense)."""
     reb = float(avg["reb"])
@@ -338,6 +343,8 @@ def run_audit(write_json: bool = True) -> dict[str, Any]:
         row: dict[str, Any] = {
             "season": r["season"],
             "date": r["date"],
+            "home_team": ht,
+            "away_team": at,
             "close": float(close),
             "final": float(r["actual_total"]),
             "h1": h1_by_key.get((r["date"], ht, at)),
@@ -365,6 +372,9 @@ def run_audit(write_json: bool = True) -> dict[str, Any]:
     probe = {"pts": 21.3, "fgm": 7.9, "fga": 16.2, "ftm": 3.4, "fta": 4.1, "reb": 9.7, "stl": 1.1, "ast": 4.4, "blk": 1.6, "pf": 2.3, "tov": 2.2}
     gmsc_diff = max(abs(a - b) for a, b in zip(gmsc_off_def(probe), _compute_nba_gmsc_off_def(**probe)))
     assert gmsc_diff < 1e-12, gmsc_diff
+    if ROWS_HOOK is not None:
+        # "pinned" = exact current production full-game fair total (SOS ratings + shipped off/def injury split)
+        return ROWS_HOOK(rows)
 
     seasons = [lbl for _, lbl in SEASONS]
     by_season = {s: [x for x in rows if x["season"] == s] for s in seasons}

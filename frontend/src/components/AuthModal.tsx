@@ -172,7 +172,10 @@ export function AuthModal({
   return createPortal(
     <AnimatePresence>
       {open && (
-        <div className="stage-modal-open fixed inset-0 z-50 flex items-center justify-center p-3.5 sm:p-6">
+        <div
+          key="auth-modal-shell"
+          className="stage-modal-open fixed inset-0 z-50 flex items-center justify-center p-3.5 sm:p-6"
+        >
           {/* Dark Scrim (ui-principles #10: ~72% opacity on dark UI, fast closing) */}
           <motion.div
             aria-hidden="true"

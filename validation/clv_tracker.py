@@ -524,6 +524,110 @@ def clv_bucket_stats(subset: list[dict[str, Any]], market: str) -> dict[str, Any
     }
 
 
+SELECTION_BIAS_MIN_N = 10
+
+
+def _ols_slope(x: list[float], y: list[float]) -> dict[str, Any]:
+    """OLS slope of y ~ x with its standard error; None below `SELECTION_BIAS_MIN_N` points or zero x-variance."""
+    n = len(x)
+    if n < SELECTION_BIAS_MIN_N:
+        return {"slope": None, "se": None, "n": n}
+    xa, ya = np.asarray(x, dtype=float), np.asarray(y, dtype=float)
+    xc = xa - xa.mean()
+    sxx = float((xc**2).sum())
+    if sxx <= 0.0:
+        return {"slope": None, "se": None, "n": n}
+    b = float((xc * (ya - ya.mean())).sum() / sxx)
+    resid = ya - ya.mean() - b * xc
+    se = float(np.sqrt(float((resid**2).sum()) / (n - 2) / sxx)) if n > 2 else None
+    return {"slope": round(b, 4), "se": round(se, 4) if se is not None else None, "n": n}
+
+
+def _is_dog_or_over(r: dict[str, Any], market: str) -> bool | None:
+    """Over (totals) or underdog side (spreads: getting points; moneyline: plus price / sub-50% no-vig)."""
+    side = str(r.get("recommended_side") or "").strip().upper()
+    if market in ("totals", "totals_1h"):
+        return side.startswith("OVER")
+    if market == "moneyline":
+        odds = r.get("side_odds")
+        if odds is not None and float(odds) != 0.0:
+            return float(odds) > 0.0
+        line = r.get("market_line_at_signal")
+        return float(line) < 50.0 if line is not None else None
+    line = r.get("market_line_at_signal", r.get("market_line"))
+    return float(line) > 0.0 if line is not None else None
+
+
+def selection_bias_kpis(conn: Any, market: str, signal_records: list[dict[str, Any]]) -> dict[str, Any]:
+    """
+    Reporting-only KPIs free of the signal selection bias, per league, for one market.
+
+    `mae_vs_closing` in the CLV buckets is computed on signals only, i.e. the games where the fair line differs most
+    from the market. Here, from `model_predictions_log` (one latest pre-game prediction per game, PICK/MAYBE/SKIP):
+      - all_games_mae_vs_closing: |fair - no-vig close| over every graded game,
+      - compression_slope: OLS slope of (close - fair) ~ close (> 0: fair compressed vs the close),
+      - clv_edge_slope_all: OLS slope of CLV ~ stat_edge over every graded game,
+    and from the deduplicated signals passed in (same rows as the CLV buckets):
+      - clv_edge_slope_signals: OLS slope of CLV ~ stat_edge,
+      - dog_or_over_pct: % of signals on the underdog (spreads/ML) or the over (totals).
+    Line-vs-fair metrics skip NHL puck lines (goal fair vs a probability close), as `clv_bucket_stats` does.
+    All lines are oriented to the recommended side; MAE and both slopes are invariant to that orientation.
+    """
+    preds: list[dict[str, Any]] = []
+    try:
+        rows = conn.execute(
+            """
+            SELECT p.sport, p.fair_line, p.closing_line, p.clv_points, p.stat_edge, p.timestamp, g.commence_time
+            FROM model_predictions_log p
+            JOIN games g ON g.game_id = p.game_id
+            WHERE p.market = ? AND p.closing_line IS NOT NULL
+            """,
+            (market,),
+        ).fetchall()
+    except sqlite3.Error:
+        rows = []
+    for r in rows:
+        try:
+            if parse_utc(str(r["timestamp"])) >= parse_utc(str(r["commence_time"])):
+                continue
+        except Exception:
+            continue
+        preds.append(dict(r))
+
+    out: dict[str, Any] = {}
+    for sport in ("NFL", "NBA", "NHL"):
+        line_ok = clv_unit_for(sport, market) == "pts" or market == "moneyline"
+        p_s = [r for r in preds if str(r["sport"]).upper() == sport]
+        s_s = [r for r in signal_records if str(r.get("sport") or "").upper() == sport]
+        p_line = [r for r in p_s if line_ok and r["fair_line"] is not None]
+        p_clv = [r for r in p_s if r["clv_points"] is not None and r["stat_edge"] is not None]
+        s_clv = [r for r in s_s if r.get("clv_points") is not None and r.get("stat_edge") is not None]
+        flags = [f for f in (_is_dog_or_over(r, market) for r in s_s) if f is not None]
+        out[sport] = {
+            "clv_unit": clv_unit_for(sport, market),
+            "all_games_count": len(p_line),
+            "all_games_mae_vs_closing": (
+                round(sum(abs(float(r["fair_line"]) - float(r["closing_line"])) for r in p_line) / len(p_line), 2)
+                if p_line
+                else None
+            ),
+            "compression_slope": _ols_slope(
+                [float(r["closing_line"]) for r in p_line],
+                [float(r["closing_line"]) - float(r["fair_line"]) for r in p_line],
+            ),
+            "clv_edge_slope_all": _ols_slope(
+                [float(r["stat_edge"]) for r in p_clv], [float(r["clv_points"]) for r in p_clv]
+            ),
+            "clv_edge_slope_signals": _ols_slope(
+                [float(r["stat_edge"]) for r in s_clv], [float(r["clv_points"]) for r in s_clv]
+            ),
+            "signals_count": len(s_s),
+            "dog_or_over_label": "over" if market in ("totals", "totals_1h") else "dog",
+            "dog_or_over_pct": round(100.0 * sum(flags) / len(flags), 1) if flags else None,
+        }
+    return out
+
+
 def compute_clv_summary(db_path: Path | None = None, market: str = "spreads") -> dict[str, Any]:
     """Compute deduplicated (1 signal per unique game) CLV validation metrics + MAE at Signal vs Closing."""
     with db_session(db_path=db_path, read_only=False) as conn:

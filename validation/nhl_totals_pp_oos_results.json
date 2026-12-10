@@ -1,0 +1,843 @@
+{
+  "generated_at": "2026-12-10T03:12:02+00:00",
+  "description": "Nested walk-forward audit: NHL totals edge in probability points (pp) instead of goals vs the line number.",
+  "preregistration": "Pre-registered 2026-12-10 (before any result was seen):",
+  "grid_T_pp": [
+    1.0,
+    2.0,
+    3.0,
+    4.0,
+    5.0
+  ],
+  "selection": "max training mean totals CLV (pp) among T with >= 50 training picks; ties -> larger T",
+  "bootstrap": {
+    "unit": "game day",
+    "B": 4000,
+    "seed": 42
+  },
+  "production_rule": {
+    "nhl_total_edge_threshold_goals": 0.35,
+    "prior_weight": 0.6
+  },
+  "runs": {
+    "lag1": {
+      "folds": [
+        {
+          "test_season": 2025,
+          "n_test": 1140,
+          "selected_T": 1.0,
+          "train_scores": [
+            {
+              "T": 1.0,
+              "n_train_picks": 301,
+              "train_clv_pp": 0.5125510204081635
+            },
+            {
+              "T": 2.0,
+              "n_train_picks": 292,
+              "train_clv_pp": 0.4545549738219896
+            },
+            {
+              "T": 3.0,
+              "n_train_picks": 185,
+              "train_clv_pp": 0.23205357142857164
+            },
+            {
+              "T": 4.0,
+              "n_train_picks": 75,
+              "train_clv_pp": -0.12000000000000001
+            },
+            {
+              "T": 5.0,
+              "n_train_picks": 20,
+              "train_clv_pp": -0.16199999999999976
+            }
+          ],
+          "test_vs_production": {
+            "n_games": 1140,
+            "clv_novig_same_line_pp": {
+              "cand": {
+                "n": 336,
+                "mean": 0.0214,
+                "ci_95": [
+                  -0.3581,
+                  0.4131
+                ]
+              },
+              "base": {
+                "n": 241,
+                "mean": -0.5073,
+                "ci_95": [
+                  -0.9315,
+                  -0.0809
+                ]
+              },
+              "delta": {
+                "delta": 0.5287,
+                "ci_95": [
+                  0.2853,
+                  0.795
+                ],
+                "significant": true
+              }
+            },
+            "roi_real_odds_pct": {
+              "cand": {
+                "n": 435,
+                "mean": -0.437,
+                "ci_95": [
+                  -7.9185,
+                  7.1273
+                ]
+              },
+              "base": {
+                "n": 323,
+                "mean": -1.7248,
+                "ci_95": [
+                  -10.4336,
+                  6.8695
+                ]
+              },
+              "delta": {
+                "delta": 1.2878,
+                "ci_95": [
+                  -4.2485,
+                  6.9486
+                ],
+                "significant": false
+              }
+            },
+            "brier_triggered": {
+              "cand": {
+                "n": 435,
+                "mean": 0.2481,
+                "ci_95": [
+                  0.2439,
+                  0.2522
+                ]
+              },
+              "base": {
+                "n": 323,
+                "mean": 0.2477,
+                "ci_95": [
+                  0.2422,
+                  0.253
+                ]
+              },
+              "delta": {
+                "delta": 0.0004,
+                "ci_95": [
+                  -0.0013,
+                  0.0022
+                ],
+                "significant": false
+              }
+            },
+            "log_loss_triggered": {
+              "cand": {
+                "n": 435,
+                "mean": 0.6894,
+                "ci_95": [
+                  0.6809,
+                  0.6976
+                ]
+              },
+              "base": {
+                "n": 323,
+                "mean": 0.6885,
+                "ci_95": [
+                  0.6775,
+                  0.6991
+                ]
+              },
+              "delta": {
+                "delta": 0.0009,
+                "ci_95": [
+                  -0.0025,
+                  0.0044
+                ],
+                "significant": false
+              }
+            },
+            "n_picks_cand": 435,
+            "over_share_pct_cand": 0.46,
+            "n_picks_base": 323,
+            "over_share_pct_base": 0.62
+          }
+        },
+        {
+          "test_season": 2026,
+          "n_test": 358,
+          "selected_T": 5.0,
+          "train_scores": [
+            {
+              "T": 1.0,
+              "n_train_picks": 736,
+              "train_clv_pp": 0.20236842105263164
+            },
+            {
+              "T": 2.0,
+              "n_train_picks": 724,
+              "train_clv_pp": 0.1790285714285715
+            },
+            {
+              "T": 3.0,
+              "n_train_picks": 483,
+              "train_clv_pp": 0.2548985507246379
+            },
+            {
+              "T": 4.0,
+              "n_train_picks": 210,
+              "train_clv_pp": 0.5396078431372552
+            },
+            {
+              "T": 5.0,
+              "n_train_picks": 56,
+              "train_clv_pp": 1.0302702702702704
+            }
+          ],
+          "test_vs_production": {
+            "n_games": 358,
+            "clv_novig_same_line_pp": {
+              "cand": {
+                "n": 8,
+                "mean": 2.5937,
+                "ci_95": [
+                  -1.41,
+                  3.648
+                ]
+              },
+              "base": {
+                "n": 54,
+                "mean": 1.4543,
+                "ci_95": [
+                  0.5011,
+                  2.3205
+                ]
+              },
+              "delta": {
+                "delta": 1.1395,
+                "ci_95": [
+                  -2.5256,
+                  2.6915
+                ],
+                "significant": false
+              }
+            },
+            "roi_real_odds_pct": {
+              "cand": {
+                "n": 10,
+                "mean": 43.509,
+                "ci_95": [
+                  -31.6667,
+                  102.018
+                ]
+              },
+              "base": {
+                "n": 75,
+                "mean": 0.1209,
+                "ci_95": [
+                  -21.4275,
+                  21.6658
+                ]
+              },
+              "delta": {
+                "delta": 43.3881,
+                "ci_95": [
+                  -22.6837,
+                  98.68
+                ],
+                "significant": false
+              }
+            },
+            "brier_triggered": {
+              "cand": {
+                "n": 10,
+                "mean": 0.245,
+                "ci_95": [
+                  0.2237,
+                  0.2595
+                ]
+              },
+              "base": {
+                "n": 75,
+                "mean": 0.2499,
+                "ci_95": [
+                  0.2405,
+                  0.2588
+                ]
+              },
+              "delta": {
+                "delta": -0.0049,
+                "ci_95": [
+                  -0.0274,
+                  0.0107
+                ],
+                "significant": false
+              }
+            },
+            "log_loss_triggered": {
+              "cand": {
+                "n": 10,
+                "mean": 0.6831,
+                "ci_95": [
+                  0.6405,
+                  0.7122
+                ]
+              },
+              "base": {
+                "n": 75,
+                "mean": 0.6929,
+                "ci_95": [
+                  0.6741,
+                  0.7107
+                ]
+              },
+              "delta": {
+                "delta": -0.0098,
+                "ci_95": [
+                  -0.0549,
+                  0.0214
+                ],
+                "significant": false
+              }
+            },
+            "n_picks_cand": 10,
+            "over_share_pct_cand": 0.0,
+            "n_picks_base": 75,
+            "over_share_pct_base": 0.0
+          }
+        }
+      ],
+      "pooled_vs_production": {
+        "n_games": 1498,
+        "clv_novig_same_line_pp": {
+          "cand": {
+            "n": 344,
+            "mean": 0.0812,
+            "ci_95": [
+              -0.3051,
+              0.4574
+            ]
+          },
+          "base": {
+            "n": 295,
+            "mean": -0.1482,
+            "ci_95": [
+              -0.5499,
+              0.2694
+            ]
+          },
+          "delta": {
+            "delta": 0.2295,
+            "ci_95": [
+              -0.0545,
+              0.5109
+            ],
+            "significant": false
+          }
+        },
+        "roi_real_odds_pct": {
+          "cand": {
+            "n": 445,
+            "mean": 0.5505,
+            "ci_95": [
+              -6.996,
+              8.5313
+            ]
+          },
+          "base": {
+            "n": 398,
+            "mean": -1.377,
+            "ci_95": [
+              -9.3097,
+              6.3613
+            ]
+          },
+          "delta": {
+            "delta": 1.9275,
+            "ci_95": [
+              -3.8977,
+              8.4524
+            ],
+            "significant": false
+          }
+        },
+        "brier_triggered": {
+          "cand": {
+            "n": 445,
+            "mean": 0.248,
+            "ci_95": [
+              0.244,
+              0.2522
+            ]
+          },
+          "base": {
+            "n": 398,
+            "mean": 0.2481,
+            "ci_95": [
+              0.2435,
+              0.2528
+            ]
+          },
+          "delta": {
+            "delta": -0.0,
+            "ci_95": [
+              -0.0022,
+              0.002
+            ],
+            "significant": false
+          }
+        },
+        "log_loss_triggered": {
+          "cand": {
+            "n": 445,
+            "mean": 0.6892,
+            "ci_95": [
+              0.6812,
+              0.6975
+            ]
+          },
+          "base": {
+            "n": 398,
+            "mean": 0.6893,
+            "ci_95": [
+              0.68,
+              0.6988
+            ]
+          },
+          "delta": {
+            "delta": -0.0001,
+            "ci_95": [
+              -0.0043,
+              0.004
+            ],
+            "significant": false
+          }
+        },
+        "n_picks_cand": 445,
+        "over_share_pct_cand": 0.45,
+        "n_picks_base": 398,
+        "over_share_pct_base": 0.5
+      },
+      "n_rows": 2666,
+      "parity_prod_rule_vs_harness_max_abs": 0.0
+    },
+    "lag2": {
+      "folds": [
+        {
+          "test_season": 2025,
+          "n_test": 1136,
+          "selected_T": 1.0,
+          "train_scores": [
+            {
+              "T": 1.0,
+              "n_train_picks": 294,
+              "train_clv_pp": 0.6709424083769635
+            },
+            {
+              "T": 2.0,
+              "n_train_picks": 286,
+              "train_clv_pp": 0.578342245989305
+            },
+            {
+              "T": 3.0,
+              "n_train_picks": 179,
+              "train_clv_pp": 0.23972477064220205
+            },
+            {
+              "T": 4.0,
+              "n_train_picks": 74,
+              "train_clv_pp": 0.20046511627906988
+            },
+            {
+              "T": 5.0,
+              "n_train_picks": 21,
+              "train_clv_pp": -0.4036363636363634
+            }
+          ],
+          "test_vs_production": {
+            "n_games": 1136,
+            "clv_novig_same_line_pp": {
+              "cand": {
+                "n": 337,
+                "mean": 0.0601,
+                "ci_95": [
+                  -0.3228,
+                  0.4377
+                ]
+              },
+              "base": {
+                "n": 233,
+                "mean": -0.483,
+                "ci_95": [
+                  -0.9156,
+                  -0.0458
+                ]
+              },
+              "delta": {
+                "delta": 0.5432,
+                "ci_95": [
+                  0.2914,
+                  0.8074
+                ],
+                "significant": true
+              }
+            },
+            "roi_real_odds_pct": {
+              "cand": {
+                "n": 435,
+                "mean": -2.6106,
+                "ci_95": [
+                  -10.5886,
+                  5.0534
+                ]
+              },
+              "base": {
+                "n": 315,
+                "mean": -3.9924,
+                "ci_95": [
+                  -12.9525,
+                  4.8615
+                ]
+              },
+              "delta": {
+                "delta": 1.3818,
+                "ci_95": [
+                  -4.3313,
+                  7.2122
+                ],
+                "significant": false
+              }
+            },
+            "brier_triggered": {
+              "cand": {
+                "n": 435,
+                "mean": 0.2488,
+                "ci_95": [
+                  0.2448,
+                  0.2528
+                ]
+              },
+              "base": {
+                "n": 315,
+                "mean": 0.2492,
+                "ci_95": [
+                  0.2437,
+                  0.2547
+                ]
+              },
+              "delta": {
+                "delta": -0.0003,
+                "ci_95": [
+                  -0.0023,
+                  0.0015
+                ],
+                "significant": false
+              }
+            },
+            "log_loss_triggered": {
+              "cand": {
+                "n": 435,
+                "mean": 0.6908,
+                "ci_95": [
+                  0.6827,
+                  0.6988
+                ]
+              },
+              "base": {
+                "n": 315,
+                "mean": 0.6915,
+                "ci_95": [
+                  0.6805,
+                  0.7025
+                ]
+              },
+              "delta": {
+                "delta": -0.0007,
+                "ci_95": [
+                  -0.0045,
+                  0.0031
+                ],
+                "significant": false
+              }
+            },
+            "n_picks_cand": 435,
+            "over_share_pct_cand": 0.46,
+            "n_picks_base": 315,
+            "over_share_pct_base": 0.63
+          }
+        },
+        {
+          "test_season": 2026,
+          "n_test": 356,
+          "selected_T": 5.0,
+          "train_scores": [
+            {
+              "T": 1.0,
+              "n_train_picks": 729,
+              "train_clv_pp": 0.2810795454545456
+            },
+            {
+              "T": 2.0,
+              "n_train_picks": 718,
+              "train_clv_pp": 0.2319769673704416
+            },
+            {
+              "T": 3.0,
+              "n_train_picks": 472,
+              "train_clv_pp": 0.3114836795252229
+            },
+            {
+              "T": 4.0,
+              "n_train_picks": 203,
+              "train_clv_pp": 0.6756164383561647
+            },
+            {
+              "T": 5.0,
+              "n_train_picks": 57,
+              "train_clv_pp": 0.8894594594594596
+            }
+          ],
+          "test_vs_production": {
+            "n_games": 356,
+            "clv_novig_same_line_pp": {
+              "cand": {
+                "n": 9,
+                "mean": 3.2078,
+                "ci_95": [
+                  -0.222,
+                  5.63
+                ]
+              },
+              "base": {
+                "n": 51,
+                "mean": 1.5051,
+                "ci_95": [
+                  0.44,
+                  2.4593
+                ]
+              },
+              "delta": {
+                "delta": 1.7027,
+                "ci_95": [
+                  -1.3199,
+                  4.0999
+                ],
+                "significant": false
+              }
+            },
+            "roi_real_odds_pct": {
+              "cand": {
+                "n": 11,
+                "mean": 49.0991,
+                "ci_95": [
+                  -14.2728,
+                  102.515
+                ]
+              },
+              "base": {
+                "n": 71,
+                "mean": 5.5127,
+                "ci_95": [
+                  -17.8955,
+                  27.8757
+                ]
+              },
+              "delta": {
+                "delta": 43.5864,
+                "ci_95": [
+                  -14.2568,
+                  93.2555
+                ],
+                "significant": false
+              }
+            },
+            "brier_triggered": {
+              "cand": {
+                "n": 11,
+                "mean": 0.244,
+                "ci_95": [
+                  0.2254,
+                  0.2563
+                ]
+              },
+              "base": {
+                "n": 71,
+                "mean": 0.2474,
+                "ci_95": [
+                  0.2379,
+                  0.257
+                ]
+              },
+              "delta": {
+                "delta": -0.0034,
+                "ci_95": [
+                  -0.024,
+                  0.0117
+                ],
+                "significant": false
+              }
+            },
+            "log_loss_triggered": {
+              "cand": {
+                "n": 11,
+                "mean": 0.6812,
+                "ci_95": [
+                  0.6438,
+                  0.7057
+                ]
+              },
+              "base": {
+                "n": 71,
+                "mean": 0.688,
+                "ci_95": [
+                  0.669,
+                  0.7072
+                ]
+              },
+              "delta": {
+                "delta": -0.0067,
+                "ci_95": [
+                  -0.0482,
+                  0.0236
+                ],
+                "significant": false
+              }
+            },
+            "n_picks_cand": 11,
+            "over_share_pct_cand": 0.0,
+            "n_picks_base": 71,
+            "over_share_pct_base": 0.0
+          }
+        }
+      ],
+      "pooled_vs_production": {
+        "n_games": 1492,
+        "clv_novig_same_line_pp": {
+          "cand": {
+            "n": 346,
+            "mean": 0.142,
+            "ci_95": [
+              -0.2416,
+              0.5208
+            ]
+          },
+          "base": {
+            "n": 284,
+            "mean": -0.126,
+            "ci_95": [
+              -0.5501,
+              0.3
+            ]
+          },
+          "delta": {
+            "delta": 0.268,
+            "ci_95": [
+              -0.0115,
+              0.5423
+            ],
+            "significant": false
+          }
+        },
+        "roi_real_odds_pct": {
+          "cand": {
+            "n": 446,
+            "mean": -1.3352,
+            "ci_95": [
+              -9.0854,
+              6.8358
+            ]
+          },
+          "base": {
+            "n": 386,
+            "mean": -2.2441,
+            "ci_95": [
+              -10.7065,
+              5.8763
+            ]
+          },
+          "delta": {
+            "delta": 0.9088,
+            "ci_95": [
+              -5.1513,
+              7.8634
+            ],
+            "significant": false
+          }
+        },
+        "brier_triggered": {
+          "cand": {
+            "n": 446,
+            "mean": 0.2487,
+            "ci_95": [
+              0.2447,
+              0.2527
+            ]
+          },
+          "base": {
+            "n": 386,
+            "mean": 0.2488,
+            "ci_95": [
+              0.2441,
+              0.2537
+            ]
+          },
+          "delta": {
+            "delta": -0.0001,
+            "ci_95": [
+              -0.0022,
+              0.0019
+            ],
+            "significant": false
+          }
+        },
+        "log_loss_triggered": {
+          "cand": {
+            "n": 446,
+            "mean": 0.6906,
+            "ci_95": [
+              0.6826,
+              0.6986
+            ]
+          },
+          "base": {
+            "n": 386,
+            "mean": 0.6908,
+            "ci_95": [
+              0.6813,
+              0.7005
+            ]
+          },
+          "delta": {
+            "delta": -0.0003,
+            "ci_95": [
+              -0.0044,
+              0.0039
+            ],
+            "significant": false
+          }
+        },
+        "n_picks_cand": 446,
+        "over_share_pct_cand": 0.45,
+        "n_picks_base": 386,
+        "over_share_pct_base": 0.52
+      },
+      "n_rows": 2656,
+      "parity_prod_rule_vs_harness_max_abs": 0.0
+    }
+  },
+  "gate": {
+    "decision": "rejected",
+    "clv_gain": false,
+    "both_seasons": true,
+    "robust_lag2": false,
+    "worse": [],
+    "reasons": [
+      "totals CLV delta not significantly > 0",
+      "CLV gain not significant at lag 2"
+    ]
+  },
+  "decision": "rejected",
+  "elapsed_sec": 22.5
+}

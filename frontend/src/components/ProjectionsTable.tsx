@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { ArrowDownUp, Bookmark, BookmarkCheck, ChevronDown, Clock, X } from 'lucide-react';
@@ -224,12 +224,26 @@ export function ProjectionsTable({
   const [sortDir, setSortDir] = useState<SortDir>('desc');
   const [valueOnly, setValueOnly] = useState(false);
   const [sortAnnouncement, setSortAnnouncement] = useState('');
-  const [expandedGameId, setExpandedGameId] = useState<string | null>(null);
-  const [selectedDesktopKey, setSelectedDesktopKey] = useState<string | null>(null);
+  const [openRowKey, setOpenRowKey] = useState<string | null>(null);
+  const [isDesktop, setIsDesktop] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? window.matchMedia('(min-width: 1024px)').matches : true
+  );
   const [inspectorTab, setInspectorTab] = useState<DetailTabId>('lectura');
   const [inspectorTabNonce, setInspectorTabNonce] = useState<number>(0);
   const [poppingFollowId, setPoppingFollowId] = useState<string | null>(null);
   const followPopTimerRef = useRef<number | null>(null);
+
+  const closeDetails = useCallback(() => {
+    setOpenRowKey(null);
+  }, []);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const mq = window.matchMedia('(min-width: 1024px)');
+    const onChange = (e: MediaQueryListEvent) => setIsDesktop(e.matches);
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, []);
 
   useEffect(() => {
     return () => {
@@ -281,23 +295,23 @@ export function ProjectionsTable({
     });
   }, [visibleSignals, sortKey, sortDir, collator]);
 
-  const inspectedSignal = useMemo(() => {
-    if (!selectedDesktopKey || sortedSignals.length === 0) return null;
-    return (
-      sortedSignals.find((s) => `${s.market}:${s.game_id}` === selectedDesktopKey) ?? null
-    );
-  }, [sortedSignals, selectedDesktopKey]);
+  const activeSignal = useMemo(() => {
+    if (!openRowKey || sortedSignals.length === 0) return null;
+    return sortedSignals.find((s) => `${s.market}:${s.game_id}` === openRowKey) ?? null;
+  }, [sortedSignals, openRowKey]);
 
-  // Close desktop slide-over drawer on Escape and lock background scroll while open
+  const inspectedSignal = isDesktop ? activeSignal : null;
+
+  // Close details on Escape (desktop + mobile) and lock background scroll only for desktop drawer
   useEffect(() => {
-    if (!inspectedSignal || typeof window === 'undefined') return;
-    const isDesktop = window.matchMedia('(min-width: 1024px)').matches;
-    if (!isDesktop) return;
+    if (!activeSignal || typeof window === 'undefined') return;
     const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
+    if (isDesktop) {
+      document.body.style.overflow = 'hidden';
+    }
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        setSelectedDesktopKey(null);
+        closeDetails();
       }
     };
     document.addEventListener('keydown', onKeyDown);
@@ -305,7 +319,7 @@ export function ProjectionsTable({
       document.body.style.overflow = prevOverflow;
       document.removeEventListener('keydown', onKeyDown);
     };
-  }, [inspectedSignal]);
+  }, [activeSignal, isDesktop, closeDetails]);
 
   const handleSort = (key: SortKey, label: string) => {
     const nextDir: SortDir =
@@ -455,16 +469,14 @@ export function ProjectionsTable({
 
   const handleRowSelect = (rowKey: string, openCalc = false) => {
     if (openCalc) {
-      setSelectedDesktopKey(rowKey);
+      setOpenRowKey(rowKey);
       setInspectorTab('calc');
       setInspectorTabNonce((n) => n + 1);
-      setExpandedGameId(rowKey);
       return;
     }
     setInspectorTab('lectura');
     setInspectorTabNonce((n) => n + 1);
-    setSelectedDesktopKey((prev) => (prev === rowKey ? null : rowKey));
-    setExpandedGameId((prev) => (prev === rowKey ? null : rowKey));
+    setOpenRowKey((prev) => (prev === rowKey ? null : rowKey));
   };
 
   return (
@@ -626,8 +638,8 @@ export function ProjectionsTable({
               <tbody>
                 {sortedSignals.map((signal, idx) => {
                   const rowKey = `${signal.market}:${signal.game_id}`;
-                  const isExpanded = expandedGameId === rowKey;
-                  const isDesktopSelected = inspectedKey === rowKey;
+                  const isExpanded = !isDesktop && activeSignal !== null && openRowKey === rowKey;
+                  const isDesktopSelected = isDesktop && inspectedKey === rowKey;
                   const sched = formatGameSchedule(signal.commence_time, nowMs);
                   const unit = getEdgeUnit(signal);
                   const edgeParts = formatEdgeDisplayParts(signal.stat_edge, unit);
@@ -862,7 +874,7 @@ export function ProjectionsTable({
                       {/* Mobile & Tablet (< lg) inline accordion details (Fast closing: 220ms open, 110ms close) */}
                       <AnimatePresence initial={false}>
                         {isExpanded && (
-                          <tr className="stage-focus bg-[#0B1224] lg:hidden">
+                          <tr key={`exp-${rowKey}`} className="stage-focus bg-[#0B1224] lg:hidden">
                             <td colSpan={7} className="p-0">
                               <motion.div
                                 initial={
@@ -1047,11 +1059,11 @@ export function ProjectionsTable({
                 getShortTeamMascot(inspectedSignal.home_team).slice(0, 3);
 
               return (
-                <div className="stage-modal-open fixed inset-0 z-50 hidden lg:block">
+                <div key="desktop-inspector" className="stage-modal-open fixed inset-0 z-50 hidden lg:block">
                   {/* Dark Scrim (ui-principles #10: 68% opacity for dark UI, fast-closing) */}
                   <motion.div
                     aria-hidden="true"
-                    onClick={() => setSelectedDesktopKey(null)}
+                    onClick={closeDetails}
                     initial={prefersReducedMotion ? false : { opacity: 0 }}
                     animate={{
                       opacity: 1,
@@ -1135,7 +1147,7 @@ export function ProjectionsTable({
                           </span>
                           <button
                             type="button"
-                            onClick={() => setSelectedDesktopKey(null)}
+                            onClick={closeDetails}
                             aria-label="Cerrar detalle de la tabla"
                             className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-white/[0.14] bg-white/[0.04] text-[#CBD5E1] transition-colors hover:border-white/30 hover:text-[#F8FAFC]"
                           >

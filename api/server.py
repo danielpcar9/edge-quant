@@ -68,6 +68,7 @@ from validation.clv_tracker import (
     clv_bucket_stats,
     clv_unit_for,
     parse_label_american_odds,
+    selection_bias_kpis,
     update_clv_records,
 )
 
@@ -2130,6 +2131,7 @@ def create_app(db_path: Path | None = None) -> FastAPI:
                     "nhl_avg_clv_target": 1.0 if (is_ml_mkt or clv_unit_for("NHL", target_market) == "pp") else 0.15,
                 },
                 "recent_signals": recent_signals_payload,
+                "selection_bias": selection_bias_kpis(conn, target_market, records),
             }
 
         with db_session(db_path=target_db, read_only=True) as conn:

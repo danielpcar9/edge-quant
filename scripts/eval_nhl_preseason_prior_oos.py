@@ -1130,6 +1130,7 @@ def eval_track3_situational_b13107b_composition(
     day_records: list[dict[str, Any]],
     an_lookup: dict[tuple[str, str, str], dict[str, Any]],
     inj_map: dict[tuple[int, str, str], float],
+    arrays_out: dict[str, Any] | None = None,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     """
     Track 3: Evaluate LIN40_r90 + zero 32d SOS directly ON TOP OF HEAD b13107b (d60ef70 situational 5v5 + PP/PK ratings),
@@ -1401,6 +1402,10 @@ def eval_track3_situational_b13107b_composition(
                 arr[k] = np.array([float(r[k]) for r in recs], dtype=np.float64)
         return arr
 
+    if arrays_out is not None:
+        # Per-game arrays of the current production configuration only (used by scripts/eval_thresholds_oos.py)
+        arrays_out["production"] = _run_sit(True)
+        return {}, {}
     b_sit = _run_sit(False)
     c_sit = _run_sit(True)
     m_full2 = np.isin(b_sit["seasons"], [2024, 2025])
