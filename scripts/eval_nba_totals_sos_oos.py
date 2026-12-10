@@ -98,6 +98,12 @@ ALPHA_GRID: tuple[float, ...] = (5.0, 10.0, 20.0, 40.0)
 HL_GRID: tuple[float | None, ...] = (None, 60.0, 90.0)  # None = production step weight (2x on the last 45%)
 W_GRID: tuple[float, ...] = (0.25, 0.50, 0.75, 1.00)
 RAMP_GRID: tuple[float | None, ...] = (None, 10.0, 20.0, 30.0)  # None = full weight from the first fit
+# Edge-of-grid extension (pre-registered 2026-12-10, `--extended`): production picked alpha = 5 (lowest), w = 1.0
+# (highest) and ramp = 10 (shortest). Adds alpha {1, 2, 3} and ramp 5 (ramp 0 = `None`, already in the grid; w > 1.0
+# would extrapolate past the ridge). Baseline = the CURRENT production SOS config, not the pre-SOS byteam replay.
+EXT_ALPHA_GRID: tuple[float, ...] = (1.0, 2.0, 3.0, 5.0, 10.0, 20.0, 40.0)
+EXT_RAMP_GRID: tuple[float | None, ...] = (None, 5.0, 10.0, 20.0, 30.0)
+EXT_OUT_JSON = _ROOT / "validation" / "nba_totals_sos_grid_ext_oos_results.json"
 PROV_RANK = {"The Odds API consensus": 0, "ESPN BET": 1, "DraftKings": 2, "Draft Kings": 3}
 _VAL_RE = re.compile(r"'value':\s*([0-9.]+)")
 
@@ -452,7 +458,10 @@ def _segment(d: str) -> str:
 # ----------------------------------------------------------------------------------------------------------------------
 # Audit
 # ----------------------------------------------------------------------------------------------------------------------
-def run_audit(write_json: bool = True) -> dict[str, Any]:
+def run_audit(write_json: bool = True, extended: bool = False) -> dict[str, Any]:
+    global ALPHA_GRID, RAMP_GRID
+    if extended:
+        ALPHA_GRID, RAMP_GRID = EXT_ALPHA_GRID, EXT_RAMP_GRID
     recs, calls, prod_parity = _capture_production()
     by_date, h1_by_key, open_close = _replay_ratings()
 
@@ -528,6 +537,15 @@ def run_audit(write_json: bool = True) -> dict[str, Any]:
             new, lg = new_by_date[r["date"]][k]
             row[k] = _mirror_total(c["hs"], c["as"], c["kw"], (*new[ht], *new[at]), lg)
         rows.append(row)
+
+    prod_cfg_key = _cfg_key(
+        "sos", NBA_CLOUD_TOTAL_RIDGE_ALPHA, NBA_CLOUD_TOTAL_RIDGE_HALF_LIFE_DAYS, NBA_CLOUD_TOTAL_RIDGE_WEIGHT, NBA_CLOUD_TOTAL_RIDGE_RAMP_GAMES
+    )
+    if extended:
+        # Baseline = current production (SOS config live since the original audit)
+        for row in rows:
+            row["base_byteam"] = row["base"]
+            row["base"] = row[prod_cfg_key]
 
     seasons = [lbl for _, lbl in SEASONS]
     by_season = {s: [r for r in rows if r["season"] == s] for s in seasons}
@@ -707,8 +725,14 @@ def run_audit(write_json: bool = True) -> dict[str, Any]:
             "the grid was not extended after seeing results"
         ),
     }
+    if extended:
+        out["description"] = (
+            "Edge-of-grid extension of the NBA totals SOS audit (alpha {1,2,3} + ramp 5 added). Same nested walk-forward, "
+            "bootstrap and gate; baseline = the current production SOS config (" + prod_key + ")."
+        )
+        out["production_constants"]["note"] = "extended grid (pre-registered 2026-12-10); baseline = current production config"
     if write_json:
-        OUT_JSON.write_text(json.dumps(out, indent=2, default=str) + "\n")
+        (EXT_OUT_JSON if extended else OUT_JSON).write_text(json.dumps(out, indent=2, default=str) + "\n")
     return out
 
 
@@ -731,4 +755,4 @@ def _print(out: dict[str, Any]) -> None:
 
 
 if __name__ == "__main__":
-    _print(run_audit(write_json=True))
+    _print(run_audit(write_json=True, extended="--extended" in sys.argv[1:]))

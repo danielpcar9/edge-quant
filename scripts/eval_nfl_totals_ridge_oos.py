@@ -90,6 +90,9 @@ FEATURE_SETS: dict[str, tuple[str, ...]] = {
 HL_GRID: tuple[float | None, ...] = (8.0, 16.0, 32.0, None)
 ALPHA_GRID: tuple[float, ...] = (4.0, 8.0, 16.0)
 RHO_GRID: tuple[float, ...] = (0.0, 0.5, 0.9)
+# Edge-of-grid extension (pre-registered 2026-12-10, `--extended`): production picked alpha = 4, the lowest value.
+EXT_ALPHA_GRID: tuple[float, ...] = (1.0, 2.0, 4.0, 8.0, 16.0)
+EXT_OUT_JSON = _ROOT / "validation" / "nfl_totals_ridge_grid_ext_oos_results.json"
 MU_H_PENALTY = 1.0  # weak shrinkage of league mean / home term toward their end-of-S-1 values
 TARGETS: tuple[str, ...] = ("pts", "pass", "rush", "epa")
 
@@ -637,7 +640,142 @@ def run(write_json: bool = True) -> dict[str, Any]:
     return out
 
 
-if __name__ == "__main__":
+def run_extended(write_json: bool = True) -> dict[str, Any]:
+    """Edge-of-grid extension for the shipped B_market arm (alpha {1, 2} added).
+
+    Candidate = nested walk-forward over the extended grid (mapping fit in-fold vs the close). Baseline = the same
+    nested procedure with the production config pinned (only the mapping is refit in-fold), so both sides are
+    equally out-of-sample; the exact production fair total (fixed all-season mapping) is reported as a secondary
+    reference. Gate identical to `run`: a significant pooled gain on total MAE close/final or over Brier (or totals
+    CLV) that holds (delta <= 0) in >= 4 of 6 test seasons, and nothing significantly worse.
+    """
+    global ALPHA_GRID
+    from engine.ridge_ratings import (
+        NFL_TOTAL_RIDGE_ALPHA,
+        NFL_TOTAL_RIDGE_CARRYOVER,
+        NFL_TOTAL_RIDGE_HALF_LIFE_WEEKS,
+        NFL_TOTAL_RIDGE_MAPPING,
+        NFL_TOTAL_RIDGE_TARGETS,
+    )
+
+    ALPHA_GRID = EXT_ALPHA_GRID
+    t0 = time.time()
+    by_season, teams, parity = _build()
+    idx = {t: i for i, t in enumerate(teams)}
+    feats_store: dict[tuple[str, float | None, float, float], dict[str, float]] = {}
+    for target in TARGETS:
+        for hl in HL_GRID:
+            for alpha in ALPHA_GRID:
+                end_cache = {s: solve_end_of_season(by_season[s - 1], target, idx, alpha, hl) for s in range(FIT_FIRST_SEASON, 2027)}
+                for rho in RHO_GRID:
+                    store: dict[str, float] = {}
+                    for s in range(FIT_FIRST_SEASON, 2027):
+                        pri = prior_vector(end_cache[s], rho, len(idx))
+                        for g, p in zip(by_season[s], replay_totals(by_season[s], target, idx, pri, alpha, hl)):
+                            store[g["game_id"]] = float(p)
+                    feats_store[(target, hl, alpha, rho)] = store
+        print(f"replays {target} done ({time.time() - t0:.0f}s)", flush=True)
+
+    rows: list[dict[str, Any]] = []
+    for s in range(FIT_FIRST_SEASON, 2027):
+        for g in by_season[s]:
+            if not g["completed"] or g.get("prod_total") is None or g["total_line"] is None:
+                continue
+            r = dict(g)
+            r["block"] = f"{s}_W{int(g['week']):02d}"
+            r["act_total"] = g["home_score"] + g["away_score"]
+            rows.append(r)
+    test_rows = [r for r in rows if r["season"] in TEST_SEASONS]
+    configs = [(fs, hl, a, rho) for fs in FEATURE_SETS for hl in HL_GRID for a in ALPHA_GRID for rho in RHO_GRID]
+    prod_cfg = ("pts_pass_rush", NFL_TOTAL_RIDGE_HALF_LIFE_WEEKS, NFL_TOTAL_RIDGE_ALPHA, NFL_TOTAL_RIDGE_CARRYOVER)
+    assert FEATURE_SETS[prod_cfg[0]] == tuple(NFL_TOTAL_RIDGE_TARGETS), NFL_TOTAL_RIDGE_TARGETS
+
+    def _feat_key(cfg: tuple[str, float | None, float, float]) -> str:
+        fs, hl, a, rho = cfg
+        key = f"F|{fs}|{hl}|{a}|{rho}"
+        if key not in rows[0]:
+            for r in rows:
+                r[key] = {t: feats_store[(t, hl, a, rho)][r["game_id"]] for t in FEATURE_SETS[fs]}
+        return key
+
+    def _nested(cfgs: list[tuple[str, float | None, float, float]], out_key: str) -> dict[str, Any]:
+        folds: dict[str, Any] = {}
+        for s in TEST_SEASONS:
+            train = [r for r in rows if FIT_FIRST_SEASON <= r["season"] < s]
+            best = None
+            for cfg in cfgs:
+                key = _feat_key(cfg)
+                coef = fit_mapping(train, FEATURE_SETS[cfg[0]], key, "close")
+                mae = float(np.mean(np.abs(_predict(train, FEATURE_SETS[cfg[0]], key, coef) - np.array([r["total_line"] for r in train]))))
+                if best is None or mae < best[0]:
+                    best = (mae, cfg, coef)
+            assert best is not None
+            _, cfg, coef = best
+            test = [r for r in rows if r["season"] == s]
+            for r, p in zip(test, _predict(test, FEATURE_SETS[cfg[0]], _feat_key(cfg), coef)):
+                r[out_key] = round(float(p), 1)
+            folds[str(s)] = {
+                "config": {"feature_set": cfg[0], "half_life_weeks": cfg[1], "alpha": cfg[2], "rho": cfg[3]},
+                "train_mae_vs_close": round(best[0], 4),
+            }
+        return folds
+
+    # Exact production strength (fixed shipped mapping) for reference
+    pk = _feat_key(prod_cfg)
+    coef_prod = np.array([NFL_TOTAL_RIDGE_MAPPING["intercept"], NFL_TOTAL_RIDGE_MAPPING["indoor"]] + [NFL_TOTAL_RIDGE_MAPPING[t] for t in FEATURE_SETS[prod_cfg[0]]])
+    for r, p in zip(test_rows, _predict(test_rows, FEATURE_SETS[prod_cfg[0]], pk, coef_prod)):
+        r["prod_fixed_total"] = round(float(p), 1)
+
+    folds_prod = _nested([prod_cfg], "prod_nested_total")
+    folds_ext = _nested(configs, "ext_total")
+    pooled = _compare(test_rows, "ext_total", "prod_nested_total")
+    per_season = {str(s): _compare([r for r in test_rows if r["season"] == s], "ext_total", "prod_nested_total") for s in TEST_SEASONS}
+    clv = er._clv_delta(test_rows, "ext_total", "prod_nested_total")
+    ship_metrics = ("total_mae_vs_close", "total_mae_vs_final", "over_brier")
+    harm_metrics = ship_metrics + ("over_logloss", "total_1h_mae_vs_final")
+    improved = [m for m in ship_metrics if m in pooled and pooled[m]["significant"] and pooled[m]["delta"] < 0]
+    if clv.get("significant") and clv["delta"] > 0:
+        improved.append("totals_clv")
+    consistent = [m for m in improved if m == "totals_clv" or sum(1 for v in per_season.values() if m in v and v[m]["delta"] <= 0.0) >= 4]
+    worse = [m for m in harm_metrics if m in pooled and pooled[m]["significant"] and pooled[m]["delta"] > 0]
+    if clv.get("significant") and clv["delta"] < 0:
+        worse.append("totals_clv")
+    passes = bool(consistent and not worse)
+    out = {
+        "generated_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        "description": (
+            "Edge-of-grid extension of the NFL totals ridge audit (alpha {1, 2} added to {4, 8, 16}); B_market arm "
+            "only. Candidate = nested walk-forward over the extended grid; baseline = nested with the production "
+            "config pinned (mapping refit in-fold)."
+        ),
+        "decision": "ship" if passes else "rejected",
+        "gate": {"improved": improved, "consistent_4_of_6": consistent, "worse": worse, "passes": passes},
+        "parity": parity,
+        "production_config": {"feature_set": prod_cfg[0], "half_life_weeks": prod_cfg[1], "alpha": prod_cfg[2], "rho": prod_cfg[3]},
+        "grid": {"feature_sets": {k: list(v) for k, v in FEATURE_SETS.items()}, "half_life_weeks": list(HL_GRID), "alpha": list(ALPHA_GRID), "rho": list(RHO_GRID), "n_configs": len(configs)},
+        "folds_extended": folds_ext,
+        "folds_production_pinned": folds_prod,
+        "pooled_ext_vs_prod_nested": pooled,
+        "per_season_ext_vs_prod_nested": per_season,
+        "totals_clv_an_open": clv,
+        "reference_prod_nested_vs_prod_fixed_mapping": _compare(test_rows, "prod_nested_total", "prod_fixed_total"),
+        "runtime_s": round(time.time() - t0, 1),
+    }
+    out = nr._clean_json(out)
+    if write_json:
+        EXT_OUT_JSON.write_text(json.dumps(out, indent=2))
+        print(f"wrote {EXT_OUT_JSON}")
+    return out
+
+
+if __name__ == "__main__" and "--extended" in sys.argv[1:]:
+    res = run_extended()
+    print(json.dumps({k: res[k] for k in ("decision", "gate", "folds_extended")}, indent=1))
+    print({m: (x["delta"], x["ci_95"]) for m, x in res["pooled_ext_vs_prod_nested"].items() if isinstance(x, dict)})
+    print("clv", res["totals_clv_an_open"])
+    for s, v in res["per_season_ext_vs_prod_nested"].items():
+        print(s, {m: x["delta"] for m, x in v.items() if isinstance(x, dict)})
+elif __name__ == "__main__":
     res = run()
     print(json.dumps({k: res[k] for k in ("decision", "selected_arm", "gate", "parity")}, indent=2))
     for arm, v in res["arms"].items():
