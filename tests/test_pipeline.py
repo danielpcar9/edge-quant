@@ -10830,3 +10830,86 @@ def test_nba_injury_source_forward_eval(tmp_path: Path) -> None:
     assert clv["n_espn"] == 0 and "note" in clv
     out = fwd.run(db_file, out_path=tmp_path / "fwd.json", now=datetime(2026, 12, 8, tzinfo=timezone.utc))
     assert _json.loads((tmp_path / "fwd.json").read_text())["n_games"] == out["n_games"] == 1
+
+
+def test_selection_bias_kpis_use_all_games_not_only_signals(tmp_path: Path) -> None:
+    """#6: clv.json exports per-league MAE vs close over ALL logged games, compression and CLV~edge slopes, dog/over %."""
+    from fastapi.testclient import TestClient
+
+    from api.server import create_app
+    from validation.clv_tracker import selection_bias_kpis
+
+    db_file = tmp_path / "selection_bias.db"
+    init_db(db_path=db_file)
+    c = datetime(2026, 12, 4, 0, 0, tzinfo=timezone.utc)
+    t_pred = (c - timedelta(hours=2)).isoformat()
+    closes = [-10.0, -8.0, -6.0, -4.0, -2.0, 2.0, 4.0, 6.0, 8.0, 10.0, 12.0, -12.0]
+    with db_session(db_path=db_file) as conn:
+        for i, close in enumerate(closes):
+            gid = f"nba_{i}"
+            conn.execute(
+                "INSERT INTO games (game_id, sport, home_team, away_team, commence_time, status, home_score, away_score) "
+                "VALUES (?, 'NBA', ?, ?, ?, 'final', 100, 90)",
+                (gid, f"Home {i}", f"Away {i}", c.isoformat()),
+            )
+            fair = 0.8 * close  # compressed fair: close - fair = 0.2 * close -> slope exactly 0.2
+            edge = abs(close) / 2.0
+            conn.execute(
+                """
+                INSERT INTO model_predictions_log (
+                    game_id, sport, market, timestamp, verdict, recommended_side, side_key, fair_line, market_line,
+                    stat_edge, cover_prob_pct, implied_prob_pct, side_odds, ev_pct, bookmaker, closing_line, clv_points
+                ) VALUES (?, 'NBA', 'spreads', ?, 'SKIP', 'x', 'home', ?, ?, ?, 50.0, 52.4, -110.0, 0.0, 'consensus', ?, ?)
+                """,
+                (gid, t_pred, fair, close, edge, close, 0.5 * edge),
+            )
+        # Post-tipoff prediction must be ignored
+        conn.execute(
+            "INSERT INTO games (game_id, sport, home_team, away_team, commence_time, status, home_score, away_score) "
+            "VALUES ('nba_late', 'NBA', 'H', 'A', ?, 'final', 1, 0)",
+            (c.isoformat(),),
+        )
+        conn.execute(
+            """
+            INSERT INTO model_predictions_log (
+                game_id, sport, market, timestamp, verdict, recommended_side, side_key, fair_line, market_line,
+                stat_edge, cover_prob_pct, implied_prob_pct, side_odds, ev_pct, bookmaker, closing_line, clv_points
+            ) VALUES ('nba_late', 'NBA', 'spreads', ?, 'SKIP', 'x', 'home', 50.0, 0.0, 1.0, 50.0, 52.4, -110.0, 0.0,
+                      'consensus', 0.0, 9.0)
+            """,
+            ((c + timedelta(hours=1)).isoformat(),),
+        )
+        sig_sql = """
+            INSERT INTO signals_log (
+                game_id, timestamp, fair_line, market_line_at_signal, stat_edge, rlm_detected, sharp_money_detected,
+                recommended_side, stake_units, tier, bookmaker, injury_shock_blocked, market,
+                side_odds, opp_odds, closing_line, clv_points, clv_method
+            ) VALUES (?, ?, ?, ?, ?, 0, 0, ?, 1.0, 2, 'consensus', 0, 'spreads', -110.0, -110.0, ?, ?, 'line')
+        """
+        conn.executemany(
+            sig_sql,
+            [
+                ("nba_0", t_pred, -6.0, 10.0, 4.0, "Away 0 +10.0", 9.5, 0.5),
+                ("nba_1", t_pred, 5.0, 8.0, 3.0, "Away 1 +8.0", 7.0, 1.0),
+                ("nba_6", t_pred, 2.0, -4.0, 2.0, "Home 6 -4.0", -4.0, 0.0),
+            ],
+        )
+
+    with db_session(db_path=db_file, read_only=True) as conn:
+        kp = selection_bias_kpis(conn, "spreads", [])
+    nba = kp["NBA"]
+    assert nba["all_games_count"] == 12  # post-tipoff row excluded
+    assert nba["all_games_mae_vs_closing"] == round(sum(0.2 * abs(x) for x in closes) / 12, 2)
+    assert nba["compression_slope"]["slope"] == 0.2 and nba["compression_slope"]["n"] == 12
+    assert nba["clv_edge_slope_all"]["slope"] == 0.5
+    assert nba["clv_edge_slope_signals"]["slope"] is None  # no signals passed
+    assert kp["NFL"]["all_games_count"] == 0 and kp["NFL"]["all_games_mae_vs_closing"] is None
+
+    clv_api = TestClient(create_app(db_path=db_file)).get("/api/validation/clv?market=spreads").json()
+    sb = clv_api["selection_bias"]["NBA"]
+    assert sb["signals_count"] == 3 and sb["dog_or_over_label"] == "dog"
+    assert sb["dog_or_over_pct"] == round(200.0 / 3.0, 1)
+    assert sb["all_games_mae_vs_closing"] == nba["all_games_mae_vs_closing"]
+    # Signal-only MAE (existing KPI) stays as it was and differs from the all-games MAE
+    assert clv_api["by_sport"]["NBA"]["mae_vs_closing"] == round((15.5 + 2.0 + 6.0) / 3.0, 2)
+    assert clv_api["by_market"]["totals"]["selection_bias"]["NBA"]["dog_or_over_label"] == "over"
