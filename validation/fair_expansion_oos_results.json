@@ -1,0 +1,2210 @@
+{
+  "generated_at": "2026-12-10T03:27:16+00:00",
+  "description": "Nested walk-forward audit of a fair-line \"de-compression\" layer: fair' = mu + b * (fair - mu).",
+  "preregistration": "Pre-registered 2026-12-10, before any result was seen (report \"Puntos de mejora del modelo\", point #1):",
+  "b_grid": [
+    1.0,
+    1.1,
+    1.2,
+    1.3,
+    1.4,
+    1.5,
+    1.6
+  ],
+  "bootstrap": {
+    "unit": "game day",
+    "B": 4000,
+    "seed": 7
+  },
+  "nba_spreads": {
+    "n_test": 1257,
+    "folds": [
+      {
+        "test_season": "2025-26",
+        "train_seasons": [
+          "2024-25"
+        ],
+        "mu": -1.7,
+        "selected_b": 1.0,
+        "train_mae_vs_close_by_b": {
+          "1.0": 2.58521,
+          "1.1": 2.66436,
+          "1.2": 2.88505,
+          "1.3": 3.22372,
+          "1.4": 3.62581,
+          "1.5": 4.07978,
+          "1.6": 4.56684
+        },
+        "test_vs_production": {
+          "n": 1071,
+          "mae_vs_close": {
+            "delta": 0.0,
+            "ci_95": [
+              0.0,
+              0.0
+            ],
+            "significant": false,
+            "n_cand": 1071,
+            "n_base": 1071
+          },
+          "mae_vs_final": {
+            "delta": 0.0,
+            "ci_95": [
+              0.0,
+              0.0
+            ],
+            "significant": false,
+            "n_cand": 1071,
+            "n_base": 1071
+          },
+          "cover_brier": {
+            "delta": 0.0,
+            "ci_95": [
+              0.0,
+              0.0
+            ],
+            "significant": false,
+            "n_cand": 1062,
+            "n_base": 1062
+          },
+          "cover_log_loss": {
+            "delta": 0.0,
+            "ci_95": [
+              0.0,
+              0.0
+            ],
+            "significant": false,
+            "n_cand": 1062,
+            "n_base": 1062
+          },
+          "clv_at_open_pts": {
+            "delta": 0.0,
+            "ci_95": [
+              0.0,
+              0.0
+            ],
+            "significant": false,
+            "n_cand": 577,
+            "n_base": 577
+          },
+          "underdog_share_pct_cand": 72.62,
+          "underdog_share_pct_base": 72.62
+        }
+      },
+      {
+        "test_season": "2026-27",
+        "train_seasons": [
+          "2024-25",
+          "2025-26"
+        ],
+        "mu": -1.7,
+        "selected_b": 1.0,
+        "train_mae_vs_close_by_b": {
+          "1.0": 2.53475,
+          "1.1": 2.5844,
+          "1.2": 2.78343,
+          "1.3": 3.10101,
+          "1.4": 3.49897,
+          "1.5": 3.9529,
+          "1.6": 4.44152
+        },
+        "test_vs_production": {
+          "n": 186,
+          "mae_vs_close": {
+            "delta": 0.0,
+            "ci_95": [
+              0.0,
+              0.0
+            ],
+            "significant": false,
+            "n_cand": 186,
+            "n_base": 186
+          },
+          "mae_vs_final": {
+            "delta": 0.0,
+            "ci_95": [
+              0.0,
+              0.0
+            ],
+            "significant": false,
+            "n_cand": 186,
+            "n_base": 186
+          },
+          "cover_brier": {
+            "delta": 0.0,
+            "ci_95": [
+              0.0,
+              0.0
+            ],
+            "significant": false,
+            "n_cand": 186,
+            "n_base": 186
+          },
+          "cover_log_loss": {
+            "delta": 0.0,
+            "ci_95": [
+              0.0,
+              0.0
+            ],
+            "significant": false,
+            "n_cand": 186,
+            "n_base": 186
+          },
+          "clv_at_open_pts": {
+            "delta": 0.0,
+            "ci_95": [
+              0.0,
+              0.0
+            ],
+            "significant": false,
+            "n_cand": 104,
+            "n_base": 104
+          },
+          "underdog_share_pct_cand": 81.73,
+          "underdog_share_pct_base": 81.73
+        }
+      }
+    ],
+    "pooled_vs_production": {
+      "n": 1257,
+      "mae_vs_close": {
+        "delta": 0.0,
+        "ci_95": [
+          0.0,
+          0.0
+        ],
+        "significant": false,
+        "n_cand": 1257,
+        "n_base": 1257
+      },
+      "mae_vs_final": {
+        "delta": 0.0,
+        "ci_95": [
+          0.0,
+          0.0
+        ],
+        "significant": false,
+        "n_cand": 1257,
+        "n_base": 1257
+      },
+      "cover_brier": {
+        "delta": 0.0,
+        "ci_95": [
+          0.0,
+          0.0
+        ],
+        "significant": false,
+        "n_cand": 1248,
+        "n_base": 1248
+      },
+      "cover_log_loss": {
+        "delta": 0.0,
+        "ci_95": [
+          0.0,
+          0.0
+        ],
+        "significant": false,
+        "n_cand": 1248,
+        "n_base": 1248
+      },
+      "clv_at_open_pts": {
+        "delta": 0.0,
+        "ci_95": [
+          0.0,
+          0.0
+        ],
+        "significant": false,
+        "n_cand": 681,
+        "n_base": 681
+      },
+      "underdog_share_pct_cand": 74.01,
+      "underdog_share_pct_base": 74.01
+    },
+    "gate": {
+      "significant_gains": [],
+      "consistent_gains": [],
+      "significantly_worse": [],
+      "reasons": [
+        "no significant pooled gain"
+      ]
+    },
+    "decision": "rejected",
+    "parity": {
+      "production_replay": {
+        "games_checked": 2328,
+        "spread_max_abs_diff": 0.0,
+        "total_max_abs_diff": 0.0
+      },
+      "fair_vs_espn_open_corr": 0.9104
+    },
+    "mu": "-nba_home_court_advantage = -1.7",
+    "n_rows": 2328
+  },
+  "nba_totals": {
+    "n_test": 1257,
+    "folds": [
+      {
+        "test_season": "2025-26",
+        "train_seasons": [
+          "2024-25"
+        ],
+        "mu": 226.104,
+        "selected_b": 1.6,
+        "train_mae_vs_close_by_b": {
+          "1.0": 4.12815,
+          "1.1": 3.88722,
+          "1.2": 3.67899,
+          "1.3": 3.51753,
+          "1.4": 3.39841,
+          "1.5": 3.33607,
+          "1.6": 3.33554
+        },
+        "test_vs_production": {
+          "mae_vs_close": {
+            "delta": 0.9721,
+            "ci_95": [
+              0.71193,
+              1.23783
+            ],
+            "significant": true
+          },
+          "mae_vs_final": {
+            "delta": 0.27128,
+            "ci_95": [
+              0.00015,
+              0.54019
+            ],
+            "significant": true
+          },
+          "over_brier": {
+            "delta": 0.00084,
+            "ci_95": [
+              -0.00131,
+              0.00299
+            ],
+            "significant": false
+          },
+          "over_log_loss": {
+            "delta": 0.00173,
+            "ci_95": [
+              -0.00259,
+              0.00605
+            ],
+            "significant": false
+          },
+          "mae_1h_vs_final_1h": {
+            "delta": 0.04931,
+            "ci_95": [
+              -0.08942,
+              0.18915
+            ],
+            "significant": false
+          },
+          "clv_at_open_pts": {
+            "delta": 0.1591,
+            "ci_95": [
+              -0.1143,
+              0.4254
+            ],
+            "significant": false,
+            "n_cand": 656,
+            "n_base": 465
+          },
+          "over_share_pct_cand": 91.01,
+          "over_share_pct_base": 61.72,
+          "n": 1071
+        }
+      },
+      {
+        "test_season": "2026-27",
+        "train_seasons": [
+          "2024-25",
+          "2025-26"
+        ],
+        "mu": 228.57,
+        "selected_b": 1.3,
+        "train_mae_vs_close_by_b": {
+          "1.0": 3.95371,
+          "1.1": 3.819,
+          "1.2": 3.73601,
+          "1.3": 3.70466,
+          "1.4": 3.72602,
+          "1.5": 3.81115,
+          "1.6": 3.94826
+        },
+        "test_vs_production": {
+          "mae_vs_close": {
+            "delta": -0.42968,
+            "ci_95": [
+              -0.63365,
+              -0.24325
+            ],
+            "significant": true
+          },
+          "mae_vs_final": {
+            "delta": 0.11774,
+            "ci_95": [
+              -0.12748,
+              0.37974
+            ],
+            "significant": false
+          },
+          "over_brier": {
+            "delta": 0.00143,
+            "ci_95": [
+              -0.00063,
+              0.00355
+            ],
+            "significant": false
+          },
+          "over_log_loss": {
+            "delta": 0.00288,
+            "ci_95": [
+              -0.00127,
+              0.00711
+            ],
+            "significant": false
+          },
+          "mae_1h_vs_final_1h": {
+            "delta": 0.02253,
+            "ci_95": [
+              -0.07106,
+              0.12288
+            ],
+            "significant": false
+          },
+          "clv_at_open_pts": {
+            "delta": 0.5032,
+            "ci_95": [
+              -0.1133,
+              1.298
+            ],
+            "significant": false,
+            "n_cand": 61,
+            "n_base": 82
+          },
+          "over_share_pct_cand": 52.46,
+          "over_share_pct_base": 68.29,
+          "n": 186
+        }
+      }
+    ],
+    "pooled_vs_production": {
+      "mae_vs_close": {
+        "delta": 0.76468,
+        "ci_95": [
+          0.53129,
+          0.99898
+        ],
+        "significant": true
+      },
+      "mae_vs_final": {
+        "delta": 0.24856,
+        "ci_95": [
+          0.01633,
+          0.48837
+        ],
+        "significant": true
+      },
+      "over_brier": {
+        "delta": 0.00093,
+        "ci_95": [
+          -0.00097,
+          0.00281
+        ],
+        "significant": false
+      },
+      "over_log_loss": {
+        "delta": 0.0019,
+        "ci_95": [
+          -0.00194,
+          0.00567
+        ],
+        "significant": false
+      },
+      "mae_1h_vs_final_1h": {
+        "delta": 0.04535,
+        "ci_95": [
+          -0.07023,
+          0.167
+        ],
+        "significant": false
+      },
+      "clv_at_open_pts": {
+        "delta": 0.118,
+        "ci_95": [
+          -0.122,
+          0.3594
+        ],
+        "significant": false,
+        "n_cand": 717,
+        "n_base": 547
+      },
+      "over_share_pct_cand": 87.73,
+      "over_share_pct_base": 62.71,
+      "n": 1257
+    },
+    "gate": {
+      "significant_gains": [],
+      "consistent_gains": [],
+      "significantly_worse": [
+        "mae_vs_close",
+        "mae_vs_final"
+      ],
+      "reasons": [
+        "no significant pooled gain",
+        "significantly worse: ['mae_vs_close', 'mae_vs_final']"
+      ]
+    },
+    "decision": "rejected",
+    "sensitivity_rolling_mu": {
+      "n_test": 1257,
+      "folds": [
+        {
+          "test_season": "2025-26",
+          "train_seasons": [
+            "2024-25"
+          ],
+          "mu": "per game",
+          "selected_b": 1.6,
+          "train_mae_vs_close_by_b": {
+            "1.0": 4.12815,
+            "1.1": 3.88067,
+            "1.2": 3.66444,
+            "1.3": 3.49362,
+            "1.4": 3.36254,
+            "1.5": 3.28583,
+            "1.6": 3.27366
+          },
+          "test_vs_production": {
+            "mae_vs_close": {
+              "delta": -0.02747,
+              "ci_95": [
+                -0.21729,
+                0.17655
+              ],
+              "significant": false
+            },
+            "mae_vs_final": {
+              "delta": -0.11281,
+              "ci_95": [
+                -0.29138,
+                0.07305
+              ],
+              "significant": false
+            },
+            "over_brier": {
+              "delta": -0.00113,
+              "ci_95": [
+                -0.00254,
+                0.0003
+              ],
+              "significant": false
+            },
+            "over_log_loss": {
+              "delta": -0.00225,
+              "ci_95": [
+                -0.0051,
+                0.00062
+              ],
+              "significant": false
+            },
+            "mae_1h_vs_final_1h": {
+              "delta": 0.00935,
+              "ci_95": [
+                -0.08711,
+                0.10521
+              ],
+              "significant": false
+            },
+            "clv_at_open_pts": {
+              "delta": 0.3643,
+              "ci_95": [
+                0.1309,
+                0.6125
+              ],
+              "significant": true,
+              "n_cand": 528,
+              "n_base": 465
+            },
+            "over_share_pct_cand": 62.12,
+            "over_share_pct_base": 61.72,
+            "n": 1071
+          }
+        },
+        {
+          "test_season": "2026-27",
+          "train_seasons": [
+            "2024-25",
+            "2025-26"
+          ],
+          "mu": "per game",
+          "selected_b": 1.5,
+          "train_mae_vs_close_by_b": {
+            "1.0": 3.95371,
+            "1.1": 3.77396,
+            "1.2": 3.6328,
+            "1.3": 3.534,
+            "1.4": 3.47987,
+            "1.5": 3.47231,
+            "1.6": 3.51275
+          },
+          "test_vs_production": {
+            "mae_vs_close": {
+              "delta": -0.32882,
+              "ci_95": [
+                -0.60554,
+                -0.07491
+              ],
+              "significant": true
+            },
+            "mae_vs_final": {
+              "delta": 0.27108,
+              "ci_95": [
+                -0.13333,
+                0.70299
+              ],
+              "significant": false
+            },
+            "over_brier": {
+              "delta": 0.00274,
+              "ci_95": [
+                -0.00068,
+                0.00632
+              ],
+              "significant": false
+            },
+            "over_log_loss": {
+              "delta": 0.0055,
+              "ci_95": [
+                -0.00136,
+                0.01267
+              ],
+              "significant": false
+            },
+            "mae_1h_vs_final_1h": {
+              "delta": 0.09457,
+              "ci_95": [
+                -0.05185,
+                0.25171
+              ],
+              "significant": false
+            },
+            "clv_at_open_pts": {
+              "delta": 0.4083,
+              "ci_95": [
+                -0.1798,
+                1.091
+              ],
+              "significant": false,
+              "n_cand": 67,
+              "n_base": 82
+            },
+            "over_share_pct_cand": 44.78,
+            "over_share_pct_base": 68.29,
+            "n": 186
+          }
+        }
+      ],
+      "pooled_vs_production": {
+        "mae_vs_close": {
+          "delta": -0.07206,
+          "ci_95": [
+            -0.23946,
+            0.10011
+          ],
+          "significant": false
+        },
+        "mae_vs_final": {
+          "delta": -0.05601,
+          "ci_95": [
+            -0.22427,
+            0.11084
+          ],
+          "significant": false
+        },
+        "over_brier": {
+          "delta": -0.00055,
+          "ci_95": [
+            -0.00189,
+            0.00079
+          ],
+          "significant": false
+        },
+        "over_log_loss": {
+          "delta": -0.00109,
+          "ci_95": [
+            -0.00381,
+            0.00161
+          ],
+          "significant": false
+        },
+        "mae_1h_vs_final_1h": {
+          "delta": 0.02196,
+          "ci_95": [
+            -0.05923,
+            0.10555
+          ],
+          "significant": false
+        },
+        "clv_at_open_pts": {
+          "delta": 0.3287,
+          "ci_95": [
+            0.1067,
+            0.55
+          ],
+          "significant": true,
+          "n_cand": 595,
+          "n_base": 547
+        },
+        "over_share_pct_cand": 60.17,
+        "over_share_pct_base": 62.71,
+        "n": 1257
+      },
+      "gate": {
+        "significant_gains": [
+          "clv_at_open_pts"
+        ],
+        "consistent_gains": [
+          "clv_at_open_pts"
+        ],
+        "significantly_worse": [],
+        "reasons": [
+          "all gate conditions met"
+        ]
+      },
+      "decision": "ship",
+      "note": "post-hoc, causal rolling mean of the last 300 production fair totals"
+    },
+    "production_config": "sos|a=5|hl=step|w=1.00|ramp=10gp",
+    "mu": "mean production fair total over the fold's training seasons",
+    "n_rows": 2328
+  },
+  "decisions": {
+    "nba_spreads": "rejected",
+    "nba_totals": "rejected",
+    "nfl_spreads": "rejected",
+    "nfl_totals": "rejected"
+  },
+  "elapsed_sec": 29.4,
+  "nfl_spreads": {
+    "n_test": 1617,
+    "folds": [
+      {
+        "test_season": 2021,
+        "train_seasons": [
+          2018,
+          2019,
+          2020
+        ],
+        "mu": "per game",
+        "selected_b": 1.0,
+        "train_mae_vs_close_by_b": {
+          "1.0": 2.17836,
+          "1.1": 2.22065,
+          "1.2": 2.36503,
+          "1.3": 2.57226,
+          "1.4": 2.84059,
+          "1.5": 3.14852,
+          "1.6": 3.48627
+        },
+        "test_vs_production": {
+          "n_games": 285,
+          "spread_mae_vs_close": {
+            "n": 285,
+            "cand": 2.36818,
+            "base": 2.3682,
+            "delta": -0.0,
+            "ci_95": [
+              -0.0004,
+              0.0003
+            ],
+            "significant": false
+          },
+          "spread_mae_vs_final": {
+            "n": 285,
+            "cand": 11.03126,
+            "base": 11.03122,
+            "delta": 0.0,
+            "ci_95": [
+              -0.0002,
+              0.0003
+            ],
+            "significant": false
+          },
+          "total_mae_vs_close": {
+            "n": 285,
+            "cand": 2.27439,
+            "base": 2.27439,
+            "delta": 0.0,
+            "ci_95": [
+              0.0,
+              0.0
+            ],
+            "significant": false
+          },
+          "total_mae_vs_final": {
+            "n": 285,
+            "cand": 10.7986,
+            "base": 10.7986,
+            "delta": 0.0,
+            "ci_95": [
+              0.0,
+              0.0
+            ],
+            "significant": false
+          },
+          "cover_brier": {
+            "n": 281,
+            "cand": 0.25116,
+            "base": 0.25116,
+            "delta": 0.0,
+            "ci_95": [
+              0.0,
+              0.0
+            ],
+            "significant": false
+          },
+          "cover_logloss": {
+            "n": 281,
+            "cand": 0.69546,
+            "base": 0.69546,
+            "delta": 0.0,
+            "ci_95": [
+              0.0,
+              0.0
+            ],
+            "significant": false
+          },
+          "over_brier": {
+            "n": 282,
+            "cand": 0.24811,
+            "base": 0.24811,
+            "delta": 0.0,
+            "ci_95": [
+              0.0,
+              0.0
+            ],
+            "significant": false
+          },
+          "over_logloss": {
+            "n": 282,
+            "cand": 0.68937,
+            "base": 0.68937,
+            "delta": 0.0,
+            "ci_95": [
+              0.0,
+              0.0
+            ],
+            "significant": false
+          },
+          "ml_brier": {
+            "n": 284,
+            "cand": 0.22101,
+            "base": 0.22101,
+            "delta": 0.0,
+            "ci_95": [
+              0.0,
+              0.0
+            ],
+            "significant": false
+          },
+          "ml_logloss": {
+            "n": 284,
+            "cand": 0.63111,
+            "base": 0.63111,
+            "delta": 0.0,
+            "ci_95": [
+              0.0,
+              0.0
+            ],
+            "significant": false
+          }
+        }
+      },
+      {
+        "test_season": 2022,
+        "train_seasons": [
+          2018,
+          2019,
+          2020,
+          2021
+        ],
+        "mu": "per game",
+        "selected_b": 1.0,
+        "train_mae_vs_close_by_b": {
+          "1.0": 2.22809,
+          "1.1": 2.2682,
+          "1.2": 2.40384,
+          "1.3": 2.60324,
+          "1.4": 2.8645,
+          "1.5": 3.17011,
+          "1.6": 3.51135
+        },
+        "test_vs_production": {
+          "n_games": 284,
+          "spread_mae_vs_close": {
+            "n": 284,
+            "cand": 2.15768,
+            "base": 2.15757,
+            "delta": 0.0001,
+            "ci_95": [
+              -0.0002,
+              0.0004
+            ],
+            "significant": false
+          },
+          "spread_mae_vs_final": {
+            "n": 284,
+            "cand": 9.03,
+            "base": 9.03004,
+            "delta": -0.0,
+            "ci_95": [
+              -0.0003,
+              0.0002
+            ],
+            "significant": false
+          },
+          "total_mae_vs_close": {
+            "n": 284,
+            "cand": 2.26373,
+            "base": 2.26373,
+            "delta": 0.0,
+            "ci_95": [
+              0.0,
+              0.0
+            ],
+            "significant": false
+          },
+          "total_mae_vs_final": {
+            "n": 284,
+            "cand": 10.52289,
+            "base": 10.52289,
+            "delta": 0.0,
+            "ci_95": [
+              0.0,
+              0.0
+            ],
+            "significant": false
+          },
+          "cover_brier": {
+            "n": 274,
+            "cand": 0.25001,
+            "base": 0.25001,
+            "delta": 0.0,
+            "ci_95": [
+              0.0,
+              0.0
+            ],
+            "significant": false
+          },
+          "cover_logloss": {
+            "n": 274,
+            "cand": 0.69313,
+            "base": 0.69313,
+            "delta": 0.0,
+            "ci_95": [
+              0.0,
+              0.0
+            ],
+            "significant": false
+          },
+          "over_brier": {
+            "n": 281,
+            "cand": 0.24919,
+            "base": 0.24919,
+            "delta": 0.0,
+            "ci_95": [
+              0.0,
+              0.0
+            ],
+            "significant": false
+          },
+          "over_logloss": {
+            "n": 281,
+            "cand": 0.69154,
+            "base": 0.69154,
+            "delta": 0.0,
+            "ci_95": [
+              0.0,
+              0.0
+            ],
+            "significant": false
+          },
+          "ml_brier": {
+            "n": 282,
+            "cand": 0.21247,
+            "base": 0.21247,
+            "delta": 0.0,
+            "ci_95": [
+              0.0,
+              0.0
+            ],
+            "significant": false
+          },
+          "ml_logloss": {
+            "n": 282,
+            "cand": 0.61201,
+            "base": 0.61201,
+            "delta": 0.0,
+            "ci_95": [
+              0.0,
+              0.0
+            ],
+            "significant": false
+          }
+        }
+      },
+      {
+        "test_season": 2023,
+        "train_seasons": [
+          2018,
+          2019,
+          2020,
+          2021,
+          2022
+        ],
+        "mu": "per game",
+        "selected_b": 1.0,
+        "train_mae_vs_close_by_b": {
+          "1.0": 2.21349,
+          "1.1": 2.25445,
+          "1.2": 2.38265,
+          "1.3": 2.57534,
+          "1.4": 2.82923,
+          "1.5": 3.12845,
+          "1.6": 3.46006
+        },
+        "test_vs_production": {
+          "n_games": 285,
+          "spread_mae_vs_close": {
+            "n": 285,
+            "cand": 2.12463,
+            "base": 2.12471,
+            "delta": -0.0001,
+            "ci_95": [
+              -0.0005,
+              0.0003
+            ],
+            "significant": false
+          },
+          "spread_mae_vs_final": {
+            "n": 285,
+            "cand": 10.44793,
+            "base": 10.44787,
+            "delta": 0.0001,
+            "ci_95": [
+              -0.0003,
+              0.0004
+            ],
+            "significant": false
+          },
+          "total_mae_vs_close": {
+            "n": 285,
+            "cand": 2.17263,
+            "base": 2.17263,
+            "delta": 0.0,
+            "ci_95": [
+              0.0,
+              0.0
+            ],
+            "significant": false
+          },
+          "total_mae_vs_final": {
+            "n": 285,
+            "cand": 10.3586,
+            "base": 10.3586,
+            "delta": 0.0,
+            "ci_95": [
+              0.0,
+              0.0
+            ],
+            "significant": false
+          },
+          "cover_brier": {
+            "n": 271,
+            "cand": 0.25239,
+            "base": 0.25239,
+            "delta": 0.0,
+            "ci_95": [
+              0.0,
+              0.0
+            ],
+            "significant": false
+          },
+          "cover_logloss": {
+            "n": 271,
+            "cand": 0.69797,
+            "base": 0.69797,
+            "delta": 0.0,
+            "ci_95": [
+              0.0,
+              0.0
+            ],
+            "significant": false
+          },
+          "over_brier": {
+            "n": 281,
+            "cand": 0.25081,
+            "base": 0.25081,
+            "delta": 0.0,
+            "ci_95": [
+              0.0,
+              0.0
+            ],
+            "significant": false
+          },
+          "over_logloss": {
+            "n": 281,
+            "cand": 0.6948,
+            "base": 0.6948,
+            "delta": 0.0,
+            "ci_95": [
+              0.0,
+              0.0
+            ],
+            "significant": false
+          },
+          "ml_brier": {
+            "n": 285,
+            "cand": 0.22014,
+            "base": 0.22014,
+            "delta": 0.0,
+            "ci_95": [
+              0.0,
+              0.0
+            ],
+            "significant": false
+          },
+          "ml_logloss": {
+            "n": 285,
+            "cand": 0.62954,
+            "base": 0.62954,
+            "delta": 0.0,
+            "ci_95": [
+              0.0,
+              0.0
+            ],
+            "significant": false
+          }
+        }
+      },
+      {
+        "test_season": 2024,
+        "train_seasons": [
+          2018,
+          2019,
+          2020,
+          2021,
+          2022,
+          2023
+        ],
+        "mu": "per game",
+        "selected_b": 1.0,
+        "train_mae_vs_close_by_b": {
+          "1.0": 2.19822,
+          "1.1": 2.25212,
+          "1.2": 2.39126,
+          "1.3": 2.59413,
+          "1.4": 2.85488,
+          "1.5": 3.15889,
+          "1.6": 3.4932
+        },
+        "test_vs_production": {
+          "n_games": 285,
+          "spread_mae_vs_close": {
+            "n": 285,
+            "cand": 2.38154,
+            "base": 2.3816,
+            "delta": -0.0001,
+            "ci_95": [
+              -0.0004,
+              0.0003
+            ],
+            "significant": false
+          },
+          "spread_mae_vs_final": {
+            "n": 285,
+            "cand": 10.06204,
+            "base": 10.06179,
+            "delta": 0.0002,
+            "ci_95": [
+              -0.0001,
+              0.0006
+            ],
+            "significant": false
+          },
+          "total_mae_vs_close": {
+            "n": 285,
+            "cand": 2.02912,
+            "base": 2.02912,
+            "delta": 0.0,
+            "ci_95": [
+              0.0,
+              0.0
+            ],
+            "significant": false
+          },
+          "total_mae_vs_final": {
+            "n": 285,
+            "cand": 9.95544,
+            "base": 9.95544,
+            "delta": 0.0,
+            "ci_95": [
+              0.0,
+              0.0
+            ],
+            "significant": false
+          },
+          "cover_brier": {
+            "n": 281,
+            "cand": 0.24911,
+            "base": 0.24911,
+            "delta": 0.0,
+            "ci_95": [
+              0.0,
+              0.0
+            ],
+            "significant": false
+          },
+          "cover_logloss": {
+            "n": 281,
+            "cand": 0.69138,
+            "base": 0.69138,
+            "delta": 0.0,
+            "ci_95": [
+              0.0,
+              0.0
+            ],
+            "significant": false
+          },
+          "over_brier": {
+            "n": 282,
+            "cand": 0.25072,
+            "base": 0.25072,
+            "delta": 0.0,
+            "ci_95": [
+              0.0,
+              0.0
+            ],
+            "significant": false
+          },
+          "over_logloss": {
+            "n": 282,
+            "cand": 0.69458,
+            "base": 0.69458,
+            "delta": 0.0,
+            "ci_95": [
+              0.0,
+              0.0
+            ],
+            "significant": false
+          },
+          "ml_brier": {
+            "n": 285,
+            "cand": 0.20309,
+            "base": 0.20309,
+            "delta": 0.0,
+            "ci_95": [
+              0.0,
+              0.0
+            ],
+            "significant": false
+          },
+          "ml_logloss": {
+            "n": 285,
+            "cand": 0.59369,
+            "base": 0.59369,
+            "delta": 0.0,
+            "ci_95": [
+              0.0,
+              0.0
+            ],
+            "significant": false
+          }
+        }
+      },
+      {
+        "test_season": 2025,
+        "train_seasons": [
+          2018,
+          2019,
+          2020,
+          2021,
+          2022,
+          2023,
+          2024
+        ],
+        "mu": "per game",
+        "selected_b": 1.0,
+        "train_mae_vs_close_by_b": {
+          "1.0": 2.22513,
+          "1.1": 2.29839,
+          "1.2": 2.45464,
+          "1.3": 2.67091,
+          "1.4": 2.94111,
+          "1.5": 3.2515,
+          "1.6": 3.58954
+        },
+        "test_vs_production": {
+          "n_games": 285,
+          "spread_mae_vs_close": {
+            "n": 285,
+            "cand": 2.03828,
+            "base": 2.03851,
+            "delta": -0.0002,
+            "ci_95": [
+              -0.0006,
+              0.0002
+            ],
+            "significant": false
+          },
+          "spread_mae_vs_final": {
+            "n": 285,
+            "cand": 10.14986,
+            "base": 10.14959,
+            "delta": 0.0003,
+            "ci_95": [
+              -0.0001,
+              0.0007
+            ],
+            "significant": false
+          },
+          "total_mae_vs_close": {
+            "n": 285,
+            "cand": 2.30561,
+            "base": 2.30561,
+            "delta": 0.0,
+            "ci_95": [
+              0.0,
+              0.0
+            ],
+            "significant": false
+          },
+          "total_mae_vs_final": {
+            "n": 285,
+            "cand": 10.78246,
+            "base": 10.78246,
+            "delta": 0.0,
+            "ci_95": [
+              0.0,
+              0.0
+            ],
+            "significant": false
+          },
+          "cover_brier": {
+            "n": 284,
+            "cand": 0.25348,
+            "base": 0.25348,
+            "delta": 0.0,
+            "ci_95": [
+              0.0,
+              0.0
+            ],
+            "significant": false
+          },
+          "cover_logloss": {
+            "n": 284,
+            "cand": 0.70015,
+            "base": 0.70015,
+            "delta": 0.0,
+            "ci_95": [
+              0.0,
+              0.0
+            ],
+            "significant": false
+          },
+          "over_brier": {
+            "n": 285,
+            "cand": 0.25298,
+            "base": 0.25298,
+            "delta": 0.0,
+            "ci_95": [
+              0.0,
+              0.0
+            ],
+            "significant": false
+          },
+          "over_logloss": {
+            "n": 285,
+            "cand": 0.69911,
+            "base": 0.69911,
+            "delta": 0.0,
+            "ci_95": [
+              0.0,
+              0.0
+            ],
+            "significant": false
+          },
+          "ml_brier": {
+            "n": 284,
+            "cand": 0.21316,
+            "base": 0.21316,
+            "delta": 0.0,
+            "ci_95": [
+              0.0,
+              0.0
+            ],
+            "significant": false
+          },
+          "ml_logloss": {
+            "n": 284,
+            "cand": 0.61338,
+            "base": 0.61338,
+            "delta": 0.0,
+            "ci_95": [
+              0.0,
+              0.0
+            ],
+            "significant": false
+          }
+        }
+      },
+      {
+        "test_season": 2026,
+        "train_seasons": [
+          2018,
+          2019,
+          2020,
+          2021,
+          2022,
+          2023,
+          2024,
+          2025
+        ],
+        "mu": "per game",
+        "selected_b": 1.0,
+        "train_mae_vs_close_by_b": {
+          "1.0": 2.20125,
+          "1.1": 2.27019,
+          "1.2": 2.42602,
+          "1.3": 2.64151,
+          "1.4": 2.91052,
+          "1.5": 3.21971,
+          "1.6": 3.55532
+        },
+        "test_vs_production": {
+          "n_games": 193,
+          "spread_mae_vs_close": {
+            "n": 193,
+            "cand": 2.01601,
+            "base": 2.01584,
+            "delta": 0.0002,
+            "ci_95": [
+              -0.0003,
+              0.0006
+            ],
+            "significant": false
+          },
+          "spread_mae_vs_final": {
+            "n": 193,
+            "cand": 9.56606,
+            "base": 9.56593,
+            "delta": 0.0001,
+            "ci_95": [
+              -0.0002,
+              0.0005
+            ],
+            "significant": false
+          },
+          "total_mae_vs_close": {
+            "n": 193,
+            "cand": 2.67254,
+            "base": 2.67254,
+            "delta": 0.0,
+            "ci_95": [
+              0.0,
+              0.0
+            ],
+            "significant": false
+          },
+          "total_mae_vs_final": {
+            "n": 193,
+            "cand": 11.26891,
+            "base": 11.26891,
+            "delta": 0.0,
+            "ci_95": [
+              0.0,
+              0.0
+            ],
+            "significant": false
+          },
+          "cover_brier": {
+            "n": 186,
+            "cand": 0.25153,
+            "base": 0.25153,
+            "delta": 0.0,
+            "ci_95": [
+              0.0,
+              0.0
+            ],
+            "significant": false
+          },
+          "cover_logloss": {
+            "n": 186,
+            "cand": 0.69623,
+            "base": 0.69623,
+            "delta": 0.0,
+            "ci_95": [
+              0.0,
+              0.0
+            ],
+            "significant": false
+          },
+          "over_brier": {
+            "n": 193,
+            "cand": 0.25698,
+            "base": 0.25698,
+            "delta": 0.0,
+            "ci_95": [
+              0.0,
+              0.0
+            ],
+            "significant": false
+          },
+          "over_logloss": {
+            "n": 193,
+            "cand": 0.70718,
+            "base": 0.70718,
+            "delta": 0.0,
+            "ci_95": [
+              0.0,
+              0.0
+            ],
+            "significant": false
+          },
+          "ml_brier": {
+            "n": 192,
+            "cand": 0.21192,
+            "base": 0.21192,
+            "delta": 0.0,
+            "ci_95": [
+              0.0,
+              0.0
+            ],
+            "significant": false
+          },
+          "ml_logloss": {
+            "n": 192,
+            "cand": 0.612,
+            "base": 0.612,
+            "delta": 0.0,
+            "ci_95": [
+              0.0,
+              0.0
+            ],
+            "significant": false
+          }
+        }
+      }
+    ],
+    "pooled_vs_production": {
+      "n_games": 1617,
+      "spread_mae_vs_close": {
+        "n": 1617,
+        "cand": 2.19046,
+        "base": 2.19049,
+        "delta": -0.0,
+        "ci_95": [
+          -0.0002,
+          0.0001
+        ],
+        "significant": false
+      },
+      "spread_mae_vs_final": {
+        "n": 1617,
+        "cand": 10.0759,
+        "base": 10.07578,
+        "delta": 0.0001,
+        "ci_95": [
+          -0.0,
+          0.0003
+        ],
+        "significant": false
+      },
+      "total_mae_vs_close": {
+        "n": 1617,
+        "cand": 2.26438,
+        "base": 2.26438,
+        "delta": 0.0,
+        "ci_95": [
+          0.0,
+          0.0
+        ],
+        "significant": false
+      },
+      "total_mae_vs_final": {
+        "n": 1617,
+        "cand": 10.5773,
+        "base": 10.5773,
+        "delta": 0.0,
+        "ci_95": [
+          0.0,
+          0.0
+        ],
+        "significant": false
+      },
+      "cover_brier": {
+        "n": 1577,
+        "cand": 0.25127,
+        "base": 0.25127,
+        "delta": 0.0,
+        "ci_95": [
+          0.0,
+          0.0
+        ],
+        "significant": false
+      },
+      "cover_logloss": {
+        "n": 1577,
+        "cand": 0.6957,
+        "base": 0.6957,
+        "delta": 0.0,
+        "ci_95": [
+          0.0,
+          0.0
+        ],
+        "significant": false
+      },
+      "over_brier": {
+        "n": 1604,
+        "cand": 0.25116,
+        "base": 0.25116,
+        "delta": 0.0,
+        "ci_95": [
+          0.0,
+          0.0
+        ],
+        "significant": false
+      },
+      "over_logloss": {
+        "n": 1604,
+        "cand": 0.69549,
+        "base": 0.69549,
+        "delta": 0.0,
+        "ci_95": [
+          0.0,
+          0.0
+        ],
+        "significant": false
+      },
+      "ml_brier": {
+        "n": 1612,
+        "cand": 0.21373,
+        "base": 0.21373,
+        "delta": 0.0,
+        "ci_95": [
+          0.0,
+          0.0
+        ],
+        "significant": false
+      },
+      "ml_logloss": {
+        "n": 1612,
+        "cand": 0.61548,
+        "base": 0.61548,
+        "delta": 0.0,
+        "ci_95": [
+          0.0,
+          0.0
+        ],
+        "significant": false
+      }
+    },
+    "gate": {
+      "significant_gains": [],
+      "consistent_gains": [],
+      "significantly_worse": [],
+      "reasons": [
+        "no significant pooled gain"
+      ]
+    },
+    "decision": "rejected",
+    "parity": {
+      "production_end_to_end_parity_max_abs_pts": 0.0099
+    },
+    "mu": "home margin convention: +NFL_POINTS_HFA = 1.5 (0 at neutral sites)",
+    "notes": [
+      "no spread opener in nflverse games.csv: spread CLV not measurable here",
+      "ML Brier/LL use the harness total (identical in both arms)"
+    ],
+    "n_rows": 2420
+  },
+  "nfl_totals": {
+    "n_test": 1617,
+    "folds": [
+      {
+        "test_season": 2021,
+        "train_seasons": [
+          2018,
+          2019,
+          2020
+        ],
+        "mu": 46.408,
+        "selected_b": 1.0,
+        "train_mae_vs_close_by_b": {
+          "1.0": 1.87279,
+          "1.1": 1.90939,
+          "1.2": 2.00299,
+          "1.3": 2.15634,
+          "1.4": 2.35168,
+          "1.5": 2.57989,
+          "1.6": 2.83119
+        },
+        "test_vs_production": {
+          "n_games": 285,
+          "total_mae_vs_close": {
+            "n": 285,
+            "cand": 2.03442,
+            "base": 2.03442,
+            "delta": 0.0,
+            "ci_95": [
+              0.0,
+              0.0
+            ],
+            "significant": false
+          },
+          "total_mae_vs_final": {
+            "n": 285,
+            "cand": 11.03737,
+            "base": 11.03737,
+            "delta": 0.0,
+            "ci_95": [
+              0.0,
+              0.0
+            ],
+            "significant": false
+          },
+          "over_brier": {
+            "n": 282,
+            "cand": 0.25097,
+            "base": 0.25097,
+            "delta": 0.0,
+            "ci_95": [
+              0.0,
+              0.0
+            ],
+            "significant": false
+          },
+          "over_logloss": {
+            "n": 282,
+            "cand": 0.6951,
+            "base": 0.6951,
+            "delta": 0.0,
+            "ci_95": [
+              0.0,
+              0.0
+            ],
+            "significant": false
+          },
+          "total_1h_mae_vs_final": {
+            "n": 285,
+            "cand": 7.12616,
+            "base": 7.12616,
+            "delta": 0.0,
+            "ci_95": [
+              0.0,
+              0.0
+            ],
+            "significant": false
+          },
+          "over_share_pct_vs_close_cand": 43.75,
+          "over_share_pct_vs_close_base": 43.75
+        }
+      },
+      {
+        "test_season": 2022,
+        "train_seasons": [
+          2018,
+          2019,
+          2020,
+          2021
+        ],
+        "mu": 46.394,
+        "selected_b": 1.0,
+        "train_mae_vs_close_by_b": {
+          "1.0": 1.91513,
+          "1.1": 1.95379,
+          "1.2": 2.04032,
+          "1.3": 2.17717,
+          "1.4": 2.35305,
+          "1.5": 2.55949,
+          "1.6": 2.78567
+        },
+        "test_vs_production": {
+          "n_games": 284,
+          "total_mae_vs_close": {
+            "n": 284,
+            "cand": 2.01377,
+            "base": 2.01377,
+            "delta": 0.0,
+            "ci_95": [
+              0.0,
+              0.0
+            ],
+            "significant": false
+          },
+          "total_mae_vs_final": {
+            "n": 284,
+            "cand": 10.53757,
+            "base": 10.53757,
+            "delta": 0.0,
+            "ci_95": [
+              0.0,
+              0.0
+            ],
+            "significant": false
+          },
+          "over_brier": {
+            "n": 281,
+            "cand": 0.25073,
+            "base": 0.25073,
+            "delta": 0.0,
+            "ci_95": [
+              0.0,
+              0.0
+            ],
+            "significant": false
+          },
+          "over_logloss": {
+            "n": 281,
+            "cand": 0.69461,
+            "base": 0.69461,
+            "delta": 0.0,
+            "ci_95": [
+              0.0,
+              0.0
+            ],
+            "significant": false
+          },
+          "total_1h_mae_vs_final": {
+            "n": 284,
+            "cand": 7.0212,
+            "base": 7.0212,
+            "delta": 0.0,
+            "ci_95": [
+              0.0,
+              0.0
+            ],
+            "significant": false
+          },
+          "over_share_pct_vs_close_cand": 48.76,
+          "over_share_pct_vs_close_base": 48.76
+        }
+      },
+      {
+        "test_season": 2023,
+        "train_seasons": [
+          2018,
+          2019,
+          2020,
+          2021,
+          2022
+        ],
+        "mu": 45.952,
+        "selected_b": 1.0,
+        "train_mae_vs_close_by_b": {
+          "1.0": 1.93555,
+          "1.1": 1.97508,
+          "1.2": 2.06323,
+          "1.3": 2.19947,
+          "1.4": 2.37326,
+          "1.5": 2.57604,
+          "1.6": 2.79968
+        },
+        "test_vs_production": {
+          "n_games": 285,
+          "total_mae_vs_close": {
+            "n": 285,
+            "cand": 1.81604,
+            "base": 1.81604,
+            "delta": 0.0,
+            "ci_95": [
+              0.0,
+              0.0
+            ],
+            "significant": false
+          },
+          "total_mae_vs_final": {
+            "n": 285,
+            "cand": 10.42635,
+            "base": 10.42635,
+            "delta": 0.0,
+            "ci_95": [
+              0.0,
+              0.0
+            ],
+            "significant": false
+          },
+          "over_brier": {
+            "n": 281,
+            "cand": 0.25184,
+            "base": 0.25184,
+            "delta": 0.0,
+            "ci_95": [
+              0.0,
+              0.0
+            ],
+            "significant": false
+          },
+          "over_logloss": {
+            "n": 281,
+            "cand": 0.69685,
+            "base": 0.69685,
+            "delta": 0.0,
+            "ci_95": [
+              0.0,
+              0.0
+            ],
+            "significant": false
+          },
+          "total_1h_mae_vs_final": {
+            "n": 285,
+            "cand": 6.51952,
+            "base": 6.51952,
+            "delta": 0.0,
+            "ci_95": [
+              0.0,
+              0.0
+            ],
+            "significant": false
+          },
+          "over_share_pct_vs_close_cand": 69.39,
+          "over_share_pct_vs_close_base": 69.39
+        }
+      },
+      {
+        "test_season": 2024,
+        "train_seasons": [
+          2018,
+          2019,
+          2020,
+          2021,
+          2022,
+          2023
+        ],
+        "mu": 45.541,
+        "selected_b": 1.0,
+        "train_mae_vs_close_by_b": {
+          "1.0": 1.91499,
+          "1.1": 1.94052,
+          "1.2": 2.01627,
+          "1.3": 2.1461,
+          "1.4": 2.31905,
+          "1.5": 2.51977,
+          "1.6": 2.74036
+        },
+        "test_vs_production": {
+          "n_games": 285,
+          "total_mae_vs_close": {
+            "n": 285,
+            "cand": 1.85253,
+            "base": 1.85253,
+            "delta": 0.0,
+            "ci_95": [
+              0.0,
+              0.0
+            ],
+            "significant": false
+          },
+          "total_mae_vs_final": {
+            "n": 285,
+            "cand": 9.89842,
+            "base": 9.89842,
+            "delta": 0.0,
+            "ci_95": [
+              0.0,
+              0.0
+            ],
+            "significant": false
+          },
+          "over_brier": {
+            "n": 282,
+            "cand": 0.25021,
+            "base": 0.25021,
+            "delta": 0.0,
+            "ci_95": [
+              0.0,
+              0.0
+            ],
+            "significant": false
+          },
+          "over_logloss": {
+            "n": 282,
+            "cand": 0.69357,
+            "base": 0.69357,
+            "delta": 0.0,
+            "ci_95": [
+              0.0,
+              0.0
+            ],
+            "significant": false
+          },
+          "total_1h_mae_vs_final": {
+            "n": 285,
+            "cand": 7.04848,
+            "base": 7.04848,
+            "delta": 0.0,
+            "ci_95": [
+              0.0,
+              0.0
+            ],
+            "significant": false
+          },
+          "over_share_pct_vs_close_cand": 43.4,
+          "over_share_pct_vs_close_base": 43.4
+        }
+      },
+      {
+        "test_season": 2025,
+        "train_seasons": [
+          2018,
+          2019,
+          2020,
+          2021,
+          2022,
+          2023,
+          2024
+        ],
+        "mu": 45.371,
+        "selected_b": 1.0,
+        "train_mae_vs_close_by_b": {
+          "1.0": 1.90582,
+          "1.1": 1.93748,
+          "1.2": 2.01928,
+          "1.3": 2.15093,
+          "1.4": 2.32452,
+          "1.5": 2.52405,
+          "1.6": 2.74211
+        },
+        "test_vs_production": {
+          "n_games": 285,
+          "total_mae_vs_close": {
+            "n": 285,
+            "cand": 1.79958,
+            "base": 1.79958,
+            "delta": 0.0,
+            "ci_95": [
+              0.0,
+              0.0
+            ],
+            "significant": false
+          },
+          "total_mae_vs_final": {
+            "n": 285,
+            "cand": 10.52435,
+            "base": 10.52435,
+            "delta": 0.0,
+            "ci_95": [
+              0.0,
+              0.0
+            ],
+            "significant": false
+          },
+          "over_brier": {
+            "n": 285,
+            "cand": 0.25005,
+            "base": 0.25005,
+            "delta": 0.0,
+            "ci_95": [
+              0.0,
+              0.0
+            ],
+            "significant": false
+          },
+          "over_logloss": {
+            "n": 285,
+            "cand": 0.69325,
+            "base": 0.69325,
+            "delta": 0.0,
+            "ci_95": [
+              0.0,
+              0.0
+            ],
+            "significant": false
+          },
+          "total_1h_mae_vs_final": {
+            "n": 285,
+            "cand": 7.15506,
+            "base": 7.15506,
+            "delta": 0.0,
+            "ci_95": [
+              0.0,
+              0.0
+            ],
+            "significant": false
+          },
+          "over_share_pct_vs_close_cand": 61.39,
+          "over_share_pct_vs_close_base": 61.39
+        }
+      },
+      {
+        "test_season": 2026,
+        "train_seasons": [
+          2018,
+          2019,
+          2020,
+          2021,
+          2022,
+          2023,
+          2024,
+          2025
+        ],
+        "mu": 45.364,
+        "selected_b": 1.0,
+        "train_mae_vs_close_by_b": {
+          "1.0": 1.89223,
+          "1.1": 1.92195,
+          "1.2": 2.00007,
+          "1.3": 2.12583,
+          "1.4": 2.29436,
+          "1.5": 2.48926,
+          "1.6": 2.70263
+        },
+        "test_vs_production": {
+          "n_games": 193,
+          "total_mae_vs_close": {
+            "n": 193,
+            "cand": 2.40788,
+            "base": 2.40788,
+            "delta": 0.0,
+            "ci_95": [
+              0.0,
+              0.0
+            ],
+            "significant": false
+          },
+          "total_mae_vs_final": {
+            "n": 193,
+            "cand": 11.12363,
+            "base": 11.12363,
+            "delta": 0.0,
+            "ci_95": [
+              0.0,
+              0.0
+            ],
+            "significant": false
+          },
+          "over_brier": {
+            "n": 193,
+            "cand": 0.25437,
+            "base": 0.25437,
+            "delta": 0.0,
+            "ci_95": [
+              0.0,
+              0.0
+            ],
+            "significant": false
+          },
+          "over_logloss": {
+            "n": 193,
+            "cand": 0.70192,
+            "base": 0.70192,
+            "delta": 0.0,
+            "ci_95": [
+              0.0,
+              0.0
+            ],
+            "significant": false
+          },
+          "total_1h_mae_vs_final": {
+            "n": 193,
+            "cand": 7.20214,
+            "base": 7.20214,
+            "delta": 0.0,
+            "ci_95": [
+              0.0,
+              0.0
+            ],
+            "significant": false
+          },
+          "over_share_pct_vs_close_cand": 64.95,
+          "over_share_pct_vs_close_base": 64.95
+        }
+      }
+    ],
+    "pooled_vs_production": {
+      "n_games": 1617,
+      "total_mae_vs_close": {
+        "n": 1617,
+        "cand": 1.96343,
+        "base": 1.96343,
+        "delta": 0.0,
+        "ci_95": [
+          0.0,
+          0.0
+        ],
+        "significant": false
+      },
+      "total_mae_vs_final": {
+        "n": 1617,
+        "cand": 10.56103,
+        "base": 10.56103,
+        "delta": 0.0,
+        "ci_95": [
+          0.0,
+          0.0
+        ],
+        "significant": false
+      },
+      "over_brier": {
+        "n": 1604,
+        "cand": 0.25119,
+        "base": 0.25119,
+        "delta": 0.0,
+        "ci_95": [
+          0.0,
+          0.0
+        ],
+        "significant": false
+      },
+      "over_logloss": {
+        "n": 1604,
+        "cand": 0.69554,
+        "base": 0.69554,
+        "delta": 0.0,
+        "ci_95": [
+          0.0,
+          0.0
+        ],
+        "significant": false
+      },
+      "total_1h_mae_vs_final": {
+        "n": 1617,
+        "cand": 7.00128,
+        "base": 7.00128,
+        "delta": 0.0,
+        "ci_95": [
+          0.0,
+          0.0
+        ],
+        "significant": false
+      },
+      "over_share_pct_vs_close_cand": 54.38,
+      "over_share_pct_vs_close_base": 54.38
+    },
+    "gate": {
+      "significant_gains": [],
+      "consistent_gains": [],
+      "significantly_worse": [],
+      "reasons": [
+        "no significant pooled gain"
+      ]
+    },
+    "decision": "rejected",
+    "parity": {
+      "components_vs_prep_base_inj_total_max_abs_pts": 0.0,
+      "n": 2749
+    },
+    "mu": "mean production fair total over the fold's training seasons",
+    "notes": [
+      "AN totals opener cache absent in this environment: totals CLV not measured; the over share is measured vs the closing total"
+    ],
+    "n_rows": 2420
+  },
+  "bootstrap_nfl": {
+    "unit": "season-week",
+    "B": 4000,
+    "seed": 7
+  }
+}

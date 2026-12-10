@@ -104,6 +104,9 @@ RAMP_GRID: tuple[float | None, ...] = (None, 10.0, 20.0, 30.0)  # None = full we
 EXT_ALPHA_GRID: tuple[float, ...] = (1.0, 2.0, 3.0, 5.0, 10.0, 20.0, 40.0)
 EXT_RAMP_GRID: tuple[float | None, ...] = (None, 5.0, 10.0, 20.0, 30.0)
 EXT_OUT_JSON = _ROOT / "validation" / "nba_totals_sos_grid_ext_oos_results.json"
+# Optional hook (used by scripts/eval_fair_expansion_oos.py): called with (rows, production_config_key) right after
+# the per-game rows are built; its return value replaces the audit output.
+ROWS_HOOK: Any = None
 PROV_RANK = {"The Odds API consensus": 0, "ESPN BET": 1, "DraftKings": 2, "Draft Kings": 3}
 _VAL_RE = re.compile(r"'value':\s*([0-9.]+)")
 
@@ -541,6 +544,8 @@ def run_audit(write_json: bool = True, extended: bool = False) -> dict[str, Any]
     prod_cfg_key = _cfg_key(
         "sos", NBA_CLOUD_TOTAL_RIDGE_ALPHA, NBA_CLOUD_TOTAL_RIDGE_HALF_LIFE_DAYS, NBA_CLOUD_TOTAL_RIDGE_WEIGHT, NBA_CLOUD_TOTAL_RIDGE_RAMP_GAMES
     )
+    if ROWS_HOOK is not None:
+        return ROWS_HOOK(rows, prod_cfg_key)
     if extended:
         # Baseline = current production (SOS config live since the original audit)
         for row in rows:
