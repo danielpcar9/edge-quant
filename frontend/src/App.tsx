@@ -17,6 +17,7 @@ import { AuthModal, type AuthModalMode } from './components/AuthModal';
 import { BrandLockup } from './components/BrandMark';
 import { ClvAuditSection } from './components/ClvAuditSection';
 import { DayFilterDropdown } from './components/DayFilterDropdown';
+import { useEdgeFade } from './hooks/useEdgeFade';
 import { HeroMetrics } from './components/HeroMetrics';
 import { HowItWorksPage } from './components/HowItWorksPage';
 import { InstallAppButton } from './components/InstallAppButton';
@@ -1270,40 +1271,29 @@ export default function App() {
     return 'TOP 5 PRÓXIMOS';
   }, [activeDayKey, todayKey, tomorrowKey, dayOptions]);
 
-  useEffect(() => {
-    if (typeof window === 'undefined' || typeof IntersectionObserver === 'undefined') return;
-    if (typeof CSS !== 'undefined' && CSS.supports('animation-timeline', 'scroll()')) return;
-    const scroller = filterScrollerRef.current;
-    if (!scroller || activeView !== 'senales') return;
+  // Carril único de filtros: en móvil se desliza con bordes difuminados (Truco 5).
+  useEdgeFade(filterScrollerRef, [activeView, canUseFirstHalf]);
 
-    const first = scroller.firstElementChild;
-    const last = scroller.lastElementChild;
-    if (!first || !last) {
-      scroller.classList.remove('more-start', 'more-end');
+  // Si la liga activa cambia por otra vía (p. ej. «Quitar filtros»), se trae a la vista
+  // dentro del carril sin mover la página. No corre al montar.
+  const didMountLeagueRef = useRef(false);
+  useEffect(() => {
+    if (!didMountLeagueRef.current) {
+      didMountLeagueRef.current = true;
       return;
     }
-
-    const observer = new IntersectionObserver(
-      (entries) => {
-        for (const entry of entries) {
-          if (entry.target === first) {
-            scroller.classList.toggle('more-start', entry.intersectionRatio < 1);
-          }
-          if (entry.target === last) {
-            scroller.classList.toggle('more-end', entry.intersectionRatio < 1);
-          }
-        }
-      },
-      { root: scroller, threshold: 1, rootMargin: '1px' }
-    );
-
-    observer.observe(first);
-    observer.observe(last);
-    return () => {
-      observer.disconnect();
-      scroller.classList.remove('more-start', 'more-end');
-    };
-  }, [activeView, canUseFirstHalf, dayOptions.length]);
+    const rail = filterScrollerRef.current;
+    const active = rail?.querySelector<HTMLElement>('[data-filter-league][aria-pressed="true"]');
+    if (!rail || !active) return;
+    const left = active.offsetLeft;
+    const right = left + active.offsetWidth;
+    if (left < rail.scrollLeft || right > rail.scrollLeft + rail.clientWidth) {
+      rail.scrollTo({
+        left: Math.max(0, left - 32),
+        behavior: prefersReducedMotion ? 'auto' : 'smooth',
+      });
+    }
+  }, [sportFilter, prefersReducedMotion]);
 
   const dayFilteredSignals = useMemo(() => {
     const allSignals = activeData?.signals ?? [];
@@ -1691,120 +1681,98 @@ export default function App() {
           </div>
         </header>
 
-        {/* Non-clipped 2-row Filter Bar on Mobile (< md) + Single-Row Sticky Command Bar on Desktop (md+) */}
+        {/* Filtros de Partidos: una sola fila. Mercado + liga en un carril (se desliza en
+            móvil) y la fecha fija a la derecha. Solo la opción activa va en lima. */}
         {activeView === 'senales' && (
           <div className="stage-dimmable-chrome border-b border-white/[0.08] bg-[#080C18]/92 backdrop-blur-md md:sticky md:top-14 md:z-30">
-            <div
-              ref={filterScrollerRef}
-              className="mx-auto flex max-w-7xl flex-col gap-1.5 px-3.5 py-2 sm:px-8 md:flex-row md:flex-nowrap md:items-center md:gap-2"
-            >
-              {/* Mobile Row 1 / Desktop Left: Markets + 1H + Mobile Day dropdown */}
-              <div className="flex w-full items-center gap-1.5 md:w-auto md:gap-2">
-                {/* Level 2a: Primary Market Group */}
-                <div
-                  role="group"
-                  aria-label="Seleccionar mercado"
-                  className="filter-group-primary relative inline-flex shrink-0 items-center rounded-full p-0.5"
-                >
-                  {BASE_MARKET_TABS.map((tab) => {
-                    const isActive = baseMarket === tab.id;
-                    return (
+            <div className="mx-auto flex max-w-7xl items-center gap-2 px-3.5 py-1.5 sm:px-8">
+              <div ref={filterScrollerRef} className="filter-rail edge-fade min-w-0 flex-1">
+                <div className="filter-rail-track">
+                  <div role="group" aria-label="Seleccionar mercado" className="flex shrink-0 items-center">
+                    {BASE_MARKET_TABS.map((tab) => {
+                      const isActive = baseMarket === tab.id;
+                      return (
+                        <button
+                          key={tab.id}
+                          type="button"
+                          aria-pressed={isActive}
+                          onClick={() => setBaseMarket(tab.id)}
+                          className="filter-option text-small md:px-2.5"
+                        >
+                          <span className="filter-option-label xl:hidden" data-label={tab.shortLabel}>
+                            {tab.shortLabel}
+                          </span>
+                          <span className="filter-option-label hidden xl:inline-flex" data-label={tab.label}>
+                            {tab.label}
+                          </span>
+                          {isActive && (
+                            <motion.span
+                              layoutId="marketFilterMark"
+                              aria-hidden="true"
+                              transition={prefersReducedMotion ? { duration: 0 } : TAB_TRANSITION}
+                              className="filter-option-mark"
+                            />
+                          )}
+                        </button>
+                      );
+                    })}
+
+                    {/* 1H: modificador del mercado (solo Spreads y O/U fuera de NHL) */}
+                    {canUseFirstHalf && (
                       <button
-                        key={tab.id}
                         type="button"
-                        aria-pressed={isActive}
-                        onClick={() => setBaseMarket(tab.id)}
-                        className={`relative z-10 inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full px-2.5 text-small whitespace-nowrap transition-colors sm:min-h-[44px] sm:px-3 ${
-                          isActive
-                            ? 'filter-btn-lime-active font-bold'
-                            : 'font-semibold text-[#CBD5E1] hover:text-[#F8FAFC]'
-                        }`}
+                        aria-pressed={effectivePeriod === '1h'}
+                        aria-label="Filtrar primera mitad (1H)"
+                        onClick={() => setPeriodFilter((prev) => (prev === '1h' ? 'full' : '1h'))}
+                        className="filter-option mono-nums text-small md:px-2.5"
                       >
-                        {isActive && (
-                          <motion.span
-                            layoutId="marketFilterPill"
-                            transition={prefersReducedMotion ? { duration: 0 } : TAB_TRANSITION}
-                            className="filter-pill-lime absolute inset-0 -z-10 rounded-full"
-                          />
+                        <span className="filter-option-label" data-label="1H">
+                          1H
+                        </span>
+                        {effectivePeriod === '1h' && (
+                          <span aria-hidden="true" className="filter-option-mark" />
                         )}
-                        <span className="xl:hidden">{tab.shortLabel}</span>
-                        <span className="hidden xl:inline">{tab.label}</span>
                       </button>
-                    );
-                  })}
-                </div>
-
-                {/* Level 3a: Compact 1H Modifier Toggle */}
-                {canUseFirstHalf && (
-                  <button
-                    type="button"
-                    aria-pressed={effectivePeriod === '1h'}
-                    aria-label="Filtrar primera mitad (1H)"
-                    onClick={() =>
-                      setPeriodFilter((prev) => (prev === '1h' ? 'full' : '1h'))
-                    }
-                    className={`mono-nums inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-full px-2.5 text-small whitespace-nowrap transition-colors sm:min-h-[44px] sm:min-w-[44px] sm:px-3 ${
-                      effectivePeriod === '1h'
-                        ? 'filter-chip-active font-bold'
-                        : 'filter-chip-secondary font-semibold'
-                    }`}
-                  >
-                    1H
-                  </button>
-                )}
-
-                {/* Mobile-only right-aligned Date Popover Dropdown */}
-                {dayOptions.length > 0 && (
-                  <div className="ml-auto flex min-w-0 justify-end md:hidden">
-                    <DayFilterDropdown
-                      dayOptions={dayOptions}
-                      activeDayKey={activeDayKey}
-                      totalCount={activeData?.signals.length ?? 0}
-                      onSelectDay={setDaySelection}
-                    />
+                    )}
                   </div>
-                )}
+
+                  <span aria-hidden="true" className="filter-rail-sep" />
+
+                  <div role="group" aria-label="Seleccionar liga" className="flex shrink-0 items-center">
+                    {SPORT_TABS.map((tab) => {
+                      const isActive = sportFilter === tab.id;
+                      return (
+                        <button
+                          key={tab.id}
+                          type="button"
+                          aria-pressed={isActive}
+                          data-filter-league={tab.id}
+                          onClick={() => setSportFilter(tab.id)}
+                          className="filter-option text-small md:px-2.5"
+                        >
+                          <span className="filter-option-label lg:hidden" data-label={tab.shortLabel}>
+                            {tab.shortLabel}
+                          </span>
+                          <span className="filter-option-label hidden lg:inline-flex" data-label={tab.label}>
+                            {tab.label}
+                          </span>
+                          {isActive && (
+                            <motion.span
+                              layoutId="sportFilterMark"
+                              aria-hidden="true"
+                              transition={prefersReducedMotion ? { duration: 0 } : TAB_TRANSITION}
+                              className="filter-option-mark"
+                            />
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
               </div>
 
-              <span aria-hidden="true" className="filter-divider hidden h-5 w-px shrink-0 md:block" />
-
-              {/* Mobile Row 2 (full-width non-clipped 4-col pill grid) / Desktop Inline League Group */}
-              <div
-                role="group"
-                aria-label="Seleccionar liga"
-                className="filter-group-primary relative grid w-full grid-cols-4 items-center rounded-full p-0.5 md:inline-flex md:w-auto md:shrink-0"
-              >
-                {SPORT_TABS.map((tab) => {
-                  const isActive = sportFilter === tab.id;
-                  return (
-                    <button
-                      key={tab.id}
-                      type="button"
-                      aria-pressed={isActive}
-                      onClick={() => setSportFilter(tab.id)}
-                      className={`relative z-10 inline-flex min-h-[44px] items-center justify-center rounded-full px-2 text-small whitespace-nowrap transition-colors md:min-h-[44px] md:min-w-[44px] md:px-3 ${
-                        isActive
-                          ? 'filter-btn-lime-active font-bold'
-                          : 'font-semibold text-[#CBD5E1] hover:text-[#F8FAFC]'
-                      }`}
-                    >
-                      {isActive && (
-                        <motion.span
-                          layoutId="sportFilterPill"
-                          transition={prefersReducedMotion ? { duration: 0 } : TAB_TRANSITION}
-                          className="filter-pill-lime absolute inset-0 -z-10 rounded-full"
-                        />
-                      )}
-                      <span className="lg:hidden">{tab.shortLabel}</span>
-                      <span className="hidden lg:inline">{tab.label}</span>
-                    </button>
-                  );
-                })}
-              </div>
-
-              {/* Desktop-only right-aligned Date Popover Dropdown */}
               {dayOptions.length > 0 && (
-                <div className="hidden shrink-0 md:ml-auto md:block">
+                <div className="flex shrink-0 justify-end">
                   <DayFilterDropdown
                     dayOptions={dayOptions}
                     activeDayKey={activeDayKey}
