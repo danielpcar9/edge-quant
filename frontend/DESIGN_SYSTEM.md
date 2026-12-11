@@ -183,6 +183,20 @@ Solo frontend: no cambia modelo, datos ni lógica.
 | 100dvh | `.modal-dvh` (`max-height: calc(100dvh − 1.75rem)`, 3 rem desde 640 px) y `.sheet-dvh` (`height: 100dvh`), con `100vh` como respaldo. |
 | No usar | `mix-blend-mode: multiply` (no hay fotos de producto con fondo blanco). |
 
+## 6.5 Filtros de Partidos en una fila (`App.tsx`, `DayFilterDropdown.tsx`, bloque *Filtros* de `index.css`)
+
+Solo presentación: mismas opciones, mismos estados y mismas acciones que antes.
+
+| Regla | Detalle |
+| --- | --- |
+| Una fila | `.filter-rail` > `.filter-rail-track`: Mercado (ML · Spreads · O/U, más 1H cuando hay datos) · separador `.filter-rail-sep` (1×14 px, `--line-3`) · Liga (Todo · NFL · NBA · NHL). El selector de día queda a la derecha, fuera del riel. |
+| Sin pastillas | `.filter-option`: sin fondo ni borde, `--text-muted` peso 500; activa (`aria-pressed="true"`) en `--accent-ink` peso 700 con subrayado `.filter-option-mark` de 16×2 px. Light usa `--accent-ink` #3F6212 por contraste. |
+| Sin saltos | `.filter-option-label::after` reserva el ancho en negrita; el subrayado se desliza con `layoutId` de framer-motion. |
+| Móvil | Objetivos ≥ 44×44; el riel se desplaza en horizontal con `.edge-fade` (32 px) y la liga activa se lleva a la vista al cambiar. |
+| Día | `.filter-day` atenuado; en lima solo con un día concreto elegido (`data-selected`). |
+
+Figma: página *Partidos · Filtros* en `DzGyjvwTurShNV5cqfB9aT` (componentes *Filtro / Opción* y *Filtro / Fecha*, pantallas Dark/Light a 1440 y 360).
+
 ## 7. Flujo Operativo Figma MCP
 
 1. **Figma → Código (`figma-design-to-code`):** usar variables de `frontend/src/index.css`, íconos de `lucide-react`, `.mono-nums` en cifras, y validar Dark/Light/`360px`.
