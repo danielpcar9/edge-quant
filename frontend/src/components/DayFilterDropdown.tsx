@@ -137,8 +137,8 @@ export function DayFilterDropdown({
   if (dayOptions.length === 1) {
     const onlyDay = dayOptions[0];
     return (
-      <span className="filter-chip-secondary mono-nums inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-full px-3 text-small font-semibold whitespace-nowrap">
-        <Calendar className="h-3.5 w-3.5 shrink-0 opacity-80" aria-hidden="true" />
+      <span className="filter-day mono-nums inline-flex min-h-[44px] shrink-0 items-center gap-1.5 px-2 text-small whitespace-nowrap">
+        <Calendar className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
         <span>
           {onlyDay.compactLabel} ({onlyDay.count})
         </span>
@@ -233,16 +233,15 @@ export function DayFilterDropdown({
         aria-controls={popoverId}
         aria-label={`Filtrar por fecha: ${activeDay ? activeDay.fullLabel : 'Todas las fechas'} (${triggerCount})`}
         style={{ anchorName } as AnchorCSSProperties}
-        className={`mono-nums inline-flex min-h-[44px] max-w-full min-w-0 items-center gap-1 rounded-full px-2.5 text-small whitespace-nowrap transition-colors sm:gap-1.5 sm:px-3 ${
-          isSpecificDay ? 'filter-chip-active font-bold' : 'filter-chip-secondary font-semibold'
-        }`}
+        data-selected={isSpecificDay}
+        className="filter-day mono-nums inline-flex min-h-[44px] max-w-full min-w-0 items-center gap-1.5 rounded-lg px-2 text-small whitespace-nowrap"
       >
         <Calendar className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
         <span className="min-w-0 truncate">
-          {triggerLabel} <span className="opacity-80">({triggerCount})</span>
+          {triggerLabel} ({triggerCount})
         </span>
         <ChevronDown
-          className={`h-3 w-3 shrink-0 opacity-80 transition-transform duration-[180ms] ${
+          className={`h-3 w-3 shrink-0 transition-transform duration-[180ms] ${
             isOpen ? 'rotate-180' : ''
           }`}
           aria-hidden="true"

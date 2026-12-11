@@ -42,18 +42,6 @@
   initial-value: 0px;
 }
 
-@property --fade-start {
-  syntax: "<length>";
-  inherits: false;
-  initial-value: 0px;
-}
-
-@property --fade-end {
-  syntax: "<length>";
-  inherits: false;
-  initial-value: 0px;
-}
-
 /* Dark theme is the default; map <meta name="color-scheme"> back to CSS color-scheme so cascade & light-dark() follow it */
 :root {
   color-scheme: dark;
@@ -1625,73 +1613,130 @@
   }
 }
 
-/* Horizontal Partidos filter row: 3-tier hierarchy + scroll-driven fade hints (Modern Web Guidance) */
-.filter-bar-scroller {
+/* Filtros de Partidos: una sola fila. Mercado + liga viven en un carril de texto
+   (sin bandejas, bordes ni rellenos); solo la opción activa va en lima (--accent-ink)
+   con un subrayado de 16×2 px que no depende solo del color. En móvil el carril se
+   desliza y .edge-fade difumina el lado con contenido oculto. */
+.filter-rail {
   overflow-x: auto;
+  overflow-y: hidden;
   overscroll-behavior-x: contain;
   scrollbar-width: none;
   -webkit-overflow-scrolling: touch;
-  scroll-padding-inline: 2rem;
-  --fade-size: 2rem;
-  mask:
-    linear-gradient(black, black) no-clip subtract,
-    linear-gradient(to right, black, transparent) 0 0 / var(--fade-start) 100% no-repeat no-clip,
-    linear-gradient(to right, transparent, black) 100% 0 / var(--fade-end) 100% no-repeat no-clip;
+  --fade-size: 32px;
 }
 
-.filter-bar-scroller::-webkit-scrollbar {
+.filter-rail::-webkit-scrollbar {
   display: none;
 }
 
-@supports (animation-timeline: scroll()) {
-  .filter-bar-scroller {
-    animation: reveal-filter-fade-start var(--ease-standard) both, hide-filter-fade-end var(--ease-standard) both;
-    animation-timeline: scroll(self inline);
-    animation-range: 0 var(--fade-size), calc(100% - var(--fade-size)) 100%;
+.filter-rail-track {
+  display: flex;
+  align-items: center;
+  width: max-content;
+}
+
+.filter-rail-sep {
+  flex: none;
+  width: 1px;
+  height: 14px;
+  margin-inline: 4px;
+  background-color: var(--line-3);
+}
+
+@media (min-width: 768px) {
+  .filter-rail-sep { margin-inline: 8px; }
+}
+
+.filter-option {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  min-width: var(--target-size, 44px);
+  min-height: var(--target-size, 44px);
+  padding-inline: 8px;
+  border-radius: 10px;
+  background: none;
+  color: var(--text-muted);
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.filter-option[aria-pressed="true"] {
+  color: var(--accent-ink);
+  font-weight: 700;
+}
+
+/* El contorno de foco va hacia dentro: el carril recorta lo que sale de sus 44 px. */
+.filter-option:focus-visible {
+  outline-offset: -2px;
+}
+
+@media (hover: hover) {
+  .filter-option:not([aria-pressed="true"]):hover {
+    color: var(--text-primary);
   }
 }
 
-@supports not (animation-timeline: scroll()) {
-  .filter-bar-scroller {
-    transition: --fade-start 0.2s var(--ease-standard), --fade-end 0.2s var(--ease-standard);
+/* Reserva el ancho en negrita para que la fila no salte al cambiar de opción. */
+.filter-option-label {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.filter-option-label::after {
+  content: attr(data-label);
+  height: 0;
+  overflow: hidden;
+  visibility: hidden;
+  font-weight: 700;
+  pointer-events: none;
+  user-select: none;
+}
+
+.filter-option-mark {
+  position: absolute;
+  left: 50%;
+  bottom: 7px;
+  width: 16px;
+  height: 2px;
+  margin-left: -8px;
+  border-radius: 1px;
+  background-color: var(--accent-ink);
+}
+
+@media (forced-colors: active) {
+  .filter-option-mark {
+    forced-color-adjust: none;
+    background-color: Highlight;
   }
-  .filter-bar-scroller.more-start {
-    --fade-start: var(--fade-size);
+}
+
+/* Fecha: texto atenuado sin borde ni relleno; lima solo con un día elegido. */
+.filter-day {
+  color: var(--text-muted);
+  font-weight: 500;
+}
+
+.filter-day[data-selected="true"] {
+  color: var(--accent-ink);
+  font-weight: 700;
+}
+
+@media (hover: hover) {
+  button.filter-day:not([data-selected="true"]):hover {
+    color: var(--text-primary);
   }
-  .filter-bar-scroller.more-end {
-    --fade-end: var(--fade-size);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .filter-option,
+  button.filter-day {
+    transition: color 160ms var(--ease-standard);
   }
-}
-
-@keyframes reveal-filter-fade-start {
-  to {
-    --fade-start: var(--fade-size);
-  }
-}
-
-@keyframes hide-filter-fade-end {
-  from {
-    --fade-end: var(--fade-size);
-  }
-}
-
-.filter-group-primary {
-  background-color: var(--seg-tray-bg);
-  border: 1px solid var(--surface-border);
-}
-
-.filter-pill-lime {
-  background-color: #C8F135;
-  box-shadow: 0 1px 8px rgba(200, 241, 53, 0.22);
-}
-
-:root[data-theme="light"] .filter-pill-lime {
-  background-color: #C8F135;
-  box-shadow: inset 0 0 0 1px rgba(63, 98, 18, 0.46), 0 1px 2px rgba(15, 23, 42, 0.08);
-}
-
-.filter-btn-lime-active {
-  color: #080C18;
 }
 
 .filter-chip-secondary {
@@ -1724,10 +1769,6 @@
   border-color: rgba(63, 98, 18, 0.48);
   color: #080C18;
   box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
-}
-
-.filter-divider {
-  background-color: var(--divider-mid);
 }
 
 /* Anchored Share mode & Day filter popovers (Dark & Light via CSS variables) */
