@@ -10913,3 +10913,100 @@ def test_selection_bias_kpis_use_all_games_not_only_signals(tmp_path: Path) -> N
     # Signal-only MAE (existing KPI) stays as it was and differs from the all-games MAE
     assert clv_api["by_sport"]["NBA"]["mae_vs_closing"] == round((15.5 + 2.0 + 6.0) / 3.0, 2)
     assert clv_api["by_market"]["totals"]["selection_bias"]["NBA"]["dog_or_over_label"] == "over"
+
+
+def test_push_bundle_to_worker_skips_unchanged_json_and_always_writes_meta_and_db(tmp_path, monkeypatch):
+    """KV write budget: unchanged JSON snapshots are not re-PUT; meta.json and the DB are always written;
+    a failed PUT is never cached as pushed; the cache expires every KV_FULL_PUSH_INTERVAL_SEC."""
+    import sqlite3 as _sqlite3
+
+    import pytest
+
+    import scripts.export_static as exp_mod
+
+    db_file = tmp_path / "kv.db"
+    conn = _sqlite3.connect(db_file)
+    conn.execute("CREATE TABLE t (x INTEGER)")
+    conn.commit()
+    conn.close()
+
+    puts: list[str] = []
+    fail_paths: set[str] = set()
+
+    class _Resp:
+        def __init__(self, path: str) -> None:
+            self.path = path
+
+        def raise_for_status(self) -> None:
+            if self.path in fail_paths:
+                raise RuntimeError(f"HTTP 500 for {self.path}")
+
+    class _Client:
+        def __init__(self, *args, **kwargs) -> None:
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc) -> bool:
+            return False
+
+        def put(self, url: str, headers=None, content=None):
+            path = url.split("workers.dev", 1)[1]
+            puts.append(path)
+            return _Resp(path)
+
+    clock = {"t": 1_000.0}
+    monkeypatch.setattr(exp_mod.httpx, "Client", _Client)
+    monkeypatch.setattr(exp_mod.time, "monotonic", lambda: clock["t"])
+    exp_mod.reset_kv_push_cache()
+
+    url = "https://x.workers.dev"
+    files = {
+        "spreads.json": {"signals": [1]},
+        "clv.json": {"overall": 1},
+        "meta.json": {"exported_at": "a"},
+    }
+
+    # 1. First push after process start writes everything (3 JSON + DB).
+    assert exp_mod.push_bundle_to_worker(db_file, files, url, "s") is True
+    assert puts == ["/internal/kv/spreads.json", "/internal/kv/clv.json", "/internal/kv/meta.json", "/internal/db"]
+
+    # 2. Same content 20 min later: only meta.json + DB are written.
+    puts.clear()
+    clock["t"] += 1_200
+    files["meta.json"] = {"exported_at": "b"}
+    exp_mod.push_bundle_to_worker(db_file, files, url, "s")
+    assert puts == ["/internal/kv/meta.json", "/internal/db"]
+
+    # 3. A changed file is written again; the unchanged one stays skipped.
+    puts.clear()
+    clock["t"] += 1_200
+    files["spreads.json"] = {"signals": [1, 2]}
+    exp_mod.push_bundle_to_worker(db_file, files, url, "s")
+    assert puts == ["/internal/kv/spreads.json", "/internal/kv/meta.json", "/internal/db"]
+
+    # 4. A failed PUT is not cached: the next sync retries that file.
+    puts.clear()
+    clock["t"] += 1_200
+    files["clv.json"] = {"overall": 2}
+    fail_paths.add("/internal/kv/clv.json")
+    with pytest.raises(RuntimeError):
+        exp_mod.push_bundle_to_worker(db_file, files, url, "s")
+    fail_paths.clear()
+    puts.clear()
+    clock["t"] += 1_200
+    exp_mod.push_bundle_to_worker(db_file, files, url, "s")
+    assert puts == ["/internal/kv/clv.json", "/internal/kv/meta.json", "/internal/db"]
+
+    # 5. After KV_FULL_PUSH_INTERVAL_SEC everything is written again (self-heal), then skipping resumes.
+    puts.clear()
+    clock["t"] += exp_mod.KV_FULL_PUSH_INTERVAL_SEC
+    exp_mod.push_bundle_to_worker(db_file, files, url, "s")
+    assert len(puts) == 4
+    puts.clear()
+    clock["t"] += 1_200
+    exp_mod.push_bundle_to_worker(db_file, files, url, "s")
+    assert puts == ["/internal/kv/meta.json", "/internal/db"]
+
+    exp_mod.reset_kv_push_cache()

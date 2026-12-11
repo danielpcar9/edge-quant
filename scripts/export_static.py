@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import gc
 import gzip
+import hashlib
 import json
 import logging
 import os
@@ -356,26 +357,63 @@ def restore_db_from_worker(
             tmp_path.unlink()
 
 
+# KV write budget (Workers Free = 1,000 writes/day). Every sync used to PUT all 11 JSON files + the DB
+# (12 writes x 54 syncs/day = 648 writes/day). Files whose bytes did not change since the last successful
+# push in this process are skipped. meta.json and the DB are always written. The cache lives only in this
+# process (a Render restart pushes everything again) and is ignored every KV_FULL_PUSH_INTERVAL_SEC so KV
+# self-heals if a key is ever changed or removed by hand.
+KV_ALWAYS_PUSH_FILES = frozenset({"meta.json"})
+KV_FULL_PUSH_INTERVAL_SEC = 6 * 3600
+_last_pushed_digests: dict[str, str] = {}
+_last_full_push_monotonic: float | None = None
+
+
+def reset_kv_push_cache() -> None:
+    """Forget what was pushed, so the next push writes every file (used by tests)."""
+    global _last_full_push_monotonic
+    _last_pushed_digests.clear()
+    _last_full_push_monotonic = None
+
+
 def push_bundle_to_worker(
     db_path: Path,
     files: dict[str, Any],
     cf_worker_url: str,
     sync_secret: str,
 ) -> bool:
-    """Upload updated JSON snapshots and gzipped SQLite DB directly into Cloudflare Worker KV."""
+    """Upload changed JSON snapshots and the gzipped SQLite DB into Cloudflare Worker KV."""
+    global _last_full_push_monotonic
     base = cf_worker_url.rstrip("/")
     headers = {"Authorization": f"Bearer {sync_secret}"}
     _checkpoint_sqlite(db_path)
 
+    now = time.monotonic()
+    force_full = (
+        _last_full_push_monotonic is None
+        or now - _last_full_push_monotonic >= KV_FULL_PUSH_INTERVAL_SEC
+    )
+    pushed: list[str] = []
+    skipped: list[str] = []
+
     with httpx.Client(timeout=30.0) as client:
         for filename, content in files.items():
             payload_bytes = json.dumps(content, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+            digest = hashlib.sha256(payload_bytes).hexdigest()
+            if (
+                not force_full
+                and filename not in KV_ALWAYS_PUSH_FILES
+                and _last_pushed_digests.get(filename) == digest
+            ):
+                skipped.append(filename)
+                continue
             resp = client.put(
                 f"{base}/internal/kv/{filename}",
                 headers={**headers, "Content-Type": "application/json; charset=utf-8"},
                 content=payload_bytes,
             )
             resp.raise_for_status()
+            _last_pushed_digests[filename] = digest
+            pushed.append(filename)
 
         db_gz = gzip.compress(db_path.read_bytes(), compresslevel=6)
         db_resp = client.put(
@@ -385,10 +423,17 @@ def push_bundle_to_worker(
         )
         db_resp.raise_for_status()
 
+    if force_full:
+        _last_full_push_monotonic = now
+
     logger.info(
-        "Pushed %d JSON snapshots + gzipped DB (%d bytes) to Cloudflare KV.",
-        len(files),
+        "KV push: %d JSON written, %d unchanged skipped (%s), + gzipped DB (%d bytes); kv_writes=%d%s.",
+        len(pushed),
+        len(skipped),
+        ",".join(skipped) or "-",
         len(db_gz),
+        len(pushed) + 1,
+        " [full push]" if force_full else "",
     )
     return True
 

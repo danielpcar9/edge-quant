@@ -6,7 +6,7 @@
 - **Frontend & Edge Worker (Cloudflare Workers + Assets + KV):** `https://edge-quant.eldanypalomo.workers.dev`
   - Auto-deploys on push to `origin/main` (~3–5 min).
   - KV namespace `EDGE_DATA` (`9f1c6c9941094e7c8aa92cfa3ea6d462`) stores `/data/*.json` and `db:sports_mvp.db.gz`.
-  - Cron (`frontend/worker/index.ts`, `*/10 * * * *`): runs full sync every **20 min** (`:10, :30, :50`) during active slate hours `09:00–23:59` CST (`15:00–05:59 UTC`) and hourly (`:10`) overnight (~540 KV puts/day, safely under Cloudflare's 1,000/day free KV cap); non-sync ticks ping Render `/api/health` to keep it warm.
+  - Cron (`frontend/worker/index.ts`, `*/10 * * * *`): runs full sync every **20 min** (`:10, :30, :50`) during active slate hours `09:00–23:59` CST (`15:00–05:59 UTC`) and hourly (`:10`) overnight (54 syncs/day; each sync PUTs `meta.json` + `db:sports_mvp.db.gz` always and the other 10 `/data/*.json` only when their bytes changed since the last push in that Render process (`push_bundle_to_worker`, full re-push every 6 h or after a restart) — worst case 12 × 54 = 648 KV writes/day vs Cloudflare's 1,000/day free cap, floor 108); non-sync ticks ping Render `/api/health` to keep it warm.
 - **Sync Backend (Render Free FastAPI):** `https://edge-quant-api-bu23.onrender.com` (auto-deploys on push to `origin/main`).
 - **Constraints:** Keep total hosting/data cost at **\$0/month** unless the user explicitly approves a paid API. Never bypass anti-bot/WAF/CAPTCHA gates.
 
