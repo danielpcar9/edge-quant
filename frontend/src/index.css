@@ -1681,10 +1681,13 @@
 }
 
 /* Reserva el ancho en negrita para que la fila no salte al cambiar de opción. */
-.filter-option-label {
-  display: inline-flex;
-  flex-direction: column;
-  align-items: center;
+/* En @layer components para que hidden / xl:hidden / lg:hidden (utilities) ganen. */
+@layer components {
+  .filter-option-label {
+    display: inline-flex;
+    flex-direction: column;
+    align-items: center;
+  }
 }
 
 .filter-option-label::after {
