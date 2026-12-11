@@ -1,0 +1,36 @@
+name: QA filtros (temporal)
+on:
+  push:
+    branches: [claude/filtros-una-fila-qa]
+permissions:
+  contents: read
+jobs:
+  shots:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Build después
+        run: cd frontend && npm ci && VITE_STATIC_MODE=true npm run build
+      - name: Build antes (main)
+        run: |
+          git worktree add /tmp/antes origin/main
+          rm -rf /tmp/antes/frontend/public/data && cp -r frontend/public/data /tmp/antes/frontend/public/data
+          cd /tmp/antes/frontend && npm ci && VITE_STATIC_MODE=true npm run build
+      - name: Playwright
+        run: mkdir -p /tmp/pw && cd /tmp/pw && npm init -y >/dev/null && npm i playwright@1.49.1 && npx playwright install --with-deps chromium
+      - name: Capturas
+        run: |
+          (cd frontend && npx vite preview --port 4173 --strictPort &) 
+          (cd /tmp/antes/frontend && npx vite preview --port 4174 --strictPort &)
+          sleep 6
+          cp .github/qa/shots.mjs /tmp/pw/shots.mjs
+          cd /tmp/pw && node shots.mjs "$GITHUB_WORKSPACE/qa-out"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: qa-filtros
+          path: qa-out
