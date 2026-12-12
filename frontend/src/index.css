@@ -1644,10 +1644,6 @@
   background-color: var(--line-3);
 }
 
-@media (min-width: 768px) {
-  .filter-rail-sep { margin-inline: 8px; }
-}
-
 .filter-option {
   position: relative;
   display: inline-flex;
@@ -1716,6 +1712,14 @@
     forced-color-adjust: none;
     background-color: Highlight;
   }
+}
+
+/* Escritorio: el texto sube a text-body (15 px) y el separador, el aire y la marca
+   crecen con él, sin cambiar los 44 px de alto. */
+@media (min-width: 768px) {
+  .filter-rail-sep { height: 18px; margin-inline: 10px; }
+  .filter-option { padding-inline: 12px; }
+  .filter-option-mark { width: 20px; margin-left: -10px; bottom: 6px; }
 }
 
 /* Fecha: texto atenuado sin borde ni relleno; lima solo con un día elegido. */
