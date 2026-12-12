@@ -18,6 +18,15 @@ interface WorkerEnv {
   EDGE_DATA: EdgeKVNamespace;
   SYNC_SECRET?: string;
   RENDER_SYNC_URL?: string;
+  /**
+   * Fine-grained GitHub token with Actions: write on GITHUB_SYNC_REPO. When set, the cron
+   * dispatches the GitHub Actions KV sync on every sync tick and never calls Render
+   * (no sync, no keep-alive), so only one of the two ever writes to KV.
+   */
+  GITHUB_DISPATCH_TOKEN?: string;
+  GITHUB_SYNC_REPO?: string;
+  GITHUB_SYNC_WORKFLOW?: string;
+  GITHUB_SYNC_REF?: string;
 }
 
 interface ScheduledEventController {
@@ -172,6 +181,71 @@ async function keepRenderWarm(env: WorkerEnv): Promise<void> {
   const renderUrl = env.RENDER_SYNC_URL?.trim();
   if (!renderUrl) return;
   await wakeRenderService(renderUrl, 'keepalive');
+}
+
+const DEFAULT_GITHUB_SYNC_REPO = 'danielpcar9/edge-quant';
+const DEFAULT_GITHUB_SYNC_WORKFLOW = 'sync-and-export.yml';
+const DEFAULT_GITHUB_SYNC_REF = 'main';
+
+/**
+ * Starts the GitHub Actions KV sync (workflow_dispatch). GitHub answers 204 with no body on
+ * success. GitHub's own `schedule:` trigger is best-effort and was dropped for hours at a
+ * time on this repo, so the Worker cron (which fires reliably) drives the cadence instead.
+ */
+async function dispatchGithubSync(
+  env: WorkerEnv,
+  source: 'cron'
+): Promise<{ ok: boolean; status: number }> {
+  const token = env.GITHUB_DISPATCH_TOKEN?.trim();
+  if (!token) {
+    console.log(JSON.stringify({ event: 'github_dispatch_skipped_unconfigured', source }));
+    return { ok: false, status: 503 };
+  }
+  const repo = env.GITHUB_SYNC_REPO?.trim() || DEFAULT_GITHUB_SYNC_REPO;
+  const workflow = env.GITHUB_SYNC_WORKFLOW?.trim() || DEFAULT_GITHUB_SYNC_WORKFLOW;
+  const ref = env.GITHUB_SYNC_REF?.trim() || DEFAULT_GITHUB_SYNC_REF;
+  const url = `https://api.github.com/repos/${repo}/actions/workflows/${encodeURIComponent(workflow)}/dispatches`;
+  const startedAt = Date.now();
+  try {
+    const resp = await fetch(url, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        Accept: 'application/vnd.github+json',
+        'X-GitHub-Api-Version': '2022-11-28',
+        'Content-Type': 'application/json',
+        'User-Agent': 'edge-quant-worker/1.0',
+      },
+      body: JSON.stringify({ ref }),
+      signal: AbortSignal.timeout(15_000),
+    });
+    const ok = resp.status === 204 || resp.ok;
+    const snippet = ok ? '' : (await resp.text()).slice(0, 200);
+    if (ok) await resp.body?.cancel();
+    console.log(
+      JSON.stringify({
+        event: ok ? 'github_dispatch_ok' : 'github_dispatch_failed',
+        source,
+        status: resp.status,
+        repo,
+        workflow,
+        ref,
+        elapsed_ms: Date.now() - startedAt,
+        ...(snippet ? { snippet } : {}),
+      })
+    );
+    return { ok, status: resp.status };
+  } catch (err) {
+    console.error(
+      JSON.stringify({
+        event: 'github_dispatch_error',
+        source,
+        elapsed_ms: Date.now() - startedAt,
+        error: err instanceof Error ? err.message : String(err),
+      })
+    );
+    return { ok: false, status: 504 };
+  }
 }
 
 async function triggerRenderSync(
@@ -572,14 +646,19 @@ export default {
     const minute = scheduledDate.getUTCMinutes();
     // Active slate window: 09:00-23:59 CST (UTC-6) => UTC 15:00-05:59 -> sync every 20 min (:10, :30, :50)
     // Overnight window:    00:00-08:59 CST (UTC-6) => UTC 06:00-14:59 -> sync hourly (:10)
-    // Total: 45 + 9 = 54 syncs/day (~540 KV puts/day, safely under Cloudflare's 1,000/day free KV cap).
+    // Total: 45 + 9 = 54 syncs/day; each sync writes at most 12 KV keys (<= 648 KV writes/day,
+    // under Cloudflare's 1,000/day free KV cap).
+    // With GITHUB_DISPATCH_TOKEN set, sync ticks dispatch the GitHub Actions KV sync and Render is
+    // never called (no sync, no keep-alive). Without it, the legacy Render sync + keep-alive runs.
+    const useGithubSync = Boolean(env.GITHUB_DISPATCH_TOKEN?.trim());
     const isActiveSlateWindow = utcHour >= 15 || utcHour < 6;
     const isSyncTick = isActiveSlateWindow
       ? minute === 10 || minute === 30 || minute === 50
       : minute === 10;
     console.log(
       JSON.stringify({
-        event: isSyncTick ? 'cron_triggered' : 'cron_keepalive',
+        event: isSyncTick ? 'cron_triggered' : useGithubSync ? 'cron_idle' : 'cron_keepalive',
+        sync_backend: useGithubSync ? 'github_actions' : 'render',
         cron: controller.cron,
         utc_hour: utcHour,
         minute,
@@ -587,6 +666,10 @@ export default {
         scheduled_time: controller.scheduledTime,
       })
     );
+    if (useGithubSync) {
+      if (isSyncTick) ctx.waitUntil(dispatchGithubSync(env, 'cron'));
+      return;
+    }
     ctx.waitUntil(isSyncTick ? triggerRenderSync(env, 'cron') : keepRenderWarm(env));
   },
 };

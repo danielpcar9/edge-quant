@@ -1,14 +1,15 @@
 name: Sync Market Data to Cloudflare KV
 
-# Respaldo $0 del sync de Render: mismo ciclo que POST /api/cloud-sync
+# Sync $0 que reemplaza al de Render: mismo ciclo que POST /api/cloud-sync
 # (restaurar la base desde KV -> sync en vivo -> subir JSON + base a KV). No commitea nada.
 #
-# Horario (UTC), igual que el cron del Worker:
+# Horario (UTC), el mismo del cron del Worker que lo dispara:
 #   - cada 20 min de 15:00 a 05:59 UTC (09:00–23:59 CST, horas de juegos)
 #   - cada hora de 06:00 a 14:59 UTC (madrugada CST)
 # 54 corridas/día × ≤12 escrituras = ≤648 escrituras KV/día (tope gratis: 1,000).
-# Si Render vuelve a sincronizar desde el cron del Worker, desactiva este workflow
-# (o el sync del Worker) para no duplicar escrituras en KV.
+# Con GITHUB_DISPATCH_TOKEN puesto en el Worker, el cron ya no llama a Render (ni sync ni
+# keep-alive), así que Render y este workflow nunca escriben en KV a la vez. Cada corrida es
+# un proceso nuevo y sube las 12 llaves (el filtro de JSON sin cambios no ahorra aquí).
 #
 # Secrets del repo:
 #   - SYNC_SECRET (obligatorio, el mismo del Worker)
@@ -18,11 +19,11 @@ name: Sync Market Data to Cloudflare KV
 #     refrescar los finales de ayer (CLV). Para activarlo, añade al env del paso:
 #       ODDS_API_KEY: ${{ secrets.ODDS_API_KEY }}
 
+# El horario lo pone el cron del Worker (frontend/worker/index.ts): en cada tick de sync
+# (:10/:30/:50 de 15 a 05 UTC, :10 de 06 a 14 UTC) llama a workflow_dispatch con el secret
+# GITHUB_DISPATCH_TOKEN del Worker. El `schedule:` de GitHub es de mejor esfuerzo y se saltó
+# horas enteras en este repo, por eso ya no se usa aquí (y así no hay corridas dobles).
 on:
-  schedule:
-    - cron: "7,27,47 15-23 * * *"
-    - cron: "7,27,47 0-5 * * *"
-    - cron: "7 6-14 * * *"
   workflow_dispatch:
 
 permissions:
