@@ -10,7 +10,13 @@ name: Sync Market Data to Cloudflare KV
 # Si Render vuelve a sincronizar desde el cron del Worker, desactiva este workflow
 # (o el sync del Worker) para no duplicar escrituras en KV.
 #
-# Secrets del repo: SYNC_SECRET (el mismo del Worker) y CF_WORKER_URL.
+# Secrets del repo:
+#   - SYNC_SECRET (obligatorio, el mismo del Worker)
+#   - CF_WORKER_URL (obligatorio, https://edge-quant.eldanypalomo.workers.dev)
+#   - ODDS_API_KEY (opcional, NO conectado al paso). Si el sync lo recibe, deja Action
+#     Network y usa The Odds API: ~324 créditos/día vs 500/mes gratis, sin Moneyline y sin
+#     refrescar los finales de ayer (CLV). Para activarlo, añade al env del paso:
+#       ODDS_API_KEY: ${{ secrets.ODDS_API_KEY }}
 
 on:
   schedule:
