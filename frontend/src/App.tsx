@@ -1697,7 +1697,7 @@ export default function App() {
                           type="button"
                           aria-pressed={isActive}
                           onClick={() => setBaseMarket(tab.id)}
-                          className="filter-option text-small md:px-2.5"
+                          className="filter-option text-small md:text-body"
                         >
                           <span className="filter-option-label xl:hidden" data-label={tab.shortLabel}>
                             {tab.shortLabel}
@@ -1724,7 +1724,7 @@ export default function App() {
                         aria-pressed={effectivePeriod === '1h'}
                         aria-label="Filtrar primera mitad (1H)"
                         onClick={() => setPeriodFilter((prev) => (prev === '1h' ? 'full' : '1h'))}
-                        className="filter-option mono-nums text-small md:px-2.5"
+                        className="filter-option mono-nums text-small md:text-body"
                       >
                         <span className="filter-option-label" data-label="1H">
                           1H
@@ -1748,7 +1748,7 @@ export default function App() {
                           aria-pressed={isActive}
                           data-filter-league={tab.id}
                           onClick={() => setSportFilter(tab.id)}
-                          className="filter-option text-small md:px-2.5"
+                          className="filter-option text-small md:text-body"
                         >
                           <span className="filter-option-label lg:hidden" data-label={tab.shortLabel}>
                             {tab.shortLabel}

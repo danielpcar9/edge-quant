@@ -194,8 +194,9 @@ Solo presentación: mismas opciones, mismos estados y mismas acciones que antes.
 | Sin saltos | `.filter-option-label::after` reserva el ancho en negrita; el subrayado se desliza con `layoutId` de framer-motion. |
 | Móvil | Objetivos ≥ 44×44; el riel se desplaza en horizontal con `.edge-fade` (32 px) y la liga activa se lleva a la vista al cambiar. |
 | Día | `.filter-day` atenuado; en lima solo con un día concreto elegido (`data-selected`). |
+| Tamaño | Móvil: `text-small` (13 px), relleno 8 px, separador 1×14, subrayado 16×2. Desde `md` (≥ 768 px): `text-body` (15 px), relleno 12 px, separador 1×18 con 10 px a cada lado, subrayado 20×2; la fecha también sube a `text-body` con íconos de 16/14 px. El alto sigue en 44 px. |
 
-Figma: página *Partidos · Filtros* en `DzGyjvwTurShNV5cqfB9aT` (componentes *Filtro / Opción* y *Filtro / Fecha*, pantallas Dark/Light a 1440 y 360).
+Figma: página *Partidos · Filtros* en `DzGyjvwTurShNV5cqfB9aT` (componentes *Filtro / Opción* y *Filtro / Fecha* con la variante *Tamaño* = Móvil / Escritorio, pantallas Dark/Light a 1440 y 360, y copias *antes (13 px)* de las de 1440).
 
 ## 7. Flujo Operativo Figma MCP
 
