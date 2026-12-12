@@ -65,6 +65,7 @@ export function TopFiveCarousel({
   useRubberBand(trackRef, { axis: 'x' });
   useEdgeFade(trackRef, [signals.length]);
   const slideRefs = useRef<(HTMLElement | null)[]>([]);
+  const detailsPanelRef = useRef<HTMLDivElement>(null);
   const heroRectRef = useRef<DOMRect | null>(null);
   const lastSweepAtRef = useRef(0);
   const followPopTimerRef = useRef<number | null>(null);
@@ -356,7 +357,8 @@ export function TopFiveCarousel({
             tabIndex={0}
             role="group"
             aria-label="Tarjetas del Top 5"
-            className="stage-dimmable top5-carousel-track edge-fade -mx-1 px-1 py-0.5"
+            data-count={signals.length}
+            className="top5-carousel-track edge-fade -mx-1 px-1 py-0.5"
             onFocus={(e) => {
               // Foco visible: si el control enfocado vive en una tarjeta cortada, trae
               // esa tarjeta completa a la vista (scroll-snap no lo hace por sí solo).
@@ -435,6 +437,7 @@ export function TopFiveCarousel({
                           }
                         }}
                         aria-expanded={isExpanded}
+                        data-details-toggle=""
                         className={`inline-flex min-h-[44px] flex-1 items-center justify-center gap-1 rounded-xl border px-2.5 py-1.5 text-small font-semibold transition-colors ${
                           isExpanded
                             ? 'border-[#C8F135]/55 bg-[#C8F135]/12 text-[#C8F135]'
@@ -514,7 +517,19 @@ export function TopFiveCarousel({
                         transition: { duration: PANEL_CLOSE_S, ease: EASE_STANDARD },
                       }
                 }
-                className="stage-focus overflow-hidden"
+                className="stage-focus scroll-mt-20 overflow-hidden md:scroll-mt-40"
+                onAnimationComplete={(def) => {
+                  // Figura-fondo: si el detalle abre fuera de la vista, se trae a ella.
+                  if (typeof def !== 'object' || def === null || !('height' in def)) return;
+                  if ((def as { height?: unknown }).height !== 'auto') return;
+                  const el = detailsPanelRef.current;
+                  if (!el) return;
+                  const top = el.getBoundingClientRect().top;
+                  if (top > window.innerHeight * 0.6) {
+                    el.scrollIntoView({ block: 'start', behavior: prefersReducedMotion ? 'auto' : 'smooth' });
+                  }
+                }}
+                ref={detailsPanelRef}
               >
                 <div className="mi-reveal elevated-card cc-1 cc-detail">
                   <div className="mb-2 flex items-start justify-between gap-2 border-b border-white/[0.08] pb-2">

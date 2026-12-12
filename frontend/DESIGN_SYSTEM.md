@@ -189,7 +189,8 @@ Mismas opciones, estados y acciones; rediseño con más presencia siguiendo la r
 
 | Regla | Detalle |
 | --- | --- |
-| Una fila | `.filter-rail` > `.filter-rail-track`: `.filter-group` Mercado (ML · Spreads · O/U, más 1H separado por `.filter-tray-sep` cuando hay datos) · hueco `.filter-rail-sep` · `.filter-group` Liga (Todo · NFL · NBA · NHL). El día queda a la derecha, fuera del riel. |
+| Una fila (exceso de opciones) | Al frente solo `.filter-group` Mercado (ML · Spreads · O/U) + el botón «Más filtros» (`.filter-more`, `aria-expanded`/`aria-controls="partidos-mas-filtros"`) + el día a la derecha. A 360 px caben sin desplazar (opciones a 8 px de relleno, «Más filtros» solo icono con punto lima si hay algo activo). |
+| Segundo paso | «Más filtros» despliega bajo la fila (alto 240 ms, Esc cierra) Liga (Todo · NFL · NBA · NHL con conteo) y Periodo (Partido · 1H, solo cuando 1H aplica). Con liga o periodo distinto del de por defecto, el botón lo resume en lima («NBA · 1H»). Mismos estados y destinos que antes. |
 | Bandejas | `.filter-tray`: `--seg-tray-bg` + borde `--surface-border`, radio 12 px y 3 px de aire; la pastilla mide 9 px (radios concéntricos). Etiquetas «Mercado» / «Liga» (`.filter-group-label`, 11 px, `--text-muted`) solo desde `md`. |
 | Opción | `.filter-option`: Barlow Condensed en mayúsculas (tracking 0.04em), `--text-secondary` peso 600; activa en `#080C18` peso 700 sobre `.filter-option-pill` lima `#C8F135` (Light añade anillo interior verde). La pastilla se desliza con `layoutId` en 240 ms (`FILTER_PILL_TRANSITION`); con reduced-motion salta. 1H es un interruptor propio (pastilla fija, sin deslizar). Al presionar `scale(.97)`. |
 | Conteos | `.filter-option-count` (mono 11 px) junto a cada liga: partidos del mercado y día elegidos, de `ladderSignals` (`leagueCounts`, sin peticiones extra; oculto mientras carga). Liga en 0 al 45 % (`data-empty`), sigue clickeable; `aria-label` «NBA, 11 partidos». |
@@ -199,6 +200,13 @@ Mismas opciones, estados y acciones; rediseño con más presencia siguiendo la r
 | Día | `.filter-day` con la misma letra condensada y alto, forma «📅 HOY 14 ▾» (conteo en `.filter-option-count`); lima solo con un día concreto elegido (`data-selected`). |
 
 Figma: página *Partidos · Filtros* en `DzGyjvwTurShNV5cqfB9aT` (componentes *Filtro / Opción* y *Filtro / Fecha* con la variante *Tamaño* = Móvil / Escritorio, pantallas Dark/Light a 1440 y 360, y copias *antes (13 px)* de las de 1440).
+
+## 6.5.1 Top 5 y detalle: cierre y figura-fondo (`TopFiveCarousel.tsx`, `ProjectionsTable.tsx`, bloques *Top 5* y *Escenificar el foco* de `index.css`)
+
+| Regla | Detalle |
+| --- | --- |
+| Cierre | La siguiente tarjeta se asoma (88 % móvil, 64 % `sm`, 43.5 % `lg`). Con una jugada (`data-count="1"`) la tarjeta ocupa el 100 %; con dos en `lg`, `50 % − gap` (sin hueco). |
+| Figura-fondo | Con un `.stage-focus` abierto se atenúan (opacidad `--stage-dim-opacity` + `saturate(.55)`) el encabezado, filtros, dock, las otras tarjetas del Top 5 (sus hijos, porque la tarjeta anima su opacidad con view-timeline) y las celdas de las filas de la tabla (framer fija la opacidad en línea). La tarjeta (`[data-details-toggle][aria-expanded="true"]`) o fila (`data-stage-source`) que abrió el detalle sigue nítida. Si el detalle abre por debajo del 60 % de la pantalla se desplaza a la vista. Al cerrar todo vuelve a opacidad 1 sin filtro (transición 220 ms, sin transición con reduced-motion). |
 
 ## 6.6 Menú principal del encabezado (`App.tsx`, bloque *Menú principal* de `index.css`)
 

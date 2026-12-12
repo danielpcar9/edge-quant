@@ -1327,6 +1327,15 @@
       flex: 0 0 43.5%;
       scroll-snap-align: start;
     }
+    /* Dos jugadas: caben ambas, sin hueco a la derecha. */
+    .top5-carousel-track[data-count="2"] .top5-slide {
+      flex-basis: calc(50% - 0.375rem);
+    }
+  }
+
+  /* Cierre: la siguiente tarjeta se asoma; con una sola jugada la tarjeta ocupa el 100 %. */
+  .top5-carousel-track[data-count="1"] .top5-slide {
+    flex-basis: 100%;
   }
 
   /* Von Restorff secondary CTA for Top 5 cards #2-#5 (reserves solid lime for #1 Pick destacado) */
@@ -1668,7 +1677,12 @@
 
 .filter-rail-sep {
   flex: none;
-  width: 12px;
+  width: 6px;
+}
+
+/* 360 px: el mercado, «Más filtros» y la fecha caben en una fila sin desplazar. */
+@media (max-width: 639px) {
+  .filter-tray .filter-option { padding-inline: 8px; }
 }
 
 .filter-tray-sep {
@@ -1859,6 +1873,64 @@
   .filter-tray-sep { height: 22px; margin-inline: 4px; }
 }
 
+/* «Más filtros»: abre el segundo paso (liga y periodo). Misma voz que la fecha;
+   en lima solo si hay una liga o periodo distinto del de por defecto. */
+.filter-more {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  min-width: 44px;
+  min-height: 44px;
+  padding-inline: 8px;
+  border-radius: 12px;
+  justify-content: center;
+}
+
+.filter-more[aria-expanded="true"] {
+  background-color: var(--seg-tray-bg);
+  box-shadow: inset 0 0 0 1px var(--surface-border);
+}
+
+.filter-more-chevron {
+  transition: transform 200ms var(--ease-standard);
+}
+
+.filter-more-panel .filter-group {
+  gap: 8px;
+}
+
+.filter-group-label.filter-group-label--always {
+  display: inline;
+}
+
+/* Mismo ancho de etiqueta en ambas filas: las bandejas arrancan en la misma línea. */
+.filter-group-label {
+  min-width: 60px;
+}
+
+/* En móvil «Más filtros» es solo el icono: un punto lima avisa si hay liga o periodo activos. */
+.filter-more {
+  position: relative;
+}
+
+@media (max-width: 639px) {
+  .filter-more[data-selected="true"]::after {
+    content: "";
+    position: absolute;
+    top: 9px;
+    right: 8px;
+    width: 7px;
+    height: 7px;
+    border-radius: 999px;
+    background-color: var(--accent-ink);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .filter-more-chevron { transition: none; }
+}
+
 /* Fecha: misma letra y alto que las opciones; lima solo con un día elegido. */
 .filter-day {
   color: var(--text-secondary);
@@ -1879,6 +1951,7 @@
 }
 
 @media (min-width: 768px) {
+  .filter-more { padding-inline: 12px; }
   .filter-day {
     min-height: 48px;
     font-size: var(--text-title);
@@ -3173,6 +3246,28 @@ th[aria-sort="descending"] .sort-indicator {
   opacity: 0.72;
 }
 
+/* Top 5: la tarjeta cuyo detalle está abierto sigue brillando; las demás se atenúan.
+   Se atenúan sus hijos porque la propia tarjeta anima su opacidad con view-timeline. */
+.top5-slide > * {
+  transition: opacity 220ms var(--ease-standard), filter 220ms var(--ease-standard);
+}
+
+.stage-root:has(.stage-focus) .top5-slide:not(:has([data-details-toggle][aria-expanded="true"])) > * {
+  opacity: var(--stage-dim-opacity);
+  filter: saturate(0.55);
+}
+
+/* Filas de la tabla: framer-motion fija su opacidad en línea, así que se atenúan sus celdas.
+   La fila que abrió el detalle (data-stage-source) no se atenúa. */
+.proj-data-row > * {
+  transition: opacity 220ms var(--ease-standard), filter 220ms var(--ease-standard);
+}
+
+.stage-root:has(.stage-focus) .proj-data-row:not([data-stage-source]) > * {
+  opacity: var(--stage-dim-opacity);
+  filter: saturate(0.55);
+}
+
 /* Mientras un modal está abierto (AuthModal / cajón) el fondo ya tiene su scrim;
    además el resto de la app pierde saturación para que solo el modal brille. */
 body:has(.stage-modal-open) .stage-dimmable,
@@ -3183,6 +3278,8 @@ body:has(.stage-modal-open) .stage-dimmable-chrome > * {
 @media (prefers-reduced-motion: reduce) {
   .stage-dimmable,
   .stage-dimmable-chrome > *,
+  .top5-slide > *,
+  .proj-data-row > *,
   .mi-rubber-release > * {
     transition: none !important;
   }

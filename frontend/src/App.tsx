@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, MotionConfig, motion, useReducedMotion } from 'framer-motion';
 import {
   ArrowRight,
+  ChevronDown,
   Cloud,
   CloudOff,
   Loader2,
@@ -10,6 +11,7 @@ import {
   Pause,
   Play,
   RefreshCw,
+  SlidersHorizontal,
   Sparkles,
 } from 'lucide-react';
 import { AmbientGrid } from './components/AmbientGrid';
@@ -245,6 +247,8 @@ export default function App() {
   const seenPicksByMarketRef = useRef<Map<MarketFilter, Set<string>>>(new Map());
   const newlySyncedTimerRef = useRef<number | null>(null);
   const filterScrollerRef = useRef<HTMLDivElement | null>(null);
+  // Ley de Hick / exceso de opciones: liga y periodo viven en un segundo paso.
+  const [moreFiltersOpen, setMoreFiltersOpen] = useState(false);
 
   const prefersReducedMotion = useReducedMotion();
   const nowMs = useMinuteClock();
@@ -1274,28 +1278,8 @@ export default function App() {
   }, [activeDayKey, todayKey, tomorrowKey, dayOptions]);
 
   // Carril único de filtros: en móvil se desliza con bordes difuminados (Truco 5).
-  useEdgeFade(filterScrollerRef, [activeView, canUseFirstHalf]);
+  useEdgeFade(filterScrollerRef, [activeView, moreFiltersOpen]);
 
-  // Si la liga activa cambia por otra vía (p. ej. «Quitar filtros»), se trae a la vista
-  // dentro del carril sin mover la página. No corre al montar.
-  const didMountLeagueRef = useRef(false);
-  useEffect(() => {
-    if (!didMountLeagueRef.current) {
-      didMountLeagueRef.current = true;
-      return;
-    }
-    const rail = filterScrollerRef.current;
-    const active = rail?.querySelector<HTMLElement>('[data-filter-league][aria-pressed="true"]');
-    if (!rail || !active) return;
-    const left = active.offsetLeft;
-    const right = left + active.offsetWidth;
-    if (left < rail.scrollLeft || right > rail.scrollLeft + rail.clientWidth) {
-      rail.scrollTo({
-        left: Math.max(0, left - 32),
-        behavior: prefersReducedMotion ? 'auto' : 'smooth',
-      });
-    }
-  }, [sportFilter, prefersReducedMotion]);
 
   // Partidos por liga para el mercado (incluye 1H) y el día elegidos. Sale de ladderSignals
   // (todos los mercados y ligas, ya cargado); null mientras no carga para no mostrar ceros falsos.
@@ -1385,6 +1369,14 @@ export default function App() {
       : freshness.tone === 'stale'
         ? 'bg-amber-300'
         : 'bg-rose-400';
+
+  // Resumen de los filtros del segundo paso (null = valores por defecto).
+  const secondaryFilterSummary = (() => {
+    const parts: string[] = [];
+    if (sportFilter !== 'ALL') parts.push(sportFilter);
+    if (effectivePeriod === '1h') parts.push('1H');
+    return parts.length > 0 ? parts.join(' · ') : null;
+  })();
 
   const navItems: { id: AppView; label: string; desktopLabel: string; badge?: number; desktopOnly?: boolean }[] = [
     { id: 'senales', label: 'Partidos', desktopLabel: 'Partidos' },
@@ -1697,11 +1689,12 @@ export default function App() {
           </div>
         </header>
 
-        {/* Filtros de Partidos: una sola fila. Mercado + liga en un carril (se desliza en
-            móvil) y la fecha fija a la derecha. Solo la opción activa va en lima. */}
+        {/* Filtros de Partidos: una sola fila al frente (mercado + «Más filtros» + fecha).
+            Liga y periodo pasan a un segundo paso que se despliega bajo la fila.
+            Solo la opción activa va en lima. */}
         {activeView === 'senales' && (
           <div className="stage-dimmable-chrome border-b border-white/[0.08] bg-[#080C18]/92 backdrop-blur-md md:sticky md:top-14 md:z-30 lg:top-16">
-            <div className="mx-auto flex max-w-7xl items-center gap-2 px-3.5 py-1.5 sm:px-8">
+            <div className="mx-auto flex max-w-7xl items-center gap-1.5 px-3.5 py-1.5 sm:gap-2 sm:px-8">
               <div ref={filterScrollerRef} className="filter-rail edge-fade min-w-0 flex-1">
                 <div className="filter-rail-track">
                   <div className="filter-group">
@@ -1735,74 +1728,31 @@ export default function App() {
                         );
                       })}
 
-                      {/* 1H: modificador del mercado (solo Spreads y O/U fuera de NHL); interruptor propio */}
-                      {canUseFirstHalf && (
-                        <>
-                          <span aria-hidden="true" className="filter-tray-sep" />
-                          <button
-                            type="button"
-                            aria-pressed={effectivePeriod === '1h'}
-                            aria-label="Filtrar primera mitad (1H)"
-                            onClick={() => setPeriodFilter((prev) => (prev === '1h' ? 'full' : '1h'))}
-                            className="filter-option"
-                          >
-                            {effectivePeriod === '1h' && (
-                              <span aria-hidden="true" className="filter-option-pill" />
-                            )}
-                            <span className="filter-option-label" data-label="1H">
-                              1H
-                            </span>
-                          </button>
-                        </>
-                      )}
                     </div>
                   </div>
 
                   <span aria-hidden="true" className="filter-rail-sep" />
 
-                  <div className="filter-group">
-                    <span className="filter-group-label" aria-hidden="true">Liga</span>
-                    <div role="group" aria-label="Seleccionar liga" className="filter-tray">
-                      {SPORT_TABS.map((tab) => {
-                        const isActive = sportFilter === tab.id;
-                        const count = leagueCounts ? leagueCounts[tab.id] : null;
-                        return (
-                          <button
-                            key={tab.id}
-                            type="button"
-                            aria-pressed={isActive}
-                            aria-label={
-                              count === null ? tab.label : `${tab.label}, ${count} ${count === 1 ? 'partido' : 'partidos'}`
-                            }
-                            data-filter-league={tab.id}
-                            data-empty={count === 0}
-                            onClick={() => setSportFilter(tab.id)}
-                            className="filter-option"
-                          >
-                            {isActive && (
-                              <motion.span
-                                layoutId="sportFilterPill"
-                                aria-hidden="true"
-                                transition={prefersReducedMotion ? { duration: 0 } : FILTER_PILL_TRANSITION}
-                                className="filter-option-pill"
-                              />
-                            )}
-                            <span className="filter-option-label lg:hidden" data-label={tab.shortLabel}>
-                              {tab.shortLabel}
-                            </span>
-                            <span className="filter-option-label hidden lg:inline-flex" data-label={tab.label}>
-                              {tab.label}
-                            </span>
-                            {count !== null && (
-                              <span aria-hidden="true" className="filter-option-count">
-                                {count}
-                              </span>
-                            )}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
+                  <button
+                    type="button"
+                    aria-expanded={moreFiltersOpen}
+                    aria-controls="partidos-mas-filtros"
+                    aria-label={`Más filtros: liga ${
+                      SPORT_TABS.find((t) => t.id === sportFilter)?.label ?? 'Todos'
+                    }, periodo ${effectivePeriod === '1h' ? 'primera mitad' : 'partido completo'}`}
+                    data-selected={secondaryFilterSummary !== null}
+                    onClick={() => setMoreFiltersOpen((open) => !open)}
+                    className="filter-day filter-more"
+                  >
+                    <SlidersHorizontal className="h-4 w-4 shrink-0 md:h-[18px] md:w-[18px]" aria-hidden="true" />
+                    <span className="hidden whitespace-nowrap sm:inline">
+                      {secondaryFilterSummary ?? 'Más filtros'}
+                    </span>
+                    <ChevronDown
+                      className={`filter-more-chevron hidden h-3.5 w-3.5 shrink-0 sm:block ${moreFiltersOpen ? 'rotate-180' : ''}`}
+                      aria-hidden="true"
+                    />
+                  </button>
                 </div>
               </div>
 
@@ -1817,6 +1767,116 @@ export default function App() {
                 </div>
               )}
             </div>
+
+            <AnimatePresence initial={false}>
+              {moreFiltersOpen && (
+                <motion.div
+                  key="mas-filtros"
+                  id="partidos-mas-filtros"
+                  role="region"
+                  aria-label="Más filtros: liga y periodo"
+                  initial={prefersReducedMotion ? false : { height: 0, opacity: 0 }}
+                  animate={{
+                    height: 'auto',
+                    opacity: 1,
+                    transition: prefersReducedMotion ? { duration: 0 } : FILTER_PILL_TRANSITION,
+                  }}
+                  exit={{
+                    height: 0,
+                    opacity: 0,
+                    transition: prefersReducedMotion ? { duration: 0 } : { duration: 0.16, ease: EASE_STANDARD },
+                  }}
+                  className="overflow-hidden"
+                  onKeyDown={(e) => {
+                    if (e.key === 'Escape') setMoreFiltersOpen(false);
+                  }}
+                >
+                  <div className="filter-more-panel mx-auto flex max-w-7xl flex-wrap items-center gap-x-6 gap-y-2 px-3.5 pt-0.5 pb-2 sm:px-8">
+                    <div className="filter-group">
+                      <span className="filter-group-label filter-group-label--always">Liga</span>
+                      <div role="group" aria-label="Seleccionar liga" className="filter-tray">
+                        {SPORT_TABS.map((tab) => {
+                          const isActive = sportFilter === tab.id;
+                          const count = leagueCounts ? leagueCounts[tab.id] : null;
+                          return (
+                            <button
+                              key={tab.id}
+                              type="button"
+                              aria-pressed={isActive}
+                              aria-label={
+                                count === null ? tab.label : `${tab.label}, ${count} ${count === 1 ? 'partido' : 'partidos'}`
+                              }
+                              data-filter-league={tab.id}
+                              data-empty={count === 0}
+                              onClick={() => setSportFilter(tab.id)}
+                              className="filter-option"
+                            >
+                              {isActive && (
+                                <motion.span
+                                  layoutId="sportFilterPill"
+                                  aria-hidden="true"
+                                  transition={prefersReducedMotion ? { duration: 0 } : FILTER_PILL_TRANSITION}
+                                  className="filter-option-pill"
+                                />
+                              )}
+                              <span className="filter-option-label lg:hidden" data-label={tab.shortLabel}>
+                                {tab.shortLabel}
+                              </span>
+                              <span className="filter-option-label hidden lg:inline-flex" data-label={tab.label}>
+                                {tab.label}
+                              </span>
+                              {count !== null && (
+                                <span aria-hidden="true" className="filter-option-count">
+                                  {count}
+                                </span>
+                              )}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    {canUseFirstHalf && (
+                      <div className="filter-group">
+                        <span className="filter-group-label filter-group-label--always">Periodo</span>
+                        <div role="group" aria-label="Seleccionar periodo" className="filter-tray">
+                          {(
+                            [
+                              { id: 'full', label: 'Partido', aria: 'Partido completo' },
+                              { id: '1h', label: '1H', aria: 'Primera mitad (1H)' },
+                            ] as const
+                          ).map((opt) => {
+                            const isActive = effectivePeriod === opt.id;
+                            return (
+                              <button
+                                key={opt.id}
+                                type="button"
+                                aria-pressed={isActive}
+                                aria-label={opt.aria}
+                                onClick={() => setPeriodFilter(opt.id)}
+                                className="filter-option"
+                              >
+                                {isActive && (
+                                  <motion.span
+                                    layoutId="periodFilterPill"
+                                    aria-hidden="true"
+                                    transition={prefersReducedMotion ? { duration: 0 } : FILTER_PILL_TRANSITION}
+                                    className="filter-option-pill"
+                                  />
+                                )}
+                                <span className="filter-option-label" data-label={opt.label}>
+                                  {opt.label}
+                                </span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                </motion.div>
+              )}
+            </AnimatePresence>
           </div>
         )}
 

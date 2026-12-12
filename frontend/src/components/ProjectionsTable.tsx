@@ -690,6 +690,7 @@ export function ProjectionsTable({
                         }
                         onClick={() => handleRowSelect(rowKey)}
                         aria-selected={isDesktopSelected}
+                        data-stage-source={isExpanded || undefined}
                         className={`stage-dimmable proj-data-row cursor-pointer transition-colors ${
                           isExpanded ? 'bg-white/[0.04]' : ''
                         } ${

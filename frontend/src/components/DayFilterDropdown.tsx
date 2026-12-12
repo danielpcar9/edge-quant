@@ -233,7 +233,7 @@ export function DayFilterDropdown({
         aria-label={`Filtrar por fecha: ${activeDay ? activeDay.fullLabel : 'Todas las fechas'} (${triggerCount})`}
         style={{ anchorName } as AnchorCSSProperties}
         data-selected={isSpecificDay}
-        className="filter-day inline-flex min-h-[44px] max-w-full min-w-0 items-center gap-1.5 rounded-lg px-2 whitespace-nowrap"
+        className="filter-day inline-flex min-h-[44px] max-w-full min-w-0 items-center gap-1 rounded-lg px-1.5 whitespace-nowrap sm:gap-1.5 sm:px-2"
       >
         <Calendar className="h-4 w-4 shrink-0 md:h-[18px] md:w-[18px]" aria-hidden="true" />
         <span className="min-w-0 truncate">{triggerLabel}</span>
