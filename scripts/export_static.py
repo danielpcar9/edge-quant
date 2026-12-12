@@ -459,13 +459,58 @@ def export_static_json(
     return meta
 
 
+def run_kv_sync_cycle(
+    db_path: Path | None = None,
+    cf_worker_url: str | None = None,
+    sync_secret: str | None = None,
+) -> dict[str, Any]:
+    """
+    Same cycle as POST /api/cloud-sync, for a headless runner (GitHub Actions):
+    restore the DB from Worker KV -> live sync -> build the bundle -> push JSON + DB back to KV.
+
+    A KV restore "error" aborts before syncing or uploading (KV DB Restore Guard), so an
+    ephemeral runner never overwrites KV history with a stale checkout DB.
+    """
+    target_db = Path(db_path or settings.db_path)
+    url = (cf_worker_url if cf_worker_url is not None else os.environ.get("CF_WORKER_URL", "")).strip()
+    secret = (sync_secret if sync_secret is not None else os.environ.get("SYNC_SECRET", "")).strip()
+    if not url or not secret:
+        return {"status": "error", "reason": "missing_cf_worker_url_or_sync_secret"}
+
+    restore_status = restore_db_from_worker(target_db, url, secret)
+    if restore_status == "error":
+        logger.error("Aborting KV sync: KV DB restore returned 'error' (skipping sync and KV upload).")
+        return {"status": "error", "reason": "kv_restore_failed"}
+
+    sync_summary = run_cloud_sync(db_path=target_db)
+    files_map, meta = build_static_bundle(db_path=target_db)
+    pushed = push_bundle_to_worker(target_db, files_map, url, secret)
+    return {
+        "status": "ok" if pushed else "error",
+        "reason": None if pushed else "kv_push_failed",
+        "restored_from_kv": restore_status == "restored",
+        "pushed_to_kv": pushed,
+        "meta": meta,
+        "sync": sync_summary,
+    }
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Export static JSON snapshots for Cloudflare Pages.")
     parser.add_argument("--sync", action="store_true", help="Run live cloud sync before exporting JSON")
+    parser.add_argument(
+        "--kv",
+        action="store_true",
+        help="Restore DB from Worker KV, sync, and push JSON + DB back to KV (needs CF_WORKER_URL and SYNC_SECRET)",
+    )
     parser.add_argument("--out-dir", type=Path, default=DEFAULT_OUT_DIR, help="Output directory for JSON files")
     args = parser.parse_args()
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(name)s: %(message)s")
+    if args.kv:
+        result = run_kv_sync_cycle()
+        print(json.dumps(result, indent=2, default=str))
+        raise SystemExit(0 if result.get("status") == "ok" else 1)
     if args.sync:
         sync_res = run_cloud_sync()
         logger.info("Cloud sync summary: %s", sync_res)

@@ -11010,3 +11010,47 @@ def test_push_bundle_to_worker_skips_unchanged_json_and_always_writes_meta_and_d
     assert puts == ["/internal/kv/meta.json", "/internal/db"]
 
     exp_mod.reset_kv_push_cache()
+
+
+def test_run_kv_sync_cycle_aborts_on_restore_error_and_pushes_on_success(monkeypatch, tmp_path):
+    """GitHub Actions KV sync: restore error never syncs/pushes; success restores, syncs and pushes."""
+    import scripts.export_static as exp_mod
+
+    calls: list[str] = []
+    db_file = tmp_path / "sync.db"
+
+    monkeypatch.setattr(exp_mod, "run_cloud_sync", lambda db_path=None: calls.append("sync") or {"odds_nba": 8})
+    monkeypatch.setattr(
+        exp_mod,
+        "build_static_bundle",
+        lambda db_path=None: (calls.append("bundle") or {"meta.json": {}}, {"exported_at": "t"}),
+    )
+    monkeypatch.setattr(
+        exp_mod,
+        "push_bundle_to_worker",
+        lambda db, files, url, secret: calls.append(f"push:{url}:{secret}") or True,
+    )
+
+    # Missing configuration: nothing runs.
+    res = exp_mod.run_kv_sync_cycle(db_file, cf_worker_url="", sync_secret="s")
+    assert res == {"status": "error", "reason": "missing_cf_worker_url_or_sync_secret"}
+    assert calls == []
+
+    # Restore error: abort before sync and upload.
+    monkeypatch.setattr(exp_mod, "restore_db_from_worker", lambda *a, **k: "error")
+    res = exp_mod.run_kv_sync_cycle(db_file, cf_worker_url="https://w.test", sync_secret="s")
+    assert res == {"status": "error", "reason": "kv_restore_failed"}
+    assert calls == []
+
+    # Restored: sync, bundle and push in order.
+    monkeypatch.setattr(exp_mod, "restore_db_from_worker", lambda *a, **k: "restored")
+    res = exp_mod.run_kv_sync_cycle(db_file, cf_worker_url="https://w.test", sync_secret="s")
+    assert calls == ["sync", "bundle", "push:https://w.test:s"]
+    assert res["status"] == "ok" and res["restored_from_kv"] is True and res["pushed_to_kv"] is True
+    assert res["sync"] == {"odds_nba": 8}
+
+    # Failed push is reported as an error (non-zero exit in the CLI).
+    calls.clear()
+    monkeypatch.setattr(exp_mod, "push_bundle_to_worker", lambda *a, **k: False)
+    res = exp_mod.run_kv_sync_cycle(db_file, cf_worker_url="https://w.test", sync_secret="s")
+    assert res["status"] == "error" and res["reason"] == "kv_push_failed"
