@@ -38,6 +38,8 @@ import { TeamLogo } from './TeamLogo';
 import { ShareSignalButton } from './ShareSignalButton';
 import { AltLinePricer } from './signal-detail/AltLinePricer';
 import { DetailHeader } from './signal-detail/DetailHeader';
+import { MatchupPanel } from './signal-detail/MatchupPanel';
+import { projectedScore } from '../utils/matchupStats';
 import { ProjectedBoxScore } from './signal-detail/ProjectedBoxScore';
 import { ReadDistribution } from './signal-detail/ReadDistribution';
 import { ReadScoreBar } from './signal-detail/ReadScoreBar';
@@ -55,7 +57,7 @@ import {
   findTightestPlayableLine,
 } from '../utils/lineModel';
 
-export type DetailTabId = 'lectura' | 'valor' | 'bajas' | 'box' | 'mercado' | 'calc';
+export type DetailTabId = 'lectura' | 'valor' | 'bajas' | 'box' | 'matchup' | 'mercado' | 'calc';
 
 interface SignalDetailsPanelProps {
   signal: ActiveSignal;
@@ -231,6 +233,7 @@ export function SignalDetailsPanel({
             ? 'border-rose-400/40 bg-rose-500/14 text-rose-200'
             : 'border-white/15 bg-white/[0.05] text-[#D1D5DB]';
 
+  const hasMatchup = Boolean(signal.home_matchup && signal.away_matchup);
   const tabs: { id: DetailTabId; label: string }[] = [
     { id: 'lectura', label: 'Nuestra lectura' },
     { id: 'valor', label: 'Jugadas de valor' },
@@ -239,6 +242,7 @@ export function SignalDetailsPanel({
       label: totalInjuries > 0 ? `Lesiones (${totalInjuries})` : 'Lesiones',
     },
     { id: 'box', label: 'Box score' },
+    ...(hasMatchup ? [{ id: 'matchup' as const, label: 'Matchup' }] : []),
     { id: 'mercado', label: 'Mercado' },
     { id: 'calc', label: 'Calc. MX' },
   ];
@@ -401,6 +405,13 @@ export function SignalDetailsPanel({
       <div role="tabpanel" aria-labelledby={`${idPrefix}-tab-box`} hidden={activeTab !== 'box'}>
         <ProjectedBoxScore signal={signal} awayAbbr={awayAbbr} homeAbbr={homeAbbr} marketTotal={headerTotal} />
       </div>
+
+      {/* TAB: MATCHUP (informational unit-vs-unit stats with league percentiles) */}
+      {hasMatchup && (
+        <div role="tabpanel" aria-labelledby={`${idPrefix}-tab-matchup`} hidden={activeTab !== 'matchup'}>
+          <MatchupPanel signal={signal} awayAbbr={awayAbbr} homeAbbr={homeAbbr} />
+        </div>
+      )}
 
       {/* TAB: JUGADAS DE VALOR (former Resumen: LineAxis + Spread EV + 3 Pillars + Context Capsule + Best Price) */}
       <div
@@ -856,10 +867,12 @@ export function SignalDetailsPanel({
                       : 'Valor del moneyline (informativo) · Simulado 10,000 veces'}
                   </span>
                   <span className="mono-nums text-[#9CA3AF]">
-                    {isFirstHalf ? 'Marcador est. 1H' : 'Marcador est.'}{' '}
-                    {signal.sport === 'NHL'
-                      ? `${signal.moneyline.projected_away_pts.toFixed(1)}–${signal.moneyline.projected_home_pts.toFixed(1)}`
-                      : `${signal.moneyline.projected_away_pts.toFixed(0)}–${signal.moneyline.projected_home_pts.toFixed(0)}`}
+                    {isFirstHalf ? 'Marcador modelo 1H' : 'Marcador modelo'}{' '}
+                    {(() => {
+                      const sc = projectedScore(signal);
+                      const d = signal.sport === 'NHL' ? 1 : 0;
+                      return sc.away != null && sc.home != null ? `${sc.away.toFixed(d)}–${sc.home.toFixed(d)}` : '—';
+                    })()}
                   </span>
                 </div>
 

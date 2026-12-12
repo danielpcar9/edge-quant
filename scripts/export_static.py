@@ -150,7 +150,7 @@ def run_cloud_sync(db_path: Path | None = None) -> dict[str, Any]:
         except Exception as exc:
             logger.warning("Cloud sync step %s failed (continuing): %s", label, exc)
 
-    if _is_stale("team_defensive_context", max_hours=12.0):
+    if _is_stale("team_defensive_context", max_hours=12.0) or _is_stale("team_matchup_stats", max_hours=12.0):
         try:
             summary["defensive_context"] = ingest_defensive_context(db_path=target_db)
         except Exception as exc:

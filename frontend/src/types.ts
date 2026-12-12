@@ -83,6 +83,21 @@ export interface MoneylineSummary {
   away_market_odds: number | null;
   home_ev_pct: number | null;
   away_ev_pct: number | null;
+  /** Pure model score from the fair spread + fair total (no market prior). Absent in older exports. */
+  model_home_pts?: number | null;
+  model_away_pts?: number | null;
+  /** Share of the live line blended into the simulated projection and win probabilities (e.g. 65). */
+  market_weight_pct?: number | null;
+}
+
+/** `[value, percentile]`; percentile 0–100 where 100 is always the best unit of the league. */
+export type MatchupStatEntry = [number, number];
+
+/** Informational unit-vs-unit stats of one team: `off` = with the ball/puck, `def` = what its defense allows. */
+export interface TeamMatchupStats {
+  off: Record<string, MatchupStatEntry>;
+  def: Record<string, MatchupStatEntry>;
+  games: number | null;
 }
 
 export interface SparklinePoint {
@@ -169,6 +184,8 @@ export interface ActiveSignal {
   away_defensive_context?: DefensiveContextItem[];
   home_recent_games?: RecentGameItem[];
   away_recent_games?: RecentGameItem[];
+  home_matchup?: TeamMatchupStats | null;
+  away_matchup?: TeamMatchupStats | null;
   notes: string;
   sparkline: SparklinePoint[];
   /** Frontend-only: Mis picks id for an alternate-line pick (`market:game_id:side:line`). */

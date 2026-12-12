@@ -1,4 +1,5 @@
 import type { ActiveSignal } from '../../types';
+import { projectedScore } from '../../utils/matchupStats';
 import { pct, signedOdds } from './readFormat';
 
 interface ReadScoreBarProps {
@@ -13,8 +14,10 @@ export function ReadScoreBar({ signal, awayAbbr, homeAbbr, limeKey }: ReadScoreB
   const ml = signal.moneyline;
   if (!ml) return null;
   const isNhl = signal.sport === 'NHL';
-  const awayPts = isNhl ? (signal.nhl_context?.projected_away_goals ?? null) : ml.projected_away_pts;
-  const homePts = isNhl ? (signal.nhl_context?.projected_home_goals ?? null) : ml.projected_home_pts;
+  const score = projectedScore(signal);
+  const awayPts = score.away;
+  const homePts = score.home;
+  const marketWeight = ml.market_weight_pct;
   const fmtPts = (v: number | null) => (v == null || !Number.isFinite(v) ? '—' : v.toFixed(isNhl ? 2 : 1));
   const awayWin = ml.away_win_prob_pct;
   const homeWin = ml.home_win_prob_pct;
@@ -33,7 +36,13 @@ export function ReadScoreBar({ signal, awayAbbr, homeAbbr, limeKey }: ReadScoreB
           <p className="font-display-condensed text-display font-extrabold leading-none read-tp">{fmtPts(awayPts)}</p>
         </div>
         <p className="pb-0.5 text-center text-caption read-tm">
-          {sims ? (
+          {score.isModel ? (
+            <>
+              Marcador justo
+              <br />
+              del modelo
+            </>
+          ) : sims ? (
             <>
               Promedio de {sims}
               <br />
@@ -81,6 +90,12 @@ export function ReadScoreBar({ signal, awayAbbr, homeAbbr, limeKey }: ReadScoreB
           </p>
         </div>
       </div>
+      {score.isModel && marketWeight != null && (
+        <p className="text-caption leading-relaxed read-tm">
+          El marcador es el del modelo puro. Las probabilidades de victoria mezclan el modelo con la línea actual (
+          {Math.round(marketWeight)}% mercado), la misma regla validada que usan las señales.
+        </p>
+      )}
     </section>
   );
 }

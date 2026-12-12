@@ -55,6 +55,7 @@ def test_step1_sqlite_wal_schema(tmp_path: Path) -> None:
         "team_defensive_context",
         "team_half_profiles",
         "team_injuries",
+        "team_matchup_stats",
         "team_recent_games",
         "team_stats",
     }
@@ -11054,3 +11055,226 @@ def test_run_kv_sync_cycle_aborts_on_restore_error_and_pushes_on_success(monkeyp
     monkeypatch.setattr(exp_mod, "push_bundle_to_worker", lambda *a, **k: False)
     res = exp_mod.run_kv_sync_cycle(db_file, cf_worker_url="https://w.test", sync_secret="s")
     assert res["status"] == "error" and res["reason"] == "kv_push_failed"
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# Informational unit-vs-unit matchup stats (NFL / NBA / NHL) + pure-model projected score
+# ---------------------------------------------------------------------------------------------------------------
+
+
+def test_matchup_league_percentiles_direction_and_ties() -> None:
+    from ingestors.matchup_stats import league_percentiles
+
+    hi = league_percentiles({"A": 1.0, "B": 2.0, "C": 3.0}, higher_is_better=True)
+    assert hi == {"A": 0, "B": 50, "C": 100}
+    lo = league_percentiles({"A": 1.0, "B": 2.0, "C": 3.0}, higher_is_better=False)
+    assert lo == {"A": 100, "B": 50, "C": 0}
+    ties = league_percentiles({"A": 1.0, "B": 1.0, "C": 3.0, "D": 4.0}, higher_is_better=True)
+    assert ties["A"] == ties["B"] == 17 and ties["D"] == 100
+    assert league_percentiles({}, True) == {}
+    assert league_percentiles({"A": float("nan"), "B": 2.0}, True) == {"B": 50}
+
+
+def test_matchup_rows_defense_percentile_rewards_low_allowed_and_team_metrics() -> None:
+    from ingestors.matchup_stats import build_matchup_rows
+
+    teams = [f"T{i}" for i in range(10)]
+    off = {"epa_play": {t: 0.01 * i for i, t in enumerate(teams)}, "st_epa_pg": {t: float(i) for i, t in enumerate(teams)}}
+    dfn = {"epa_play": {t: 0.01 * i for i, t in enumerate(teams)}, "st_epa_pg": {t: float(i) for i, t in enumerate(teams)}}
+    rows = build_matchup_rows("NFL", off, dfn, games={"T0": 12}, updated_at="2026-12-12T00:00:00+00:00")
+    by = {(r["unit"], r["metric_key"], r["team"]): r for r in rows}
+    # Offense: higher EPA is better; defense: lower EPA allowed is better (100 = best of the league)
+    assert by[("off", "epa_play", "T9")]["pct"] == 100 and by[("def", "epa_play", "T9")]["pct"] == 0
+    assert by[("def", "epa_play", "T0")]["pct"] == 100
+    # Special-teams EPA is a team metric: higher is better for both units
+    assert by[("off", "st_epa_pg", "T9")]["pct"] == 100 and by[("def", "st_epa_pg", "T9")]["pct"] == 100
+    assert by[("off", "epa_play", "T0")]["games"] == 12 and by[("off", "epa_play", "T1")]["games"] is None
+    # Fewer than MIN_MATCHUP_TEAMS teams -> metric skipped
+    assert build_matchup_rows("NFL", {"epa_play": {"A": 1.0, "B": 2.0}}, {}) == []
+
+
+def _synthetic_nfl_matchup_pbp() -> "pl.DataFrame":
+    import polars as pl
+
+    teams = ["KC", "BUF", "DET", "TEN", "PHI", "DAL", "SF", "LA", "MIA", "NYJ"]
+    rows: list[dict] = []
+    for gi in range(5):
+        home, away = teams[gi], teams[gi + 5]
+        gid = f"2026_01_{away}_{home}"
+        for pos, dfn, yds, epa in ((home, away, 6.0, 0.20), (away, home, 3.0, -0.10)):
+            base_score = 0
+            for drive in (1, 2):
+                for k, (ptype, y) in enumerate((("pass", yds + 15.0), ("run", yds), ("run", -1.0))):
+                    rows.append(
+                        {
+                            "posteam": pos, "defteam": dfn, "game_id": gid, "season_type": "REG",
+                            "play_type": ptype, "epa": epa, "success": 1.0 if epa > 0 else 0.0,
+                            "yards_gained": y, "qb_dropback": 1.0 if ptype == "pass" else 0.0, "qb_scramble": 0.0,
+                            "pass_attempt": 1.0 if ptype == "pass" else 0.0, "sack": 0.0,
+                            "interception": 1.0 if (pos == away and drive == 2 and k == 0) else 0.0,
+                            "fumble_lost": 0.0, "passing_yards": y if ptype == "pass" else None,
+                            "rushing_yards": y if ptype == "run" else None,
+                            "third_down_converted": 1.0 if (k == 2 and pos == home) else 0.0,
+                            "third_down_failed": 1.0 if (k == 2 and pos == away) else 0.0,
+                            "yardline_100": 15.0 if pos == home else 18.0, "fixed_drive": drive + (0 if pos == home else 10),
+                            "posteam_score": base_score,
+                            "posteam_score_post": base_score + (7 if (pos == home and k == 2) else 0),
+                            "penalty": 1.0 if k == 1 else 0.0, "penalty_team": pos if k == 1 else None,
+                            "penalty_yards": 5.0 if k == 1 else None, "home_team": home, "away_team": away,
+                            "total_home_score": 14, "total_away_score": 0,
+                        }
+                    )
+                if pos == home:
+                    base_score += 7
+            rows.append(
+                {"posteam": pos, "defteam": dfn, "game_id": gid, "season_type": "REG", "play_type": "punt",
+                 "epa": 0.5 if pos == home else -0.5, "home_team": home, "away_team": away}
+            )
+    return pl.DataFrame(rows)
+
+
+def test_nfl_matchup_stats_from_pbp_units_and_percentiles() -> None:
+    from ingestors.matchup_stats import compute_nfl_matchup_stats
+
+    rows = compute_nfl_matchup_stats(_synthetic_nfl_matchup_pbp())
+    by = {(r["team"], r["unit"], r["metric_key"]): r for r in rows}
+    kc_off = {k: v for (t, u, k), v in by.items() if t == "Kansas City Chiefs" and u == "off"}
+    assert {"epa_play", "points_per_drive", "points_pg", "epa_dropback", "sack_rate", "int_rate", "epa_carry",
+            "stuff_rate", "third_down_rate", "rz_td_rate", "turnovers_pg", "penalty_yards_pg", "st_epa_pg"} <= set(kc_off)
+    assert abs(kc_off["epa_play"]["value"] - 0.20) < 1e-9 and kc_off["epa_play"]["pct"] >= 50
+    assert kc_off["points_per_drive"]["value"] == 7.0 and kc_off["points_pg"]["value"] == 14.0
+    assert kc_off["rz_td_rate"]["value"] == 1.0 and kc_off["third_down_rate"]["value"] == 1.0
+    assert abs(kc_off["stuff_rate"]["value"] - 0.5) < 1e-9  # 1 of 2 designed runs for <= 0 yards
+    assert kc_off["penalty_yards_pg"]["value"] == 10.0  # 2 drives x 5 yds committed on offense
+    assert kc_off["st_epa_pg"]["value"] == 1.0  # +0.5 own punt, +0.5 opponent punt flipped
+    assert kc_off["turnovers_pg"]["value"] == 0.0
+    # The away offense (MIA) throws 1 INT per game; KC's defense allowed 0 points
+    assert by[("Miami Dolphins", "off", "turnovers_pg")]["value"] == 1.0
+    assert by[("Kansas City Chiefs", "def", "points_pg")]["value"] == 0.0
+    assert by[("Kansas City Chiefs", "def", "points_pg")]["pct"] > by[("Miami Dolphins", "def", "points_pg")]["pct"]
+    assert by[("Miami Dolphins", "off", "rz_td_rate")]["value"] == 0.0
+    assert all(0 <= r["pct"] <= 100 for r in rows)
+
+
+def test_nba_matchup_stats_from_espn_byteam_team_and_opponent() -> None:
+    from ingestors.matchup_stats import compute_nba_matchup_stats
+
+    off_names = ["avgPoints", "avgFieldGoalsMade", "avgFieldGoalsAttempted", "avgThreePointFieldGoalsMade",
+                 "avgThreePointFieldGoalsAttempted", "avgFreeThrowsMade", "avgFreeThrowsAttempted",
+                 "avgOffensiveRebounds", "avgTurnovers", "avgAssists"]
+    gen_names = ["avgRebounds", "gamesPlayed"]
+    teams = []
+    for i, name in enumerate(["Boston Celtics", "Miami Heat", "New York Knicks", "Denver Nuggets", "Utah Jazz",
+                              "Chicago Bulls", "Orlando Magic", "Detroit Pistons", "Phoenix Suns", "Dallas Mavericks"]):
+        tm = [110 + i, 41, 88, 13 + i * 0.1, 36, 15, 20, 10, 13, 25]
+        opp = [112 - i, 42, 89, 13, 36, 16, 21, 11, 14, 26]
+        teams.append({
+            "team": {"displayName": name},
+            "categories": [
+                {"name": "general", "totals": [44, 20]}, {"name": "general", "totals": [45, 20]},
+                {"name": "offensive", "totals": [str(v) for v in tm]}, {"name": "offensive", "totals": [str(v) for v in opp]},
+            ],
+        })
+    payload = {"categories": [{"name": "general", "names": gen_names}, {"name": "general"},
+                              {"name": "offensive", "names": off_names}, {"name": "offensive"}], "teams": teams}
+    rows = compute_nba_matchup_stats(payload)
+    by = {(r["team"], r["unit"], r["metric_key"]): r for r in rows}
+    poss = 88 - 10 + 13 + 0.44 * 20
+    assert abs(by[("Boston Celtics", "off", "off_rtg")]["value"] - round(100 * 110 / poss, 4)) < 1e-3
+    assert abs(by[("Boston Celtics", "off", "oreb_pct")]["value"] - round(10 / (10 + (45 - 11)), 4)) < 1e-4
+    # Defense unit = opponent production vs the team: Dallas allows the fewest points -> best defensive pct
+    assert by[("Dallas Mavericks", "def", "pts_pg")]["pct"] == 100
+    assert by[("Dallas Mavericks", "off", "pts_pg")]["pct"] == 100
+    assert by[("Boston Celtics", "off", "efg_pct")]["games"] == 20
+    assert compute_nba_matchup_stats(None) == [] and compute_nba_matchup_stats({"categories": []}) == []
+
+
+def test_nhl_matchup_stats_moneypuck_rows_and_pp_pk_pairing() -> None:
+    from ingestors.matchup_stats import compute_nhl_matchup_stats
+
+    mp: dict = {}
+    summary: dict = {}
+    names = ["Colorado Avalanche", "Dallas Stars", "Boston Bruins", "Toronto Maple Leafs", "Edmonton Oilers",
+             "Florida Panthers", "Vegas Golden Knights", "New York Rangers", "Winnipeg Jets", "Utah Mammoth"]
+    for i, t in enumerate(names):
+        base = {"iceTime": "36000", "games_played": "10"}
+        mp[t] = {
+            "all": {**base, "goalsFor": str(30 + i), "goalsAgainst": str(35 - i), "xGoalsFor": "28", "xGoalsAgainst": "29",
+                    "shotsOnGoalFor": "300", "shotsOnGoalAgainst": "290", "highDangerShotsFor": "40", "highDangerShotsAgainst": "41"},
+            "5on5": {"iceTime": "28800", "goalsFor": "20", "goalsAgainst": "21", "xGoalsFor": "19", "xGoalsAgainst": "18",
+                     "shotAttemptsFor": "450", "shotAttemptsAgainst": "440", "highDangerxGoalsFor": "6", "highDangerxGoalsAgainst": "5"},
+            "5on4": {"iceTime": "3600", "xGoalsFor": str(6 + i)},
+            "4on5": {"iceTime": "3600", "xGoalsAgainst": str(7 - 0.5 * i)},
+        }
+        summary[t] = {"gp": 10, "pp_pct": 20.0 + i, "pk_pct": 75.0 + i}
+    rows = compute_nhl_matchup_stats(mp, summary)
+    by = {(r["team"], r["unit"], r["metric_key"]): r for r in rows}
+    assert abs(by[("Utah Mammoth", "off", "gf60")]["value"] - 3.9) < 1e-9 and by[("Utah Mammoth", "off", "gf60")]["pct"] == 100
+    assert by[("Utah Mammoth", "def", "gf60")]["pct"] == 100  # fewest goals against per 60
+    # Offense PP vs opposing PK: def value = opponent PP% conversion allowed (100 - PK%)
+    assert abs(by[("Utah Mammoth", "def", "pp_pct")]["value"] - 0.16) < 1e-9 and by[("Utah Mammoth", "def", "pp_pct")]["pct"] == 100
+    assert abs(by[("Colorado Avalanche", "off", "pp_xgf60")]["value"] - 6.0) < 1e-9
+    assert abs(by[("Colorado Avalanche", "def", "pp_xgf60")]["value"] - 7.0) < 1e-9
+    assert abs(by[("Colorado Avalanche", "off", "shooting_pct")]["value"] - 0.1) < 1e-9
+    assert compute_nhl_matchup_stats({}, None) == []
+
+
+def test_model_projected_scores_pure_model_without_market_prior() -> None:
+    from engine.probability import model_projected_scores
+
+    assert model_projected_scores(-12.29, 51.2) == (31.7, 19.5)
+    assert model_projected_scores(3.0, 220.0) == (108.5, 111.5)
+    assert model_projected_scores(-0.4, 6.1, decimals=2) == (3.25, 2.85)
+    assert model_projected_scores(None, 45.0) == (None, None)
+    assert model_projected_scores(-3.0, None) == (None, None)
+
+
+def test_active_signals_expose_matchup_stats_and_pure_model_score(tmp_path: Path) -> None:
+    from ingestors.matchup_stats import build_matchup_rows, replace_matchup_stats
+
+    db_file = tmp_path / "matchup.db"
+    init_db(db_path=db_file)
+    now = datetime.now(timezone.utc)
+    commence = (now + timedelta(hours=3)).isoformat()
+    t_open = (now - timedelta(hours=8)).isoformat()
+    with db_session(db_path=db_file) as conn:
+        conn.execute(
+            "INSERT INTO games (game_id, sport, home_team, away_team, commence_time, status) "
+            "VALUES ('g_mu', 'NBA', 'Washington Wizards', 'Boston Celtics', ?, 'scheduled')",
+            (commence,),
+        )
+        conn.execute(
+            """
+            INSERT INTO team_stats (sport, team, off_metric, def_metric, net_metric, pace_or_tempo, rest_days, injury_flag, updated_at)
+            VALUES ('NBA', 'Washington Wizards', 111.16, 117.08, -5.96, 98.84, 1, 0, ?),
+                   ('NBA', 'Boston Celtics', 113.08, 104.90, 8.14, 95.55, 1, 0, ?)
+            """,
+            (t_open, t_open),
+        )
+        conn.execute(
+            """
+            INSERT INTO odds_snapshots (game_id, timestamp, bookmaker, market, home_line, home_odds, away_line, away_odds, is_opening, is_closing)
+            VALUES ('g_mu', ?, 'consensus', 'spreads', 7.5, -110, -7.5, -110, 1, 0),
+                   ('g_mu', ?, 'consensus', 'totals', 224.5, -110, 224.5, -110, 1, 0)
+            """,
+            (t_open, t_open),
+        )
+    teams = ["Washington Wizards", "Boston Celtics"] + [f"Team {i}" for i in range(8)]
+    vals = {"off_rtg": {t: 100.0 + i for i, t in enumerate(teams)}}
+    assert replace_matchup_stats("NBA", build_matchup_rows("NBA", vals, vals), db_path=db_file) == 20
+
+    client = TestClient(create_app(db_path=db_file))
+    sig = next(s for s in client.get("/api/signals/active?sport=NBA&market=spreads").json()["signals"] if s["game_id"] == "g_mu")
+    assert sig["away_matchup"]["off"]["off_rtg"] == [101.0, 11]
+    assert sig["home_matchup"]["def"]["off_rtg"] == [100.0, 100]
+    assert sig["home_matchup"]["off"] and sig["home_matchup"]["def"]
+    ml = sig["moneyline"]
+    assert ml["market_weight_pct"] == 65.0
+    fair, total = float(sig["fair_line"]), float(sig["fair_total"])
+    assert abs(ml["model_home_pts"] - round((total - fair) / 2.0, 1)) <= 0.051
+    assert abs(ml["model_away_pts"] - round((total + fair) / 2.0, 1)) <= 0.051
+    # NFL game without rows -> null matchup payload (frontend hides the panel)
+    with db_session(db_path=db_file, read_only=True) as conn:
+        from ingestors.matchup_stats import load_team_matchup_stats
+
+        assert load_team_matchup_stats(conn, "NFL", "Detroit Lions") is None

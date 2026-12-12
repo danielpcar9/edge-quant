@@ -17,6 +17,13 @@ import polars as pl
 from curl_cffi import requests as cffi_requests
 
 from db.database import db_session, init_db
+from ingestors.matchup_stats import (
+    NFL_MATCHUP_PBP_COLS,
+    compute_nfl_matchup_stats,
+    ingest_nba_matchup_stats,
+    ingest_nhl_matchup_stats,
+    replace_matchup_stats,
+)
 from ingestors.stats_nba import current_nba_season_str
 from ingestors.stats_nfl import NFLVERSE_PBP_URL, current_nfl_season
 from ingestors.team_names import normalize_team_name
@@ -359,7 +366,8 @@ def ingest_nfl_defensive_context(season: int | None = None, db_path: Path | None
             if pbp_resp.status_code != 200:
                 continue
             schema = pl.read_parquet_schema(io.BytesIO(pbp_resp.content))
-            cols = [c for c in NFL_PBP_CONTEXT_COLS if c in schema]
+            wanted = list(dict.fromkeys([*NFL_PBP_CONTEXT_COLS, *NFL_MATCHUP_PBP_COLS]))
+            cols = [c for c in wanted if c in schema]
             pbp_df = pl.read_parquet(io.BytesIO(pbp_resp.content), columns=cols)
 
             ros_resp = cffi_requests.get(NFLVERSE_ROSTER_URL.format(season=candidate), impersonate="chrome", timeout=25)
@@ -375,6 +383,11 @@ def ingest_nfl_defensive_context(season: int | None = None, db_path: Path | None
     rows = compute_nfl_defensive_context(pbp_df, roster_df=roster_df)
     stored = _replace_sport_context("NFL", rows, db_path=db_path)
     logger.info("Stored %d NFL defensive context bullets across teams.", stored)
+    try:
+        n_matchup = replace_matchup_stats("NFL", compute_nfl_matchup_stats(pbp_df), db_path=db_path)
+        logger.info("Stored %d NFL matchup stat rows.", n_matchup)
+    except Exception as exc:  # informational only: never break the defensive context refresh
+        logger.warning("NFL matchup stats failed (keeping existing rows): %s", exc)
     return stored
 
 
@@ -511,11 +524,19 @@ def ingest_nhl_defensive_context(db_path: Path | None = None) -> int:
 
 def ingest_defensive_context(db_path: Path | None = None) -> dict[str, int]:
     """Refresh informational NFL, NBA, and NHL defensive matchup context in SQLite."""
-    return {
+    out = {
         "NFL": ingest_nfl_defensive_context(db_path=db_path),
         "NBA": ingest_nba_defensive_context(db_path=db_path),
         "NHL": ingest_nhl_defensive_context(db_path=db_path),
     }
+    # Unit-vs-unit matchup stats (NFL rows are written inside the NFL ingest, reusing its PBP download)
+    for sport, fn in (("NBA_matchup", ingest_nba_matchup_stats), ("NHL_matchup", ingest_nhl_matchup_stats)):
+        try:
+            out[sport] = fn(db_path=db_path)
+        except Exception as exc:
+            logger.warning("%s refresh failed (keeping existing rows): %s", sport, exc)
+            out[sport] = 0
+    return out
 
 
 if __name__ == "__main__":

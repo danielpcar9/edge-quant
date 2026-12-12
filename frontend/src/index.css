@@ -3657,3 +3657,114 @@ body:has(.stage-modal-open) .neon-dock > * {
   height: 100vh;
   height: 100dvh;
 }
+
+/* Matchup por unidad (Detalles → Matchup): ataque vs defensa rival con percentiles de liga.
+   Tonos propios con contraste legible en Dark y Light; layout por container query (360 px → 2 líneas). */
+:root {
+  --mu-off: #2DD4BF;
+  --mu-def: #FB7185;
+  --mu-even: #94A3B8;
+  --mu-hi: #4ADE80;
+  --mu-mid: #FBBF24;
+  --mu-lo: #F87171;
+  --mu-off-fill: rgba(45, 212, 191, 0.75);
+  --mu-def-fill: rgba(251, 113, 133, 0.75);
+  --mu-even-fill: rgba(148, 163, 184, 0.7);
+}
+:root[data-theme="light"] {
+  --mu-off: #0F766E;
+  --mu-def: #BE123C;
+  --mu-even: #475569;
+  --mu-hi: #15803D;
+  --mu-mid: #A16207;
+  --mu-lo: #B91C1C;
+  --mu-off-fill: rgba(13, 148, 136, 0.8);
+  --mu-def-fill: rgba(225, 29, 72, 0.75);
+  --mu-even-fill: rgba(100, 116, 139, 0.6);
+}
+.mu-panel { container-type: inline-size; }
+.mu-off { color: var(--mu-off); }
+.mu-def { color: var(--mu-def); }
+.mu-even { color: var(--mu-even); }
+.mu-hi { color: var(--mu-hi); }
+.mu-mid { color: var(--mu-mid); }
+.mu-lo { color: var(--mu-lo); }
+.mu-pct {
+  display: inline-block;
+  min-inline-size: 1.75em;
+  font-weight: 700;
+  text-align: center;
+}
+.mu-adv { font-weight: 700; white-space: nowrap; }
+.mu-summary {
+  display: grid;
+  gap: 0.5rem;
+  grid-template-columns: minmax(0, 1fr);
+}
+.mu-summary-groups {
+  display: grid;
+  gap: 0.375rem;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.mu-group-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding-block-end: 0.25rem;
+  border-block-end: 1px solid var(--divider-mid);
+}
+.mu-rows > li + li { border-block-start: 1px solid var(--divider-subtle); }
+/* Móvil: etiqueta + ventaja arriba; ataque · barra · defensa abajo */
+.mu-row,
+.mu-cols {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(56px, 34%) minmax(0, 1fr);
+  grid-template-areas:
+    "label label adv"
+    "off bar def";
+  align-items: center;
+  column-gap: 0.5rem;
+  row-gap: 0.125rem;
+}
+.mu-row { padding-block: 0.375rem; }
+.mu-cols { grid-template-areas: "off bar def"; }
+.mu-cols .mu-c-label,
+.mu-cols .mu-c-adv { display: none; }
+.mu-c-label { grid-area: label; min-inline-size: 0; }
+.mu-c-off { grid-area: off; text-align: end; white-space: nowrap; }
+.mu-c-bar { grid-area: bar; }
+.mu-c-def { grid-area: def; text-align: start; white-space: nowrap; }
+.mu-c-adv { grid-area: adv; text-align: end; }
+.mu-bar {
+  position: relative;
+  display: block;
+  block-size: 0.5rem;
+  border-radius: 9999px;
+  background: var(--seg-tray-bg);
+  overflow: hidden;
+}
+.mu-bar-mid {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: 50%;
+  inline-size: 1px;
+  background: var(--surface-border-strong);
+}
+.mu-bar-fill {
+  position: absolute;
+  inset-block: 0;
+}
+.mu-bar-off { background: var(--mu-off-fill); border-radius: 9999px 0 0 9999px; }
+.mu-bar-def { background: var(--mu-def-fill); border-radius: 0 9999px 9999px 0; }
+.mu-bar-even { background: var(--mu-even-fill); border-radius: 9999px; }
+@container (min-width: 520px) {
+  .mu-summary { grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr); }
+  .mu-row,
+  .mu-cols {
+    grid-template-columns: minmax(0, 1.7fr) minmax(5.5rem, auto) minmax(64px, 1fr) minmax(5.5rem, auto) 4.75rem;
+    grid-template-areas: "label off bar def adv";
+  }
+  .mu-cols .mu-c-label,
+  .mu-cols .mu-c-adv { display: block; }
+}

@@ -51,12 +51,14 @@ from engine.probability import (
     compute_signal_verdict,
     compute_total_verdict,
     no_vig_implied_probs,
+    model_projected_scores,
     simulate_joint_scores,
     simulate_spread_probability,
     simulate_total_probability,
 )
 from engine.quiniela import compute_nfl_quiniela_game, get_quiniela_model_meta
 from ingestors.defensive_context import ingest_defensive_context
+from ingestors.matchup_stats import load_team_matchup_stats
 from ingestors.game_context import sync_game_context
 from ingestors.injuries import ingest_injuries
 from ingestors.odds_api import fetch_action_network_live_schedule_and_odds, fetch_and_store_odds, parse_utc
@@ -1235,6 +1237,9 @@ def compute_active_signals_for_market(
                         opening_total_over_prob=tot_over_novig if sp == "NHL" else None,
                     )
 
+            model_home_pts, model_away_pts = model_projected_scores(
+                fair_sp_val, fair.fair_total if fair is not None else None, decimals=2 if sp == "NHL" else 1
+            )
             moneyline_payload = (
                 {
                     "projected_home_pts": joint_sim.projected_home_pts,
@@ -1247,6 +1252,11 @@ def compute_active_signals_for_market(
                     "away_market_odds": ml_away_odds,
                     "home_ev_pct": compute_moneyline_ev(joint_sim.home_win_prob_pct, ml_home_odds),
                     "away_ev_pct": compute_moneyline_ev(joint_sim.away_win_prob_pct, ml_away_odds),
+                    # Pure model score (fair spread + fair total, no market prior). The simulated
+                    # projected_*_pts / win probs above blend the model with the live line (market_weight_pct).
+                    "model_home_pts": model_home_pts,
+                    "model_away_pts": model_away_pts,
+                    "market_weight_pct": round(100.0 * OPENING_PRIOR_WEIGHT_BY_SPORT.get(sp, OPENING_PRIOR_WEIGHT), 1),
                 }
                 if joint_sim is not None
                 else None
@@ -1344,6 +1354,8 @@ def compute_active_signals_for_market(
                 "away_injuries": away_injuries,
                 "home_defensive_context": _get_team_defensive_context_ro(conn, sp, game["home_team"]),
                 "away_defensive_context": _get_team_defensive_context_ro(conn, sp, game["away_team"]),
+                "home_matchup": load_team_matchup_stats(conn, sp, game["home_team"]),
+                "away_matchup": load_team_matchup_stats(conn, sp, game["away_team"]),
                 "home_recent_games": _get_team_recent_games_ro(conn, sp, game["home_team"]),
                 "away_recent_games": _get_team_recent_games_ro(conn, sp, game["away_team"]),
                 "notes": notes_str,
@@ -1539,7 +1551,9 @@ def create_app(db_path: Path | None = None) -> FastAPI:
             with db_session(db_path=target_db, read_only=True) as conn:
                 try:
                     last_ctx_ts = conn.execute("SELECT MAX(updated_at) FROM team_defensive_context").fetchone()[0]
-                    if last_ctx_ts:
+                    last_matchup_ts = conn.execute("SELECT MAX(updated_at) FROM team_matchup_stats").fetchone()[0]
+                    if last_ctx_ts and last_matchup_ts:
+                        last_ctx_ts = min(str(last_ctx_ts), str(last_matchup_ts))
                         age_hours = (
                             datetime.now(timezone.utc)
                             - datetime.fromisoformat(str(last_ctx_ts).replace("Z", "+00:00"))

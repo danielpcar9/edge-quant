@@ -260,6 +260,24 @@ def compute_moneyline_ev(win_prob_pct: float, market_odds: float | None) -> floa
     return round(ev * 100.0, 2)
 
 
+def model_projected_scores(
+    fair_home_spread: float | None,
+    fair_total: float | None,
+    decimals: int = 1,
+) -> tuple[float | None, float | None]:
+    """Pure-model (home, away) score implied by the fair spread and fair total, with no market prior.
+
+    Display only: the simulated projected scores and win probabilities keep blending the live line
+    (OPENING_PRIOR_WEIGHT_BY_SPORT) exactly as before.
+    """
+    if fair_home_spread is None or fair_total is None:
+        return None, None
+    s, t = float(fair_home_spread), float(fair_total)
+    if not (math.isfinite(s) and math.isfinite(t)):
+        return None, None
+    return round(max(0.0, (t - s) / 2.0), decimals), round(max(0.0, (t + s) / 2.0), decimals)
+
+
 def _nhl_lambdas_from_spread_total(
     fair_home_spread: float,
     fair_total: float,

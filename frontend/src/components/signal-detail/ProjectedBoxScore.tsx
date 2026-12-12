@@ -1,4 +1,5 @@
 import type { ActiveSignal, RecentGameItem } from '../../types';
+import { projectedScore } from '../../utils/matchupStats';
 
 interface ProjectedBoxScoreProps {
   signal: ActiveSignal;
@@ -26,8 +27,9 @@ const record = (games: RecentGameItem[] | undefined): string | null => {
 export function ProjectedBoxScore({ signal, awayAbbr, homeAbbr, marketTotal, compact = false }: ProjectedBoxScoreProps) {
   const isNhl = signal.sport === 'NHL';
   const unit = isNhl ? 'goles' : 'pts';
-  const projAway = isNhl ? signal.nhl_context?.projected_away_goals : signal.moneyline?.projected_away_pts;
-  const projHome = isNhl ? signal.nhl_context?.projected_home_goals : signal.moneyline?.projected_home_pts;
+  const score = projectedScore(signal);
+  const projAway = score.away;
+  const projHome = score.home;
   const fmt = (v: number | null | undefined, d = isNhl ? 2 : 1) => (v == null || !Number.isFinite(v) ? '—' : v.toFixed(d));
   const rows = [
     {
@@ -58,7 +60,7 @@ export function ProjectedBoxScore({ signal, awayAbbr, homeAbbr, marketTotal, com
         Box score proyectado
       </h3>
       <p className="text-caption leading-relaxed read-tm">
-        Proyección por equipo del modelo
+        {score.isModel ? 'Proyección por equipo del modelo (línea justa, sin mezclar con el mercado)' : 'Proyección por equipo del modelo'}
         {hasForm ? `. A favor y en contra: promedio de ${unit} en los últimos ${n} partidos` : ''}. No hay proyección por
         jugador.
       </p>

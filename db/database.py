@@ -171,6 +171,18 @@ CREATE TABLE IF NOT EXISTS team_defensive_context (
     updated_at TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS team_matchup_stats (
+    sport TEXT NOT NULL CHECK (sport IN ('NFL', 'NBA', 'NHL')),
+    team TEXT NOT NULL,
+    unit TEXT NOT NULL CHECK (unit IN ('off', 'def')),
+    metric_key TEXT NOT NULL,
+    value REAL NOT NULL,
+    pct INTEGER NOT NULL,
+    games INTEGER,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (sport, team, unit, metric_key)
+);
+
 CREATE TABLE IF NOT EXISTS team_recent_games (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     sport TEXT NOT NULL CHECK (sport IN ('NFL', 'NBA', 'NHL')),
