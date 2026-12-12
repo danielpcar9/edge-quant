@@ -183,18 +183,20 @@ Solo frontend: no cambia modelo, datos ni lógica.
 | 100dvh | `.modal-dvh` (`max-height: calc(100dvh − 1.75rem)`, 3 rem desde 640 px) y `.sheet-dvh` (`height: 100dvh`), con `100vh` como respaldo. |
 | No usar | `mix-blend-mode: multiply` (no hay fotos de producto con fondo blanco). |
 
-## 6.5 Filtros de Partidos en una fila (`App.tsx`, `DayFilterDropdown.tsx`, bloque *Filtros* de `index.css`)
+## 6.5 Filtros de Partidos: bandejas con pastilla lima (`App.tsx`, `DayFilterDropdown.tsx`, bloque *Filtros* de `index.css`)
 
-Solo presentación: mismas opciones, mismos estados y mismas acciones que antes.
+Mismas opciones, estados y acciones; rediseño con más presencia siguiendo la regla de tabs de *taste-skill* (una sola pastilla que se desliza solo con transform).
 
 | Regla | Detalle |
 | --- | --- |
-| Una fila | `.filter-rail` > `.filter-rail-track`: Mercado (ML · Spreads · O/U, más 1H cuando hay datos) · separador `.filter-rail-sep` (1×14 px, `--line-3`) · Liga (Todo · NFL · NBA · NHL). El selector de día queda a la derecha, fuera del riel. |
-| Sin pastillas | `.filter-option`: sin fondo ni borde, `--text-muted` peso 500; activa (`aria-pressed="true"`) en `--accent-ink` peso 700 con subrayado `.filter-option-mark` de 16×2 px. Light usa `--accent-ink` #3F6212 por contraste. |
-| Sin saltos | `.filter-option-label::after` reserva el ancho en negrita; el subrayado se desliza con `layoutId` de framer-motion. |
-| Móvil | Objetivos ≥ 44×44; el riel se desplaza en horizontal con `.edge-fade` (32 px) y la liga activa se lleva a la vista al cambiar. |
-| Día | `.filter-day` atenuado; en lima solo con un día concreto elegido (`data-selected`). |
-| Tamaño | Móvil: `text-small` (13 px), relleno 8 px, separador 1×14, subrayado 16×2. Desde `md` (≥ 768 px): `text-body` (15 px), relleno 12 px, separador 1×18 con 10 px a cada lado, subrayado 20×2; la fecha también sube a `text-body` con íconos de 16/14 px. El alto sigue en 44 px. |
+| Una fila | `.filter-rail` > `.filter-rail-track`: `.filter-group` Mercado (ML · Spreads · O/U, más 1H separado por `.filter-tray-sep` cuando hay datos) · hueco `.filter-rail-sep` · `.filter-group` Liga (Todo · NFL · NBA · NHL). El día queda a la derecha, fuera del riel. |
+| Bandejas | `.filter-tray`: `--seg-tray-bg` + borde `--surface-border`, radio 12 px y 3 px de aire; la pastilla mide 9 px (radios concéntricos). Etiquetas «Mercado» / «Liga» (`.filter-group-label`, 11 px, `--text-muted`) solo desde `md`. |
+| Opción | `.filter-option`: Barlow Condensed en mayúsculas (tracking 0.04em), `--text-secondary` peso 600; activa en `#080C18` peso 700 sobre `.filter-option-pill` lima `#C8F135` (Light añade anillo interior verde). La pastilla se desliza con `layoutId` en 240 ms (`FILTER_PILL_TRANSITION`); con reduced-motion salta. 1H es un interruptor propio (pastilla fija, sin deslizar). Al presionar `scale(.97)`. |
+| Conteos | `.filter-option-count` (mono 11 px) junto a cada liga: partidos del mercado y día elegidos, de `ladderSignals` (`leagueCounts`, sin peticiones extra; oculto mientras carga). Liga en 0 al 45 % (`data-empty`), sigue clickeable; `aria-label` «NBA, 11 partidos». |
+| Sin saltos | `.filter-option-label::after` reserva el ancho en negrita. |
+| Tamaño | Móvil: 15 px, opciones de 44 px, relleno 10 px. Desde `md`: 20 px, opciones de 48 px, relleno 14 px, hueco de 24 px entre grupos. |
+| Móvil | El riel se desplaza en horizontal con `.edge-fade` (32 px) y la liga activa se lleva a la vista al cambiar. |
+| Día | `.filter-day` con la misma letra condensada y alto, forma «📅 HOY 14 ▾» (conteo en `.filter-option-count`); lima solo con un día concreto elegido (`data-selected`). |
 
 Figma: página *Partidos · Filtros* en `DzGyjvwTurShNV5cqfB9aT` (componentes *Filtro / Opción* y *Filtro / Fecha* con la variante *Tamaño* = Móvil / Escritorio, pantallas Dark/Light a 1440 y 360, y copias *antes (13 px)* de las de 1440).
 

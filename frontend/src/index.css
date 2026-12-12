@@ -1636,33 +1636,105 @@
   width: max-content;
 }
 
+/* Filtros de Partidos: dos bandejas (Mercado, Liga) con una pastilla lima que se desliza
+   a la opción activa (solo transform, 240 ms). Letra condensada en mayúsculas: más grande
+   sin alargar la fila. Radios concéntricos: bandeja 12 px = pastilla 9 px + 3 px de aire. */
+.filter-tray {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 12px;
+  background-color: var(--seg-tray-bg);
+  border: 1px solid var(--surface-border);
+}
+
+.filter-group {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 10px;
+}
+
+.filter-group-label {
+  display: none;
+  font-size: var(--text-caption);
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
 .filter-rail-sep {
   flex: none;
+  width: 12px;
+}
+
+.filter-tray-sep {
+  flex: none;
   width: 1px;
-  height: 14px;
-  margin-inline: 4px;
-  background-color: var(--line-3);
+  height: 18px;
+  margin-inline: 2px;
+  background-color: var(--surface-border-strong);
 }
 
 .filter-option {
   position: relative;
+  isolation: isolate;
   display: inline-flex;
   flex: none;
   align-items: center;
   justify-content: center;
-  min-width: var(--target-size, 44px);
-  min-height: var(--target-size, 44px);
-  padding-inline: 8px;
-  border-radius: 10px;
+  gap: 6px;
+  min-width: 44px;
+  min-height: 44px;
+  padding-inline: 10px;
+  border-radius: 9px;
   background: none;
-  color: var(--text-muted);
-  font-weight: 500;
-  white-space: nowrap;
+  color: var(--text-secondary);
+  font-family: var(--font-condensed);
+  font-size: var(--text-body);
+  line-height: 1;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
 }
 
 .filter-option[aria-pressed="true"] {
-  color: var(--accent-ink);
+  color: #080C18;
   font-weight: 700;
+}
+
+.filter-option[data-empty="true"]:not([aria-pressed="true"]) {
+  opacity: 0.45;
+}
+
+/* La pastilla activa: un solo elemento por grupo, movido por framer-motion (layoutId). */
+.filter-option-pill {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: 9px;
+  background-color: #C8F135;
+  box-shadow: 0 1px 2px rgba(2, 6, 23, 0.35);
+}
+
+:root[data-theme="light"] .filter-option-pill {
+  box-shadow: inset 0 0 0 1px rgba(63, 98, 18, 0.46), 0 1px 2px rgba(15, 23, 42, 0.08);
+}
+
+.filter-option-count {
+  font-family: var(--font-mono);
+  font-size: var(--text-caption);
+  font-weight: 600;
+  letter-spacing: 0;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-muted);
+}
+
+.filter-option[aria-pressed="true"] .filter-option-count {
+  color: rgba(8, 12, 24, 0.7);
 }
 
 /* El contorno de foco va hacia dentro: el carril recorta lo que sale de sus 44 px. */
@@ -1696,41 +1768,52 @@
   user-select: none;
 }
 
-.filter-option-mark {
-  position: absolute;
-  left: 50%;
-  bottom: 7px;
-  width: 16px;
-  height: 2px;
-  margin-left: -8px;
-  border-radius: 1px;
-  background-color: var(--accent-ink);
-}
-
 @media (forced-colors: active) {
-  .filter-option-mark {
+  .filter-option-pill {
     forced-color-adjust: none;
     background-color: Highlight;
   }
+  .filter-option[aria-pressed="true"] {
+    color: HighlightText;
+  }
 }
 
-/* Escritorio: el texto sube a text-body (15 px) y el separador, el aire y la marca
-   crecen con él, sin cambiar los 44 px de alto. */
+/* Escritorio: letra a 20 px, opciones de 48 px y etiquetas de grupo visibles. */
 @media (min-width: 768px) {
-  .filter-rail-sep { height: 18px; margin-inline: 10px; }
-  .filter-option { padding-inline: 12px; }
-  .filter-option-mark { width: 20px; margin-left: -10px; bottom: 6px; }
+  .filter-group-label { display: inline; }
+  .filter-rail-sep { width: 24px; }
+  .filter-option {
+    min-height: 48px;
+    padding-inline: 14px;
+    font-size: var(--text-title);
+  }
+  .filter-tray-sep { height: 22px; margin-inline: 4px; }
 }
 
-/* Fecha: texto atenuado sin borde ni relleno; lima solo con un día elegido. */
+/* Fecha: misma letra y alto que las opciones; lima solo con un día elegido. */
 .filter-day {
-  color: var(--text-muted);
-  font-weight: 500;
+  color: var(--text-secondary);
+  font-family: var(--font-condensed);
+  font-size: var(--text-body);
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.filter-day .filter-option-count {
+  margin-left: 2px;
 }
 
 .filter-day[data-selected="true"] {
   color: var(--accent-ink);
   font-weight: 700;
+}
+
+@media (min-width: 768px) {
+  .filter-day {
+    min-height: 48px;
+    font-size: var(--text-title);
+  }
 }
 
 @media (hover: hover) {
@@ -1742,7 +1825,11 @@
 @media (prefers-reduced-motion: no-preference) {
   .filter-option,
   button.filter-day {
-    transition: color 160ms var(--ease-standard);
+    transition: color 160ms var(--ease-standard), transform 120ms var(--ease-standard);
+  }
+  .filter-option:active,
+  button.filter-day:active {
+    transform: scale(0.97);
   }
 }
 
