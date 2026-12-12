@@ -1391,7 +1391,7 @@ export default function App() {
     {
       id: 'mispicks',
       label: 'Mis picks',
-      desktopLabel: trackedPicks.length > 0 ? `Mis picks (${trackedPicks.length})` : 'Mis picks',
+      desktopLabel: 'Mis picks',
       badge: trackedPicks.length > 0 ? trackedPicks.length : undefined,
     },
     {
@@ -1444,7 +1444,7 @@ export default function App() {
           <>
         {/* Compact Sticky Top Header (single row at 360px + minimalist desktop nav) */}
         <header className="stage-dimmable-chrome header-scroll-depth sticky top-0 z-40 border-b border-white/[0.08] bg-[#080C18]/92 pt-[env(safe-area-inset-top,0px)] backdrop-blur-md">
-          <div className="mx-auto flex h-14 max-w-7xl flex-nowrap items-center justify-between gap-2 px-3 sm:px-8">
+          <div className="mx-auto flex h-14 max-w-7xl lg:h-16 flex-nowrap items-center justify-between gap-2 px-3 sm:px-8">
             {/* Brand + Desktop Freshness */}
             <div className="flex min-w-0 shrink-0 items-center gap-2.5">
               <div className="m-0 shrink-0 text-body font-bold tracking-tight text-[#F8FAFC] sm:text-title">
@@ -1472,7 +1472,7 @@ export default function App() {
             {/* Level 1: Minimalist Desktop Primary Nav (underline accent, zero capsule clutter) */}
             <nav
               aria-label="Vistas principales"
-              className="hidden h-full shrink-0 items-center gap-1 md:flex lg:gap-2"
+              className="hidden h-full shrink-0 items-center gap-0.5 lg:flex xl:gap-1.5"
             >
               {navItems.map((item) => {
                 const isCurrent = activeView === item.id;
@@ -1481,43 +1481,40 @@ export default function App() {
                     key={item.id}
                     type="button"
                     aria-current={isCurrent ? 'page' : undefined}
+                    aria-label={
+                      item.badge !== undefined ? `${item.label}, ${item.badge} seguidos` : undefined
+                    }
                     onClick={() => handleSelectView(item.id)}
-                    className={`mono-nums relative inline-flex h-full min-h-[44px] items-center gap-1.5 px-2.5 text-small transition-colors lg:px-3.5 ${
-                      isCurrent
-                        ? 'font-bold text-[#F8FAFC]'
-                        : 'font-medium text-[#8B9BB8] hover:text-[#F8FAFC]'
-                    }`}
+                    className="main-nav-item"
                   >
-                    {item.id === 'mispicks' && item.badge !== undefined ? (
-                      <span>
-                        Mis picks (
-                        <motion.span
-                          key={`desk-${item.badge}-${badgePulseNonce}`}
-                          initial={
-                            badgePulseNonce > 0 && !prefersReducedMotion
-                              ? { scale: 0.95, opacity: 0.7 }
-                              : false
-                          }
-                          animate={{ scale: 1, opacity: 1 }}
-                          transition={
-                            prefersReducedMotion
-                              ? { duration: 0 }
-                              : { duration: 0.16, ease: EASE_STANDARD }
-                          }
-                          className="inline-block"
-                        >
-                          {item.badge}
-                        </motion.span>
-                        )
-                      </span>
-                    ) : (
-                      <span>{item.desktopLabel}</span>
+                    <span className="filter-option-label" data-label={item.desktopLabel}>
+                      {item.desktopLabel}
+                    </span>
+                    {item.badge !== undefined && (
+                      <motion.span
+                        key={`desk-${item.badge}-${badgePulseNonce}`}
+                        aria-hidden="true"
+                        initial={
+                          badgePulseNonce > 0 && !prefersReducedMotion
+                            ? { scale: 0.95, opacity: 0.7 }
+                            : false
+                        }
+                        animate={{ scale: 1, opacity: 1 }}
+                        transition={
+                          prefersReducedMotion
+                            ? { duration: 0 }
+                            : { duration: 0.16, ease: EASE_STANDARD }
+                        }
+                        className="filter-option-count inline-block"
+                      >
+                        {item.badge}
+                      </motion.span>
                     )}
                     {isCurrent && (
                       <motion.span
                         layoutId="mainViewUnderline"
                         transition={prefersReducedMotion ? { duration: 0 } : TAB_TRANSITION}
-                        className="absolute right-2.5 bottom-0 left-2.5 h-[2.5px] rounded-t-full bg-[#C8F135]"
+                        className="main-nav-mark"
                       />
                     )}
                   </button>
@@ -1552,7 +1549,7 @@ export default function App() {
                   className={`h-4 w-4 shrink-0 sm:h-3.5 sm:w-3.5 ${syncing || loading ? 'animate-spin text-[#C8F135]' : ''}`}
                   aria-hidden="true"
                 />
-                <span className="hidden lg:inline">{refreshButtonShortLabel}</span>
+                <span className="hidden xl:inline">{refreshButtonShortLabel}</span>
               </button>
 
               {authUser ? (
@@ -1703,7 +1700,7 @@ export default function App() {
         {/* Filtros de Partidos: una sola fila. Mercado + liga en un carril (se desliza en
             móvil) y la fecha fija a la derecha. Solo la opción activa va en lima. */}
         {activeView === 'senales' && (
-          <div className="stage-dimmable-chrome border-b border-white/[0.08] bg-[#080C18]/92 backdrop-blur-md md:sticky md:top-14 md:z-30">
+          <div className="stage-dimmable-chrome border-b border-white/[0.08] bg-[#080C18]/92 backdrop-blur-md md:sticky md:top-14 md:z-30 lg:top-16">
             <div className="mx-auto flex max-w-7xl items-center gap-2 px-3.5 py-1.5 sm:px-8">
               <div ref={filterScrollerRef} className="filter-rail edge-fade min-w-0 flex-1">
                 <div className="filter-rail-track">
@@ -2036,7 +2033,7 @@ export default function App() {
           )}
         </main>
 
-        <footer className="stage-dimmable border-t border-white/[0.08] pt-6 pb-[calc(7rem+env(safe-area-inset-bottom,0px))] text-center text-small text-[#9CA3AF] md:pb-8">
+        <footer className="stage-dimmable border-t border-white/[0.08] pt-6 pb-[calc(7rem+env(safe-area-inset-bottom,0px))] text-center text-small text-[#9CA3AF] lg:pb-8">
           <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-center gap-4 px-3.5 sm:justify-between sm:px-8">
             <div className="flex flex-wrap items-center justify-center gap-3">
               <p className="mono-nums">
@@ -2077,7 +2074,7 @@ export default function App() {
         </footer>
 
         {/* Mobile-only floating neon pill navigation (centered, separated from the bottom edge) */}
-        <nav aria-label="Navegación principal móvil" className="stage-dimmable-chrome neon-dock md:hidden">
+        <nav aria-label="Navegación principal móvil" className="stage-dimmable-chrome neon-dock lg:hidden">
           <div className="neon-dock-pill">
             {mobileNavItems.map((item) => {
               const isCurrent = activeView === item.id;
@@ -2134,7 +2131,7 @@ export default function App() {
           onMouseLeave={() => setToastsPaused(false)}
           onFocusCapture={() => setToastsPaused(true)}
           onBlurCapture={() => setToastsPaused(false)}
-          className="pointer-events-none fixed right-4 bottom-[calc(6rem+env(safe-area-inset-bottom,0px))] left-4 z-50 mx-auto w-[min(356px,calc(100vw-2rem))] md:right-5 md:bottom-5 md:left-auto md:mx-0"
+          className="pointer-events-none fixed right-4 bottom-[calc(6rem+env(safe-area-inset-bottom,0px))] left-4 z-50 mx-auto w-[min(356px,calc(100vw-2rem))] lg:right-5 lg:bottom-5 lg:left-auto lg:mx-0"
         >
           <div className="relative flex flex-col-reverse">
             <AnimatePresence initial={false}>

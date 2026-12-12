@@ -153,7 +153,7 @@ Pruebas: `node --test frontend/tests/uxTips.test.mjs`.
 
 ## 6.3 Navegación inferior móvil: pastilla flotante neón (`src/components/NeonNavIcon.tsx`, bloque *Navegación inferior móvil* de `index.css`)
 
-Solo móvil (< 768 px); en tablet y escritorio la navegación sigue en el encabezado. Mismos destinos, nombres y orden: Partidos, Mis picks, Quiniela, Auditoría.
+Móvil y tablet (< 1024 px); desde `lg` la navegación vive en el encabezado (ver §6.6). Mismos destinos, nombres y orden: Partidos, Mis picks, Quiniela, Auditoría.
 
 | Elemento | Especificación |
 | --- | --- |
@@ -199,6 +199,18 @@ Mismas opciones, estados y acciones; rediseño con más presencia siguiendo la r
 | Día | `.filter-day` con la misma letra condensada y alto, forma «📅 HOY 14 ▾» (conteo en `.filter-option-count`); lima solo con un día concreto elegido (`data-selected`). |
 
 Figma: página *Partidos · Filtros* en `DzGyjvwTurShNV5cqfB9aT` (componentes *Filtro / Opción* y *Filtro / Fecha* con la variante *Tamaño* = Móvil / Escritorio, pantallas Dark/Light a 1440 y 360, y copias *antes (13 px)* de las de 1440).
+
+## 6.6 Menú principal del encabezado (`App.tsx`, bloque *Menú principal* de `index.css`)
+
+Solo escritorio (≥ 1024 px, `lg`); por debajo se usa el dock flotante (§6.3). Regla: **subrayado = vista, pastilla = filtro** (la pastilla lima queda reservada para §6.5).
+
+| Elemento | Especificación |
+|---|---|
+| Encabezado | 56 px (`h-14`) en móvil/tablet, 64 px (`lg:h-16`) en escritorio; la barra de filtros es sticky a `md:top-14 lg:top-16`. |
+| Opción | `.main-nav-item`: Barlow Condensed, mayúsculas, 20 px (`--text-title`), tracking 0.04em, alto completo del encabezado (≥ 44 px), relleno 8 px (12 px desde `xl`). Inactiva `--text-secondary` peso 600; actual `--text-primary` peso 700 (`aria-current="page"`); hover → `--text-primary`. `.filter-option-label` reserva el ancho en negrita. |
+| Subrayado | `.main-nav-mark` (`layoutId="mainViewUnderline"`, `TAB_TRANSITION`): 3 px, del ancho de la palabra, lima `#C8F135` en Dark y `--accent-ink` en Light; `Highlight` en forced-colors. |
+| Mis picks | «MIS PICKS 3»: el conteo va en `.filter-option-count` (mono 11 px) con el pulso de `badgePulseNonce`; `aria-label` «Mis picks, 3 seguidos». |
+| Acciones | Logo, frescura (`xl`), tema, Actualizar (etiqueta desde `xl`, icono antes) y cuenta conservan 44 px. A 1024 px todo cabe sin scroll horizontal. |
 
 ## 7. Flujo Operativo Figma MCP
 
