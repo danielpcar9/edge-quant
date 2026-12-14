@@ -122,7 +122,11 @@ def _cfg_key(arm: str, alpha: float, hl: float | None, w: float, ramp: float | N
 # ----------------------------------------------------------------------------------------------------------------------
 def _capture_production() -> tuple[list[dict[str, Any]], list[dict[str, Any]], dict[str, Any]]:
     """Run the parity-checked production replay and capture the k=0.14 fair-line call of every record."""
-    le.CURR_SHRINK = PROD_TOTAL_SHRINK
+    # Read the live production shrink at call time (0.85/0.88 until T1, 1.00/1.00 after): the replay's parity
+    # assert vs calculate_nba_fair_line must always check the shipped engine, never a frozen tuple.
+    le.CURR_SHRINK = (NBA_TOTAL_OFF_SHRINKAGE, NBA_TOTAL_DEF_SHRINKAGE, NBA_TOTAL_PACE_SHRINKAGE)
+    if le.CURR_SHRINK not in le.TOT_SHRINK_GRID:
+        le.TOT_SHRINK_GRID = [*le.TOT_SHRINK_GRID, le.CURR_SHRINK]
     calls: list[dict[str, Any]] = []
     orig = le.calculate_nba_fair_line
 

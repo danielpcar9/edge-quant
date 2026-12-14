@@ -442,3 +442,28 @@ Se compara la selección anidada contra v7. El candidato fijo contra v7 se repor
 **Artefacto:** `validation/nba_totals_t1t3_joint_oos_results.json`, generado por `scripts/eval_nba_totals_t1t3_joint_oos.py`.
 
 **Si no pasa,** T3 queda rechazado y documentado en AGENTS.md, sin reintentar con otro ajuste en la misma corrida. **Si pasa,** entrego el plan de implementación (esquema `n_ot` en `nba_game_results`, ingesta y relleno histórico sin leakage) y no implemento nada sin tu aprobación.
+
+### Resultado gate conjunto (2026-12-14, `validation/nba_totals_t1t3_joint_oos_results.json`). Baseline `PROD_NBA_TOTAL_v7`; n_test = 1,278 (2025-26: 1,071, 2026-27: 207); B = 4,000
+
+**Paridad.** Diff 0.0 en preclose y en preopen contra `calculate_nba_fair_line`, con `games_checked = 2,349` en los tres brazos (v7, OT48, v6). El brazo OT48 con `f = 1` reproduce v7 con diff 0.0.
+
+**Nota de transparencia.** El primer arranque se detuvo antes de calcular cualquier métrica: el assert de paridad del replay base falló (diff 1.3). El motivo era que `eval_nba_totals_sos_oos.py` tenía `PROD_TOTAL_SHRINK = 0.85/0.88` fijo, mientras producción ya está en 1.00/1.00. Ahora el harness lee el encogimiento vigente al momento de la llamada. El gate no cambió.
+
+**Folds.** Ambos eligen v7+OT48: entrenamiento 3.934 → 3.840 y 3.807 → 3.723.
+
+| Anidado vs v7 | Delta [IC 95%] |
+|---|---|
+| MAE vs cierre | **−0.087 [−0.123, −0.051]*** (−0.075 / −0.149 por temporada) |
+| MAE vs final | −0.034 [−0.077, +0.008] (−0.018 / −0.116) |
+| Brier del over | −0.00021 [−0.00054, +0.00012] |
+| LL del over | −0.00041 [−0.00109, +0.00024] |
+| CLV preopen | +0.008 [−0.096, +0.119] (0.81 → 0.82 pts; n = 570 / 562) |
+| **MAE 1H (bloque aparte)** | **−0.023 [−0.041, −0.004]*** (2025-26: −0.024*; 2026-27: −0.018 n.s.) |
+
+**Componentes (informativo).**
+- v7 vs v6 reproduce exactamente el artefacto T1: MAE vs cierre −0.099*, CLV +0.139*.
+- v7+OT48 vs v6: MAE vs cierre −0.186*, MAE vs final −0.059*, MAE 1H −0.021*, CLV +0.147*.
+
+**Decisión: PASA (SHIP_CANDIDATE_PENDING_APPROVAL).** No hay ninguna métrica significativamente peor y la ganancia vs cierre es ≤ 0 en ambas temporadas.
+
+**Lectura honesta.** Encima de T1, OT48 mejora el ajuste al cierre y el 1H, pero no mejora el CLV preopen (+0.008, no significativo) ni el resultado final de forma significativa. No se implementa sin tu aprobación.
