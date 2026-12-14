@@ -402,3 +402,43 @@ Notas por cambio:
 - **T3.** El tiempo extra aparece en el 4.4–4.9% de los juegos por temporada completa.
 
 **T1 y T3 se probaron por separado contra producción; su combinación no está validada.** Si apruebas ambos, primero corre un gate conjunto con guarda de componentes. T3 además requiere guardar `n_ot` en `nba_game_results` (cambio de esquema y de ingesta).
+
+## 8. Gate conjunto T1 + T3 (pre-registrado 2026-12-14, antes de correr; T1 ya en producción `97c18fe`)
+
+**Baseline `PROD_NBA_TOTAL_v7`** (producción tras T1, `NBA_TOTAL_MODEL_VERSION = v2_sos_noshrink_inj040`):
+- Ridge SOS cloud: α 5, step, w 1.0, rampa 10.
+- Encogimiento off/def/pace `1.00/1.00/1.00`.
+- Arrastre de lesiones único `0.40/0.40`; centro `clamp(2·Σcap/30, 1.0, 2.4)`.
+- B2B 0; escala 1H 0.50.
+- Lesiones preclose para las métricas de cierre y preopen (`report_time <= tip − 18h`) para el CLV.
+
+**Candidato `PROD_NBA_TOTAL_v7 + OT48`.** Es exactamente el T3 de §7 (factor `f = 48/(48 + 5·n_ot)` en puntos y suerte de 3PT dentro del diseño SOS, con `y` re-nivelado a la media cruda), aplicado encima de v7. Nada más cambia.
+
+**Walk-forward anidado.** En cada fold se elige entre `{v7, v7+OT48}` por el MAE vs cierre de entrenamiento (preclose):
+- se selecciona en 2024-25 y se prueba en 2025-26;
+- se selecciona en 2024-26 y se prueba en 2026-27.
+
+Se compara la selección anidada contra v7. El candidato fijo contra v7 se reporta solo como información.
+
+**Paridad. Si cualquiera falla, el resultado es FAIL_PRECONDITIONS:**
+- El brazo v7 reproduce `calculate_nba_fair_line` con diff 0.0 en preclose y en preopen, con `games_checked ≥ 1`. Si revisa 0 filas, FAIL.
+- El brazo OT48 con `f = 1` reproduce v7 con diff 0.0.
+- Las constantes de producción leídas son las esperadas: `1.00/1.00` y lesiones `0.40/0.40`.
+
+**Mínimos:** los de §7. `n_test ≥ 1,000`, ≥ 150 juegos por temporada de test, ≥ 100 apuestas CLV por brazo, ≥ 1 juego con OT y ninguna métrica con `n = 0`.
+
+**Bootstrap** pareado por día de juego, `B = 4,000`, `seed = 7`.
+
+**Regla de envío. Se cumple todo esto o T3 se rechaza:**
+1. Ambos folds eligen v7+OT48. Si algún fold elige v7, el resultado es "sin cambio" y T3 se rechaza.
+2. MAE vs cierre o MAE vs final tiene IC 95% < 0, y ninguno de los dos es significativamente peor.
+3. MAE vs final, Brier del over y Log-Loss del over no son significativamente peores. El CLV preopen tampoco es significativamente peor.
+4. En la métrica de ganancia, el delta es ≤ 0 en ambas temporadas de test.
+
+**MAE 1H.** Se reporta aparte, en su propio bloque. Si es significativamente peor, también bloquea; es la regla más estricta y la fijo ahora, antes de ver el resultado.
+
+**Informativo, no decide:** la combinación v6 → v7+OT48 contra v6, para la guarda de componentes.
+
+**Artefacto:** `validation/nba_totals_t1t3_joint_oos_results.json`, generado por `scripts/eval_nba_totals_t1t3_joint_oos.py`.
+
+**Si no pasa,** T3 queda rechazado y documentado en AGENTS.md, sin reintentar con otro ajuste en la misma corrida. **Si pasa,** entrego el plan de implementación (esquema `n_ot` en `nba_game_results`, ingesta y relleno histórico sin leakage) y no implemento nada sin tu aprobación.
