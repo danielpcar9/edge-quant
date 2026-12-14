@@ -7314,7 +7314,9 @@ def test_nhl_puckline_novig_clv_real_odds_grading_missing_odds_skip_and_ml_clv_e
     assert flip["clv_points"] > 10.0  # WPG became the ML favourite: +1.5 is far more likely than the ~58% taken
 
     nba = rows[("nba_mix", "spreads")]
-    assert nba["clv_method"] == CLV_METHOD_LINE and nba["clv_points"] == 1.0  # points unit unchanged for NBA
+    # points unit unchanged for NBA; symmetric no-vig: -3.0 taken at -105/-115 is worth -2.66 no-vig, close -4.0 at
+    # -110/-110 -> CLV 1.34 (the legacy raw-vs-no-vig v1 gave 1.0 and ignored the cheaper price taken)
+    assert nba["clv_method"] == CLV_METHOD_LINE and nba["clv_points"] == 1.34
 
     ml = rows[("nhl_fav", "moneyline")]
     assert ml["clv_method"] == CLV_METHOD_ML and ml["side_odds"] == -150.0
@@ -7335,7 +7337,7 @@ def test_nhl_puckline_novig_clv_real_odds_grading_missing_odds_skip_and_ml_clv_e
     assert nba_b["clv_unit"] == "pts" and nba_b["net_units"] == round(100.0 / 105.0, 2)
     overall = clv_api["overall"]
     assert overall["clv_unit"] == "mixed" and overall["count"] == 4
-    assert overall["avg_clv_points"] == 1.0  # pts rows only (NBA)
+    assert overall["avg_clv_points"] == 1.34  # pts rows only (NBA, symmetric no-vig)
     assert overall["avg_clv_prob_pct"] == round((0.0 + 3.1 + flip["clv_points"]) / 3.0, 2)
     assert clv_api["targets"]["nhl_avg_clv_target"] == 1.0
     rec_nhl = next(r for r in clv_api["recent_signals"] if r["game_id"] == "nhl_dog")
@@ -11783,3 +11785,127 @@ def test_moneyline_sides_export_cross_market_guard_for_calc_mx_parity():
     assert '_s["injury_shock"] = ml_injury_shock' in src
     # sides_payload only strips internal keys, so the guard reaches spreads/moneyline JSON
     assert '{k: v for k, v in s.items() if k not in ("market_score", "injured")}' in src
+
+
+def test_line_clv_is_symmetric_no_vig_and_recomputes_legacy_v1_rows(tmp_path):
+    """E-01: line CLV must de-vig the taken line exactly like the closing line. The legacy v1 compared the RAW taken
+    line with the no-vig close, so a juiced price that never moved (OVER 5.5 at -135/+115) showed +0.31 goals of CLV.
+    v1 rows (signals_log and model_predictions_log) are recomputed once; an unknown price is never treated as 50%."""
+    from validation.calibration import grade_model_predictions
+    from validation.clv_tracker import (
+        CLV_METHOD_LINE,
+        CLV_METHOD_LINE_RAW,
+        LEGACY_CLV_METHOD_LINE_V1,
+        compute_no_vig_closing_line,
+        line_clv_symmetric,
+        update_clv_records,
+    )
+
+    # Unknown price on either side: raw line, never a 50% phantom shift
+    assert compute_no_vig_closing_line(5.5, -135.0, None, sport="NHL", is_total=True, is_over=True) == 5.5
+    assert compute_no_vig_closing_line(-3.0, None, -110.0, sport="NBA") == -3.0
+    # The v1 artifact: unchanged juiced OVER looked like +0.31 goals
+    assert compute_no_vig_closing_line(5.5, -135.0, 115.0, sport="NHL", is_total=True, is_over=True) - 5.5 > 0.3
+    # Symmetric: same price taken and at the close -> 0.0, for both sides
+    for over in (True, False):
+        s, o = (-135.0, 115.0) if over else (115.0, -135.0)
+        _, clv, method = line_clv_symmetric(5.5, s, o, 5.5, s, o, sport="NHL", is_total=True, is_over=over)
+        assert clv == 0.0 and method == CLV_METHOD_LINE
+    # Taken odds unknown: raw vs raw (never raw vs no-vig)
+    close, clv, method = line_clv_symmetric(5.5, None, None, 6.0, -135.0, 115.0, sport="NHL", is_total=True)
+    assert (close, clv, method) == (6.0, 0.5, CLV_METHOD_LINE_RAW)
+
+    db_file = tmp_path / "clv_sym.db"
+    init_db(db_path=db_file)
+    c = datetime(2026, 12, 10, 0, 0, tzinfo=timezone.utc)
+    t_sig, t_close = c - timedelta(hours=3), c - timedelta(minutes=5)
+    with db_session(db_path=db_file) as conn:
+        conn.execute(
+            "INSERT INTO games (game_id, sport, home_team, away_team, commence_time, status, home_score, away_score) "
+            "VALUES ('nhl_tot', 'NHL', 'Colorado Avalanche', 'Utah Mammoth', ?, 'final', 4, 3)",
+            (c.isoformat(),),
+        )
+        conn.execute(
+            "INSERT INTO odds_snapshots (game_id, timestamp, bookmaker, market, home_line, home_odds, away_line, away_odds, is_opening, is_closing) "
+            "VALUES ('nhl_tot', ?, 'consensus', 'totals', 5.5, -135.0, 5.5, 115.0, 0, 1)",
+            (t_close.isoformat(),),
+        )
+        # Legacy v1 row: OVER 5.5 taken at -135/+115, closes unchanged; v1 stored +0.31
+        conn.execute(
+            """
+            INSERT INTO signals_log (
+                game_id, timestamp, fair_line, market_line_at_signal, stat_edge, rlm_detected, sharp_money_detected,
+                recommended_side, stake_units, tier, bookmaker, injury_shock_blocked, market,
+                side_odds, opp_odds, closing_line, clv_points, clv_method
+            ) VALUES ('nhl_tot', ?, 6.0, 5.5, 0.5, 0, 0, 'OVER 5.5', 0.5, 2, 'consensus', 0, 'totals',
+                      -135.0, 115.0, 5.81, 0.31, ?)
+            """,
+            (t_sig.isoformat(), LEGACY_CLV_METHOD_LINE_V1),
+        )
+        conn.execute(
+            """
+            INSERT INTO model_predictions_log (
+                game_id, sport, market, timestamp, verdict, recommended_side, side_key, fair_line, market_line,
+                stat_edge, cover_prob_pct, implied_prob_pct, no_vig_prob_pct, side_odds, ev_pct, bookmaker,
+                closing_line, clv_points, clv_method, outcome
+            ) VALUES ('nhl_tot', 'NHL', 'totals', ?, 'SKIP', 'OVER 5.5', 'over', 6.0, 5.5, 0.5, 55.0, 57.45,
+                      ?, -135.0, 1.0, 'consensus', 5.81, 0.31, ?, 'win')
+            """,
+            (t_sig.isoformat(), round(100 * (135 / 235) / ((135 / 235) + (100 / 215)), 2), LEGACY_CLV_METHOD_LINE_V1),
+        )
+
+    assert update_clv_records(db_path=db_file, now=c + timedelta(hours=4)) == 1
+    grade_model_predictions(db_path=db_file, now=c + timedelta(hours=4))
+    with db_session(db_path=db_file) as conn:
+        sig = conn.execute("SELECT clv_points, clv_method FROM signals_log").fetchone()
+        pred = conn.execute("SELECT clv_points, clv_method FROM model_predictions_log").fetchone()
+    assert sig["clv_method"] == CLV_METHOD_LINE and sig["clv_points"] == 0.0
+    assert pred["clv_method"] == CLV_METHOD_LINE and abs(pred["clv_points"]) <= 0.01
+    # Recomputed once: a second pass changes nothing
+    assert update_clv_records(db_path=db_file, now=c + timedelta(hours=5)) == 0
+
+
+def test_selection_bias_compression_slope_is_invariant_to_side_orientation(tmp_path):
+    """#8: the compression slope (close - fair) ~ close must not depend on which side each prediction was logged
+    for: away-side rows are re-oriented to the home side (spreads: negate; Moneyline: 100 - p)."""
+    from validation.clv_tracker import selection_bias_kpis
+
+    c = datetime(2026, 12, 1, 0, 0, tzinfo=timezone.utc)
+    games = [(f"g{i}", c + timedelta(days=i)) for i in range(12)]
+    # Home-oriented truth: fair = 0.8 * close + 1.5 (compressed), close spread from -9 to +7.5
+    closes = [-9.0 + 1.5 * i for i in range(12)]
+
+    def build(db_file, flip_every_other, market):
+        init_db(db_path=db_file)
+        with db_session(db_path=db_file) as conn:
+            for (gid, t), close in zip(games, closes):
+                conn.execute(
+                    "INSERT INTO games (game_id, sport, home_team, away_team, commence_time, status, home_score, away_score) "
+                    "VALUES (?, 'NBA', 'H', 'A', ?, 'final', 100, 99)",
+                    (gid, t.isoformat()),
+                )
+                close_h = close if market == "spreads" else 50.0 + 2.0 * close
+                # +1.5 offset (e.g. a mis-set HCA): flipped rows then fall on a different line unless re-oriented
+                fair_h = 0.8 * close_h + 1.5 if market == "spreads" else 50.0 + 0.8 * (close_h - 50.0) + 1.5
+                away = flip_every_other and int(gid[1:]) % 2 == 1
+                if away:
+                    close_s, fair_s = (-close_h, -fair_h) if market == "spreads" else (100.0 - close_h, 100.0 - fair_h)
+                else:
+                    close_s, fair_s = close_h, fair_h
+                conn.execute(
+                    """
+                    INSERT INTO model_predictions_log (
+                        game_id, sport, market, timestamp, verdict, recommended_side, side_key, fair_line, market_line,
+                        stat_edge, cover_prob_pct, implied_prob_pct, side_odds, ev_pct, bookmaker, closing_line, clv_points
+                    ) VALUES (?, 'NBA', ?, ?, 'SKIP', 'x', ?, ?, ?, 0.0, 50.0, 52.4, -110.0, 0.0, 'consensus', ?, 0.0)
+                    """,
+                    (gid, market, (t - timedelta(hours=2)).isoformat(), "away" if away else "home", fair_s, close_s, close_s),
+                )
+        with db_session(db_path=db_file) as conn:
+            return selection_bias_kpis(conn, market, [])["NBA"]["compression_slope"]
+
+    for market in ("spreads", "moneyline"):
+        home_only = build(tmp_path / f"{market}_home.db", False, market)
+        mixed = build(tmp_path / f"{market}_mixed.db", True, market)
+        assert home_only["n"] == mixed["n"] == 12
+        assert home_only["slope"] == mixed["slope"] == 0.2

@@ -27,7 +27,13 @@ CLOSING_BOOK_PRIORITY: tuple[str, ...] = ("pinnacle", "circa", "consensus", "dra
 
 # CLV methods persisted in signals_log.clv_method / model_predictions_log.clv_method.
 # A NULL method marks a legacy row that update_clv_records recomputes once (e.g. old NHL puck-line goal CLV).
-CLV_METHOD_LINE = "line_novig_v1"  # NFL/NBA spreads + all totals: points/goals vs no-vig closing line
+# NFL/NBA spreads + all totals: points/goals, taken no-vig line vs closing no-vig line (both de-vigged the same
+# way, so a juiced price that does not move yields 0 CLV). The legacy v1 compared the RAW taken line with the
+# no-vig close, which credited the vig itself as CLV (OVER 5.5 -135/+115 -> +0.31 goals with zero movement);
+# v1 rows are recomputed once with v2.
+CLV_METHOD_LINE = "line_novig_sym_v2"
+CLV_METHOD_LINE_RAW = "line_raw_sym_v2"  # taken odds unknown: raw taken line vs raw closing line (no de-vig either side)
+LEGACY_CLV_METHOD_LINE_V1 = "line_novig_v1"
 CLV_METHOD_ML = "ml_novig_prob_v1"  # Moneyline: no-vig win prob (pp) close - taken
 CLV_METHOD_PL_SAME_LINE = "pl_novig_prob_same_line_v1"  # NHL puck line: same side, same line, no-vig cover prob (pp)
 CLV_METHOD_PL_ML_MAPPED = "pl_novig_prob_ml_mapped_v1"  # NHL puck line flipped at close: closing ML/total -> Poisson cover prob
@@ -256,6 +262,32 @@ def american_to_implied_prob(odds: float | None) -> float:
     return 100.0 / (odds + 100.0)
 
 
+def _no_vig_line_slope(sport: str) -> float:
+    # Standard probability-to-points/goals slope near 50% (NFL ~0.045/pt, NBA ~0.032/pt, NHL ~0.17/goal)
+    sp = str(sport).upper()
+    if sp == "NFL":
+        return 0.0225
+    if sp == "NHL":
+        return 0.085
+    return 0.016
+
+
+def no_vig_line_from_prob(
+    side_line: float,
+    novig_prob: float,
+    sport: str = "NFL",
+    is_total: bool = False,
+    is_over: bool = True,
+) -> float:
+    """Shift a line by its side's no-vig probability (0..1) away from 50% with the sport's linear slope."""
+    point_adjustment = ((float(novig_prob) - 0.5) / _no_vig_line_slope(sport)) * 0.5
+    if is_total:
+        # Higher win prob on OVER => true vig-free total is HIGHER; higher prob on UNDER => LOWER
+        return round(side_line + point_adjustment if is_over else side_line - point_adjustment, 2)
+    # Spreads: higher win prob on this side => true vig-free spread is tighter (more negative / less positive)
+    return round(side_line - point_adjustment, 2)
+
+
 def compute_no_vig_closing_line(
     side_line: float,
     side_odds: float | None,
@@ -265,31 +297,63 @@ def compute_no_vig_closing_line(
     is_over: bool = True,
 ) -> float:
     """
-    Compute vig-free (no-vig) closing spread or total from Pinnacle closing line & two-way odds.
-    Symmetric odds (-108/-108) => exact line; shaded odds adjust smoothly by probability delta.
+    Compute vig-free (no-vig) spread or total from a line and its two-way odds (used for the taken line AND
+    the closing line, so CLV compares like with like). Symmetric odds (-108/-108) => exact line; shaded odds
+    adjust smoothly by probability delta. A missing/zero price on either side returns the raw line: never
+    treat an unknown price as 50% (that shifted the line as if the other side were juiced).
     """
+    if side_odds is None or opp_odds is None or float(side_odds) == 0 or float(opp_odds) == 0:
+        return round(float(side_line), 2)
     p_side = american_to_implied_prob(side_odds)
     p_opp = american_to_implied_prob(opp_odds)
     total = p_side + p_opp
     if total <= 0:
         return round(side_line, 2)
+    return no_vig_line_from_prob(side_line, p_side / total, sport=sport, is_total=is_total, is_over=is_over)
 
-    novig_prob = p_side / total
-    # Standard probability-to-points/goals slope near 50% (NFL ~0.045/pt, NBA ~0.032/pt, NHL ~0.17/goal)
-    sp = sport.upper()
-    if sp == "NFL":
-        prob_per_half_pt = 0.0225
-    elif sp == "NHL":
-        prob_per_half_pt = 0.085
+
+def line_clv_symmetric(
+    taken_line: float,
+    taken_side_odds: float | None,
+    taken_opp_odds: float | None,
+    close_line: float,
+    close_side_odds: float | None,
+    close_opp_odds: float | None,
+    sport: str,
+    is_total: bool = False,
+    is_over: bool = True,
+    taken_novig_prob: float | None = None,
+) -> tuple[float, float, str]:
+    """
+    Symmetric line CLV (pts/goals): (closing line used, clv, method). Both lines are de-vigged identically
+    when both prices are known on both ends (taken_novig_prob, 0..1, may replace the taken odds); otherwise
+    the raw taken line is compared with the raw closing line (never raw vs no-vig).
+    """
+    close_ok = not (
+        close_side_odds is None or close_opp_odds is None or float(close_side_odds) == 0 or float(close_opp_odds) == 0
+    )
+    taken_ok = taken_novig_prob is not None or not (
+        taken_side_odds is None or taken_opp_odds is None or float(taken_side_odds) == 0 or float(taken_opp_odds) == 0
+    )
+    if close_ok and taken_ok:
+        if taken_novig_prob is not None:
+            taken_nv = no_vig_line_from_prob(taken_line, taken_novig_prob, sport=sport, is_total=is_total, is_over=is_over)
+        else:
+            taken_nv = compute_no_vig_closing_line(
+                taken_line, taken_side_odds, taken_opp_odds, sport=sport, is_total=is_total, is_over=is_over
+            )
+        close_nv = compute_no_vig_closing_line(
+            close_line, close_side_odds, close_opp_odds, sport=sport, is_total=is_total, is_over=is_over
+        )
+        method = CLV_METHOD_LINE
     else:
-        prob_per_half_pt = 0.016
-    delta_prob = novig_prob - 0.5
-    point_adjustment = (delta_prob / prob_per_half_pt) * 0.5
+        taken_nv, close_nv = round(float(taken_line), 2), round(float(close_line), 2)
+        method = CLV_METHOD_LINE_RAW
     if is_total:
-        # Higher win prob on OVER => true vig-free total is HIGHER; higher prob on UNDER => LOWER
-        return round(side_line + point_adjustment if is_over else side_line - point_adjustment, 2)
-    # Spreads: higher win prob on this side => true vig-free spread is tighter (more negative / less positive)
-    return round(side_line - point_adjustment, 2)
+        clv = (close_nv - taken_nv) if is_over else (taken_nv - close_nv)
+    else:
+        clv = taken_nv - close_nv
+    return close_nv, round(clv, 2), method
 
 
 def _side_is_home(recommended_side: str, home_team: str, away_team: str) -> bool:
@@ -326,12 +390,12 @@ def update_clv_records(db_path: Path | None = None, now: datetime | None = None)
                    g.sport, g.home_team, g.away_team, g.commence_time
             FROM signals_log s
             JOIN games g ON g.game_id = s.game_id
-            WHERE (s.clv_points IS NULL OR s.clv_method IS NULL)
+            WHERE (s.clv_points IS NULL OR s.clv_method IS NULL OR s.clv_method = ?)
               AND s.injury_shock_blocked = 0
               AND s.stake_units > 0
               AND g.commence_time <= ?
             """,
-            (ref_iso,),
+            (LEGACY_CLV_METHOD_LINE_V1, ref_iso),
         ).fetchall()
 
         for sig in pending:
@@ -440,33 +504,23 @@ def update_clv_records(db_path: Path | None = None, now: datetime | None = None)
                 if not closing:
                     continue
 
-                method = CLV_METHOD_LINE
                 if sig_market in ("totals", "totals_1h"):
                     is_over = side_key == "over"
                     raw_close = float(closing["home_line"])
                     c_side_odds = closing["home_odds"] if is_over else closing["away_odds"]
                     c_opp_odds = closing["away_odds"] if is_over else closing["home_odds"]
-                    no_vig_close = compute_no_vig_closing_line(
-                        raw_close,
-                        c_side_odds,
-                        c_opp_odds,
-                        sport=sport,
-                        is_total=True,
-                        is_over=is_over,
-                    )
                     # OVER benefits when closing total rises; UNDER benefits when closing total drops
-                    clv_points = round((no_vig_close - taken) if is_over else (taken - no_vig_close), 2)
+                    no_vig_close, clv_points, method = line_clv_symmetric(
+                        taken, side_odds, opp_odds, raw_close, c_side_odds, c_opp_odds,
+                        sport=sport, is_total=True, is_over=is_over,
+                    )
                 else:
                     raw_close, c_side_odds, c_opp_odds = _snapshot_side(closing, side_key)
                     if raw_close is None:
                         continue
-                    no_vig_close = compute_no_vig_closing_line(
-                        float(raw_close),
-                        c_side_odds,
-                        c_opp_odds,
-                        sport=sport,
+                    no_vig_close, clv_points, method = line_clv_symmetric(
+                        taken, side_odds, opp_odds, float(raw_close), c_side_odds, c_opp_odds, sport=sport
                     )
-                    clv_points = round(taken - no_vig_close, 2)
 
             conn.execute(
                 """
@@ -571,13 +625,17 @@ def selection_bias_kpis(conn: Any, market: str, signal_records: list[dict[str, A
       - clv_edge_slope_signals: OLS slope of CLV ~ stat_edge,
       - dog_or_over_pct: % of signals on the underdog (spreads/ML) or the over (totals).
     Line-vs-fair metrics skip NHL puck lines (goal fair vs a probability close), as `clv_bucket_stats` does.
-    All lines are oriented to the recommended side; MAE and both slopes are invariant to that orientation.
+    MAE and the CLV slopes are invariant to the side orientation. The compression slope is NOT (an OLS with an
+    intercept over a mix of home- and away-oriented rows changes with the mix), so it is computed on lines
+    re-oriented to the home side for spreads (negate away rows) and Moneyline (100 - p for away rows); totals
+    need no orientation.
     """
     preds: list[dict[str, Any]] = []
     try:
         rows = conn.execute(
             """
-            SELECT p.sport, p.fair_line, p.closing_line, p.clv_points, p.stat_edge, p.timestamp, g.commence_time
+            SELECT p.sport, p.side_key, p.fair_line, p.closing_line, p.clv_points, p.stat_edge, p.timestamp,
+                   g.commence_time
             FROM model_predictions_log p
             JOIN games g ON g.game_id = p.game_id
             WHERE p.market = ? AND p.closing_line IS NOT NULL
@@ -593,6 +651,11 @@ def selection_bias_kpis(conn: Any, market: str, signal_records: list[dict[str, A
         except Exception:
             continue
         preds.append(dict(r))
+
+    def _home_oriented(r: dict[str, Any], v: float) -> float:
+        if market in ("totals", "totals_1h") or str(r.get("side_key") or "home") in ("home", "over"):
+            return v
+        return 100.0 - v if market == "moneyline" else -v
 
     out: dict[str, Any] = {}
     for sport in ("NFL", "NBA", "NHL"):
@@ -612,8 +675,11 @@ def selection_bias_kpis(conn: Any, market: str, signal_records: list[dict[str, A
                 else None
             ),
             "compression_slope": _ols_slope(
-                [float(r["closing_line"]) for r in p_line],
-                [float(r["closing_line"]) - float(r["fair_line"]) for r in p_line],
+                [_home_oriented(r, float(r["closing_line"])) for r in p_line],
+                [
+                    _home_oriented(r, float(r["closing_line"])) - _home_oriented(r, float(r["fair_line"]))
+                    for r in p_line
+                ],
             ),
             "clv_edge_slope_all": _ols_slope(
                 [float(r["stat_edge"]) for r in p_clv], [float(r["clv_points"]) for r in p_clv]

@@ -521,11 +521,11 @@ def grade_model_predictions(
     Enforces strict pre-game guard (timestamp < commence_time).
     """
     from validation.clv_tracker import (
-        CLV_METHOD_LINE,
         CLV_METHOD_ML,
+        LEGACY_CLV_METHOD_LINE_V1,
         compute_nhl_puckline_clv,
-        compute_no_vig_closing_line,
         find_signal_time_odds,
+        line_clv_symmetric,
     )
 
     init_db(db_path=db_path)
@@ -545,10 +545,11 @@ def grade_model_predictions(
                     p.outcome IS NULL
                  OR p.closing_line IS NULL
                  OR (p.sport = 'NHL' AND p.market = 'spreads' AND p.clv_method IS NULL)
+                 OR p.clv_method = ?
               )
               AND g.commence_time <= ?
             """,
-            (ref_iso,),
+            (LEGACY_CLV_METHOD_LINE_V1, ref_iso),
         ).fetchall()
 
         for row in pending:
@@ -567,8 +568,10 @@ def grade_model_predictions(
             new_method = row["clv_method"]
             # NHL puck-line CLV is graded in same-line no-vig cover probability (pp); legacy goal-based rows recompute
             needs_pl_recompute = sport == "NHL" and mkt == "spreads" and row["clv_method"] is None
+            # Legacy asymmetric line CLV (raw taken vs no-vig close) is recomputed once with the symmetric method
+            needs_line_recompute = row["clv_method"] == LEGACY_CLV_METHOD_LINE_V1
 
-            if new_close is None or needs_pl_recompute:
+            if new_close is None or needs_pl_recompute or needs_line_recompute:
                 if sport == "NHL" and mkt == "spreads":
                     taken_line = float(row["market_line"])
                     taken_prob = float(row["no_vig_prob_pct"]) if row["no_vig_prob_pct"] is not None else None
@@ -627,17 +630,20 @@ def grade_model_predictions(
                         if closing:
                             break
                     if closing and closing["home_line"] is not None:
+                        taken = float(row["market_line"])
+                        # Taken side no-vig prob logged with the prediction (same book and time as market_line)
+                        taken_nv_prob = (
+                            float(row["no_vig_prob_pct"]) / 100.0 if row["no_vig_prob_pct"] is not None else None
+                        )
                         if mkt in ("totals", "totals_1h"):
                             is_over = side_key == "over"
                             raw_close = float(closing["home_line"])
                             s_odds = closing["home_odds"] if is_over else closing["away_odds"]
                             o_odds = closing["away_odds"] if is_over else closing["home_odds"]
-                            new_close = compute_no_vig_closing_line(
-                                raw_close, s_odds, o_odds, sport=sport, is_total=True, is_over=is_over
+                            new_close, new_clv, new_method = line_clv_symmetric(
+                                taken, None, None, raw_close, s_odds, o_odds,
+                                sport=sport, is_total=True, is_over=is_over, taken_novig_prob=taken_nv_prob,
                             )
-                            taken = float(row["market_line"])
-                            new_clv = round((new_close - taken) if is_over else (taken - new_close), 2)
-                            new_method = CLV_METHOD_LINE
                         else:
                             if side_key == "home":
                                 raw_close = float(closing["home_line"])
@@ -649,9 +655,10 @@ def grade_model_predictions(
                                     else -float(closing["home_line"])
                                 )
                                 s_odds, o_odds = closing["away_odds"], closing["home_odds"]
-                            new_close = compute_no_vig_closing_line(raw_close, s_odds, o_odds, sport=sport)
-                            new_clv = round(float(row["market_line"]) - new_close, 2)
-                            new_method = CLV_METHOD_LINE
+                            new_close, new_clv, new_method = line_clv_symmetric(
+                                taken, None, None, raw_close, s_odds, o_odds,
+                                sport=sport, taken_novig_prob=taken_nv_prob,
+                            )
 
             if new_outcome is None and str(row["status"]) == "final":
                 is_1h = mkt.endswith("_1h")
