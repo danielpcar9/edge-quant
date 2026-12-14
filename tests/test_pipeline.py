@@ -9538,6 +9538,48 @@ def test_nfl_injury_quality_oos_artifact_rejected_and_estimator_untouched() -> N
     assert estimate_nfl_injury_impact("QB", "Questionable", "", True, player_name="Patrick Mahomes", team_qb_usage=usage) == 1.0
 
 
+def test_nfl_totals_injury_parity_gate_rejected_and_production_untouched() -> None:
+    """§9 gate (validation/nfl_totals_injury_parity_oos_results.json): no arm passes; production NFL totals untouched."""
+    from engine import fair_line as fl
+    from engine.fair_line import compute_nfl_injury_total_adjustment
+    from engine.ridge_ratings import NFL_TOTAL_RIDGE_MAPPING
+    from scripts.eval_nfl_totals_injury_parity_oos import nfl_injury_rows
+
+    report = json.loads((Path(__file__).resolve().parents[1] / "validation" / "nfl_totals_injury_parity_oos_results.json").read_text())
+    assert report["baseline"] == "PROD_NFL_TOTAL_v2"
+    assert report["decision"] == "rejected" and report["passing_arms"] == []
+    par = report["parity"]
+    assert par["ok"] is True and par["p1_games_checked"] >= 1 and par["p1_component_sum_vs_engine_max_abs"] == 0.0
+    assert par["p2_legacy_vs_old_harness_max_abs"] == 0.0 and par["p3_rows_vs_team_impact_max_abs"] == 0.0
+    assert report["minimums"]["ok"] is True and report["minimums"]["n_test"] >= 1000
+    assert all(not g["passes"] for g in report["gates"].values())
+    # Dropping pace is significantly worse vs the close than the real-injury refit (component guard)
+    assert report["vs_r0"]["b"]["total_mae_vs_close"]["sig_worse_95"] is True
+    # Dynamic center never selected
+    assert report["a_selection"]["n_a_ii"] == 0 and report["a_selection"]["candidate"] == "a_i"
+
+    # Production stays as it was: uncentered positional term, cap [-3.5, +2.0], pace / rz / mapping constants
+    assert compute_nfl_injury_total_adjustment([{"position": "WR", "impact_points": 1.0}], []) == -0.55
+    assert compute_nfl_injury_total_adjustment([{"position": "CB", "impact_points": 1.0}], []) == 0.3
+    assert compute_nfl_injury_total_adjustment([{"position": "QB", "impact_points": 99.0}], []) == -3.5
+    assert (fl.NFL_TOTAL_PACE_BASE, fl.NFL_TOTAL_PACE_WEIGHT) == (62.0, 0.22)
+    assert (fl.NFL_TOTAL_RZ_LEAGUE_AVG, fl.NFL_TOTAL_RZ_OFF_WEIGHT, fl.NFL_TOTAL_RZ_DEF_WEIGHT) == (0.56, 12.0, 2.5)
+    assert NFL_TOTAL_RIDGE_MAPPING == {"intercept": 30.2762, "indoor": 0.9425, "pts": 0.3099, "pass": 0.2846, "rush": 0.1165}
+
+    # Harness injury rows reproduce the production QB dedup (max QB + 0.25), order-independent
+    rows = [
+        {"position": "QB", "report_status": "Out", "full_name": "Backup Qb"},
+        {"position": "QB", "report_status": "Out", "full_name": "Starter Qb"},
+        {"position": "T", "report_status": "Out", "full_name": "Left Tackle"},
+    ]
+    recs = nfl_injury_rows(rows, None)
+    recs_rev = nfl_injury_rows(list(reversed(rows)), None)
+    total = sum(r["impact_points"] for r in recs)
+    assert abs(total - sum(r["impact_points"] for r in recs_rev)) < 1e-9
+    assert sorted(r["impact_points"] for r in recs if r["position"] == "QB")[0] == 0.25
+    assert any(r["position"] == "OT" for r in recs)
+
+
 def test_nba_injury_offense_defense_totals_split(tmp_path: Path) -> None:
     """NBA totals injury drag split offense/defense: share formula, legacy parity, ingest, evaluator/server parity, OOS."""
     import json as _json

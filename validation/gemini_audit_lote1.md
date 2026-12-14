@@ -562,3 +562,45 @@ El harness anterior, con el fallback, se llama `PROD_NFL_TOTAL_v1_legacy` y es s
 **Artefacto:** `validation/nfl_totals_injury_parity_oos_results.json`, generado por `scripts/eval_nfl_totals_injury_parity_oos.py`.
 
 **Si ningún brazo pasa,** queda rechazado y documentado en AGENTS.md con el artefacto, sin reintentar con otro ajuste en la misma corrida. Producción conserva el término posicional sin centrar, y queda documentado que su mapping se ajustó con el fallback. **Si un brazo pasa,** entrego el plan de implementación y espero aprobación.
+
+### Resultado §9 (2026-12-14, `validation/nfl_totals_injury_parity_oos_results.json`). Baseline `PROD_NFL_TOTAL_v2`; n_test = 1,631 (2021–2025: 284–285 por temporada, 2026: 207); B = 4,000
+
+**Precondiciones: todas pasan.**
+- P1: 0.0 en 2,499 juegos, componentes redondeados 0 discrepancias.
+- P2: 0.0 en 2,499 juegos.
+- P3: 0.0 en 4,998 equipo-juegos.
+- P4: constantes OK.
+- Mínimos OK. El término de lesiones es ≠ 0 en 98.9% de los juegos de test, con media −0.543.
+
+**Deltas vs `PROD_NFL_TOTAL_v2`** (IC 95%; * = significativo; positivo = peor):
+
+| Brazo | MAE vs cierre | MAE vs final | Brier OVER | LL OVER | MAE 1H |
+|---|---|---|---|---|---|
+| (a) = a-i (a-ii elegido 0/6 folds) | +0.024 [−0.002, +0.051] | +0.020 [−0.001, +0.042] | +0.0002 n.s. | +0.0004 n.s. | +0.004 n.s. |
+| (b) sin ritmo | **+0.050 [+0.017, +0.083]*** | +0.010 n.s. | +0.0001 n.s. | +0.0002 n.s. | +0.007 n.s. |
+| (c) sin zona roja | +0.034 [−0.004, +0.072] | +0.027 [−0.005, +0.057] | +0.0002 n.s. | +0.0004 n.s. | +0.007 n.s. |
+| (d) sin ambos | **+0.056 [+0.017, +0.096]*** | +0.017 n.s. | +0.0001 n.s. | +0.0003 n.s. | +0.009 n.s. |
+
+**Guardas de componentes, contra R0:**
+- (b) MAE vs cierre +0.026 [+0.009, +0.044]*.
+- (c) n.s. en todo.
+- (d) +0.032 [+0.008, +0.057]*.
+- a-ii +0.025 [+0.013, +0.039]*; su versión rezagada +0.018 [+0.007, +0.030]*.
+
+**Decisión: RECHAZADO.**
+- Ningún brazo logra una ganancia con IC Bonferroni (regla 1).
+- (b) y (d) además son significativamente peores vs cierre (regla 2) y fallan la guarda de componentes.
+- Todos los deltas puntuales son ≥ 0 en MAE vs cierre, MAE vs final, Brier y LL.
+
+**Informativo, no decide:**
+- Quitar el término de lesiones (R0 sin lesiones) vs PROD: MAE vs cierre +0.127 [+0.088, +0.165]* y MAE vs final +0.051 [+0.014, +0.090]*. El término posicional de producción sí aporta información.
+- El total legacy del harness anterior (fallback −1.5, fuerza EPA) vs PROD: MAE vs cierre +0.356*.
+
+**Limitación que no estaba en el pre-registro, divulgada aquí.** El mapping de producción se ajustó sobre 2018–2026 completo (`scripts/eval_nfl_totals_ridge_oos.py:589-593`), así que incluye las temporadas de test. Eso favorece al baseline en toda comparación contra PROD: sesgo `fair − cierre` de +0.04 en PROD contra +0.40 en los brazos re-ajustados en fold. Las comparaciones limpias, todas anidadas contra R0, dan el mismo veredicto:
+- el centro dinámico empeora;
+- quitar ritmo empeora;
+- quitar zona roja es neutro.
+
+No se reintenta con otro ajuste en esta corrida.
+
+**Qué queda en producción:** sin cambios. Término posicional sin centrar con cap [−3.5, +2.0], ritmo, zona roja y mapping. Queda documentado que ese mapping se ajustó con el fallback de lesiones, y que re-ajustarlo con el término real no mostró ganancia.
