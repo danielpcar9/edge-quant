@@ -1,0 +1,737 @@
+{
+  "description": "E-02R: re-validate the shipped NBA totals injury off/def split (w_off = 0.60, w_def = 0.0) without the",
+  "gate_reference": "validation/gemini_audit_lote1.md section 6 (E-02R), pre-registered before running",
+  "arms": {
+    "pinned": "PROD_V5_SPLIT_060_000",
+    "base": "LEGACY_SINGLE_040",
+    "nested_split": "NESTED_SPLIT",
+    "nested_ctl": "NESTED_CTL"
+  },
+  "cutoffs": {
+    "close_metrics": "report_time < tipoff",
+    "clv": "report_time <= tipoff - 18h"
+  },
+  "production_weights": {
+    "w_off": 0.6,
+    "w_def": 0.0
+  },
+  "clv_threshold_pts": 3.0,
+  "parity": {
+    "cutoff0_vs_shipped_artifact": {
+      "n_games": [
+        2349,
+        2313
+      ],
+      "n_test_games": [
+        1278,
+        1242
+      ],
+      "folds": [
+        [
+          "split|w_off=0.60|w_def=-0.60",
+          "ctl|w=0.50"
+        ],
+        [
+          "split|w_off=0.60|w_def=+0.00",
+          "ctl|w=0.60"
+        ]
+      ],
+      "folds_artifact": [
+        [
+          "split|w_off=0.60|w_def=-0.60",
+          "ctl|w=0.50"
+        ],
+        [
+          "split|w_off=0.60|w_def=+0.00",
+          "ctl|w=0.60"
+        ]
+      ],
+      "pooled_deltas_max_abs_diff": 0.0009100000000000011,
+      "clv_delta": [
+        0.1288,
+        0.133
+      ],
+      "passes": false
+    },
+    "production_replay": {
+      "preclose": {
+        "games_checked": 2349,
+        "spread_max_abs_diff": 0.0,
+        "total_max_abs_diff": 0.0
+      },
+      "preopen_18h": {
+        "games_checked": 2349,
+        "spread_max_abs_diff": 0.0,
+        "total_max_abs_diff": 0.0
+      },
+      "preopen_24h": {
+        "games_checked": 2349,
+        "spread_max_abs_diff": 0.0,
+        "total_max_abs_diff": 0.0
+      }
+    },
+    "games_with_injuries_preopen": 2029
+  },
+  "n_games": 2349,
+  "n_test_games": 1278,
+  "folds": [
+    {
+      "test_season": "2025-26",
+      "selected_split": "split|w_off=0.60|w_def=-0.60",
+      "selected_ctl": "ctl|w=0.50"
+    },
+    {
+      "test_season": "2026-27",
+      "selected_split": "split|w_off=0.60|w_def=+0.00",
+      "selected_ctl": "ctl|w=0.60"
+    }
+  ],
+  "comparisons": {
+    "nested_split_vs_legacy": {
+      "mae_vs_close": {
+        "delta": -0.02324,
+        "ci_95": [
+          -0.03149,
+          -0.01493
+        ],
+        "significant": true
+      },
+      "mae_vs_final": {
+        "delta": -0.01346,
+        "ci_95": [
+          -0.02231,
+          -0.00432
+        ],
+        "significant": true
+      },
+      "over_brier": {
+        "delta": -9e-05,
+        "ci_95": [
+          -0.00016,
+          -3e-05
+        ],
+        "significant": true,
+        "n": 1268
+      },
+      "over_log_loss": {
+        "delta": -0.00018,
+        "ci_95": [
+          -0.00031,
+          -5e-05
+        ],
+        "significant": true,
+        "n": 1268
+      },
+      "mae_1h_vs_final_1h": {
+        "delta": -0.00297,
+        "ci_95": [
+          -0.00742,
+          0.00165
+        ],
+        "significant": false,
+        "n": 1278
+      },
+      "n": 1278,
+      "clv_at_open_preopen": {
+        "n_bets_cand": 601,
+        "n_bets_base": 598,
+        "clv_cand_pts": 0.6755,
+        "clv_base_pts": 0.6706,
+        "hit_cand": 0.4908,
+        "hit_base": 0.49,
+        "delta_clv_pts": 0.005,
+        "ci_95": [
+          -0.0439,
+          0.0557
+        ],
+        "significant": false
+      },
+      "clv_at_open_preclose_leaky": {
+        "n_bets_cand": 560,
+        "n_bets_base": 558,
+        "clv_cand_pts": 1.0643,
+        "clv_base_pts": 0.9355,
+        "hit_cand": 0.5393,
+        "hit_base": 0.5233,
+        "delta_clv_pts": 0.1288,
+        "ci_95": [
+          0.0574,
+          0.2052
+        ],
+        "significant": true
+      }
+    },
+    "nested_ctl_vs_legacy": {
+      "mae_vs_close": {
+        "delta": -0.02363,
+        "ci_95": [
+          -0.03956,
+          -0.0073
+        ],
+        "significant": true
+      },
+      "mae_vs_final": {
+        "delta": 0.00149,
+        "ci_95": [
+          -0.01603,
+          0.01994
+        ],
+        "significant": false
+      },
+      "over_brier": {
+        "delta": 3e-05,
+        "ci_95": [
+          -9e-05,
+          0.00015
+        ],
+        "significant": false,
+        "n": 1268
+      },
+      "over_log_loss": {
+        "delta": 6e-05,
+        "ci_95": [
+          -0.00019,
+          0.0003
+        ],
+        "significant": false,
+        "n": 1268
+      },
+      "mae_1h_vs_final_1h": {
+        "delta": 0.00489,
+        "ci_95": [
+          -0.00287,
+          0.01247
+        ],
+        "significant": false,
+        "n": 1278
+      },
+      "n": 1278,
+      "clv_at_open_preopen": {
+        "n_bets_cand": 595,
+        "n_bets_base": 598,
+        "clv_cand_pts": 0.7042,
+        "clv_base_pts": 0.6706,
+        "hit_cand": 0.4958,
+        "hit_base": 0.49,
+        "delta_clv_pts": 0.0336,
+        "ci_95": [
+          -0.014,
+          0.0875
+        ],
+        "significant": false
+      },
+      "clv_at_open_preclose_leaky": {
+        "n_bets_cand": 563,
+        "n_bets_base": 558,
+        "clv_cand_pts": 0.9964,
+        "clv_base_pts": 0.9355,
+        "hit_cand": 0.5346,
+        "hit_base": 0.5233,
+        "delta_clv_pts": 0.061,
+        "ci_95": [
+          -0.0093,
+          0.1357
+        ],
+        "significant": false
+      }
+    },
+    "nested_split_vs_nested_ctl": {
+      "mae_vs_close": {
+        "delta": 0.00039,
+        "ci_95": [
+          -0.0165,
+          0.0166
+        ],
+        "significant": false
+      },
+      "mae_vs_final": {
+        "delta": -0.01495,
+        "ci_95": [
+          -0.0337,
+          0.00305
+        ],
+        "significant": false
+      },
+      "over_brier": {
+        "delta": -0.00012,
+        "ci_95": [
+          -0.00025,
+          1e-05
+        ],
+        "significant": false,
+        "n": 1268
+      },
+      "over_log_loss": {
+        "delta": -0.00024,
+        "ci_95": [
+          -0.00051,
+          2e-05
+        ],
+        "significant": false,
+        "n": 1268
+      },
+      "mae_1h_vs_final_1h": {
+        "delta": -0.00786,
+        "ci_95": [
+          -0.01606,
+          0.00024
+        ],
+        "significant": false,
+        "n": 1278
+      },
+      "n": 1278,
+      "clv_at_open_preopen": {
+        "n_bets_cand": 601,
+        "n_bets_base": 595,
+        "clv_cand_pts": 0.6755,
+        "clv_base_pts": 0.7042,
+        "hit_cand": 0.4908,
+        "hit_base": 0.4958,
+        "delta_clv_pts": -0.0287,
+        "ci_95": [
+          -0.0786,
+          0.0145
+        ],
+        "significant": false
+      },
+      "clv_at_open_preclose_leaky": {
+        "n_bets_cand": 560,
+        "n_bets_base": 563,
+        "clv_cand_pts": 1.0643,
+        "clv_base_pts": 0.9964,
+        "hit_cand": 0.5393,
+        "hit_base": 0.5346,
+        "delta_clv_pts": 0.0678,
+        "ci_95": [
+          0.0062,
+          0.1366
+        ],
+        "significant": true
+      }
+    },
+    "prod_vs_legacy": {
+      "mae_vs_close": {
+        "delta": -0.0392,
+        "ci_95": [
+          -0.05426,
+          -0.02347
+        ],
+        "significant": true
+      },
+      "mae_vs_final": {
+        "delta": -0.00344,
+        "ci_95": [
+          -0.0211,
+          0.01546
+        ],
+        "significant": false
+      },
+      "over_brier": {
+        "delta": -1e-05,
+        "ci_95": [
+          -0.00012,
+          0.00011
+        ],
+        "significant": false,
+        "n": 1268
+      },
+      "over_log_loss": {
+        "delta": -1e-05,
+        "ci_95": [
+          -0.00025,
+          0.00023
+        ],
+        "significant": false,
+        "n": 1268
+      },
+      "mae_1h_vs_final_1h": {
+        "delta": 0.00305,
+        "ci_95": [
+          -0.00474,
+          0.01081
+        ],
+        "significant": false,
+        "n": 1278
+      },
+      "n": 1278,
+      "clv_at_open_preopen": {
+        "n_bets_cand": 593,
+        "n_bets_base": 598,
+        "clv_cand_pts": 0.6948,
+        "clv_base_pts": 0.6706,
+        "hit_cand": 0.4924,
+        "hit_base": 0.49,
+        "delta_clv_pts": 0.0242,
+        "ci_95": [
+          -0.03,
+          0.0832
+        ],
+        "significant": false
+      },
+      "clv_at_open_preclose_leaky": {
+        "n_bets_cand": 559,
+        "n_bets_base": 558,
+        "clv_cand_pts": 1.0233,
+        "clv_base_pts": 0.9355,
+        "hit_cand": 0.5385,
+        "hit_base": 0.5233,
+        "delta_clv_pts": 0.0878,
+        "ci_95": [
+          0.0151,
+          0.164
+        ],
+        "significant": true
+      }
+    }
+  },
+  "per_test_season_nested_split_vs_legacy": {
+    "2025-26": {
+      "mae_vs_close": {
+        "delta": -0.02474,
+        "ci_95": [
+          -0.03391,
+          -0.01562
+        ],
+        "significant": true
+      },
+      "mae_vs_final": {
+        "delta": -0.01345,
+        "ci_95": [
+          -0.02307,
+          -0.00402
+        ],
+        "significant": true
+      },
+      "over_brier": {
+        "delta": -0.0001,
+        "ci_95": [
+          -0.00017,
+          -3e-05
+        ],
+        "significant": true,
+        "n": 1061
+      },
+      "over_log_loss": {
+        "delta": -0.0002,
+        "ci_95": [
+          -0.00035,
+          -6e-05
+        ],
+        "significant": true,
+        "n": 1061
+      },
+      "mae_1h_vs_final_1h": {
+        "delta": -0.00364,
+        "ci_95": [
+          -0.0085,
+          0.00116
+        ],
+        "significant": false,
+        "n": 1071
+      },
+      "n": 1071,
+      "clv_at_open_preopen": {
+        "n_bets_cand": 502,
+        "n_bets_base": 501,
+        "clv_cand_pts": 0.5697,
+        "clv_base_pts": 0.5629,
+        "hit_cand": 0.4861,
+        "hit_base": 0.485,
+        "delta_clv_pts": 0.0068,
+        "ci_95": [
+          -0.0395,
+          0.0551
+        ],
+        "significant": false
+      },
+      "clv_at_open_preclose_leaky": {
+        "n_bets_cand": 471,
+        "n_bets_base": 465,
+        "clv_cand_pts": 0.9087,
+        "clv_base_pts": 0.8043,
+        "hit_cand": 0.5287,
+        "hit_base": 0.514,
+        "delta_clv_pts": 0.1044,
+        "ci_95": [
+          0.0334,
+          0.186
+        ],
+        "significant": true
+      }
+    },
+    "2026-27": {
+      "mae_vs_close": {
+        "delta": -0.01546,
+        "ci_95": [
+          -0.03561,
+          0.0037
+        ],
+        "significant": false
+      },
+      "mae_vs_final": {
+        "delta": -0.01353,
+        "ci_95": [
+          -0.04154,
+          0.01123
+        ],
+        "significant": false
+      },
+      "over_brier": {
+        "delta": -5e-05,
+        "ci_95": [
+          -0.00025,
+          0.00012
+        ],
+        "significant": false,
+        "n": 207
+      },
+      "over_log_loss": {
+        "delta": -0.0001,
+        "ci_95": [
+          -0.00049,
+          0.00025
+        ],
+        "significant": false,
+        "n": 207
+      },
+      "mae_1h_vs_final_1h": {
+        "delta": 0.00048,
+        "ci_95": [
+          -0.0118,
+          0.01231
+        ],
+        "significant": false,
+        "n": 207
+      },
+      "n": 207,
+      "clv_at_open_preopen": {
+        "n_bets_cand": 99,
+        "n_bets_base": 97,
+        "clv_cand_pts": 1.2121,
+        "clv_base_pts": 1.2268,
+        "hit_cand": 0.5152,
+        "hit_base": 0.5155,
+        "delta_clv_pts": -0.0147,
+        "ci_95": [
+          -0.2112,
+          0.2042
+        ],
+        "significant": false
+      },
+      "clv_at_open_preclose_leaky": {
+        "n_bets_cand": 89,
+        "n_bets_base": 93,
+        "clv_cand_pts": 1.8876,
+        "clv_base_pts": 1.5914,
+        "hit_cand": 0.5955,
+        "hit_base": 0.5699,
+        "delta_clv_pts": 0.2962,
+        "ci_95": [
+          0.0704,
+          0.5677
+        ],
+        "significant": true
+      }
+    }
+  },
+  "gate": {
+    "significant_gains": [
+      "mae_vs_close",
+      "mae_vs_final",
+      "over_brier"
+    ],
+    "passing_metrics": [],
+    "nested_split_significantly_worse": [],
+    "prod_significantly_worse_than_legacy": [],
+    "precondition_failures": [
+      "cutoff-0 replay does not reproduce validation/nba_injury_split_oos_results.json",
+      "2026-27: 207 test games < 300"
+    ]
+  },
+  "decision": "FAIL_PRECONDITIONS",
+  "gate_notes": [
+    "(b) mae_vs_close: NESTED_SPLIT does not significantly beat NESTED_CTL",
+    "(b) mae_vs_final: NESTED_SPLIT does not significantly beat NESTED_CTL",
+    "(b) over_brier: NESTED_SPLIT does not significantly beat NESTED_CTL"
+  ],
+  "report_only": {
+    "clv_by_arm_leak_magnitude": {
+      "PROD_V5_SPLIT_060_000": {
+        "preclose_leaky": {
+          "n": 559,
+          "clv_pts": 1.0233
+        },
+        "preopen_18h": {
+          "n": 593,
+          "clv_pts": 0.6948
+        },
+        "preopen_24h": {
+          "n": 596,
+          "clv_pts": 0.755
+        }
+      },
+      "LEGACY_SINGLE_040": {
+        "preclose_leaky": {
+          "n": 558,
+          "clv_pts": 0.9355
+        },
+        "preopen_18h": {
+          "n": 598,
+          "clv_pts": 0.6706
+        },
+        "preopen_24h": {
+          "n": 590,
+          "clv_pts": 0.7407
+        }
+      },
+      "NESTED_SPLIT": {
+        "preclose_leaky": {
+          "n": 560,
+          "clv_pts": 1.0643
+        },
+        "preopen_18h": {
+          "n": 601,
+          "clv_pts": 0.6755
+        },
+        "preopen_24h": {
+          "n": 596,
+          "clv_pts": 0.7383
+        }
+      },
+      "NESTED_CTL": {
+        "preclose_leaky": {
+          "n": 563,
+          "clv_pts": 0.9964
+        },
+        "preopen_18h": {
+          "n": 595,
+          "clv_pts": 0.7042
+        },
+        "preopen_24h": {
+          "n": 594,
+          "clv_pts": 0.766
+        }
+      }
+    },
+    "sensitivity_24h_clv": {
+      "nested_split_vs_legacy": {
+        "n_bets_cand": 596,
+        "n_bets_base": 590,
+        "clv_cand_pts": 0.7383,
+        "clv_base_pts": 0.7407,
+        "hit_cand": 0.4966,
+        "hit_base": 0.4983,
+        "delta_clv_pts": -0.0024,
+        "ci_95": [
+          -0.0449,
+          0.0391
+        ],
+        "significant": false
+      },
+      "nested_ctl_vs_legacy": {
+        "n_bets_cand": 594,
+        "n_bets_base": 590,
+        "clv_cand_pts": 0.766,
+        "clv_base_pts": 0.7407,
+        "hit_cand": 0.5017,
+        "hit_base": 0.4983,
+        "delta_clv_pts": 0.0253,
+        "ci_95": [
+          -0.0272,
+          0.0812
+        ],
+        "significant": false
+      },
+      "nested_split_vs_nested_ctl": {
+        "n_bets_cand": 596,
+        "n_bets_base": 594,
+        "clv_cand_pts": 0.7383,
+        "clv_base_pts": 0.766,
+        "hit_cand": 0.4966,
+        "hit_base": 0.5017,
+        "delta_clv_pts": -0.0277,
+        "ci_95": [
+          -0.078,
+          0.0183
+        ],
+        "significant": false
+      },
+      "prod_vs_legacy": {
+        "n_bets_cand": 596,
+        "n_bets_base": 590,
+        "clv_cand_pts": 0.755,
+        "clv_base_pts": 0.7407,
+        "hit_cand": 0.5,
+        "hit_base": 0.4983,
+        "delta_clv_pts": 0.0144,
+        "ci_95": [
+          -0.0402,
+          0.0704
+        ],
+        "significant": false
+      }
+    },
+    "injury_coverage": {
+      "preclose": {
+        "games_with_injuries_preclose": 2344,
+        "mean_inj_tot": 3.5882,
+        "n": 2349
+      },
+      "preopen_18h": {
+        "games_with_injuries_preclose": 2029,
+        "mean_inj_tot": 2.387,
+        "n": 2349
+      },
+      "preopen_24h": {
+        "games_with_injuries_preclose": 1735,
+        "mean_inj_tot": 1.9892,
+        "n": 2349
+      }
+    },
+    "sos_clv_reexpressed": {
+      "preclose_leaky": {
+        "n_bets_cand": 558,
+        "n_bets_base": 614,
+        "clv_cand_pts": 0.9355,
+        "clv_base_pts": 0.6808,
+        "hit_cand": 0.5233,
+        "hit_base": 0.5,
+        "delta_clv_pts": 0.2547,
+        "ci_95": [
+          0.077,
+          0.4276
+        ],
+        "significant": true
+      },
+      "preopen_18h": {
+        "n_bets_cand": 598,
+        "n_bets_base": 634,
+        "clv_cand_pts": 0.6706,
+        "clv_base_pts": 0.6183,
+        "hit_cand": 0.49,
+        "hit_base": 0.4905,
+        "delta_clv_pts": 0.0523,
+        "ci_95": [
+          -0.1098,
+          0.2126
+        ],
+        "significant": false
+      },
+      "config": "sos|a=5|hl=step|w=1.00|ramp=10gp",
+      "original_artifact": {
+        "n_bets_cand": 540,
+        "n_bets_base": 593,
+        "clv_cand_pts": 0.9481,
+        "clv_base_pts": 0.7015,
+        "hit_cand": 0.5278,
+        "hit_base": 0.5042,
+        "delta_clv_pts": 0.2466,
+        "ci_95": [
+          0.0622,
+          0.4252
+        ],
+        "significant": true
+      }
+    }
+  }
+}

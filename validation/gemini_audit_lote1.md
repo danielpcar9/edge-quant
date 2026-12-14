@@ -282,3 +282,46 @@ La configuración que se elige con preclose se aplica tal cual a las filas preop
 - Sensibilidad con corte 24h.
 - El CLV del SOS (`nba_totals_sos_oos`), re-expresado con preopen.
 - La cobertura: % de juegos con al menos un reporte preopen.
+
+### Resultado E-02R (2026-12-14, `validation/nba_injury_split_preopen_oos_results.json`)
+
+**Veredicto del gate:** `FAIL_PRECONDITIONS`, y además la regla de decisión rechaza el split.
+- Precondiciones que fallaron:
+  - **2026-27 tiene 207 juegos de test, por debajo del mínimo de 300.** La temporada está en curso; el mínimo por temporada que fijé no se puede cumplir hoy.
+  - **El artefacto del 06-12 no se reproduce exactamente.** El dataset creció (2,313 → 2,349 juegos) y las fuentes revisaron datos.
+- Diagnóstico posterior, que no forma parte del gate. Sobre los mismos 2,313 juegos (fecha < 2026-12-05):
+  - Coinciden exactamente: el baseline (MAE vs cierre 3.8904), las selecciones por fold, n = 1,242 y el CLV `+0.133 [0.0618, 0.2098]`.
+  - Los deltas de las métricas al cierre difieren ≤ 0.0005 por las revisiones de datos.
+  - El arnés no cambió.
+- La regla de decisión también falla. Ninguna métrica pasa (b): `NESTED_SPLIT` no le gana a `NESTED_CTL` en ninguna, y el CLV preopen no es significativo.
+
+**Comparaciones en test (n = 1,278; bootstrap por día, B = 4,000):**
+
+| Comparación | MAE cierre | MAE final | Brier | LL | CLV preopen 18h | CLV preclose (con filtración) |
+|---|---|---|---|---|---|---|
+| NESTED_SPLIT vs LEGACY_0.40 | −0.023* | −0.013* | −0.00009* | −0.00018* | +0.005 [−0.044, +0.056] | +0.129* |
+| NESTED_CTL vs LEGACY_0.40 | −0.024* | +0.001 | +0.00003 | +0.00006 | +0.034 [−0.014, +0.088] | +0.061 |
+| NESTED_SPLIT vs NESTED_CTL | +0.000 | −0.015 [−0.034, +0.003] | −0.00012 [−0.00025, +0.00001] | −0.00024 [−0.00051, +0.00002] | −0.029 [−0.079, +0.015] | +0.068* |
+| PROD 0.60/0.0 vs LEGACY_0.40 | −0.039* | −0.003 | −0.00001 | −0.00001 | +0.024 [−0.030, +0.083] | +0.088* |
+
+**Magnitud de la filtración.** CLV medio por apuesta (pts) al opener ESPN:
+
+| Brazo | Preclose (con filtración) | Preopen 18h | Preopen 24h |
+|---|---|---|---|
+| PROD | 1.02 | 0.69 | 0.76 |
+| LEGACY | 0.94 | 0.67 | 0.74 |
+| NESTED_SPLIT | 1.06 | 0.68 | 0.74 |
+| NESTED_CTL | 1.00 | 0.70 | 0.77 |
+
+- Alrededor de un tercio del CLV de totales NBA del replay venía de la filtración.
+- La ventaja del split sobre el legacy desaparece: pasa de +0.13* a +0.005.
+
+**CLV del SOS re-expresado.**
+- Con preclose daba `+0.25 [+0.08, +0.43]*`; con preopen da `+0.05 [−0.11, +0.21]`, no significativo.
+- El SOS se mantiene por sus ganancias limpias al cierre, pero ya no se le atribuye ganancia de CLV.
+
+**Cobertura de lesiones.** El impacto medio por juego es 3.59 con preclose, 2.39 con preopen 18h y 1.99 con 24h.
+
+**Decisión pre-registrada.** Se rechaza el split: no tiene ganancia propia demostrada. La recomendación pre-registrada es volver al arrastre único 0.40, y queda pendiente de tu aprobación.
+- **Costo de revertir:** producción le gana al legacy en MAE vs cierre (`−0.039*`) y no es peor en nada. Esa ventaja, sin embargo, se midió con pesos elegidos usando todas las temporadas.
+- En esta corrida no se prueba ningún otro peso.
