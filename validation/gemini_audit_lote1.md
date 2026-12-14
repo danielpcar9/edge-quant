@@ -325,3 +325,56 @@ La configuración que se elige con preclose se aplica tal cual a las filas preop
 **Decisión pre-registrada.** Se rechaza el split: no tiene ganancia propia demostrada. La recomendación pre-registrada es volver al arrastre único 0.40, y queda pendiente de tu aprobación.
 - **Costo de revertir:** producción le gana al legacy en MAE vs cierre (`−0.039*`) y no es peor en nada. Esa ventaja, sin embargo, se midió con pesos elegidos usando todas las temporadas.
 - En esta corrida no se prueba ningún otro peso.
+
+## 7. Gates de totales NBA T1–T3 (pre-registrados 2026-12-14, antes de correr; sustituyen al G2 conjunto)
+
+Un cambio a la vez; cada uno contra la producción por nombre y nunca contra otro candidato.
+
+**Baseline `PROD_NBA_TOTAL_v6`** (producción tras la reversión E-02R, commit `e2fd57d`):
+- Ridge SOS cloud: α 5, step, w 1.0, rampa 10.
+- Encogimiento `0.85/0.88/1.00`.
+- Arrastre de lesiones único `0.40`; centro `clamp(2·Σcap/30, 1.0, 2.4)`.
+- B2B 0; escala 1H 0.50.
+
+**Reglas comunes:**
+- **Paridad del replay.** Con las constantes de producción, el candidato reproduce `pinned` (= `base`) con diff 0.0 y `calculate_nba_fair_line` con diff 0.0, tanto en preclose como en preopen. Exige `games_checked ≥ 1`; si no hay filas, es FAIL.
+- **Métricas con entrada al cierre**, usando lesiones preclose (`< tip`): MAE vs cierre, MAE vs final, Brier/LL del over al cierre y MAE 1H vs 1H real.
+- **CLV al opener ESPN**, usando lesiones preopen (`report_time <= tip − 18h`), con el fair y el pool de liga también preopen y `|fair − open| ≥ 3.0`.
+- **Folds.** Se selecciona en 2024-25 y se prueba en 2025-26; se selecciona en 2024-26 y se prueba en 2026-27. La selección es el mínimo MAE vs cierre en entrenamiento (preclose).
+- **Bootstrap** pareado por día de juego, `B = 4,000`, `seed = 7`.
+- **Mínimos (FAIL si no se cumplen):**
+  - `n_test ≥ 1,000`.
+  - ≥ 150 juegos por temporada de test (2026-27 va en curso, con ~207; el 300 de E-02R era inalcanzable y fue error mío).
+  - ≥ 100 apuestas CLV por brazo.
+  - Ninguna métrica con `n = 0`.
+
+**Regla de envío. Se cumple todo esto o se rechaza:**
+1. El elegido es distinto de producción y es el mismo, o adyacente en la grilla, en ambos folds. Si ambos folds eligen producción, el resultado es "sin cambio" y queda documentado como rechazado.
+2. MAE vs cierre o MAE vs final tiene IC 95% < 0, y ninguno de los dos es significativamente peor.
+3. Brier, LL, MAE 1H y CLV preopen no son significativamente peores.
+4. En la métrica de ganancia, el delta es ≤ 0 en ambas temporadas de test.
+
+Si falla, se rechaza, se documenta en AGENTS.md con su artefacto y no se prueba otro ajuste en la misma corrida.
+
+### T1 — Doble encogimiento tras el SOS
+- Grilla `(off, def)`: `{(0.85, 0.88) prod, (0.90, 0.92), (0.95, 0.96), (1.00, 1.00)}`. El pace queda en 1.00.
+- Contexto: el SOS ya encoge vía α; la hipótesis de Gemini es que el `0.85/0.88` posterior encoge dos veces.
+- Artefacto: `validation/nba_totals_shrink_postsos_oos_results.json`.
+
+### T2 — Techo del centro de lesiones `NBA_INJURY_CENTER_MAX`
+- Grilla: `{2.4 prod, 2.8, 3.2, 3.6, sin techo}`, con el mínimo en 1.0 fijo.
+- El centro crudo `2·Σcap/30` se reconstruye del pool causal del replay. Paridad: `clamp(crudo, 1.0, 2.4)` == centro de producción, diff 0.
+- Descriptivo pre-registrado: p10/p50/p90 del centro crudo por temporada y % de días saturados en 2.4.
+- Artefacto: `validation/nba_totals_center_cap_oos_results.json`.
+
+### T3 — Normalización de tiempo extra a 48 minutos en el ridge SOS de totales
+- **Candidato.** En `build_nba_off_def_design`, los puntos de cada juego con tiempo extra se escalan a 48 minutos:
+  - factor `f = 48 / (48 + 5·n_ot)`, aplicado a los puntos y al término de suerte de 3PT;
+  - luego se re-nivela `y` para conservar la media causal de entrenamiento, de modo que el tiempo extra esperado de la liga quede en el nivel y la normalización solo quite el ruido de tiempo extra por equipo.
+- `n_ot` = número de periodos − 4, de los linescores ESPN (sdv schedule).
+- Brazo binario: no hay selección y el criterio 1 se cumple trivialmente.
+- Precondiciones:
+  - ≥ 1 juego con tiempo extra; se reporta el % de juegos con OT por temporada;
+  - con `f = 1` (sin normalizar) reproduce producción con diff 0.0.
+- **Si pasa**, producción necesita guardar `n_ot` en `nba_game_results`, que hoy no existe; eso se implementa solo con tu aprobación.
+- Artefacto: `validation/nba_totals_ot48_oos_results.json`.
