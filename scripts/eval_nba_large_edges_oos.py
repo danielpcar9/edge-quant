@@ -26,7 +26,7 @@ import json
 import sqlite3
 import sys
 from collections import defaultdict
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
@@ -87,6 +87,10 @@ TOT_SHRINK_GRID: list[tuple[float, float, float]] = [
 CURR_SHRINK: tuple[float, float, float] = (0.72, 0.75, 0.85)
 
 K_GRID: list[float] = [0.14, 0.18, 0.22]
+# Injury report cutoff (E-02R, 2026-12-14). 0.0 = preclose (latest report strictly before tipoff, historical default);
+# H > 0 = preopen (latest report with report_time <= tipoff - H hours, the NBA-1 convention is 18h) so that metrics
+# with entry at the opener never see injury news published after it.
+INJURY_CUTOFF_HOURS_BEFORE_TIP: float = 0.0
 CURR_K: float = 0.14
 
 
@@ -461,7 +465,10 @@ def _collect_causal_dataset() -> tuple[list[dict[str, Any]], dict[str, float]]:
             if not isinstance(rt, datetime):
                 continue
             rt_utc = rt.astimezone(timezone.utc) if rt.tzinfo else rt.replace(tzinfo=timezone.utc)
-            if rt_utc >= ginfo["tipoff_utc"]:
+            if INJURY_CUTOFF_HOURS_BEFORE_TIP > 0.0:
+                if rt_utc > ginfo["tipoff_utc"] - timedelta(hours=INJURY_CUTOFF_HOURS_BEFORE_TIP):
+                    continue
+            elif rt_utc >= ginfo["tipoff_utc"]:
                 continue
             tname = tid_to_team.get(str(r["team_id"]), "")
             pid = str(r["player_id"] or "")
