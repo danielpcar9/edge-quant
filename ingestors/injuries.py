@@ -41,7 +41,7 @@ NBA_INJURY_RAMP_LO = 0.15
 NBA_INJURY_RAMP_HI = 0.85
 # v5: official NBA Injury Report PDF branch (is_official_pdf: authoritative statuses, Probable = 0.1 flat, no ESPN prose
 # regexes) on top of the v4 off/def totals split. Bump on every NBA injury formula, weight or source-logic change.
-NBA_INJURY_MODEL_VERSION = "v5_official_pdf_offdef_060_000"
+NBA_INJURY_MODEL_VERSION = "v6_official_pdf_single_040"  # E-02R: totals drag reverted to single 0.40
 _NBA_ONGOING_ABSENCE_TOKENS = (
     "more weeks",
     "at least",

@@ -604,6 +604,7 @@ def test_export_static_json_bundle(tmp_path: Path) -> None:
     seed_demo_data(db_path=db_file, reset=True)
     meta = export_static_json(db_path=db_file, out_dir=out_dir)
     assert meta["mode"] == "static"
+    assert meta["model_versions"] == {"nba_injury": "v6_official_pdf_single_040", "nba_injury_total_weights": {"off": 0.40, "def": 0.40}}
     assert meta["spreads_count"] == 7
     assert meta["clv_count"] == 24
     for fname in ("spreads.json", "totals.json", "spreads_1h.json", "totals_1h.json", "clv.json", "clv_1h.json", "quiniela.json", "history.json", "meta.json"):
@@ -9587,15 +9588,17 @@ def test_nba_injury_offense_defense_totals_split(tmp_path: Path) -> None:
     assert no_phi.components["inj_total_drag_mode"] == "legacy" and no_phi.components["injury_def_total"] is None
     assert no_phi.fair_total == legacy_fl.fair_total
     assert no_phi.components["inj_total_drag"] == legacy_fl.components["inj_total_drag"]
-    # Same h_inj: a defense-heavy absence raises the total vs an offense-heavy one; spreads/ML untouched
+    # E-02R revert (0.40/0.40): with both DEF parts and phi known the drag is the legacy single 0.40 drag exactly,
+    # whatever the off/def mix; spreads/ML untouched
     off_heavy = calculate_nba_fair_line(home, away, 2.5, 0.5, home_injury_def=0.2, away_injury_def=0.1, league_injury_off_share=0.82, **kw)
     def_heavy = calculate_nba_fair_line(home, away, 2.5, 0.5, home_injury_def=1.4, away_injury_def=0.1, league_injury_off_share=0.82, **kw)
-    assert off_heavy.components["inj_total_drag_mode"] == "split"
-    assert (def_heavy.fair_total or 0.0) > (off_heavy.fair_total or 0.0)
+    assert off_heavy.components["inj_total_drag_mode"] == def_heavy.components["inj_total_drag_mode"] == "legacy"
+    assert def_heavy.fair_total == off_heavy.fair_total == legacy_fl.fair_total
+    assert off_heavy.components["inj_total_drag"] == def_heavy.components["inj_total_drag"] == legacy_fl.components["inj_total_drag"]
     assert off_heavy.fair_home_spread == def_heavy.fair_home_spread == legacy_fl.fair_home_spread
     assert off_heavy.expected_home_margin == legacy_fl.expected_home_margin
-    exp_drag = 0.60 * (2.7 - 1.8 * 0.82) + 0.0 * (0.3 - 1.8 * 0.18)
-    assert off_heavy.components["inj_total_drag"] == pytest.approx(round(exp_drag, 2))
+    for tot, dfn, c, phi in ((3.2, 0.7, 1.8, 0.83), (9.0, 4.0, 1.0, 0.55), (0.4, 0.3, 2.4, 0.9)):
+        assert nba_injury_total_drag(tot, c, dfn, phi) == nba_injury_total_drag(tot, c)
 
     # 3. Team DEF / league phi from rows: cap rescaling, NULL -> legacy, empty -> 0 / None
     rows = [
@@ -9641,7 +9644,7 @@ def test_nba_injury_offense_defense_totals_split(tmp_path: Path) -> None:
     snap_by = {s["player_name"]: s for s in snaps}
     assert snap_by["Rim Protector"]["off_share"] == pytest.approx(round(protector, 4))
     assert snap_by["Plain Wing"]["off_share"] is None
-    assert snap_by["Star Scorer"]["model_version"] == inj_mod.NBA_INJURY_MODEL_VERSION == "v5_official_pdf_offdef_060_000"
+    assert snap_by["Star Scorer"]["model_version"] == inj_mod.NBA_INJURY_MODEL_VERSION == "v6_official_pdf_single_040"
     nfl_recs, _ = parse_espn_injuries(
         "NFL",
         {"injuries": [{"displayName": "Kansas City Chiefs", "injuries": [{"status": "Out", "date": "2026-11-30T18:00Z", "shortComment": "out", "details": {"type": "Knee"}, "athlete": {"displayName": "Some Receiver", "position": {"abbreviation": "WR"}}}]}]},
@@ -9686,7 +9689,7 @@ def test_nba_injury_offense_defense_totals_split(tmp_path: Path) -> None:
     with db_session(db_path=db_path, read_only=True) as conn:
         srv, _h, _a, _ctx = _compute_fair_ro(conn, "NBA", "Boston Celtics", "Miami Heat")
     assert ev is not None and srv is not None
-    assert ev.components["inj_total_drag_mode"] == srv.components["inj_total_drag_mode"] == "split"
+    assert ev.components["inj_total_drag_mode"] == srv.components["inj_total_drag_mode"] == "legacy"
     assert ev.fair_total == srv.fair_total and ev.fair_home_spread == srv.fair_home_spread
     assert ev.components["injury_league_off_share"] == srv.components["injury_league_off_share"]
     no_inj = compute_fair_line_for_game("NBA", "Boston Celtics", "Miami Heat", db_path=db_path, apply_injuries=False)
@@ -9730,22 +9733,23 @@ def test_nba_injury_offense_defense_totals_split(tmp_path: Path) -> None:
         round(max(-1.5, min(4.5, (ev_3.home_injury_impact + ev_3.away_injury_impact - ev_3.components["injury_total_center"]) * 0.40)), 2)
     )
 
-    # 7. Pinned constants match the nested OOS artifact (ship on CLV, beats the single-weight control)
-    art = _json.loads((Path(__file__).resolve().parents[1] / "validation" / "nba_injury_split_oos_results.json").read_text())
-    assert art["decision"] == "ship"
-    assert "clv_at_open" in art["gate"]["passing_metrics"] and not art["gate"]["significantly_worse"]
-    for k in ("production_replay",):
-        assert art["parity"][k]["total_max_abs_diff"] == 0.0
-    assert art["parity"]["split_at_production_weights_vs_legacy_drag_max_diff"] == 0.0
-    pc = art["production_constants"]
-    assert pc["NBA_INJURY_TOTAL_OFF_WEIGHT"] == NBA_INJURY_TOTAL_OFF_WEIGHT == 0.60
-    assert pc["NBA_INJURY_TOTAL_DEF_WEIGHT"] == NBA_INJURY_TOTAL_DEF_WEIGHT == 0.0
-    assert pc["legacy_fallback_NBA_INJURY_TOTAL_WEIGHT"] == NBA_INJURY_TOTAL_WEIGHT == 0.40
-    assert pc["NBA_FALLBACK_OFF_SHARE"] == inj_mod.NBA_FALLBACK_OFF_SHARE
-    assert pc["matches_selected_config"] is True and pc["engine_parity_max_diff"] < 1e-12
-    clv = art["nested_pooled_split_vs_production"]["clv_at_open"]
-    assert clv["significant"] and clv["ci_95"][0] > 0.0
-    assert art["nested_pooled_split_vs_control"]["clv_at_open"]["ci_95"][0] > 0.0
+    # 7. E-02R: the split's only own gain (opener CLV) was preclose-injury leakage; with preopen injuries the gate
+    #    rejects it, so production reverts to the single 0.40 drag (pre-registered rule)
+    root = Path(__file__).resolve().parents[1]
+    old = _json.loads((root / "validation" / "nba_injury_split_oos_results.json").read_text())
+    assert old["production_constants"]["NBA_INJURY_TOTAL_OFF_WEIGHT"] == 0.60  # historical (leaky) artifact kept as evidence
+    art = _json.loads((root / "validation" / "nba_injury_split_preopen_oos_results.json").read_text())
+    assert art["decision"] != "KEEP_SPLIT" and not art["gate"]["passing_metrics"]
+    main = art["comparisons"]["nested_split_vs_legacy"]
+    assert not main["clv_at_open_preopen"]["significant"] and main["clv_at_open_preopen"]["n_bets_cand"] >= 100
+    assert main["clv_at_open_preclose_leaky"]["significant"]  # the leak reproduces the original +0.13*
+    assert art["comparisons"]["nested_split_vs_nested_ctl"]["clv_at_open_preopen"]["ci_95"][0] <= 0.0
+    assert art["parity"]["production_replay"]["preopen_18h"]["games_checked"] >= 1
+    assert art["parity"]["production_replay"]["preopen_18h"]["total_max_abs_diff"] == 0.0
+    sos_clv = art["report_only"]["sos_clv_reexpressed"]["preopen_18h"]
+    assert not sos_clv["significant"]
+    assert NBA_INJURY_TOTAL_OFF_WEIGHT == NBA_INJURY_TOTAL_DEF_WEIGHT == NBA_INJURY_TOTAL_WEIGHT == 0.40
+    assert inj_mod.NBA_INJURY_MODEL_VERSION != "v5_official_pdf_offdef_060_000"
 
 
 def test_nhl_preseason_prior_lin40_r90_and_sos32_removed_regression(tmp_path: Path, monkeypatch) -> None:

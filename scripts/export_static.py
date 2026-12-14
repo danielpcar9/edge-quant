@@ -22,11 +22,12 @@ from fastapi.testclient import TestClient
 
 from api.server import create_app
 from config.settings import settings
+from engine.fair_line import NBA_INJURY_TOTAL_DEF_WEIGHT, NBA_INJURY_TOTAL_OFF_WEIGHT
 from db.database import db_session, init_db
 from engine.evaluator import run_signal_evaluation
 from ingestors.defensive_context import ingest_defensive_context
 from ingestors.game_context import sync_game_context
-from ingestors.injuries import ingest_injuries
+from ingestors.injuries import NBA_INJURY_MODEL_VERSION, ingest_injuries
 from ingestors.odds_api import fetch_action_network_live_schedule_and_odds, fetch_and_store_odds
 from ingestors.splits_scraper import scrape_public_splits
 from ingestors.stats_nba import ingest_nba_stats
@@ -270,6 +271,11 @@ def build_static_bundle(
         "clv_1h_count": clv_1h.get("overall", {}).get("count", 0),
         "quiniela_count": quiniela.get("count", 0),
         "results_count": results.get("count", 0),
+        # Live audit of model constants (meta.json is pushed on every sync anyway: 0 extra KV writes)
+        "model_versions": {
+            "nba_injury": NBA_INJURY_MODEL_VERSION,
+            "nba_injury_total_weights": {"off": NBA_INJURY_TOTAL_OFF_WEIGHT, "def": NBA_INJURY_TOTAL_DEF_WEIGHT},
+        },
     }
 
     files = {

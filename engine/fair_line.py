@@ -57,8 +57,13 @@ NBA_INJURY_TOTAL_NEG_CAP = -1.5
 # validation/nba_injury_split_oos_results.json): drag = clamp(w_off * (TOT - c) + (w_def - w_off) *
 # (DEF - c * (1 - phi)), -1.5, 4.5) = w_off * (OFF - c * phi) + w_def * (DEF - c * (1 - phi)). Used only when both
 # teams' defensive parts are known; otherwise the legacy single 0.40 drag applies exactly.
-NBA_INJURY_TOTAL_OFF_WEIGHT = 0.60
-NBA_INJURY_TOTAL_DEF_WEIGHT = 0.0
+# REVERTED to the single 0.40 drag (E-02R, 2026-12-14): the shipped 0.60/0.0 split's only split-specific gain was
+# opener CLV measured with preclose injuries (leak). With preopen injuries the split shows no gain over the legacy
+# drag nor over a re-tuned single weight (scripts/eval_nba_injury_split_preopen_oos.py,
+# validation/nba_injury_split_preopen_oos_results.json), so the pre-registered rule reverts it. With equal weights
+# the split formula is bit-identical to (TOT - c) * 0.40.
+NBA_INJURY_TOTAL_OFF_WEIGHT = 0.40
+NBA_INJURY_TOTAL_DEF_WEIGHT = 0.40
 NBA_INJURY_CENTER_MIN = 1.0
 NBA_INJURY_CENTER_MAX = 2.4
 NBA_NUM_TEAMS = 30.0
@@ -331,7 +336,7 @@ def calculate_nba_fair_line(
             "b2b_total_drag": round(b2b_total_drag, 2),
             "inj_total_drag": round(inj_total_drag, 2),
             "injury_total_center": round(inj_center, 3),
-            "inj_total_drag_mode": "split" if split_inj else "legacy",
+            "inj_total_drag_mode": "split" if split_inj and NBA_INJURY_TOTAL_DEF_WEIGHT != NBA_INJURY_TOTAL_OFF_WEIGHT else "legacy",
             "injury_def_total": round(inj_def_total, 3) if inj_def_total is not None else None,
             "injury_league_off_share": (
                 round(float(league_injury_off_share), 4) if league_injury_off_share is not None else None
