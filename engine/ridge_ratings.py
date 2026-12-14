@@ -369,10 +369,20 @@ def solve_nba_espn_results_net_rating(
     return {t: round(float(ratings[i]), 2) for i, t in enumerate(teams)}
 
 
+def nba_ot48_factor(n_ot: object) -> float:
+    """Scale of one final to 48 regulation minutes: 48 / (48 + 5 * n_ot); unknown (None) or 0 overtimes -> 1.0."""
+    try:
+        k = int(n_ot)  # type: ignore[call-overload]
+    except (TypeError, ValueError):
+        return 1.0
+    return 48.0 / (48.0 + 5.0 * k) if k > 0 else 1.0
+
+
 def build_nba_off_def_design(
     results: list[dict[str, object]],
     team_pace: dict[str, float] | None = None,
     three_pt_luck_weight: float = 0.60,
+    ot48: bool = False,
 ) -> dict[str, object]:
     """
     Design of the cloud NBA totals SOS ridge from ESPN scoreboard finals: one row per (game, offense),
@@ -382,7 +392,32 @@ def build_nba_off_def_design(
     with home = 0 at neutral sites and game_poss = mean of both teams' season pace from `team_pace` (league mean when
     unknown), exactly as `solve_nba_espn_results_net_rating`. Rows lacking valid 3PT fields skip the luck term.
     Rows are ordered deterministically by (game_date, home_team, away_team).
+
+    `ot48=True` (T3, scripts/eval_nba_totals_ot48_oos.py / eval_nba_totals_t1t3_joint_oos.py): every final with
+    `n_ot` overtime periods has its points, 3PM and 3PA scaled by `nba_ot48_factor(n_ot)` and the design target `y`
+    is re-leveled by a constant so its mean equals the unnormalized design's mean (league OT stays in the level; only
+    per-team OT noise is removed). `n_ot` None/0 -> factor 1.0.
     """
+    if ot48:
+        raw = build_nba_off_def_design(results, team_pace, three_pt_luck_weight)
+        scaled: list[dict[str, object]] = []
+        for g in results:
+            f = nba_ot48_factor(g.get("n_ot"))
+            row = dict(g)
+            for k in ("home_score", "away_score", "home_3pm", "home_3pa", "away_3pm", "away_3pa"):
+                v = g.get(k)
+                if v is not None:
+                    try:
+                        row[k] = float(v) * f  # type: ignore[arg-type]
+                    except (TypeError, ValueError):
+                        pass
+            scaled.append(row)
+        des = build_nba_off_def_design(scaled, team_pace, three_pt_luck_weight)
+        y_raw = np.asarray(raw["y"], dtype=np.float64)
+        y_n = np.asarray(des["y"], dtype=np.float64)
+        if len(y_n):
+            des["y"] = y_n + (float(y_raw.mean()) - float(y_n.mean()))
+        return des
     parsed: list[tuple[str, str, str, float, float, bool, tuple[float, float, float, float] | None]] = []
     t3m_sum = t3a_sum = 0.0
     for r in results:
@@ -503,6 +538,7 @@ def solve_nba_espn_results_off_def(
     half_life_days: float | None = None,
     three_pt_luck_weight: float = 0.60,
     min_games: int = 30,
+    ot48: bool = False,
 ) -> dict[str, tuple[float, float]]:
     """
     Cloud-safe opponent-adjusted (SOS) NBA OffRtg/DefRtg (points per 100, neutral venue) via weighted Bayesian Ridge
@@ -513,7 +549,7 @@ def solve_nba_espn_results_off_def(
     Selected by zero-leakage nested walk-forward (scripts/eval_nba_totals_sos_oos.py). Returns {} when there are
     fewer than `min_games` usable finals.
     """
-    design = build_nba_off_def_design(results, team_pace=team_pace, three_pt_luck_weight=three_pt_luck_weight)
+    design = build_nba_off_def_design(results, team_pace=team_pace, three_pt_luck_weight=three_pt_luck_weight, ot48=ot48)
     return fit_nba_off_def_design(design, alpha=alpha, half_life_days=half_life_days, min_games=min_games)
 
 

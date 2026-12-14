@@ -209,13 +209,15 @@ CREATE TABLE IF NOT EXISTS nba_game_results (
     away_3pm INTEGER,
     away_3pa INTEGER,
     is_neutral INTEGER NOT NULL DEFAULT 0 CHECK (is_neutral IN (0, 1)),
+    n_ot INTEGER,
     updated_at TEXT NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS nba_results_fetch_log (
     game_date TEXT PRIMARY KEY,
     n_final INTEGER NOT NULL,
-    fetched_at TEXT NOT NULL
+    fetched_at TEXT NOT NULL,
+    n_ot_checked INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE TABLE IF NOT EXISTS nhl_game_goalies (
@@ -774,6 +776,14 @@ def init_db(db_path: Path | None = None) -> dict[str, object]:
             conn.execute("ALTER TABLE model_predictions_log ADD COLUMN raw_inputs_json TEXT;")
         if "clv_method" not in pred_cols:
             conn.execute("ALTER TABLE model_predictions_log ADD COLUMN clv_method TEXT;")
+        # T3 (OT/48 SOS totals ridge): overtime periods per ESPN final (NULL = unknown -> f = 1) and a per-date flag
+        # so each pre-T3 date is re-fetched once for the n_ot backfill. Idempotent, no row is deleted.
+        ngr_cols = {row[1] for row in conn.execute("PRAGMA table_info(nba_game_results);").fetchall()}
+        if "n_ot" not in ngr_cols:
+            conn.execute("ALTER TABLE nba_game_results ADD COLUMN n_ot INTEGER;")
+        nba_log_cols = {row[1] for row in conn.execute("PRAGMA table_info(nba_results_fetch_log);").fetchall()}
+        if "n_ot_checked" not in nba_log_cols:
+            conn.execute("ALTER TABLE nba_results_fetch_log ADD COLUMN n_ot_checked INTEGER NOT NULL DEFAULT 0;")
         inj_cols = {row[1] for row in conn.execute("PRAGMA table_info(team_injuries);").fetchall()}
         if "impact_def" not in inj_cols:
             # NBA defensive part of impact_points (offense/defense totals drag split); NULL = legacy single drag

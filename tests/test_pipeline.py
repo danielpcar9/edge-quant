@@ -607,8 +607,9 @@ def test_export_static_json_bundle(tmp_path: Path) -> None:
     assert meta["model_versions"] == {
         "nba_injury": "v6_official_pdf_single_040",
         "nba_injury_total_weights": {"off": 0.40, "def": 0.40},
-        "nba_total": "v2_sos_noshrink_inj040",
+        "nba_total": "v3_sos_ot48_noshrink_inj040",
         "nba_total_shrinkage": {"off": 1.0, "def": 1.0},
+        "nba_total_ot48": {"n_finals": 0, "n_with_n_ot": 0, "coverage": 0.0, "active": False},
     }
     assert meta["spreads_count"] == 7
     assert meta["clv_count"] == 24
@@ -11963,7 +11964,7 @@ def test_nba_totals_t1_noshrink_post_sos_version_and_artifact() -> None:
     assert fl.NBA_TOTAL_OFF_SHRINKAGE == pytest.approx(1.00)
     assert fl.NBA_TOTAL_DEF_SHRINKAGE == pytest.approx(1.00)
     assert fl.NBA_TOTAL_PACE_SHRINKAGE == pytest.approx(1.00)
-    assert fl.NBA_TOTAL_MODEL_VERSION == "v2_sos_noshrink_inj040"
+    assert fl.NBA_TOTAL_MODEL_VERSION == "v3_sos_ot48_noshrink_inj040"  # T1 shipped as v2; T3 (OT/48 SOS) bumped to v3
     assert fl.NBA_INJURY_TOTAL_OFF_WEIGHT == pytest.approx(0.40)
     assert fl.NBA_INJURY_TOTAL_DEF_WEIGHT == pytest.approx(0.40)
     assert fl.NBA_NET_RATING_SHRINKAGE == pytest.approx(0.78)
@@ -11986,3 +11987,171 @@ def test_nba_totals_t1_noshrink_post_sos_version_and_artifact() -> None:
     assert art["gate"]["selected"] == ["shrink|off=1.00|def=1.00", "shrink|off=1.00|def=1.00"]
     assert art["gate"]["significantly_worse"] == []
     assert {"mae_vs_close", "mae_vs_final"} <= set(art["gate"]["significant_gains"])
+
+
+
+def test_nba_totals_t3_ot48_sos_ridge_ingest_backfill_and_gate(tmp_path: Path) -> None:
+    """T3: OT/48 normalization of the cloud totals SOS ridge (joint gate validation/nba_totals_t1t3_joint_oos_results.json).
+
+    1. nba_ot48_factor: None/0 -> 1.0, n_ot -> 48/(48+5 n_ot).
+    2. Production build_nba_off_def_design(ot48=True) == the harness _ot_build (scripts/eval_nba_totals_ot48_oos.py).
+    3. n_ot unknown (None) everywhere -> ot48=True is bit-identical to the pre-T3 design (f = 1).
+    4. Parser: n_ot = linescore periods - 4 cross-checked with status.period; any mismatch -> None.
+    5. init_db migration is idempotent and keeps every legacy row (n_ot NULL, n_ot_checked 0).
+    6. Backfill: pre-T3 dates re-fetched once, <= 20 per sync, failures retried.
+    7. Gate: OT48 active only at >= 99% coverage; apply_nba_cloud_ridge passes it to the totals ridge only.
+    """
+    import json
+    import sqlite3
+    from datetime import date as _date, timedelta
+
+    import numpy as np
+    import pytest
+
+    import ingestors.stats_nba as sn
+    import scripts.eval_nba_totals_ot48_oos as ot
+    from db.database import db_session, init_db
+    from engine.ridge_ratings import build_nba_off_def_design, fit_nba_off_def_design, nba_ot48_factor
+
+    # 1) factor
+    assert nba_ot48_factor(None) == 1.0 and nba_ot48_factor(0) == 1.0
+    assert nba_ot48_factor(1) == pytest.approx(48.0 / 53.0) and nba_ot48_factor(2) == pytest.approx(48.0 / 58.0)
+
+    # Deterministic season fixture with overtime finals
+    rng = np.random.default_rng(3)
+    names = ["Boston Celtics", "Miami Heat", "Denver Nuggets", "Utah Jazz", "Dallas Mavericks", "Phoenix Suns"]
+    games = []
+    for i in range(80):
+        h, a = names[i % 6], names[(i + 1 + i // 6) % 6]
+        if h == a:
+            continue
+        n_ot = int(rng.choice([0, 0, 0, 0, 0, 0, 0, 0, 1, 2]))
+        games.append({
+            "game_date": (_date(2026, 10, 22) + timedelta(days=i)).isoformat(), "home_team": h, "away_team": a,
+            "home_score": int(rng.integers(100, 130)) + 7 * n_ot, "away_score": int(rng.integers(100, 130)) + 6 * n_ot,
+            "home_3pm": int(rng.integers(8, 20)), "home_3pa": int(rng.integers(30, 45)),
+            "away_3pm": int(rng.integers(8, 20)), "away_3pa": int(rng.integers(30, 45)),
+            "is_neutral": 0, "n_ot": n_ot,
+        })
+    assert any(g["n_ot"] for g in games)
+    pace = {n: 98.0 + k for k, n in enumerate(names)}
+
+    # 2) parity with the joint-gate harness transform
+    prod = build_nba_off_def_design(games, pace, 0.60, ot48=True)
+    harn = ot._ot_build(force_f1=False)(games, pace, 0.60)
+    for k in ("o", "d", "home", "age", "order"):
+        assert np.array_equal(np.asarray(prod[k]), np.asarray(harn[k]))
+    assert float(np.max(np.abs(np.asarray(prod["y"]) - np.asarray(harn["y"])))) == 0.0
+    r_prod = fit_nba_off_def_design(prod, alpha=5.0)
+    r_harn = fit_nba_off_def_design(harn, alpha=5.0)
+    assert r_prod == r_harn and r_prod
+    raw = build_nba_off_def_design(games, pace, 0.60)
+    assert float(np.mean(prod["y"])) == pytest.approx(float(np.mean(raw["y"])), abs=1e-9)  # re-leveled
+    assert float(np.max(np.abs(np.asarray(prod["y"]) - np.asarray(raw["y"])))) > 0.5  # OT rows moved
+
+    # 3) unknown n_ot -> f = 1 -> exactly the pre-T3 design
+    unk = [{**g, "n_ot": None} for g in games]
+    d_unk = build_nba_off_def_design(unk, pace, 0.60, ot48=True)
+    assert np.array_equal(np.asarray(d_unk["y"]), np.asarray(raw["y"]))
+    assert fit_nba_off_def_design(d_unk, alpha=5.0) == fit_nba_off_def_design(raw, alpha=5.0)
+
+    # 4) parser
+    def _ls(n):
+        return [{"value": 25.0 + j} for j in range(n)]
+
+    def _ev(eid, hp, ap, period, hs="118", as_="114"):
+        comp = {
+            "status": {"type": {"completed": True}, **({"period": period} if period is not None else {})},
+            "competitors": [
+                {"homeAway": "home", "team": {"displayName": "Boston Celtics"}, "score": hs, **({"linescores": _ls(hp)} if hp is not None else {})},
+                {"homeAway": "away", "team": {"displayName": "Miami Heat"}, "score": as_, **({"linescores": _ls(ap)} if ap is not None else {})},
+            ],
+        }
+        return {"id": eid, "season": {"year": 2027, "type": 2}, "competitions": [comp]}
+
+    cases = {"reg": (4, 4, 4, 0), "ot1": (5, 5, 5, 1), "ot2": (6, 6, 6, 2), "period_mismatch": (5, 5, 4, None),
+             "len_mismatch": (5, 4, 5, None), "short": (3, 3, 3, None), "no_ls": (None, None, 4, None), "no_period": (5, 5, None, None)}
+    parsed = {r["espn_event_id"]: r["n_ot"] for r in sn.parse_espn_nba_scoreboard_results(
+        [_ev(k, hp, ap, per) for k, (hp, ap, per, _) in cases.items()], "2026-12-03")}
+    assert parsed == {k: v[3] for k, v in cases.items()}
+
+    # 5) idempotent migration on a legacy DB (pre-T3 tables), no row deleted
+    db_file = tmp_path / "legacy.db"
+    con = sqlite3.connect(db_file)
+    con.executescript("""
+        CREATE TABLE nba_game_results (espn_event_id TEXT PRIMARY KEY, season INTEGER NOT NULL, game_date TEXT NOT NULL,
+            home_team TEXT NOT NULL, away_team TEXT NOT NULL, home_score INTEGER NOT NULL, away_score INTEGER NOT NULL,
+            home_3pm INTEGER, home_3pa INTEGER, away_3pm INTEGER, away_3pa INTEGER,
+            is_neutral INTEGER NOT NULL DEFAULT 0 CHECK (is_neutral IN (0, 1)), updated_at TEXT NOT NULL);
+        CREATE TABLE nba_results_fetch_log (game_date TEXT PRIMARY KEY, n_final INTEGER NOT NULL, fetched_at TEXT NOT NULL);
+    """)
+    today = _date(2026, 12, 14)
+    legacy_dates = [today - timedelta(days=k) for k in range(1, 53)]  # 52 pre-T3 game dates
+    for d in legacy_dates:
+        con.execute("INSERT INTO nba_game_results VALUES (?,2027,?, 'Boston Celtics','Miami Heat',110,100,10,30,9,30,0,'x')",
+                    (f"e{d.isoformat()}", d.isoformat()))
+        con.execute("INSERT INTO nba_results_fetch_log VALUES (?, 1, '2026-12-01T00:00:00+00:00')", (d.isoformat(),))
+    con.commit()
+    con.close()
+    init_db(db_path=db_file)
+    init_db(db_path=db_file)
+    with db_session(db_path=db_file, read_only=True) as conn:
+        assert conn.execute("SELECT COUNT(*) FROM nba_game_results WHERE n_ot IS NULL").fetchone()[0] == 52
+        assert conn.execute("SELECT COUNT(*) FROM nba_results_fetch_log WHERE n_ot_checked = 0").fetchone()[0] == 52
+
+    # 6) backfill: <= 20 pre-T3 dates per sync (+ the regular last-2-days refresh), each successfully re-fetched once
+    calls: list[str] = []
+    legacy_iso = {d.isoformat() for d in legacy_dates}
+    fail_once = {legacy_dates[5].isoformat()}
+
+    def _fake(d):
+        calls.append(d.isoformat())
+        if d.isoformat() in fail_once:
+            fail_once.discard(d.isoformat())
+            return None
+        if d.isoformat() not in legacy_iso:
+            return []  # no games before the fixture's season start
+        return [_ev(f"e{d.isoformat()}", 5 if d.day % 7 == 0 else 4, 5 if d.day % 7 == 0 else 4, 5 if d.day % 7 == 0 else 4)]
+
+    covs = []
+    for _ in range(5):
+        calls.clear()
+        stored = sn.sync_espn_nba_season_results(db_path=db_file, today_et=today, fetch_day=_fake)
+        # pre-T3 dates re-fetched for n_ot (dates never logged before Oct 23 are the regular incremental fetch)
+        backfill = [c for c in calls if c in legacy_iso and (today - _date.fromisoformat(c)).days > 2]
+        assert len(backfill) <= sn.NBA_OT_BACKFILL_MAX_DATES
+        covs.append(sn.nba_ot48_coverage(stored))
+    assert [c["active"] for c in covs] == [False, False, True, True, True]
+    # sync 1: last 2 days (regular) + 20 backfill, one of them failed (retried later) -> 21/52 known
+    assert covs[0]["coverage"] == pytest.approx(21 / 52, abs=1e-4)
+    assert covs[1]["coverage"] == pytest.approx(41 / 52, abs=1e-4)
+    assert covs[-1]["coverage"] == 1.0
+    assert calls and not [c for c in calls if c in legacy_iso and (today - _date.fromisoformat(c)).days > 2]  # done
+    with db_session(db_path=db_file, read_only=True) as conn:
+        assert conn.execute("SELECT COUNT(*) FROM nba_game_results").fetchone()[0] == 52
+        assert conn.execute("SELECT COUNT(*) FROM nba_game_results WHERE n_ot = 1").fetchone()[0] == sum(1 for d in legacy_dates if d.day % 7 == 0)
+
+    # 7) 99% gate and apply_nba_cloud_ridge wiring (totals ridge only)
+    cov = sn.nba_ot48_coverage
+    assert cov([{"n_ot": 0}] * 99 + [{"n_ot": None}])["active"] is True
+    assert cov([{"n_ot": 0}] * 98 + [{"n_ot": None}] * 2)["active"] is False
+    assert cov([])["active"] is False
+    assert sn.NBA_OT48_MIN_COVERAGE == 0.99
+
+    recs = [{"sport": "NBA", "team": n, "off_metric": 114.0 + k, "def_metric": 116.0 - k, "net_metric": round(2.0 * k - 2.0, 2),
+             "pace_or_tempo": pace[n], "rest_days": 1} for k, n in enumerate(names)]
+
+    def _apply(res):
+        rr = json.loads(json.dumps(recs))
+        sn.apply_nba_cloud_ridge(rr, res)
+        return {r["team"]: (r["net_metric"], r["off_metric"], r["def_metric"]) for r in rr}
+
+    full = _apply(games)  # 100% known -> OT48 active
+    unk_ = _apply(unk)  # 0% known -> f = 1
+    almost = [dict(g) for g in games]
+    for g in almost[: max(1, len(almost) // 50)]:
+        g["n_ot"] = None  # ~2% unknown -> below 99% -> f = 1 for every final
+    below = _apply(almost)
+    assert below == unk_  # never mixes normalized and unnormalized finals
+    assert {t: v[0] for t, v in full.items()} == {t: v[0] for t, v in unk_.items()}  # Net ridge / spreads untouched
+    assert any(abs(full[t][1] - unk_[t][1]) > 1e-6 or abs(full[t][2] - unk_[t][2]) > 1e-6 for t in names)

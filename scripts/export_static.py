@@ -230,6 +230,19 @@ def run_cloud_sync(db_path: Path | None = None) -> dict[str, Any]:
     return summary
 
 
+def _nba_ot48_status(db_path: Path) -> dict[str, Any]:
+    """Current-season n_ot coverage of nba_game_results (same rule as apply_nba_cloud_ridge); errors -> inactive."""
+    from ingestors.stats_nba import _espn_nba_season_year, nba_ot48_coverage
+
+    try:
+        season = _espn_nba_season_year(datetime.now(ZoneInfo("America/New_York")).date())
+        with db_session(db_path=db_path, read_only=True) as conn:
+            rows = [dict(r) for r in conn.execute("SELECT n_ot FROM nba_game_results WHERE season = ?", (season,)).fetchall()]
+        return nba_ot48_coverage(rows)
+    except Exception as exc:  # pragma: no cover - defensive: meta must never fail the export
+        return {"active": False, "error": str(exc)[:120]}
+
+
 def build_static_bundle(
     db_path: Path | None = None,
     mode: str = "static",
@@ -283,6 +296,8 @@ def build_static_bundle(
             "nba_injury_total_weights": {"off": NBA_INJURY_TOTAL_OFF_WEIGHT, "def": NBA_INJURY_TOTAL_DEF_WEIGHT},
             "nba_total": NBA_TOTAL_MODEL_VERSION,
             "nba_total_shrinkage": {"off": NBA_TOTAL_OFF_SHRINKAGE, "def": NBA_TOTAL_DEF_SHRINKAGE},
+            # T3: whether the OT/48 SOS ridge was active this sync (>= 99% of stored finals with n_ot)
+            "nba_total_ot48": _nba_ot48_status(target_db),
         },
     }
 

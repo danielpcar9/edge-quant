@@ -47,7 +47,7 @@ NBA_RATING_LEAGUE_AVG = 113.0
 NBA_TOTAL_OFF_SHRINKAGE = 1.00
 NBA_TOTAL_DEF_SHRINKAGE = 1.00
 # Bump on every NBA full-game totals formula/weight change (published in meta.json for forward measurement).
-NBA_TOTAL_MODEL_VERSION = "v2_sos_noshrink_inj040"
+NBA_TOTAL_MODEL_VERSION = "v3_sos_ot48_noshrink_inj040"  # T3: OT/48 SOS ridge (active at >= 99% n_ot coverage)
 NBA_PACE_LEAGUE_AVG = 99.2
 NBA_PACE_SHRINKAGE = 0.75
 NBA_TOTAL_PACE_SHRINKAGE = 1.00  # Full-game NBA totals use unshrunk matchup pace (0.85 over-compressed extremes)

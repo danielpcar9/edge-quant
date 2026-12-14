@@ -57,11 +57,18 @@ NBA_CLOUD_RIDGE_RAMP_GAMES: float | None = 20.0
 # (full-game & 1H totals) are re-weighted, net_metric (spreads/ML) is pinned before and never derived from them:
 #   x   = byteam_x + rho * WEIGHT * (ridge_x - byteam_x),   rho = min(1, team_games_played / RAMP_GAMES)
 # HALF_LIFE_DAYS None = production step recency (2x on the most recent 45% of games). Totals shrinkage
-# (0.85/0.88/1.00), the centered injury drag and NBA_1H_TOTAL_SCALE are applied afterwards in calculate_nba_fair_line.
+# (1.00/1.00/1.00 since T1), the centered injury drag and NBA_1H_TOTAL_SCALE are applied afterwards in
+# calculate_nba_fair_line.
 NBA_CLOUD_TOTAL_RIDGE_ALPHA = 5.0
 NBA_CLOUD_TOTAL_RIDGE_HALF_LIFE_DAYS: float | None = None
 NBA_CLOUD_TOTAL_RIDGE_WEIGHT = 1.0
 NBA_CLOUD_TOTAL_RIDGE_RAMP_GAMES: float | None = 10.0
+# T3 (joint gate validation/nba_totals_t1t3_joint_oos_results.json): the totals SOS ridge scales overtime finals to
+# 48 minutes (`build_nba_off_def_design(ot48=True)`) only when >= 99% of the season's stored finals carry a known
+# `n_ot`, so normalized and unnormalized games are never mixed; below that every final keeps f = 1 (pre-T3 ridge).
+# Pre-T3 dates are re-fetched once for the n_ot backfill, at most NBA_OT_BACKFILL_MAX_DATES per sync.
+NBA_OT48_MIN_COVERAGE = 0.99
+NBA_OT_BACKFILL_MAX_DATES = 20
 
 
 def blend_nba_cloud_ridge_net(
@@ -537,6 +544,37 @@ def _espn_nba_season_year(d: date) -> int:
     return d.year + 1 if d.month >= 8 else d.year
 
 
+def parse_espn_nba_n_ot(comp: dict[str, Any], home_c: dict[str, Any], away_c: dict[str, Any]) -> int | None:
+    """
+    Overtime periods of one ESPN final = linescore periods - 4 (the T3 harness rule: >= 4 periods and the same
+    count for both teams), cross-checked against `status.period`; any mismatch or missing field -> None (f = 1).
+    """
+    def _periods(c: dict[str, Any]) -> int | None:
+        ls = c.get("linescores")
+        if not isinstance(ls, list):
+            return None
+        return sum(1 for x in ls if isinstance(x, dict) and x.get("value") is not None)
+
+    hp, ap = _periods(home_c), _periods(away_c)
+    if hp is None or ap is None or hp < 4 or hp != ap:
+        return None
+    try:
+        period = int((comp.get("status") or {}).get("period"))
+    except (TypeError, ValueError):
+        return None
+    if period != hp:
+        return None
+    return hp - 4
+
+
+def nba_ot48_coverage(results: list[dict[str, Any]]) -> dict[str, Any]:
+    """Share of stored finals with a known n_ot and whether the T3 OT/48 ridge is active (>= NBA_OT48_MIN_COVERAGE)."""
+    n = len(results)
+    k = sum(1 for g in results if g.get("n_ot") is not None)
+    cov = (k / n) if n else 0.0
+    return {"n_finals": n, "n_with_n_ot": k, "coverage": round(cov, 4), "active": bool(n) and cov >= NBA_OT48_MIN_COVERAGE}
+
+
 def parse_espn_nba_scoreboard_results(events: list[dict[str, Any]], game_date: str) -> list[dict[str, Any]]:
     """Completed regular-season (season.type == 2) NBA finals from one ESPN scoreboard day."""
 
@@ -588,6 +626,7 @@ def parse_espn_nba_scoreboard_results(events: list[dict[str, Any]], game_date: s
                 "away_3pm": _stat(away_c, "threePointFieldGoalsMade"),
                 "away_3pa": _stat(away_c, "threePointFieldGoalsAttempted"),
                 "is_neutral": 1 if comp.get("neutralSite") else 0,
+                "n_ot": parse_espn_nba_n_ot(comp, home_c, away_c),
                 "updated_at": now_iso,
             }
         )
@@ -614,12 +653,14 @@ def sync_espn_nba_season_results(
     today_et: date | None = None,
     max_dates: int = 120,
     fetch_day: Any = None,
+    max_ot_backfill: int = NBA_OT_BACKFILL_MAX_DATES,
 ) -> list[dict[str, Any]]:
     """
     Incrementally persist current-season NBA regular-season finals from the ESPN scoreboard into
     `nba_game_results` (cloud-safe, no stats.nba.com) and return every stored result for the season.
     Dates already fetched >= 2 days ago are skipped (`nba_results_fetch_log`), so after the first backfill a daily
-    refresh costs 1-2 scoreboard calls.
+    refresh costs 1-2 scoreboard calls. T3 n_ot backfill: dates fetched before n_ot existed (`n_ot_checked = 0`, with
+    finals) are re-fetched once, at most `max_ot_backfill` per call (most recent first); a failed fetch is retried.
     """
     et_today = today_et or datetime.now(ZoneInfo("America/New_York")).date()
     season_year = _espn_nba_season_year(et_today)
@@ -639,6 +680,22 @@ def sync_espn_nba_season_results(
         if d.isoformat() not in done or (et_today - d).days <= 2:
             pending.append(d)
         d -= timedelta(days=1)
+    if max_ot_backfill > 0:
+        pend_iso = {p.isoformat() for p in pending}
+        with db_session(db_path=db_path) as conn:
+            ot_dates = [
+                str(r["game_date"])
+                for r in conn.execute(
+                    """
+                    SELECT game_date FROM nba_results_fetch_log
+                    WHERE game_date >= ? AND game_date < ? AND n_final > 0 AND n_ot_checked = 0
+                    ORDER BY game_date DESC
+                    """,
+                    (start.isoformat(), et_today.isoformat()),
+                ).fetchall()
+            ]
+        for gd in [x for x in ot_dates if x not in pend_iso][:max_ot_backfill]:
+            pending.append(date.fromisoformat(gd))
 
     fetched: list[tuple[date, list[dict[str, Any]]]] = []
     if pending:
@@ -655,10 +712,10 @@ def sync_espn_nba_season_results(
                     """
                     INSERT INTO nba_game_results (
                         espn_event_id, season, game_date, home_team, away_team, home_score, away_score,
-                        home_3pm, home_3pa, away_3pm, away_3pa, is_neutral, updated_at
+                        home_3pm, home_3pa, away_3pm, away_3pa, is_neutral, n_ot, updated_at
                     ) VALUES (
                         :espn_event_id, :season, :game_date, :home_team, :away_team, :home_score, :away_score,
-                        :home_3pm, :home_3pa, :away_3pm, :away_3pa, :is_neutral, :updated_at
+                        :home_3pm, :home_3pa, :away_3pm, :away_3pa, :is_neutral, :n_ot, :updated_at
                     )
                     ON CONFLICT(espn_event_id) DO UPDATE SET
                         season = excluded.season, game_date = excluded.game_date,
@@ -666,14 +723,17 @@ def sync_espn_nba_season_results(
                         home_score = excluded.home_score, away_score = excluded.away_score,
                         home_3pm = excluded.home_3pm, home_3pa = excluded.home_3pa,
                         away_3pm = excluded.away_3pm, away_3pa = excluded.away_3pa,
-                        is_neutral = excluded.is_neutral, updated_at = excluded.updated_at
+                        is_neutral = excluded.is_neutral,
+                        n_ot = COALESCE(excluded.n_ot, nba_game_results.n_ot),
+                        updated_at = excluded.updated_at
                     """,
                     rows,
                 )
             conn.execute(
                 """
-                INSERT INTO nba_results_fetch_log (game_date, n_final, fetched_at) VALUES (?, ?, ?)
-                ON CONFLICT(game_date) DO UPDATE SET n_final = excluded.n_final, fetched_at = excluded.fetched_at
+                INSERT INTO nba_results_fetch_log (game_date, n_final, fetched_at, n_ot_checked) VALUES (?, ?, ?, 1)
+                ON CONFLICT(game_date) DO UPDATE SET
+                    n_final = excluded.n_final, fetched_at = excluded.fetched_at, n_ot_checked = 1
                 """,
                 (day.isoformat(), len(rows), now_iso),
             )
@@ -726,12 +786,21 @@ def apply_nba_cloud_ridge(records: list[dict[str, Any]], results: list[dict[str,
         rec["net_metric"] = blend_nba_cloud_ridge_net(float(rec["net_metric"]), ridge[team], games_played.get(team, 0))
         adjusted += 1
 
+    ot_cov = nba_ot48_coverage(results)
+    logger.info(
+        "NBA totals SOS OT/48: %d/%d finals with n_ot (%.1f%%) -> %s.",
+        ot_cov["n_with_n_ot"],
+        ot_cov["n_finals"],
+        100.0 * ot_cov["coverage"],
+        "active" if ot_cov["active"] else f"inactive (< {100.0 * NBA_OT48_MIN_COVERAGE:.0f}%, f = 1)",
+    )
     try:
         off_def = solve_nba_espn_results_off_def(
             results,
             team_pace=team_pace,
             alpha=NBA_CLOUD_TOTAL_RIDGE_ALPHA,
             half_life_days=NBA_CLOUD_TOTAL_RIDGE_HALF_LIFE_DAYS,
+            ot48=bool(ot_cov["active"]),
         )
     except Exception as exc:  # pragma: no cover - defensive: keep ESPN byteam off/def
         logger.warning("Cloud NBA totals SOS ridge failed (keeping ESPN byteam off/def): %s", exc)
