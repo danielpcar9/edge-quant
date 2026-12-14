@@ -234,6 +234,12 @@ GROUP BY d, source
 ORDER BY d, source;
 ```
 
+### Resultados en la base en vivo (corridas por Muse con su acceso guardado, 2026-12-14; nadie pidió ni recibió el SYNC_SECRET)
+
+- **A:** 17 señales de totales NHL (primera señal por juego, stake > 0), 13 OVER y 4 UNDER (76% OVER). Todas tienen cierre de `consensus`. La consulta se escribió para "antes del merge" y quedó histórica: describe los insumos, no un CLV.
+- **B:** totales NHL solo modelo (sin RLM ni Sharp): n = 16, CLV medio **+0.074 goles**, 37.5% positivo, 0 filas legacy `line_novig_v1`. Es el CLV corregido por E-01. Media positiva con mayoría negativa: pocas señales grandes a favor, n chico, sin IC. No justifica ni bloquea nada por sí solo. Es insumo del diagnóstico OVER/UNDER de NHL (M-01).
+- **C:** 17 filas día/fuente del centro de lesiones NBA; 1 saturada arriba de 2.4 en el corte reciente. Es informativa: T2 sigue rechazado (§7) y no se reintenta.
+
 ## 6. Gate E-02R — re-validación del split off/def de totales NBA con lesiones preopen (pre-registrado 2026-12-14, antes de correr)
 
 **Qué se repite.** El gate original de `scripts/eval_nba_injury_split_oos.py`, el que envió `w_off = 0.60` / `w_def = 0.0`, sin cambiar grilla, folds, criterio de selección ni bootstrap. Lo único que cambia es la fuente de lesiones de cada métrica:
