@@ -12197,3 +12197,44 @@ def test_nba_totals_t3_ot48_sos_ridge_ingest_backfill_and_gate(tmp_path: Path) -
     assert below == unk_  # never mixes normalized and unnormalized finals
     assert {t: v[0] for t, v in full.items()} == {t: v[0] for t, v in unk_.items()}  # Net ridge / spreads untouched
     assert any(abs(full[t][1] - unk_[t][1]) > 1e-6 or abs(full[t][2] - unk_[t][2]) > 1e-6 for t in names)
+
+
+def test_nhl_b2b_offdef_gate_rejected_and_production_split_untouched() -> None:
+    """§12.5 gate (validation/nhl_b2b_offdef_rebalance_oos_results.json): rejected; production B2B split stays 1.00 / 0.35."""
+    from config.settings import settings
+    from engine.fair_line import NHL_REG_SCALE, calculate_nhl_fair_line
+    from scripts.eval_nhl_b2b_offdef_oos import lambdas
+
+    report = json.loads((Path(__file__).resolve().parents[1] / "validation" / "nhl_b2b_offdef_rebalance_oos_results.json").read_text())
+    assert report["baseline"] == "PROD_NHL_B2B_v1"
+    assert report["decision"]["decision"] == "REJECTED"
+    for lag in ("lag2_primary", "lag1_sensitivity"):
+        res = report[lag]
+        par = res["parity_vs_production"]
+        assert par["n_rows_checked"] >= 3000
+        assert all(v == 0.0 for k, v in par.items() if k.startswith("max_abs"))
+        assert res["margin_invariant"]["max_abs_dmargin_unrounded_all_arms"] < 1e-12
+        assert res["n_test_b2b"] >= 300
+        assert [f["selected_b_def"] for f in res["folds"]] == [0.35, 0.675]
+        assert res["decision"]["decision"] == "REJECTED"
+    assert report["track3_parity_lag1"]["max_abs_diff_mae_final"] == 0.0
+    assert report["tier2_edge_threshold_production"] == 0.52
+
+    # Production split unchanged: own lambda -1.00*pen, opponent +0.35*pen (unconfirmed goalie, pen 0.24)
+    assert (settings.nhl_b2b_penalty, settings.nhl_b2b_skater_only_penalty) == (0.24, 0.12)
+    rest = calculate_nhl_fair_line(
+        {"team": "A", "off_metric": 3.05, "def_metric": 3.05, "rest_days": 0},
+        {"team": "B", "off_metric": 3.05, "def_metric": 3.05, "rest_days": 1},
+        league_avg_goals=3.05,
+    )
+    fresh = calculate_nhl_fair_line(
+        {"team": "A", "off_metric": 3.05, "def_metric": 3.05, "rest_days": 1},
+        {"team": "B", "off_metric": 3.05, "def_metric": 3.05, "rest_days": 1},
+        league_avg_goals=3.05,
+    )
+    assert abs((fresh.components["lambda_home"] - rest.components["lambda_home"]) - 1.00 * 0.24 * NHL_REG_SCALE) < 2e-3
+    assert abs((rest.components["lambda_away"] - fresh.components["lambda_away"]) - 0.35 * 0.24 * NHL_REG_SCALE) < 2e-3
+    # Harness baseline arm reproduces production on that game
+    row = {"ho": 3.05, "hd": 3.05, "ao": 3.05, "ad": 3.05, "hb": 1, "ab": 0, "hi": 0.0, "ai": 0.0}
+    lh, la, ft = lambdas(row, 0.35)
+    assert (lh, la, ft) == (rest.components["lambda_home"], rest.components["lambda_away"], rest.fair_total)

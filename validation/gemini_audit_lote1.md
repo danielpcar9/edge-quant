@@ -978,3 +978,67 @@ Con el mismo edge de 0.525 goles, el UNDER tiene mucho más margen de probabilid
 **Si pasa:** se cambian solo los coeficientes en `fair_line.py:632-633,642-643` y en las réplicas, con test de regresión. A `main` solo con aprobación y la suite en verde.
 
 **M-01** no se bloquea hasta ver el resultado.
+
+### 12.6 Resultado del gate B2B unificado (2026-12-14, `validation/nhl_b2b_offdef_rebalance_oos_results.json`). Baseline `PROD_NHL_B2B_v1`; n_test = 1,754 (2025-26: 1,267, 2026-27: 487), 454 con B2B; B = 4,000
+
+**Paridad y precondiciones.**
+- Paridad **0.0** en λ, total y margen contra `calculate_nhl_fair_line`: 3,057 juegos, tanto a lag 2 como a lag 1.
+- Paridad **0.0** contra Track 3 a lag 1 (MAE vs final y Brier ML).
+- **Margen sin redondear:** idéntico en los 9 brazos (|Δ| ≤ 1.1e-15).
+- **Margen redondeado:** difiere ≤ 0.001, que es el redondeo de cada λ a 3 decimales que hace producción (`fair_line.py:647-648`). Ningún juego toca el clamp de λ.
+- **Juegos B2B de test:** 454 ≥ 300.
+- **Triggers B2B del baseline:** 152 ≥ 30.
+
+**Detalle de implementación.** El umbral solo-fair de producción es `round(0.35 × 1.5, 2) = 0.52` en punto flotante (`evaluator.py:466`), no 0.525. El harness usa la expresión de producción.
+
+**Selección anidada a lag 2 (mínima LL de OVER en entrenamiento):**
+
+| Fold | Elige |
+|---|---|
+| 2024-25 → 2025-26 | **0.35 (producción)** |
+| 2024-26 → 2026-27 | **0.675** (LL 0.700455 contra 0.700854 de producción) |
+
+**Nested contra baseline, lag 2:**
+
+| Métrica | Δ | IC 95% |
+|---|---|---|
+| (P1) MAE del total vs cierre sin vig | **−0.0065** | [−0.0095, −0.0040]* |
+| (P2) CLV totales E-01 (goles, n = 209) | +0.007 | [−0.013, +0.026] |
+| MAE vs final | **+0.0001** (peor en el punto) | [−0.0022, +0.0027] |
+| Brier OVER | −0.00014 | [−0.00057, +0.00027] |
+| LL OVER | −0.0003 | [−0.0011, +0.0005] |
+| MAE vs margen de cierre | 0.0 | [−0.00001, +0.00001] |
+| Brier / LL ML | +0.00001 / +0.00002 | n.s. |
+| Brier / LL PL | +0.00003 / +0.00006 | límite inferior 0.0, n.s. |
+| CLV ML / PL (pp) | −0.04 / +0.03 | n.s. |
+| CLV E-01 de triggers B2B | +0.003 | [−0.030, +0.036] |
+
+**Principal por temporada.** 2025-26 = 0 (eligió producción). 2026-27: MAE cierre −0.023*, CLV +0.149 [−0.03, +0.39].
+
+**Triggers.** Baseline 228 (1.3% OVER, 152 B2B) contra candidato 213 (3.8% OVER).
+
+**Lag 1 (sensibilidad):** mismas selecciones y mismo veredicto. MAE cierre −0.0068*, CLV +0.007 n.s., MAE final +0.00014.
+
+**Decisión: RECHAZADO.** Lo decidió la regla programada; fallan tres reglas:
+1. Un fold eligió producción.
+2. Los folds no coinciden.
+3. MAE vs final peor en el punto estimado.
+
+P1 sí mejoró, pero no basta.
+
+**Informativo, no decide** (brazos fijos contra baseline a lag 2; no son la selección pre-registrada):
+
+| `b_def` | MAE vs cierre | CLV E-01 | MAE vs final | LL OVER |
+|---|---|---|---|---|
+| 0 | +0.045* | −0.052* | +0.0015 | +0.0026* |
+| 0.175 | +0.022* | −0.036* | +0.0005 | +0.0011* |
+| 0.50 | −0.017* | +0.028 | −0.0002 | −0.0007* |
+| 0.675 | −0.034* | +0.124* | +0.0002 | −0.0013 |
+| 0.85 | −0.047* | +0.177* | +0.0013 | −0.0015 |
+| 1.00 | −0.055* | +0.158* | +0.0023 | −0.0015 |
+| 1.175 | −0.060* | +0.148* | +0.0037 | −0.0012 |
+| 1.35 | −0.058* | +0.122* | +0.0053 | −0.0007 |
+
+**Lectura.** Reducir menos el total en juegos B2B acerca el fair al cierre y sube el CLV E-01. Ningún brazo mejora el MAE contra el final: todos los de `b_def ≥ 0.675` son peores en el punto. La LL de OVER solo mejora significativamente en 0.50, y por muy poco. Es justo el caso que el gate pide no implementar: acercarse al cierre sin mejorar el resultado final.
+
+**No se reintenta** con otro ajuste en esta corrida. Producción conserva `−1.00·pen` / `+0.35·pen` y `pen = 0.24 / 0.12`. M-01 sigue sin bloquear; con este resultado, cualquier decisión sobre M-01 se toma aparte.
