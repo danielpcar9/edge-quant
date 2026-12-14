@@ -792,6 +792,8 @@ def compute_active_signals_for_market(
                     sharp_money_detected=lead["pillars"]["sharp_money"],
                     opposing_market_team=opp["team"] if ml_opp_signals else None,
                     opposing_signals_label=ml_opp_signals,
+                    # The projected score is a 10k Student-t mean for NBA/NFL but the exact PMF expectation for NHL
+                    n_sims=joint_sim.simulations if joint_sim is not None else 0,
                     fair_missing=fair_missing,
                 )
                 if ml_fair_only_blocked and prob.verdict == "SKIP" and not prob.odds_missing and not prob.fair_missing:

@@ -11909,3 +11909,29 @@ def test_selection_bias_compression_slope_is_invariant_to_side_orientation(tmp_p
         mixed = build(tmp_path / f"{market}_mixed.db", True, market)
         assert home_only["n"] == mixed["n"] == 12
         assert home_only["slope"] == mixed["slope"] == 0.2
+
+
+def test_nhl_verdicts_report_zero_simulations_after_exact_pmf():
+    """M-02 follow-up: NHL puck-line/total verdicts are exact (PMF), so the exported `simulations` must be 0 (the UI
+    otherwise labels the projected score "Promedio de 10,000 simulaciones"); NBA/NFL keep their count."""
+    import inspect
+
+    import api.server as srv
+    from engine.probability import compute_signal_verdict, compute_total_verdict
+
+    common = dict(tier=2, fair_edge_ok=True, injury_shock=False, rlm_detected=False, sharp_money_detected=False)
+    pl = compute_signal_verdict(
+        sport="NHL", side_fair_line=1.0, side_market_line=1.5, side_odds=-180.0, recommended_side_injured=False,
+        fair_total=6.1, lambda_side=2.9, lambda_opp=3.1, **common,
+    )
+    tot = compute_total_verdict(
+        sport="NHL", fair_total=6.3, market_total=5.5, side="over", side_odds=-120.0, any_team_injured=False,
+        lambda_home=3.1, lambda_away=3.2, **common,
+    )
+    nba = compute_total_verdict(
+        sport="NBA", fair_total=230.0, market_total=226.5, side="over", side_odds=-110.0, any_team_injured=False,
+        **common,
+    )
+    assert pl.simulations == 0 and tot.simulations == 0
+    assert nba.simulations == 10_000
+    assert "n_sims=joint_sim.simulations if joint_sim is not None else 0" in inspect.getsource(srv)

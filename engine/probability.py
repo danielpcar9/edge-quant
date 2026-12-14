@@ -885,7 +885,8 @@ def compute_signal_verdict(
         recommended_side_injured=recommended_side_injured,
         opposing_market_team=opposing_market_team,
         opposing_signals_label=opposing_signals_label,
-        n_sims=n_sims,
+        # NHL is priced from the exact final-score PMF (M-02): nothing is simulated
+        n_sims=0 if str(sport).upper() == "NHL" else n_sims,
         odds_missing=odds_missing,
         fair_missing=fair_missing,
     )
@@ -952,7 +953,8 @@ def compute_total_verdict(
         recommended_side_injured=any_team_injured,
         opposing_market_team=opposing_side_label,
         opposing_signals_label=opposing_signals_label,
-        n_sims=n_sims,
+        # NHL is priced from the exact final-score PMF (M-02): nothing is simulated
+        n_sims=0 if str(sport).upper() == "NHL" else n_sims,
         odds_missing=odds_missing,
         fair_missing=fair_missing,
     )
