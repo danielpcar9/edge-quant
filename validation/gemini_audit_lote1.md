@@ -645,6 +645,8 @@ No se reintenta con otro ajuste en esta corrida.
 
 ### 10.2 Clasificación
 
+> **Corregida por §12 (reconciliación con Gemini).** La conclusión "la causa principal es de medición" no se sostiene para la carga OVER **observada**: 13 de 13 OVER vivos son anteriores a M-02 y 9 de 13 anteriores al fair actual. Ver §12.1.
+
 **1. Medición (sí, es la causa de la divergencia).**
 - El "la réplica sale a UNDER" es un artefacto del precio de entrada del harness. El harness entra al opener de un solo libro (book 30), con OVER 5.5 muy cargado; producción entra al consensus del momento.
 - Con el precio de cierre, la misma réplica, en la misma ventana, da 71.4% OVER contra 76.5% en vivo.
@@ -688,6 +690,8 @@ No se reintenta con otro ajuste en esta corrida.
 M-01 queda sin bloquear. Bloquear o re-gatear los totales NHL solo-fair tocaría el guard 1/3 y necesitaría su propio gate pre-registrado; no se propone aquí.
 
 ## 11. Gate B2B NHL: rebalanceo ofensivo/defensivo con el margen fijo (pre-registrado 2026-12-14, antes de correr; sustituye a G3 de §4; no reabre NHL-1)
+
+> **Sustituido por el gate unificado de §12.4.** No se corre esta versión.
 
 ### 11.1 Split actual verificado (`engine/fair_line.py`, `main` = `9e94404`)
 
@@ -778,3 +782,199 @@ Todas sobre todos los juegos de test; los que no tienen B2B tienen delta 0 por c
 **Si no pasa:** se rechaza y queda en AGENTS.md con el artefacto `validation/nhl_b2b_offdef_rebalance_oos_results.json`. No se reintenta con otro ajuste en la misma corrida.
 
 **Si pasa:** se cambia solo el coeficiente 0.35 → `b_def` y 1.00 → `1.35 − b_def`, en `fair_line.py:632-633,642-643` y en las réplicas de harness. Va con test de regresión y versión de modelo NHL publicada, y a `main` solo con tu aprobación y la suite en verde.
+
+## 12. Reconciliación del diagnóstico NHL con el reporte de Gemini, y gate B2B unificado (2026-12-14; diagnóstico sin cambio de modelo; el gate es pre-registro, no se ha corrido)
+
+**Artefactos.**
+- Script: `scripts/diag_nhl_totals_reconcile.py`.
+- Salida: `validation/nhl_totals_over_lean_reconciliation.json`.
+- Señales: las 17 de `clv.json`, con corte 2026-12-14T19:00Z.
+
+**Regímenes, por la marca de tiempo de la señal:**
+- **A:** antes del fair actual (`35f9f95`, prior S-1 `LIN40_r90`, 2026-12-06 20:57Z).
+- **B:** fair actual con precio Monte Carlo.
+- **C:** tras M-02 (`e4e7d5c`, PMF exacto, 2026-12-14 07:11Z).
+
+**Cómo se re-precia cada señal.**
+- Con la función de producción actual, `compute_total_verdict` (`engine/probability.py:895`): PMF exacto, prior 0.60 anclado al no-vig de la línea (`evaluator.py:472-494`).
+- Al precio real de entrada (`side_odds`).
+- El export no trae el momio contrario. Se reconstruye con un hold total de 3.0 / 4.5 / 5.2% (rango de consensus NHL, §2). Va 4.5% central y el rango entre corchetes.
+
+### 12.1 Pregunta 1: de los 13 OVER vivos, ¿cuántos dispararían hoy?
+
+| Régimen | Señales | OVER | Disparan hoy con su fair vivo, PMF exacto, precio real | Disparan con el fair actual (réplica Track 3) | Fair vivo − réplica |
+|---|---|---|---|---|---|
+| A (modelo retirado, Monte Carlo) | 11 | 9 | 2 [2–5] | **0 [0–0]** | +0.19 |
+| B (fair actual, Monte Carlo) | 6 | 4 | **0 [0–1]** | 1 [1–3] | −0.04 |
+| C (post-M-02) | **0** | 0 | — | — | — |
+
+**Régimen A.**
+- Los 2 que disparan con el fair vivo tienen fair 6.87 y 7.09. Son fairs del modelo retirado; con el modelo actual la réplica los pone en 6.19 y 6.29.
+- Los otros 7 tienen EV exacto negativo, entre −0.28% y −2.16%.
+
+**Régimen B.**
+- Los 4 OVER tienen, con su fair vivo, EV exacto de −0.06%, −0.89%, −1.10% y −2.33%.
+- Gemini reporta −0.28% a −2.38%. Coincide dentro de la incertidumbre del momio contrario.
+- La brecha cobertura − implícita va de 0.0 a 1.2 pp. El ruido Monte Carlo retirado tenía una SD de 0.49 pp por evaluación, y producción evalúa cada juego en cada sync (decenas de veces antes del juego). Un EV positivo espurio en alguna de esas evaluaciones es lo esperable: es la maldición del ganador.
+- Los 2 UNDER de B tienen EV exacto de +6.85% y +10.43%. Coincide con Gemini.
+
+**Régimen C.**
+- 0 señales.
+- La pizarra post-M-02 (16 juegos, export 19:03Z): 16 SKIP, con lean de 14 UNDER y 2 OVER.
+- La "población limpia post-6-dic" de Gemini es un recálculo, no una población observada.
+
+**Total.** Con el modelo actual, PMF exacto y precio real, dispararían hoy **0 a 1 de los 13 OVER** al hold de 4.5% (0 a 3 entre 3% y 5.2%). Gemini dice 0. Coincide.
+
+### 12.2 Pregunta 2: el 71.4% OVER de mi réplica a precio de cierre
+
+- Los 7 triggers (5 OVER, 2 UNDER) son del régimen actual: Track 3 = fair actual con PMF exacto. **Ninguno** hereda el fair retirado ni ruido Monte Carlo.
+- Pero el precio de cierre AN no es un precio al que producción apueste:
+  - Los OVER 5.5 de esos juegos cerraron, en promedio, a −116.
+  - Se tomaron en vivo a −123.
+  - Abrieron a −129.
+- El 71.4% muestra **sensibilidad al precio**, no la población que producción apuesta. Mi lectura de §10 ("la causa principal es la medición") queda corregida.
+
+### 12.3 Pregunta 3: ¿precio de entrada o población contaminada?
+
+**Es población contaminada. Lo que aporta cada causa a los 13 OVER observados:**
+
+| Causa | OVER | Cuáles |
+|---|---|---|
+| Fair del modelo retirado | 2 | régimen A, EV exacto positivo con su fair vivo |
+| Ruido Monte Carlo con evaluación repetida | 11 [8–11] | EV exacto ≤ 0 al precio real |
+| Precio de entrada | 0 | con PMF exacto, ninguno necesita el precio para explicarse |
+
+**Qué evidencia lo distingue:**
+1. **Cronología.** Las 13 señales OVER son anteriores a M-02, 9 de ellas anteriores al fair actual. Hay 0 señales post-M-02 y la pizarra post-M-02 está toda en SKIP.
+2. **EV exacto al precio real.** Es ≤ 0 en 11 a 13 de 13 con el modelo actual.
+3. **Brecha vivo − réplica.** Es +0.19 en A y −0.04 en B. La brecha de +0.108 que en §10 atribuí a datos vivos (lesiones y porteros congelados) es en realidad el modelo retirado.
+4. **Precio vs. lado.** El precio solo cambia el lado de forma contrafactual: al cierre AN, o con hold ≤ 3%.
+
+**Implicación para el gate B2B.**
+- El harness histórico (opener AN, PMF exacto, regla 0.525 + EV) **sí mide** lo que producción apuesta después de M-02: casi solo UNDER 6.5.
+- Riesgo residual de medición: producción mira el precio de consensus en cada sync, mientras el harness ve un solo precio. Eso puede sub-representar algún OVER cerca de EV 0, pero es de segundo orden (12.1).
+
+### 12.4 Errores en el reporte de Gemini, verificados contra el código y los datos
+
+**1. MATERIAL: el CLV de los triggers B2B no está medido con E-01.**
+
+| Medición (regla 0.35, 2025-27) | B2B | No-B2B |
+|---|---|---|
+| pp a misma línea (la de Gemini) | −0.66 [−1.09, −0.21]* (n = 181) | +0.47 [−0.06, +0.97] |
+| CLV simétrico E-01 (`clv_tracker.py:315`) | **+0.076 [+0.032, +0.124]*** goles (n = 219) | +0.182 [+0.136, +0.226]* |
+
+- Los −0.657 pp contra +0.461 pp de Gemini se reproducen: −0.66 [−1.09, −0.21]* contra +0.47.
+- Ese número excluye el 17% de los triggers B2B en que la línea se movió. Esos juegos son los que se llevan el CLV: movimiento medio −0.79, CLV +0.62 goles.
+- Con E-01, sobre todos los triggers, el signo cambia: los B2B tienen CLV **positivo** significativo.
+- Lo que sí se sostiene: B2B − no-B2B = **−0.106 [−0.169, −0.046]*** goles. Los triggers B2B son peores que los no-B2B, no perdedores.
+
+**2. Regla de trigger.** Sus cifras (453 triggers, 49.0% B2B) usan la regla vieja de 0.35. Producción solo-fair exige 0.525 (`evaluator.py:462-468`); con 0.525 el peso B2B sube a 67.6% (146 de 216 triggers).
+
+**3. "0/450 OVER".** Son 4 de 453 en 2025-27 con la regla 0.35, y 16 de 605 con 2024-25 incluido. Menor.
+
+**4. "Arrastre B2B de −0.156 g".** Es la regulación antes de `NHL_REG_SCALE`: −0.65 × 0.24. En el total final esperado es −0.148 (pen 0.24) y −0.073 (pen 0.12). Menor.
+
+**5. Asimetría Poisson+OT/EN: confirmada** (PMF exacto, λ iguales):
+
+| Fair | Apuesta | P(gana) | Precio de equilibrio |
+|---|---|---|---|
+| 6.025 | OVER 5.5 | 54.4% | −119 |
+| 5.975 | UNDER 6.5 | 60.1% | −150 |
+
+Con el mismo edge de 0.525 goles, el UNDER tiene mucho más margen de probabilidad.
+
+**Divulgación.** Para verificar el punto 1 vi CLV de triggers B2B en temporadas que serán de test. La grilla y la regla de abajo se justifican sin ese dato: la grilla es simétrica y la regla no se ajusta a él.
+
+### 12.5 Gate B2B unificado (pre-registrado; sustituye a §11 y a la propuesta de Gemini)
+
+**Split actual verificado** (`engine/fair_line.py`, `main` = `9e94404`):
+- Penalización en `:569-574`: 0.24 sin portero confirmado y 0.12 con portero confirmado (`settings.py:62-63`).
+- λ propia `−1.00·pen` y λ rival `+0.35·pen` en `:632-633` / `:642-643`, luego `× NHL_REG_SCALE 0.953` (`:647-648`).
+- Efecto en el total final: −0.148 / −0.073. Efecto en el margen: −0.309 / −0.154.
+
+**Candidatos.**
+- `b_def` = coeficiente sobre la λ del rival; `b_off = 1.35 − b_def` sobre la λ propia.
+- Margen fijo en `1.35·pen`. El efecto en el total es `(2·b_def − 1.35)·pen`.
+- **Grilla: `b_def ∈ {0, 0.175, 0.35 (prod), 0.50, 0.675, 0.85, 1.00, 1.175, 1.35}`.**
+
+**Por qué esta grilla.**
+- Es la unión de las dos propuestas. 1.15 se cambia por 1.175 para que el paso sea uniforme.
+- Es simétrica respecto de 0.675, donde el efecto en el total es nulo. No presupone la dirección; eso importa porque ya vi el CLV B2B (divulgación de 12.4).
+- Los extremos son los límites físicos con ambos coeficientes ≥ 0: toda la fatiga en el ataque propio, o toda en la defensa.
+- La selección es anidada, un solo candidato por fold, así que el tamaño de la grilla no infla la prueba.
+
+| `b_def` | 0 | 0.175 | 0.35 | 0.50 | 0.675 | 0.85 | 1.00 | 1.175 | 1.35 |
+|---|---|---|---|---|---|---|---|---|---|
+| Δ total con pen 0.24 | −0.304 | −0.226 | −0.148 | −0.081 | −0.002 | +0.076 | +0.143 | +0.221 | +0.300 |
+
+
+**Fijo.** Magnitudes 0.24 / 0.12, porteros (NHL-1 cerrado), viaje 0.0, lesiones, umbrales, prior 0.60, σ, `NHL_REG_SCALE` y el guard 1/3.
+
+**Sin datos de porteros.** El harness usa siempre pen 0.24, sin confirmación de portero. Si el gate pasa, el mismo par de coeficientes se aplicaría también en la rama de 0.12; esa rama queda sin validación directa, y se divulga.
+
+**Harness.**
+- **Baseline por nombre: `PROD_NHL_B2B_v1`.** Es Track 3 de `scripts/eval_nhl_preseason_prior_oos.py` (situacional + `LIN40_r90`, `_lambdas_and_fair_total` en `:261-287`) con `b_def = 0.35`.
+- **Paridad 0.0** contra `calculate_nhl_fair_line` en λ, total y margen, en todos los juegos de test.
+- **Invariante:** el margen de cada brazo es igual al del baseline (|Δ| ≤ 1e-9, salvo juegos que tocan el clamp de λ [1.35, 5.20], que se reportan).
+- **FAIL** si se revisan 0 filas, si alguna métrica tiene n = 0 o si la paridad es ≠ 0.0.
+
+**Walk-forward anidado, sin filtración.**
+- Fold 1: selección en 2024-25 → test 2025-26.
+- Fold 2: selección en 2024-26 → test 2026-27.
+- Ratings causales con lag = 2 (horizonte sin filtración al opener AN, según NHL-1). Lag = 1 solo como sensibilidad.
+
+**Selección dentro del fold.**
+- Mínima Log-Loss de OVER (PMF exacto, línea de cierre AN, todos los juegos de entrenamiento). En empate gana producción.
+- Se selecciona contra el resultado, no contra el cierre, para no premiar solo acercarse al cierre.
+
+**Trigger para CLV.**
+- La regla de producción post-M-02: edge ≥ 0.525 solo-fair, sin movimiento adverso ≥ 0.5, `compute_total_verdict` con EV > 0.
+- Entrada al opener AN, con línea y los dos precios.
+
+**Bootstrap.** Por día de juego, B = 4,000, semilla 7.
+
+**Precondiciones; si fallan, el resultado es INCONCLUSO y no se implementa:**
+- ≥ 300 juegos de test con B2B. Conteo previo: 352 + 102 = 454.
+- ≥ 30 triggers B2B de test en el baseline.
+
+**Métricas.** Todas sobre todos los juegos de test; los juegos sin B2B tienen delta 0 por construcción.
+
+- **Principales:**
+  - (P1) MAE del total contra el total de cierre sin vig.
+  - (P2) CLV de totales **E-01** (`line_clv_symmetric`, goles, todos los triggers, incluidos los de línea movida).
+- **De resultado, no pueden empeorar:** MAE del total contra el final, y Brier y Log-Loss de OVER a la línea de cierre.
+- **Guardas:**
+  - MAE contra el margen de cierre (debe ser ≈ 0).
+  - Brier y LL de ML y de puck line.
+  - CLV de ML y de puck line en pp E-01 (misma línea, `pl_novig_prob_same_line_v1`).
+  - CLV E-01 del subconjunto de triggers B2B (no puede empeorar significativamente).
+- **Descriptivo, no decide:** CLV en pp a misma línea; % OVER y mezcla de líneas de los triggers; resultados con la regla 0.35.
+
+**Regla de decisión.** Se implementa solo si se cumplen todas:
+1. Los dos folds eligen el mismo `b_def`, y es ≠ 0.35.
+2. P1 o P2 mejora con un IC 95% que excluye 0. Basta con 95%, porque es un único candidato anidado por fold.
+3. MAE vs final, Brier OVER y LL OVER tienen delta puntual ≤ 0 y ninguno es significativamente peor.
+4. Ninguna guarda es significativamente peor (IC 95%).
+5. La métrica principal que pasó es ≥ 0 (delta favorable) en cada temporada de test por separado.
+6. Todo lo anterior se cumple a lag = 2.
+
+**Qué resultado hace que NO se implemente (cualquiera basta):**
+- Algún fold elige 0.35, o los folds eligen distinto.
+- Ninguna principal con IC favorable que excluya 0.
+- Cualquiera de MAE vs final, Brier o LL de OVER peor, aunque sea solo en el punto estimado.
+- Alguna guarda significativamente peor, incluido el margen o el CLV B2B.
+- Alguna temporada de test en contra en la principal.
+- Que solo pase a lag = 1.
+- Paridad ≠ 0.0 o 0 filas (FAIL).
+- Precondiciones sin cumplir (INCONCLUSO).
+
+**Por qué esta regla y no la de Gemini.**
+- Mantiene la exigencia del usuario de no empeorar contra el final ni la calibración, a nivel del punto estimado, no solo del IC.
+- Usa el CLV E-01 sobre todos los triggers. El CLV en pp a misma línea invierte el signo (12.4).
+- Exige la misma selección en los dos folds, para no implementar un valor que depende del fold.
+
+**Si no pasa:** rechazado y documentado en AGENTS.md con `validation/nhl_b2b_offdef_rebalance_oos_results.json`, sin reintento en la corrida.
+
+**Si pasa:** se cambian solo los coeficientes en `fair_line.py:632-633,642-643` y en las réplicas, con test de regresión. A `main` solo con aprobación y la suite en verde.
+
+**M-01** no se bloquea hasta ver el resultado.

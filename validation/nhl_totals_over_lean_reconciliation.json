@@ -1,0 +1,1123 @@
+{
+  "generated_at": "2026-12-14T19:22:38+00:00",
+  "regime_boundaries_utc": {
+    "current_fair_35f9f95": "2026-12-06T20:57:00+00:00",
+    "exact_pmf_m02_e4e7d5c": "2026-12-14T07:11:00+00:00",
+    "signals_cut": "2026-12-14T19:00:00+00:00"
+  },
+  "opposite_price_rebuilt_with_total_hold": [
+    0.03,
+    0.045,
+    0.052
+  ],
+  "live_signals": {
+    "n": 17,
+    "by_regime": {
+      "A_retired_fair_mc": {
+        "n": 11,
+        "n_over": 9,
+        "n_under": 2,
+        "over_fire_today_live_fair": {
+          "0.030": 5,
+          "0.045": 2,
+          "0.052": 2
+        },
+        "over_fire_today_replica_fair": {
+          "0.030": 0,
+          "0.045": 0,
+          "0.052": 0
+        },
+        "mean_live_minus_replica_fair": 0.19
+      },
+      "B_current_fair_mc": {
+        "n": 6,
+        "n_over": 4,
+        "n_under": 2,
+        "over_fire_today_live_fair": {
+          "0.030": 1,
+          "0.045": 0,
+          "0.052": 0
+        },
+        "over_fire_today_replica_fair": {
+          "0.030": 3,
+          "0.045": 1,
+          "0.052": 1
+        },
+        "mean_live_minus_replica_fair": -0.042
+      },
+      "C_post_m02_exact": {
+        "n": 0,
+        "n_over": 0,
+        "n_under": 0,
+        "over_fire_today_live_fair": {
+          "0.030": 0,
+          "0.045": 0,
+          "0.052": 0
+        },
+        "over_fire_today_replica_fair": {
+          "0.030": 0,
+          "0.045": 0,
+          "0.052": 0
+        },
+        "mean_live_minus_replica_fair": null
+      }
+    },
+    "rows": [
+      {
+        "timestamp": "2026-11-30T16:51",
+        "regime": "A_retired_fair_mc",
+        "signal": "OVER 5.5",
+        "side_odds": -121.0,
+        "tier": 2,
+        "rlm": false,
+        "outcome": "win",
+        "live_fair": 6.2,
+        "replica_fair": 6.15,
+        "live": {
+          "edge": 0.7,
+          "edge_ok_0525": true,
+          "ev_pct_by_hold": {
+            "0.030": 0.16,
+            "0.045": -0.67,
+            "0.052": -1.04
+          },
+          "cover_vs_implied_hold_0.045": [
+            54.4,
+            54.8
+          ],
+          "fires_today_by_hold": {
+            "0.030": true,
+            "0.045": false,
+            "0.052": false
+          }
+        },
+        "replica": {
+          "edge": 0.65,
+          "edge_ok_0525": true,
+          "ev_pct_by_hold": {
+            "0.030": -0.45,
+            "0.045": -1.28,
+            "0.052": -1.66
+          },
+          "cover_vs_implied_hold_0.045": [
+            54.1,
+            54.8
+          ],
+          "fires_today_by_hold": {
+            "0.030": false,
+            "0.045": false,
+            "0.052": false
+          }
+        }
+      },
+      {
+        "timestamp": "2026-11-30T17:31",
+        "regime": "A_retired_fair_mc",
+        "signal": "OVER 5.5",
+        "side_odds": -128.0,
+        "tier": 2,
+        "rlm": false,
+        "outcome": "loss",
+        "live_fair": 6.87,
+        "replica_fair": 6.19,
+        "live": {
+          "edge": 1.37,
+          "edge_ok_0525": true,
+          "ev_pct_by_hold": {
+            "0.030": 6.78,
+            "0.045": 5.99,
+            "0.052": 5.64
+          },
+          "cover_vs_implied_hold_0.045": [
+            59.5,
+            56.1
+          ],
+          "fires_today_by_hold": {
+            "0.030": true,
+            "0.045": true,
+            "0.052": true
+          }
+        },
+        "replica": {
+          "edge": 0.69,
+          "edge_ok_0525": true,
+          "ev_pct_by_hold": {
+            "0.030": -1.01,
+            "0.045": -1.84,
+            "0.052": -2.21
+          },
+          "cover_vs_implied_hold_0.045": [
+            55.1,
+            56.1
+          ],
+          "fires_today_by_hold": {
+            "0.030": false,
+            "0.045": false,
+            "0.052": false
+          }
+        }
+      },
+      {
+        "timestamp": "2026-11-30T17:51",
+        "regime": "A_retired_fair_mc",
+        "signal": "OVER 5.5",
+        "side_odds": -122.0,
+        "tier": 2,
+        "rlm": false,
+        "outcome": "win",
+        "live_fair": 6.09,
+        "replica_fair": 6.02,
+        "live": {
+          "edge": 0.59,
+          "edge_ok_0525": true,
+          "ev_pct_by_hold": {
+            "0.030": -1.34,
+            "0.045": -2.16,
+            "0.052": -2.54
+          },
+          "cover_vs_implied_hold_0.045": [
+            53.8,
+            55.0
+          ],
+          "fires_today_by_hold": {
+            "0.030": false,
+            "0.045": false,
+            "0.052": false
+          }
+        },
+        "replica": {
+          "edge": 0.52,
+          "edge_ok_0525": false,
+          "ev_pct_by_hold": {
+            "0.030": -2.19,
+            "0.045": -3.02,
+            "0.052": -3.4
+          },
+          "cover_vs_implied_hold_0.045": [
+            53.3,
+            55.0
+          ],
+          "fires_today_by_hold": {
+            "0.030": false,
+            "0.045": false,
+            "0.052": false
+          }
+        }
+      },
+      {
+        "timestamp": "2026-12-01T15:31",
+        "regime": "A_retired_fair_mc",
+        "signal": "OVER 5.5",
+        "side_odds": -115.0,
+        "tier": 2,
+        "rlm": false,
+        "outcome": "loss",
+        "live_fair": 6.08,
+        "replica_fair": 6.03,
+        "live": {
+          "edge": 0.58,
+          "edge_ok_0525": true,
+          "ev_pct_by_hold": {
+            "0.030": -0.29,
+            "0.045": -1.11,
+            "0.052": -1.5
+          },
+          "cover_vs_implied_hold_0.045": [
+            52.9,
+            53.5
+          ],
+          "fires_today_by_hold": {
+            "0.030": false,
+            "0.045": false,
+            "0.052": false
+          }
+        },
+        "replica": {
+          "edge": 0.53,
+          "edge_ok_0525": true,
+          "ev_pct_by_hold": {
+            "0.030": -0.93,
+            "0.045": -1.75,
+            "0.052": -2.14
+          },
+          "cover_vs_implied_hold_0.045": [
+            52.6,
+            53.5
+          ],
+          "fires_today_by_hold": {
+            "0.030": false,
+            "0.045": false,
+            "0.052": false
+          }
+        }
+      },
+      {
+        "timestamp": "2026-12-02T10:11",
+        "regime": "A_retired_fair_mc",
+        "signal": "OVER 5.5",
+        "side_odds": -125.0,
+        "tier": 2,
+        "rlm": false,
+        "outcome": "win",
+        "live_fair": 6.28,
+        "replica_fair": 6.16,
+        "live": {
+          "edge": 0.78,
+          "edge_ok_0525": true,
+          "ev_pct_by_hold": {
+            "0.030": 0.54,
+            "0.045": -0.28,
+            "0.052": -0.65
+          },
+          "cover_vs_implied_hold_0.045": [
+            55.4,
+            55.6
+          ],
+          "fires_today_by_hold": {
+            "0.030": true,
+            "0.045": false,
+            "0.052": false
+          }
+        },
+        "replica": {
+          "edge": 0.66,
+          "edge_ok_0525": true,
+          "ev_pct_by_hold": {
+            "0.030": -0.89,
+            "0.045": -1.72,
+            "0.052": -2.09
+          },
+          "cover_vs_implied_hold_0.045": [
+            54.6,
+            55.6
+          ],
+          "fires_today_by_hold": {
+            "0.030": false,
+            "0.045": false,
+            "0.052": false
+          }
+        }
+      },
+      {
+        "timestamp": "2026-12-02T16:31",
+        "regime": "A_retired_fair_mc",
+        "signal": "OVER 5.5",
+        "side_odds": -133.0,
+        "tier": 2,
+        "rlm": false,
+        "outcome": "loss",
+        "live_fair": 6.3,
+        "replica_fair": 6.08,
+        "live": {
+          "edge": 0.8,
+          "edge_ok_0525": true,
+          "ev_pct_by_hold": {
+            "0.030": -0.43,
+            "0.045": -1.26,
+            "0.052": -1.63
+          },
+          "cover_vs_implied_hold_0.045": [
+            56.4,
+            57.1
+          ],
+          "fires_today_by_hold": {
+            "0.030": false,
+            "0.045": false,
+            "0.052": false
+          }
+        },
+        "replica": {
+          "edge": 0.58,
+          "edge_ok_0525": true,
+          "ev_pct_by_hold": {
+            "0.030": -2.96,
+            "0.045": -3.8,
+            "0.052": -4.18
+          },
+          "cover_vs_implied_hold_0.045": [
+            54.9,
+            57.1
+          ],
+          "fires_today_by_hold": {
+            "0.030": false,
+            "0.045": false,
+            "0.052": false
+          }
+        }
+      },
+      {
+        "timestamp": "2026-12-03T00:31",
+        "regime": "A_retired_fair_mc",
+        "signal": "OVER 6.5",
+        "side_odds": -107.0,
+        "tier": 2,
+        "rlm": false,
+        "outcome": "loss",
+        "live_fair": 7.09,
+        "replica_fair": 6.29,
+        "live": {
+          "edge": 0.59,
+          "edge_ok_0525": true,
+          "ev_pct_by_hold": {
+            "0.030": 3.05,
+            "0.045": 2.22,
+            "0.052": 1.86
+          },
+          "cover_vs_implied_hold_0.045": [
+            52.8,
+            51.7
+          ],
+          "fires_today_by_hold": {
+            "0.030": true,
+            "0.045": true,
+            "0.052": true
+          }
+        },
+        "replica": {
+          "edge": -0.21,
+          "edge_ok_0525": false,
+          "ev_pct_by_hold": {
+            "0.030": -6.77,
+            "0.045": -7.63,
+            "0.052": -8.01
+          },
+          "cover_vs_implied_hold_0.045": [
+            47.7,
+            51.7
+          ],
+          "fires_today_by_hold": {
+            "0.030": false,
+            "0.045": false,
+            "0.052": false
+          }
+        }
+      },
+      {
+        "timestamp": "2026-12-03T23:51",
+        "regime": "A_retired_fair_mc",
+        "signal": "OVER 5.5",
+        "side_odds": -135.0,
+        "tier": 2,
+        "rlm": false,
+        "outcome": "loss",
+        "live_fair": 6.32,
+        "replica_fair": 6.18,
+        "live": {
+          "edge": 0.82,
+          "edge_ok_0525": true,
+          "ev_pct_by_hold": {
+            "0.030": -0.31,
+            "0.045": -1.13,
+            "0.052": -1.5
+          },
+          "cover_vs_implied_hold_0.045": [
+            56.8,
+            57.4
+          ],
+          "fires_today_by_hold": {
+            "0.030": false,
+            "0.045": false,
+            "0.052": false
+          }
+        },
+        "replica": {
+          "edge": 0.68,
+          "edge_ok_0525": true,
+          "ev_pct_by_hold": {
+            "0.030": -1.9,
+            "0.045": -2.73,
+            "0.052": -3.1
+          },
+          "cover_vs_implied_hold_0.045": [
+            55.9,
+            57.4
+          ],
+          "fires_today_by_hold": {
+            "0.030": false,
+            "0.045": false,
+            "0.052": false
+          }
+        }
+      },
+      {
+        "timestamp": "2026-12-04T19:31",
+        "regime": "A_retired_fair_mc",
+        "signal": "OVER 5.5",
+        "side_odds": -119.0,
+        "tier": 2,
+        "rlm": false,
+        "outcome": "loss",
+        "live_fair": 6.17,
+        "replica_fair": 6.16,
+        "live": {
+          "edge": 0.67,
+          "edge_ok_0525": true,
+          "ev_pct_by_hold": {
+            "0.030": 0.12,
+            "0.045": -0.7,
+            "0.052": -1.08
+          },
+          "cover_vs_implied_hold_0.045": [
+            54.0,
+            54.3
+          ],
+          "fires_today_by_hold": {
+            "0.030": true,
+            "0.045": false,
+            "0.052": false
+          }
+        },
+        "replica": {
+          "edge": 0.66,
+          "edge_ok_0525": true,
+          "ev_pct_by_hold": {
+            "0.030": -0.0,
+            "0.045": -0.83,
+            "0.052": -1.21
+          },
+          "cover_vs_implied_hold_0.045": [
+            53.9,
+            54.3
+          ],
+          "fires_today_by_hold": {
+            "0.030": false,
+            "0.045": false,
+            "0.052": false
+          }
+        }
+      },
+      {
+        "timestamp": "2026-12-06T02:31",
+        "regime": "A_retired_fair_mc",
+        "signal": "UNDER 6.5",
+        "side_odds": -122.0,
+        "tier": 2,
+        "rlm": false,
+        "outcome": "loss",
+        "live_fair": 5.95,
+        "replica_fair": 5.96,
+        "live": {
+          "edge": 0.55,
+          "edge_ok_0525": true,
+          "ev_pct_by_hold": {
+            "0.030": 2.34,
+            "0.045": 1.5,
+            "0.052": 1.12
+          },
+          "cover_vs_implied_hold_0.045": [
+            55.8,
+            55.0
+          ],
+          "fires_today_by_hold": {
+            "0.030": true,
+            "0.045": true,
+            "0.052": true
+          }
+        },
+        "replica": {
+          "edge": 0.54,
+          "edge_ok_0525": true,
+          "ev_pct_by_hold": {
+            "0.030": 2.22,
+            "0.045": 1.38,
+            "0.052": 1.0
+          },
+          "cover_vs_implied_hold_0.045": [
+            55.7,
+            55.0
+          ],
+          "fires_today_by_hold": {
+            "0.030": true,
+            "0.045": true,
+            "0.052": true
+          }
+        }
+      },
+      {
+        "timestamp": "2026-12-06T18:11",
+        "regime": "A_retired_fair_mc",
+        "signal": "UNDER 6.5",
+        "side_odds": -124.0,
+        "tier": 1,
+        "rlm": true,
+        "outcome": "win",
+        "live_fair": 6.04,
+        "replica_fair": 6.08,
+        "live": {
+          "edge": 0.46,
+          "edge_ok_0525": false,
+          "ev_pct_by_hold": {
+            "0.030": 0.88,
+            "0.045": 0.04,
+            "0.052": -0.34
+          },
+          "cover_vs_implied_hold_0.045": [
+            55.4,
+            55.4
+          ],
+          "fires_today_by_hold": {
+            "0.030": false,
+            "0.045": false,
+            "0.052": false
+          }
+        },
+        "replica": {
+          "edge": 0.42,
+          "edge_ok_0525": false,
+          "ev_pct_by_hold": {
+            "0.030": 0.41,
+            "0.045": -0.44,
+            "0.052": -0.82
+          },
+          "cover_vs_implied_hold_0.045": [
+            55.1,
+            55.4
+          ],
+          "fires_today_by_hold": {
+            "0.030": false,
+            "0.045": false,
+            "0.052": false
+          }
+        }
+      },
+      {
+        "timestamp": "2026-12-07T16:11",
+        "regime": "B_current_fair_mc",
+        "signal": "OVER 5.5",
+        "side_odds": -110.0,
+        "tier": 2,
+        "rlm": false,
+        "outcome": "loss",
+        "live_fair": 6.09,
+        "replica_fair": 6.13,
+        "live": {
+          "edge": 0.59,
+          "edge_ok_0525": true,
+          "ev_pct_by_hold": {
+            "0.030": 0.77,
+            "0.045": -0.06,
+            "0.052": -0.44
+          },
+          "cover_vs_implied_hold_0.045": [
+            52.4,
+            52.4
+          ],
+          "fires_today_by_hold": {
+            "0.030": true,
+            "0.045": false,
+            "0.052": false
+          }
+        },
+        "replica": {
+          "edge": 0.63,
+          "edge_ok_0525": true,
+          "ev_pct_by_hold": {
+            "0.030": 1.28,
+            "0.045": 0.46,
+            "0.052": 0.08
+          },
+          "cover_vs_implied_hold_0.045": [
+            52.6,
+            52.4
+          ],
+          "fires_today_by_hold": {
+            "0.030": true,
+            "0.045": true,
+            "0.052": true
+          }
+        }
+      },
+      {
+        "timestamp": "2026-12-07T22:31",
+        "regime": "B_current_fair_mc",
+        "signal": "OVER 5.5",
+        "side_odds": -124.0,
+        "tier": 2,
+        "rlm": false,
+        "outcome": "win",
+        "live_fair": 6.22,
+        "replica_fair": 6.23,
+        "live": {
+          "edge": 0.72,
+          "edge_ok_0525": true,
+          "ev_pct_by_hold": {
+            "0.030": -0.07,
+            "0.045": -0.89,
+            "0.052": -1.27
+          },
+          "cover_vs_implied_hold_0.045": [
+            54.9,
+            55.4
+          ],
+          "fires_today_by_hold": {
+            "0.030": false,
+            "0.045": false,
+            "0.052": false
+          }
+        },
+        "replica": {
+          "edge": 0.73,
+          "edge_ok_0525": true,
+          "ev_pct_by_hold": {
+            "0.030": 0.05,
+            "0.045": -0.77,
+            "0.052": -1.15
+          },
+          "cover_vs_implied_hold_0.045": [
+            54.9,
+            55.4
+          ],
+          "fires_today_by_hold": {
+            "0.030": true,
+            "0.045": false,
+            "0.052": false
+          }
+        }
+      },
+      {
+        "timestamp": "2026-12-10T22:11",
+        "regime": "B_current_fair_mc",
+        "signal": "OVER 5.5",
+        "side_odds": -124.0,
+        "tier": 2,
+        "rlm": false,
+        "outcome": "win",
+        "live_fair": 6.2,
+        "replica_fair": 6.29,
+        "live": {
+          "edge": 0.7,
+          "edge_ok_0525": true,
+          "ev_pct_by_hold": {
+            "0.030": -0.28,
+            "0.045": -1.1,
+            "0.052": -1.48
+          },
+          "cover_vs_implied_hold_0.045": [
+            54.7,
+            55.4
+          ],
+          "fires_today_by_hold": {
+            "0.030": false,
+            "0.045": false,
+            "0.052": false
+          }
+        },
+        "replica": {
+          "edge": 0.79,
+          "edge_ok_0525": true,
+          "ev_pct_by_hold": {
+            "0.030": 0.79,
+            "0.045": -0.02,
+            "0.052": -0.4
+          },
+          "cover_vs_implied_hold_0.045": [
+            55.3,
+            55.4
+          ],
+          "fires_today_by_hold": {
+            "0.030": true,
+            "0.045": false,
+            "0.052": false
+          }
+        }
+      },
+      {
+        "timestamp": "2026-12-11T05:11",
+        "regime": "B_current_fair_mc",
+        "signal": "UNDER 6.5",
+        "side_odds": 105.0,
+        "tier": 2,
+        "rlm": false,
+        "outcome": "win",
+        "live_fair": 5.95,
+        "replica_fair": 6.02,
+        "live": {
+          "edge": 0.55,
+          "edge_ok_0525": true,
+          "ev_pct_by_hold": {
+            "0.030": 7.71,
+            "0.045": 6.85,
+            "0.052": 6.45
+          },
+          "cover_vs_implied_hold_0.045": [
+            52.1,
+            48.8
+          ],
+          "fires_today_by_hold": {
+            "0.030": true,
+            "0.045": true,
+            "0.052": true
+          }
+        },
+        "replica": {
+          "edge": 0.48,
+          "edge_ok_0525": false,
+          "ev_pct_by_hold": {
+            "0.030": 6.78,
+            "0.045": 5.92,
+            "0.052": 5.52
+          },
+          "cover_vs_implied_hold_0.045": [
+            51.7,
+            48.8
+          ],
+          "fires_today_by_hold": {
+            "0.030": false,
+            "0.045": false,
+            "0.052": false
+          }
+        }
+      },
+      {
+        "timestamp": "2026-12-12T18:51",
+        "regime": "B_current_fair_mc",
+        "signal": "OVER 5.5",
+        "side_odds": -120.0,
+        "tier": 2,
+        "rlm": false,
+        "outcome": "win",
+        "live_fair": 6.05,
+        "replica_fair": 6.08,
+        "live": {
+          "edge": 0.55,
+          "edge_ok_0525": true,
+          "ev_pct_by_hold": {
+            "0.030": -1.5,
+            "0.045": -2.33,
+            "0.052": -2.71
+          },
+          "cover_vs_implied_hold_0.045": [
+            53.3,
+            54.5
+          ],
+          "fires_today_by_hold": {
+            "0.030": false,
+            "0.045": false,
+            "0.052": false
+          }
+        },
+        "replica": {
+          "edge": 0.58,
+          "edge_ok_0525": true,
+          "ev_pct_by_hold": {
+            "0.030": -1.13,
+            "0.045": -1.95,
+            "0.052": -2.33
+          },
+          "cover_vs_implied_hold_0.045": [
+            53.5,
+            54.5
+          ],
+          "fires_today_by_hold": {
+            "0.030": false,
+            "0.045": false,
+            "0.052": false
+          }
+        }
+      },
+      {
+        "timestamp": "2026-12-13T05:11",
+        "regime": "B_current_fair_mc",
+        "signal": "UNDER 6.5",
+        "side_odds": 123.0,
+        "tier": 2,
+        "rlm": false,
+        "outcome": "loss",
+        "live_fair": 5.98,
+        "replica_fair": 5.99,
+        "live": {
+          "edge": 0.52,
+          "edge_ok_0525": false,
+          "ev_pct_by_hold": {
+            "0.030": 11.32,
+            "0.045": 10.43,
+            "0.052": 10.03
+          },
+          "cover_vs_implied_hold_0.045": [
+            49.5,
+            44.8
+          ],
+          "fires_today_by_hold": {
+            "0.030": false,
+            "0.045": false,
+            "0.052": false
+          }
+        },
+        "replica": {
+          "edge": 0.51,
+          "edge_ok_0525": false,
+          "ev_pct_by_hold": {
+            "0.030": 11.18,
+            "0.045": 10.29,
+            "0.052": 9.89
+          },
+          "cover_vs_implied_hold_0.045": [
+            49.5,
+            44.8
+          ],
+          "fires_today_by_hold": {
+            "0.030": false,
+            "0.045": false,
+            "0.052": false
+          }
+        }
+      }
+    ]
+  },
+  "b2b_trigger_claims": {
+    "thr_0.35|seasons_2025_2026": {
+      "n_triggers": 453,
+      "n_over": 4,
+      "b2b": {
+        "n": 222,
+        "share_pct": 49.0,
+        "n_over": 1,
+        "clv_pp_same_line": {
+          "n": 181,
+          "mean": -0.66,
+          "ci95": [
+            -1.082,
+            -0.213
+          ]
+        },
+        "clv_e01_goals": {
+          "n": 219,
+          "mean": 0.076,
+          "ci95": [
+            0.031,
+            0.123
+          ],
+          "same_line_mean": -0.039,
+          "line_moved_n": 38,
+          "line_moved_mean": 0.62
+        }
+      },
+      "no_b2b": {
+        "n": 231,
+        "share_pct": 51.0,
+        "n_over": 3,
+        "clv_pp_same_line": {
+          "n": 170,
+          "mean": 0.468,
+          "ci95": [
+            -0.05,
+            1.01
+          ]
+        },
+        "clv_e01_goals": {
+          "n": 227,
+          "mean": 0.182,
+          "ci95": [
+            0.135,
+            0.227
+          ],
+          "same_line_mean": 0.028,
+          "line_moved_n": 57,
+          "line_moved_mean": 0.643
+        }
+      },
+      "e01_b2b_minus_no_b2b": {
+        "mean": -0.106,
+        "ci95": [
+          -0.167,
+          -0.046
+        ]
+      }
+    },
+    "thr_0.35|seasons_2024_2025_2026": {
+      "n_triggers": 605,
+      "n_over": 16,
+      "b2b": {
+        "n": 292,
+        "share_pct": 48.3,
+        "n_over": 2,
+        "clv_pp_same_line": {
+          "n": 232,
+          "mean": -0.832,
+          "ci95": [
+            -1.202,
+            -0.449
+          ]
+        },
+        "clv_e01_goals": {
+          "n": 289,
+          "mean": 0.072,
+          "ci95": [
+            0.034,
+            0.112
+          ],
+          "same_line_mean": -0.049,
+          "line_moved_n": 57,
+          "line_moved_mean": 0.564
+        }
+      },
+      "no_b2b": {
+        "n": 313,
+        "share_pct": 51.7,
+        "n_over": 14,
+        "clv_pp_same_line": {
+          "n": 210,
+          "mean": 0.475,
+          "ci95": [
+            -0.036,
+            1.054
+          ]
+        },
+        "clv_e01_goals": {
+          "n": 309,
+          "mean": 0.205,
+          "ci95": [
+            0.166,
+            0.246
+          ],
+          "same_line_mean": 0.028,
+          "line_moved_n": 99,
+          "line_moved_mean": 0.581
+        }
+      },
+      "e01_b2b_minus_no_b2b": {
+        "mean": -0.133,
+        "ci95": [
+          -0.188,
+          -0.08
+        ]
+      }
+    },
+    "thr_0.525|seasons_2025_2026": {
+      "n_triggers": 216,
+      "n_over": 3,
+      "b2b": {
+        "n": 146,
+        "share_pct": 67.6,
+        "n_over": 0,
+        "clv_pp_same_line": {
+          "n": 113,
+          "mean": -0.631,
+          "ci95": [
+            -1.189,
+            -0.041
+          ]
+        },
+        "clv_e01_goals": {
+          "n": 146,
+          "mean": 0.117,
+          "ci95": [
+            0.059,
+            0.181
+          ],
+          "same_line_mean": -0.037,
+          "line_moved_n": 33,
+          "line_moved_mean": 0.642
+        }
+      },
+      "no_b2b": {
+        "n": 70,
+        "share_pct": 32.4,
+        "n_over": 3,
+        "clv_pp_same_line": {
+          "n": 35,
+          "mean": -0.21,
+          "ci95": [
+            -0.984,
+            0.592
+          ]
+        },
+        "clv_e01_goals": {
+          "n": 67,
+          "mean": 0.3,
+          "ci95": [
+            0.205,
+            0.4
+          ],
+          "same_line_mean": -0.012,
+          "line_moved_n": 32,
+          "line_moved_mean": 0.641
+        }
+      },
+      "e01_b2b_minus_no_b2b": {
+        "mean": -0.183,
+        "ci95": [
+          -0.286,
+          -0.083
+        ]
+      }
+    },
+    "thr_0.525|seasons_2024_2025_2026": {
+      "n_triggers": 320,
+      "n_over": 13,
+      "b2b": {
+        "n": 205,
+        "share_pct": 64.1,
+        "n_over": 1,
+        "clv_pp_same_line": {
+          "n": 158,
+          "mean": -0.861,
+          "ci95": [
+            -1.315,
+            -0.378
+          ]
+        },
+        "clv_e01_goals": {
+          "n": 205,
+          "mean": 0.094,
+          "ci95": [
+            0.047,
+            0.143
+          ],
+          "same_line_mean": -0.051,
+          "line_moved_n": 47,
+          "line_moved_mean": 0.581
+        }
+      },
+      "no_b2b": {
+        "n": 115,
+        "share_pct": 35.9,
+        "n_over": 12,
+        "clv_pp_same_line": {
+          "n": 49,
+          "mean": -0.545,
+          "ci95": [
+            -1.35,
+            0.291
+          ]
+        },
+        "clv_e01_goals": {
+          "n": 112,
+          "mean": 0.317,
+          "ci95": [
+            0.243,
+            0.391
+          ],
+          "same_line_mean": -0.032,
+          "line_moved_n": 63,
+          "line_moved_mean": 0.588
+        }
+      },
+      "e01_b2b_minus_no_b2b": {
+        "mean": -0.222,
+        "ci95": [
+          -0.304,
+          -0.138
+        ]
+      }
+    }
+  },
+  "poisson_ot_en_asymmetry_equal_lambdas": {
+    "fair_6.025|over_5.5": {
+      "p_win_pct": 54.43,
+      "breakeven_american": -119
+    },
+    "fair_5.975|under_6.5": {
+      "p_win_pct": 60.05,
+      "breakeven_american": -150
+    },
+    "fair_6.15|over_5.5": {
+      "p_win_pct": 56.49,
+      "breakeven_american": -130
+    },
+    "fair_6.15|under_6.5": {
+      "p_win_pct": 57.15,
+      "breakeven_american": -133
+    }
+  }
+}
