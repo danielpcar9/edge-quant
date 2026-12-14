@@ -102,6 +102,7 @@ INJURED_SLICE_MIN = 1.0
 # ----------------------------------------------------------------------------------------------------------------------
 # Optional hook (used by scripts/eval_nba_1h_scale_sigma_oos.py): called with the per-game rows once production
 # parity is asserted; its return value replaces the audit output.
+RAW_CENTER_BY_DATE: dict[str, float | None] = {}  # filled by _capture (unclamped replay center per date)
 ROWS_HOOK: Any = None
 
 
@@ -170,11 +171,27 @@ def _capture() -> tuple[
                 day_games[cd] = [(str(x["home_team"]), str(x["away_team"])) for x in f["todays_games"]]
         return v
 
+    # Raw (unclamped) league injury center exactly as the replay computes it (T2 audit): the replay calls
+    # compute_nba_league_avg_game_injury_from_rows once per k in K_GRID order on every game date.
+    orig_center = le.compute_nba_league_avg_game_injury_from_rows
+    center_calls: dict[str, list[float | None]] = defaultdict(list)
+
+    def _wrap_center(rows: list[Any]) -> float | None:
+        cd = str(sys._getframe(1).f_locals["cur_date"])
+        tot = sum(min(max(0.0, float(r["team_sum"] or 0.0)), MAX_NBA_INJURY_CAP) for r in rows) if rows else 0.0
+        center_calls[cd].append(2.0 * tot / 30.0 if tot > 0.0 else None)
+        return orig_center(rows)
+
     le._estimate_impact_k = _wrap  # type: ignore[assignment]
+    le.compute_nba_league_avg_game_injury_from_rows = _wrap_center  # type: ignore[assignment]
     try:
         recs, calls, parity = sos._capture_production()
     finally:
         le._estimate_impact_k = orig  # type: ignore[assignment]
+        le.compute_nba_league_avg_game_injury_from_rows = orig_center  # type: ignore[assignment]
+    k_ix = le.K_GRID.index(PROD_K)
+    RAW_CENTER_BY_DATE.clear()
+    RAW_CENTER_BY_DATE.update({d: v[k_ix] for d, v in center_calls.items() if len(v) == len(le.K_GRID)})
     return recs, calls, parity, players, game_info, day_games
 
 
@@ -366,6 +383,11 @@ def run_audit(write_json: bool = True) -> dict[str, Any]:
             engine_diff = max(engine_diff, abs(nba_injury_total_drag(h_i + a_i, center, h_d + a_d, None) - nba_injury_total_drag(h_i + a_i, center)))
         engine_diff = max(engine_diff, abs(round(strength - nba_injury_total_drag(h_i + a_i, center), 1) - base_tot))
         row["pinned"] = round(strength - eng, 1)
+        # Raw per-game inputs for downstream audits (shrinkage / center cap); never written to the artifact
+        row["_ctx"] = {
+            "hs": hs, "as": as_, "kw": kw, "ratings": ratings, "lg": lg, "h_inj": h_i, "a_inj": a_i,
+            "inj_def": h_d + a_d, "phi": phi, "raw_center": RAW_CENTER_BY_DATE.get(r["date"]),
+        }
         rows.append(row)
     assert parity_sos == 0.0 and parity_split == 0.0, (parity_sos, parity_split)
     assert engine_diff < 1e-12, engine_diff

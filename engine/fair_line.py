@@ -227,7 +227,7 @@ def calculate_nba_fair_line(
           zero B2B scoring drag (0.0 home / 0.0 away; improves OOS MAE 6/6 seasons), and centered bounded injury drag
           ((h_inj + a_inj - center) * 0.40, clamped to [-1.5, 4.5]), where center is dynamic league_avg_game_injury
           (or 0.0 when omitted, never hardcoded). When both teams' defensive injury parts are given, the drag is
-          split offense/defense (nba_injury_total_drag, 0.60 offense / 0.0 defense, centered by league share phi;
+          split offense/defense (nba_injury_total_drag; weights 0.40 / 0.40 since the E-02R revert, i.e. identical to the single drag;
           any missing DEF or phi -- e.g. an impact_def NULL row on any team -- keeps the legacy drag exactly);
           spreads/ML always use the full h_inj / a_inj.
     """

@@ -211,6 +211,7 @@ def _replay_ratings() -> tuple[dict[str, dict[str, Any]], dict[tuple[str, str, s
         open_close.update({g: (v[1], v[2]) for g, v in best.items()})
 
         h1_by_espn: dict[int, float] = {}
+        n_ot_by_espn: dict[int, int] = {}  # overtime periods from ESPN linescores (T3 audit; unused by the ridge)
         for r in sched.filter((pl.col("season_type") == 2) & pl.col("home_linescores").is_not_null()).select(
             ["game_id", "home_linescores", "away_linescores"]
         ).to_dicts():
@@ -218,6 +219,8 @@ def _replay_ratings() -> tuple[dict[str, dict[str, Any]], dict[tuple[str, str, s
             av = [float(x) for x in _VAL_RE.findall(str(r["away_linescores"]))]
             if len(hv) >= 2 and len(av) >= 2:
                 h1_by_espn[int(r["game_id"])] = hv[0] + hv[1] + av[0] + av[1]
+            if len(hv) >= 4 and len(hv) == len(av):
+                n_ot_by_espn[int(r["game_id"])] = len(hv) - 4
 
         tid_to_team = {
             str(t): normalize_team_name("NBA", str(fn))
@@ -269,6 +272,7 @@ def _replay_ratings() -> tuple[dict[str, dict[str, Any]], dict[tuple[str, str, s
                     "away_3pa": _f(ar, "three_point_field_goals_attempted"),
                     "is_neutral": neutral_by_key.get((gs, ht, at), False),
                     "pace": pace,
+                    "n_ot": n_ot_by_espn.get(int(hr["game_id"])),
                 }
             )
         games.sort(key=lambda g: g["game_date"])
