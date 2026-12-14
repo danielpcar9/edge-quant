@@ -467,3 +467,92 @@ Se compara la selección anidada contra v7. El candidato fijo contra v7 se repor
 **Decisión: PASA (SHIP_CANDIDATE_PENDING_APPROVAL).** No hay ninguna métrica significativamente peor y la ganancia vs cierre es ≤ 0 en ambas temporadas.
 
 **Lectura honesta.** Encima de T1, OT48 mejora el ajuste al cierre y el 1H, pero no mejora el CLV preopen (+0.008, no significativo) ni el resultado final de forma significativa. No se implementa sin tu aprobación.
+
+## 9. Gate NFL totales: paridad de lesiones y ablaciones de ritmo / zona roja (pre-registrado 2026-12-14, antes de correr; sustituye a G1 de §4)
+
+### 9.1 Verificación de las dos afirmaciones de Gemini (código actual, `1d77c23`)
+
+**(1) "El harness que validó el ridge de totales NFL nunca pasó `home_injuries`/`away_injuries`": CONFIRMADO.**
+- `scripts/eval_nfl_totals_ridge_oos.py:165-170` llama `calculate_nfl_fair_line(dict(hs), dict(as_), pg["inj_h"], pg["inj_a"], ...)`: pasa impactos de equipo como `home_injury_impact`/`away_injury_impact` (`engine/fair_line.py:355-356`) y nunca las filas `home_injuries`/`away_injuries` (`engine/fair_line.py:362-363`).
+- Con ambas listas en `None` el motor cae al fallback binario `-1.5 if (h_inj >= 3.0 or a_inj >= 3.0) else 0.0` (`engine/fair_line.py:445-448`).
+- Ese fallback entra en los offsets con que se ajustó el mapping en fold (`scripts/eval_nfl_totals_ridge_oos.py:225`). La "paridad 0.0002" del artefacto `nfl_totals_ridge_oos_results.json` era contra esa réplica, no contra producción.
+- Ningún script de `scripts/` pasa `home_injuries` (grep): `eval_nfl_ratings_oos.py:272-273` y sus derivados (descanso, spreads) usan el mismo fallback para el total.
+
+**(2) "Producción inyecta `inj_total_adj` sin centrar ni cap, arrastre medio ≈ −0.80 pts/partido": PARCIALMENTE CORRECTO.**
+- Producción sí pasa las filas: `compute_fair_line_for_game` (`engine/fair_line.py:1235-1250`) y `/api/signals/active` (`api/server.py:412`, `:436`) → `compute_nfl_injury_total_adjustment` (`engine/fair_line.py:142-164`, usado en `:445-446`): `−0.55·ofensivo + 0.30·defensivo`.
+- **Sin centrar: confirmado.**
+- **"Sin cap": incorrecto.** Está acotado a `[−3.5, +2.0]` (`engine/fair_line.py:164`). El cap casi nunca muerde: 0.1% de los juegos históricos y 0/17 en vivo.
+- **−0.80 en vivo: confirmado.** `totals.json` exportado 2026-12-14T18:31Z, 17 juegos NFL (semana 15), recalculado desde `home_injuries`/`away_injuries` exportados: media **−0.81**, mediana −0.80, 16/17 negativos.
+- **Histórico más bajo.** Réplica con reportes oficiales nflverse + `estimate_nfl_injury_impact` de producción + dedup de QB, 2018–2026, n = 2,434: media **−0.54**, mediana −0.43, 77% negativos, 22% positivos. Por temporada va de −0.45 a −0.61.
+- **Lo que vio el mapping.** El fallback del harness tiene media −0.39 y solo es ≠ 0 en 26% de los juegos (siempre −1.5). El mapping absorbió ese nivel; producción aplica un término continuo 0.15 (histórico) a 0.42 pts (vivo) más bajo en promedio, con otra forma por juego.
+- **Diferencia de fuente.** En vivo son filas ESPN; la réplica histórica usa reportes oficiales nflverse. El histórico no puede reproducir las filas ESPN, y esa es una limitación declarada.
+- **Divulgación.** Antes de registrar vi un diagnóstico con resultados: OLS de `(final − cierre)` sobre el término posicional, pendiente +0.34 e intercepto +0.80 (n = 2,434, sin IC). No es métrica del gate.
+
+### 9.2 Gate
+
+**Baseline `PROD_NFL_TOTAL_v2`** (producción actual, total completo):
+- Ridge de totales con la config de producción: `pts+pass_rush`, HL 16, α 4, carryover 0.9, penalización mu/h 1.0. Pesos causales: juegos de semanas < w más el prior S−1, como en `eval_nfl_totals_ridge_oos.py`.
+- Mapping de producción fijo: `NFL_TOTAL_RIDGE_MAPPING`.
+- Ritmo `0.22·(plays − 62)`, zona roja (0.56 / 12.0 / 2.5, caps ±2.5 / ±1.0), clima y descanso.
+- **Lesiones posicionales reales** `compute_nfl_injury_total_adjustment`, sin centrar, cap `[−3.5, +2.0]`, calculadas sobre filas por jugador:
+  - fuente: reporte oficial nflverse de la semana w, estados Out/Doubtful/Questionable;
+  - impacto: `estimate_nfl_injury_impact` de producción con el uso de QB causal;
+  - dedup de QB independiente del orden: `ingestors/injuries.py:1446-1458`.
+- Se replayea llamando al motor real: `calculate_nfl_fair_line(..., home_injuries=filas, away_injuries=filas)` con `total_off/def_rating`, `total_hfa_term` y `rest_days`.
+
+El harness anterior, con el fallback, se llama `PROD_NFL_TOTAL_v1_legacy` y es solo informativo.
+
+**Paridad. Si cualquiera falla, el resultado es FAIL_PRECONDITIONS:**
+- P1: el `fair_total` del motor es igual a `round(fuerza + ritmo + rz + lesiones + clima + descanso, 1)` en todos los juegos. Diff máximo 0.0 y `games_checked ≥ 1`: con 0 filas, FAIL.
+- P2: el motor con `home_injuries = away_injuries = None` reproduce bit a bit el `prod_total` legacy del harness anterior. Así queda demostrado que la única diferencia es el término de lesiones.
+- P3: suma de filas por jugador tras el dedup = `eval_nfl_ratings_oos._team_injury_impact` en cada equipo-juego, diff 0.0.
+- P4: constantes leídas en tiempo de ejecución iguales a las esperadas: mapping, −0.55/+0.30, `[−3.5, 2.0]`, 62/0.22 y 0.56/12/2.5.
+
+**Brazos.** Todos re-ajustan el mapping en fold por OLS vs el cierre en las temporadas < S, el mismo procedimiento que eligió el mapping de producción. Los ratings quedan fijos.
+- **R0 = (a-i) "paridad":** offsets de producción con el término posicional. Centrar con una constante equivale exactamente al intercepto re-ajustado, así que a-i es el brazo "paridad + centro constante (media de entrenamiento)".
+- **(a-ii) centro dinámico:** `inj_c = adj − c_w`, con `c_w` = media del término posicional sobre todos los juegos de la semana w (la liga de esa semana, como el centro vivo de NBA). Como sensibilidad se corre el centro rezagado `c_{w−1}` (en la semana 1, la media de entrenamiento); debe dar el mismo signo en la métrica de ganancia. Nota: los juegos de jueves ven los estados de viernes de los equipos del domingo, lo que afecta a ≤ ~6% de los juegos; el rezagado no tiene ese problema.
+- **Brazo (a):** elección anidada {a-i, a-ii} por MAE vs cierre de entrenamiento. a-ii solo es candidato si lo eligen ≥ 4/6 folds; si no, el candidato de (a) es a-i.
+- **(b)** R0 sin `pace_adj`. **(c)** R0 sin `rz_adj`. **(d)** R0 sin ambos. Así cada ablación mide el componente sobre la base con lesiones reales.
+- **Informativo, no decide:** R0 sin término de lesiones, y v1_legacy.
+
+**Walk-forward anidado.** Test S ∈ 2021…2026, entrenamiento 2018…S−1, juegos REG + POST completos con cierre. Bootstrap pareado por bloques de semana de juego `(temporada, semana)`, `B = 4,000`, `seed = 7`.
+
+**Mínimos:**
+- `n_test ≥ 1,000` y ≥ 150 juegos por temporada de test.
+- Ninguna métrica con `n = 0`.
+- ≥ 1 juego con término de lesiones ≠ 0 en cada temporada de test.
+
+**Métricas, con entrada al cierre de nflverse:**
+- MAE `fair − cierre`, MAE vs total final, y Brier / Log-Loss de P(over el cierre) con `engine.probability` y el prior/σ de producción.
+- Guarda: MAE 1H vs el 1H real (el 1H hereda ×0.49).
+- Informativo: sesgo medio `fair − cierre` y % OVER.
+
+**CLV: no medible sin look-ahead, así que queda fuera del gate.**
+- `games.csv` solo tiene el cierre.
+- Los openers AN de NFL (libro 30, solo desde 2024) son anteriores a los reportes de lesiones de la semana y a menudo a los juegos de la semana previa (AGENTS, auditoría de umbrales #5).
+- No se calcula ese CLV contaminado ni se cita. El CLV se mide forward en `signals_log` (`line_novig_sym_v2`) tras implementar, y nunca rescata un brazo.
+
+**Regla de aprobación por brazo X vs `PROD_NFL_TOTAL_v2`. Se exige todo:**
+1. **Ganancia:** IC Bonferroni (98.75%, 4 brazos) < 0 en al menos una de MAE vs cierre, MAE vs final, Brier o LL. Además, delta ≤ 0 en esa métrica en ≥ 4/6 temporadas de test.
+2. **Nada peor:** ninguna de MAE vs cierre, MAE vs final, Brier, LL o MAE 1H con IC 95% > 0.
+3. **No basta acercarse al cierre:** si la única mejora significativa es MAE vs cierre, los deltas puntuales de MAE vs final, Brier y LL deben ser ≤ 0.
+4. **Guarda de componentes:**
+   - (a): a-i vs PROD cumple 2–3. Si el candidato es a-ii, además a-ii vs a-i no es significativamente peor en nada, y la sensibilidad rezagada tiene el mismo signo.
+   - (b) y (c): R0 vs PROD cumple 2–3, y X vs R0 no es significativamente peor (95%) en nada.
+   - (d): lo mismo, y además (b) y (c) por separado no son significativamente peores que R0 en ninguna métrica. El conjunto no se aprueba si un componente empeora.
+5. **Si pasan varios brazos,** se propone solo el de menor Brier OVER anidado. Combinar brazos que no se probaron juntos requiere otro gate.
+
+**Qué haría que NO se implemente (cualquiera basta):**
+- Falla cualquier paridad P1–P4, o se revisan 0 filas, o no se cumple algún mínimo.
+- Ningún brazo logra un IC Bonferroni < 0, o la ganancia se da en < 4/6 temporadas.
+- Cualquier métrica significativamente peor (MAE vs final, Brier, LL, MAE vs cierre o 1H) en el brazo o en uno de sus componentes.
+- R0 significativamente peor que PROD en algo: bloquea (a), (b), (c) y (d).
+- La única mejora es acercarse al cierre con MAE vs final, Brier o LL con delta puntual > 0, aunque no sea significativo.
+- (d) gana pero (b) o (c) por separado empeoran contra R0.
+- El CLV no puede rescatar nada.
+
+**Fuera de alcance, no se toca:** spreads NFL, ML, guard 1/3, `nfl_total_edge_threshold = 2.0`, priors, σ y la config del ridge.
+
+**Artefacto:** `validation/nfl_totals_injury_parity_oos_results.json`, generado por `scripts/eval_nfl_totals_injury_parity_oos.py`.
+
+**Si ningún brazo pasa,** queda rechazado y documentado en AGENTS.md con el artefacto, sin reintentar con otro ajuste en la misma corrida. Producción conserva el término posicional sin centrar, y queda documentado que su mapping se ajustó con el fallback. **Si un brazo pasa,** entrego el plan de implementación y espero aprobación.
