@@ -1,0 +1,235 @@
+# Auditoría Gemini — Lote 1 (2026-12-14)
+
+Verificado contra `main` en `e4e7d5c` (M-02), no contra `cc7a29c`. Las líneas citadas son las de `e4e7d5c`.
+Los arreglos están en la rama `claude/affectionate-noether-370yw0` (`b95fd1e`, `752a9ad`, más este documento).
+
+## 1. Triage de los 22 bugs
+
+| # | Veredicto | Dónde (main e4e7d5c) | Estado |
+|---|---|---|---|
+| 1 | Confirmado | `frontend/src/components/SignalDetailsPanel.tsx:1669-1700`: sin bloqueo solo-fair (lados NFL/NHL, totales NBA) y sin `sp_adverse_crash`. `market_against` de ML no es el de la API. Edge en pp con vig (`utils/lineModel.ts:255,311`) mientras la API usa `market_prob` sin vig (`api/server.py:670`) | Arreglado: `utils/calcVerdict.ts`; la API exporta `market_against`/`injury_shock` por lado ML |
+| 2 | Ya corregido | Monte Carlo NHL | M-02 (`e4e7d5c`) |
+| 3 | Confirmado | `ingestors/stats_nhl.py:603,659-665,723`: un `PRE/FINAL` podía bajar `is_confirmed` 1→0 | Arreglado: no se degrada un titular confirmado y se omiten juegos `OFF/FINAL` |
+| 4 | Confirmado | `ingestors/injuries.py:1899`: con ESPN caído, `DELETE` de todo NBA borraba los equipos sin PDF | Arreglado: borra solo los equipos que cubre el PDF |
+| 5 | Confirmado | `scripts/export_static.py:75-87`: `_is_stale` a las 00:00 ET; finales solo de ayer | Arreglado: día de juego con corte a las 06:00 ET y backfill de 7 días (como `server.py:1484-1513`) |
+| 6 | Confirmado | `validation/clv_tracker.py:258-291,452-475` y `validation/calibration.py:626-650`: línea tomada cruda contra cierre sin vig | Arreglado (E-01, sección 2) |
+| 7 | Confirmado | E-02 | Sección 3 |
+| 8 | Confirmado (solo reporte) | `validation/clv_tracker.py:561-628`: `compression_slope` mezcla orientaciones; el docstring decía que era invariante | Arreglado: se reorienta a local |
+| 9 | Confirmado | evaluador 2/3 con stake 1.0 vs 0.75 en la API; spreads del evaluador no revisaban señales contrarias; la API dejaba tier/stake en SKIP | Arreglado. "2/3 solo mercado" no se registra en el evaluador: confirmado, pendiente de la decisión M-03 |
+| 10 | Confirmado (modelado) | `scripts/eval_nfl_totals_ridge_oos.py:165-170` pasa solo floats → `inj_total_adj = 0`; producción suma `compute_nfl_injury_total_adjustment` (`engine/fair_line.py:133-158,437`) | Gate G1 |
+| 11 | Confirmado | sin dedup de splits (`ingestors/splits_scraper.py:419-438`), índice redundante, `meta.json` antes que la DB | Arreglado. Lo de la caché de `history.json` no aplica con Actions (cada corrida empuja todo) |
+| 12 | (a) confirmado, solo local; (b) por diseño; (c) confirmado | (c) perfiles 1H NBA nunca expiran | (c) arreglado; (a) diferido |
+| 13 | (a) confirmado; (b) confirmado | (a) `ingestors/game_context.py:425-438` reescribía el clima en vivo; (b) PBP en cada sync (`injuries.py:513-519`) | (a) arreglado; (b) menor bajo Actions |
+| 14 | Confirmado | `api/server.py:1999-2031`: pérdidas sin precio entraban al ROI y las ganancias no | Arreglado |
+| 15 | Confirmado (modelado) | `engine/fair_line.py:792-845`: el perfil 1H NFL usa HFA 1.8, sin descanso, y reporta `rest × 0.35` (factor NBA) | Sin tocar (cambio de modelo) |
+| 16 | Confirmado | `validation/calibration.py:486`: `opening_line` no seguía un cambio de lado | Arreglado; los 9 min de antelación son una limitación de diseño (E-03) |
+| 17 | (a) confirmado; (b) confirmado | (a) `ingestors/stats_nfl.py:99` fecha UTC; (b) filtro REG en playoffs (`injuries.py:519`) | (a) arreglado; (b) diferido (es input del modelo) |
+| 18 | Refutado / sin arreglar | `LIMIT 1` es por diseño (fallback a `current_row`). `injury_shock` con ventana de 15 min contra cadencia de 20 (`market_signals.py:73`, `settings.py:95`): en la práctica nunca se dispara | Corregirlo implica cambiar un umbral: no se toca |
+| 19 | (a,e,f) confirmados; (b) confirmado, bajo; (c) ya corregido (`814aa04`/`72385e4`); (d) superado | (f) `/api/live-refresh` llamaba a Render (un segundo escritor de KV) y borraba el cooldown al fallar | (a,e,f) arreglados: en modo dispatch dispara Actions, cooldown de 1 h que se conserva al fallar |
+| 20 | Confirmado | redondeo del edge PL 2.96 vs 3.0 | Arreglado; deriva entre harnesses ya documentada |
+| 21 | Confirmado | precio `None` → 0.5 en el no-vig; `finalize_closing_lines` tomaba filas sin precio; se calificaba sin `status = final` | Arreglados. Conexiones RW en lecturas: cosmético. `ece_decile_pp`: no revisado a fondo |
+| 22 | Confirmados, mixtos | `verdict_reason` de totales NBA y `_ensure_db_exists` duplicado | Arreglados. RLM de juice en totales NHL sin `no_live_contra` (`market_signals.py:554`), `NBA_PACE_LEAGUE_AVG` (`fair_line.py:249`), quiniela prioriza consensus (`server.py:1877`), numpy fuera de `pyproject.toml`, settings NHL muertos: sin tocar (guardas/modelo/lockfile) |
+
+Ninguno de los arreglos cambia pesos, umbrales, priors ni sigma.
+
+## 2. E-01 — CLV con vig asimétrico
+
+**Bug.** `line_novig_v1` comparaba la línea tomada **cruda** con la línea de cierre **sin vig**. Un OVER 5.5 a −135/+115 que cierra igual sumaba +0.31 goles de CLV sin ningún movimiento.
+
+**Arreglo.** `line_novig_sym_v2`: la línea tomada se quita el vig con los `side_odds`/`opp_odds` del momento de la señal, igual que el cierre con sus momios de cierre.
+- Si no hay momios tomados, se comparan las dos líneas crudas (`line_raw_sym_v2`).
+- Un precio faltante nunca se toma como 50%.
+- La sincronización recalcula una sola vez las filas v1 de `signals_log` y `model_predictions_log` (`scripts/export_static.py:218`).
+
+**Totales NHL 1/3 (`clv.json` público, 16 señales en 10 días, 13 de 17 OVER).**
+
+| Medición | CLV medio | % CLV > 0 |
+|---|---|---|
+| v1 (la de hoy) | +0.166 goles | 75% |
+| Simétrico, estimado | +0.08 goles, IC por día [−0.02, +0.19] | 50% |
+
+Cómo se estimó:
+- El export no trae el momio contrario del momento de la señal. Lo reconstruí con el hold mediano de consensus NHL totales en `history.json` (4.5%; rango 2.9–5.2%).
+- Según el hold que se asuma, el CLV medio queda entre +0.03 y +0.10. En ningún caso es significativo.
+
+Conclusión: con la medición corregida, el CLV de esas señales sigue siendo positivo pero no significativo. Eso no basta para bloquearlas (M-01) ni para defenderlas. El número exacto sale de la base en vivo (consulta A ahora, o consulta B después del merge).
+
+## 3. E-02 — Lesiones preclose contra entrada al opener: **confirmado**
+
+**El problema.**
+- `scripts/eval_nba_large_edges_oos.py:455-476` (`_collect_causal_dataset`) toma, por juego, el último reporte de lesiones con `report_time < tipoff`, o sea preclose.
+- `eval_nba_totals_sos_oos.py`, `eval_nba_injury_split_oos.py`, `eval_fair_expansion_oos.py` y `eval_nba_1h_scale_sigma_oos.py` reutilizan ese replay.
+- Con ese replay seleccionan apuestas `|fair − open| ≥ umbral` y miden el CLV desde el **opener**. El fair ya trae noticias de lesiones posteriores al opener, que el cierre también incorpora. Eso infla el CLV.
+
+**Evidencia cuantitativa** (`validation/nba_official_pdf_oos_results.json`, que sí separa preopen ≤ tip − 18h):
+- Con lesiones preopen, el CLV de totales al opener ESPN contra sin lesiones es `+0.018 [−0.118, +0.143]`, no significativo.
+- Es decir, la información de lesiones disponible antes del opener casi no aporta CLV en totales.
+- El `+0.13*` del split off/def medido con preclose es, con alta probabilidad, efecto de la filtración.
+
+**Contaminados.**
+
+| Validación | Métrica afectada | ¿Cambia la decisión? |
+|---|---|---|
+| `nba_injury_split_oos` (v4 `w_off = 0.60` / `w_def = 0.0`, en producción) | CLV de totales al opener `+0.13*`, y `+0.07*` contra el control. Era la **única** ganancia propia del split | **Sí. Hay que repetirla** con lesiones preopen |
+| `nba_totals_sos_oos` (SOS, en producción) | CLV al opener `0.70 → 0.95` (`+0.25*`) | No: el SOS también pasó MAE vs cierre/final, Brier y LL a cierre, que son limpios. Solo hay que re-expresar el número de CLV |
+| `nba_totals_sos_grid_ext` (rechazado) | CLV no significativo | No |
+| `fair_expansion_oos`, variante post-hoc con media móvil (`+0.33*`) | CLV al opener | No se envió. Ese `+0.33` no vale como evidencia |
+| `nba_1h_scale_sigma_oos` (sin cambio) | CLV al opener AN 1H, solo como métrica de daño | No (la decisión salió de MAE y Brier) |
+
+**Limpios.**
+- Métricas al cierre o contra el resultado final con lesiones preclose (MAE vs cierre/final, Brier y LL a cierre): legítimas, porque el cierre es en el tip. Aplica a `nba_large_edges`, `nba_cloud_ridge`, `nba_preseason_prior`, `nba_3pt_luck`, `nba_injury_oos` y `nba_1h_totals`.
+- Usan preopen: `nba_official_pdf_oos` (track preopen), `nba_spread_anchor_oos`, `nba_market_blend_oos` y NBA Moneyline en `eval_thresholds_oos`.
+- Riesgo residual en esos cuatro: el corte preopen es tip − 18h, no el timestamp real del opener. Hay que verificar que el opener ESPN/AN sea posterior a ese corte; si no, queda una filtración menor.
+
+**Repetir, cuando lo apruebes:** `eval_nba_injury_split_oos.py`, con lesiones preopen para el CLV y preclose para las métricas al cierre. Del SOS solo el CLV, para re-expresarlo.
+
+## 4. Gates pre-registrados (escritos antes de ver ningún resultado)
+
+Reglas comunes a los tres gates:
+- **Baseline:** la producción, con nombre. Nunca un baseline vacío.
+- **Paridad del replay:** debe pasar antes de cualquier métrica. Se exigen ≥ 1 fila revisada y 0 faltantes; con 0 filas el gate **falla**, nunca pasa por defecto.
+- **Mínimos de tamaño:** cualquier métrica con `n = 0`, o un fold de test con menos del mínimo de juegos, deja el gate en **FAIL**.
+- **Bootstrap:** pareado por bloques de día de juego (fecha ET), `B = 4,000`, `seed = 7`.
+- **Walk-forward:** anidado; la selección se hace solo con temporadas anteriores a la de test.
+- **Entradas sin filtración:** toda métrica con entrada al opener usa inputs con timestamp anterior al opener.
+- **Rechazo por patrón conocido:** acercarse al cierre empeorando contra el resultado (MAE vs final, Brier o LL significativamente peores) es rechazo automático.
+
+### G1 — Totales NFL con paridad de lesiones (MOD-01/13)
+
+**Baseline `PROD_NFL_TOTAL`.** `calculate_nfl_fair_line`, total completo:
+- NFL Totals Ridge: α 4, HL 16 semanas, carryover 0.9 y el mapping.
+- `compute_nfl_injury_total_adjustment`: −0.55 ofensivo / +0.30 defensivo, acotado a [−3.5, +2.0].
+- Más ritmo, `rz_td_rate`, descanso y clima.
+
+Hoy el harness del ridge valida sin el término de lesiones; ese es el bug #10.
+
+**Paridad.** El replay con las lesiones posicionales causales (réplica de `eval_nfl_injury_quality_oos.py`, paridad 0.0) contra `calculate_nfl_fair_line` debe dar diff ≤ 0.01 pts en ≥ 95% de los juegos y máximo ≤ 0.05.
+
+**Candidatos.** `w_off ∈ {0, 0.25, 0.40, 0.55}` × `w_def ∈ {0, 0.15, 0.30}`, 12 configuraciones. La de producción es 0.55/0.30 y el control sin término es 0/0. Se selecciona por MAE vs cierre en entrenamiento: 2018..S−1, test 2021–2026, ≥ 150 juegos por temporada de test.
+
+**Métricas.**
+- Entrada al cierre: MAE vs cierre, MAE vs final, Brier/LL del over al cierre, sesgo medio `fair − close` y % OVER.
+- **Sin CLV:** el opener AN de NFL es look-ahead (AGENTS) y se quita del gate.
+
+**Se implementa solo si se cumple todo esto:**
+- El MAE vs cierre del candidato anidado contra producción tiene IC < 0, y mejora en ≥ 4/6 temporadas.
+- MAE vs final, Brier y LL no son significativamente peores.
+- Si el elegido está en el borde de la grilla, se extiende una vez y se repite.
+
+Si producción resulta significativamente **peor** que 0/0 en cualquier métrica, se quita el término. Si no, se queda como está. Arreglar el sesgo `−0.8` sin bajar el MAE no basta.
+
+### G2 — Totales NBA: doble encogimiento y techo del centro 2.4 (MOD-03)
+
+**Requisito previo.** Primero hay que corregir E-02 en el harness: lesiones preopen para el CLV al opener y preclose para las métricas al cierre.
+
+**Baseline `PROD_NBA_TOTAL_v5`.**
+- Ridge SOS cloud: α 5, w 1.0, rampa 10.
+- Encogimiento 0.85/0.88/1.00.
+- Lesiones v5 PDF con arrastre off/def `0.60/0.0`.
+- Centro `clamp(2·Σcap/30, 1.0, 2.4)`, B2B 0, escala 1H 0.50.
+- Paridad del replay 0.0 contra `calculate_nba_fair_line`.
+
+**Brazos.**
+- A, encogimiento off/def: `{0.85/0.88 (prod), 0.90/0.92, 0.95/0.96, 1.00/1.00}`.
+- B, techo del centro: `{2.4 (prod), 2.8, 3.2, 3.6, sin techo}`.
+- C, conjunto: 20 combinaciones.
+
+**Diseño.** Se selecciona por MAE vs cierre en entrenamiento (2024-25 → test 2025-26; 2024-26 → test 2026-27).
+
+Descriptivo pre-registrado: p10/p50/p90 del centro crudo por temporada. Hoy en vivo el centro es 1.847, no 2.4; la saturación >90% que reporta Gemini se verifica con la consulta C.
+
+**Métricas.** MAE vs cierre, MAE vs final, Brier/LL del over a cierre, MAE 1H vs 1H real y CLV al opener ESPN. El CLV se mide solo con lesiones preopen y solo en juegos cuyo opener es posterior al corte.
+
+**Se implementa solo si se cumple todo esto:**
+- El elegido difiere de producción y es el mismo, o adyacente, en ambos folds.
+- MAE vs cierre o MAE vs final con IC < 0, y ninguno de los dos significativamente peor.
+- Brier y LL no son significativamente peores.
+- Ambas temporadas de test con delta ≥ 0 en la métrica principal.
+- En C, cada componente por separado no es significativamente peor (guarda de componentes).
+
+### G3 — B2B NHL: rebalanceo off/def con el margen fijo (MOD-02)
+
+**Baseline `PROD_NHL_B2B`.** `calculate_nhl_fair_line` (`engine/fair_line.py:620-640`):
+- `nhl_b2b_penalty = 0.24`, o 0.12 solo skaters con portero confirmado.
+- λ propio `−1.0·pen` y λ rival `+0.35·pen`: margen `1.35·pen` (0.324 / 0.162 goles), total `−0.65·pen`.
+
+**Candidatos.**
+- Se fija `b_off + b_def = 1.35`, es decir, el margen no cambia.
+- `b_def ∈ {0.35 (prod), 0.50, 0.675, 0.85, 1.00}` y `b_off = 1.35 − b_def`.
+
+**Harness.**
+- Track 3 de producción: situacional + prior S-1, con la composición de `eval_thresholds_oos`.
+- AN 2024–2026, `lag = 2` (el horizonte sin filtración según NHL-1).
+- Paridad 0.0 contra `calculate_nhl_fair_line`.
+
+**Precondiciones; si no se cumplen, el gate queda inconcluso y no se implementa:**
+- El harness reproduce el % OVER de los totales en vivo dentro de ±15 pp. Hoy el harness da 0.5% OVER contra ~90% en vivo.
+- Hay ≥ 300 juegos de test con B2B.
+
+**Métricas.**
+- Principales: MAE del total vs cierre sin vig, CLV de totales en pp al opener y Brier/LL de totales.
+- Guardas: CLV de ML y PL en pp, Brier y LL de ML y PL, y MAE vs margen de cierre.
+
+**Se implementa solo si se cumple todo esto:**
+- Una métrica principal con IC significativo a favor y ninguna guarda significativamente peor.
+- Ambas temporadas de test ≥ 0 en la principal.
+- La misma selección en ambos folds.
+
+## 5. Consultas para la base en vivo (las corres tú o Muse; no hace falta el SYNC_SECRET aquí)
+
+**A — Insumos exactos del CLV simétrico de totales NHL, hoy, antes del merge:**
+
+```sql
+WITH firsts AS (
+  SELECT s.*, ROW_NUMBER() OVER (PARTITION BY s.game_id ORDER BY s.timestamp, s.id) AS rn
+  FROM signals_log s JOIN games g ON g.game_id = s.game_id
+  WHERE g.sport = 'NHL' AND COALESCE(s.market, 'spreads') = 'totals'
+    AND s.clv_points IS NOT NULL AND s.injury_shock_blocked = 0 AND s.stake_units > 0
+)
+SELECT f.id, f.game_id, f.timestamp, f.recommended_side, f.market_line_at_signal,
+       f.side_odds, f.opp_odds, f.rlm_detected, f.sharp_money_detected, f.clv_points AS clv_v1,
+       c.bookmaker AS close_book, c.home_line AS close_total, c.home_odds AS close_over, c.away_odds AS close_under
+FROM firsts f
+LEFT JOIN odds_snapshots c ON c.id = (
+  SELECT o.id FROM odds_snapshots o
+  WHERE o.game_id = f.game_id AND o.market = 'totals' AND o.is_closing = 1
+    AND o.bookmaker IN ('pinnacle', 'circa', 'consensus', 'draftkings', 'fanduel')
+  ORDER BY CASE o.bookmaker WHEN 'pinnacle' THEN 0 WHEN 'circa' THEN 1 WHEN 'consensus' THEN 2
+                            WHEN 'draftkings' THEN 3 ELSE 4 END, o.timestamp DESC, o.id DESC
+  LIMIT 1)
+WHERE f.rn = 1
+ORDER BY f.timestamp;
+```
+
+**B — CLV corregido de totales NHL 1/3, después del merge y una sincronización:**
+
+```sql
+WITH firsts AS (
+  SELECT s.*, ROW_NUMBER() OVER (PARTITION BY s.game_id ORDER BY s.timestamp, s.id) AS rn
+  FROM signals_log s JOIN games g ON g.game_id = s.game_id
+  WHERE g.sport = 'NHL' AND COALESCE(s.market, 'spreads') = 'totals'
+    AND s.clv_points IS NOT NULL AND s.injury_shock_blocked = 0 AND s.stake_units > 0
+)
+SELECT COUNT(*) AS n,
+       ROUND(AVG(clv_points), 3) AS avg_clv_goals,
+       ROUND(100.0 * AVG(clv_points > 0), 1) AS pct_pos,
+       SUM(clv_method = 'line_raw_sym_v2') AS rows_without_taken_odds,
+       SUM(clv_method = 'line_novig_v1') AS legacy_rows_left
+FROM firsts
+WHERE rn = 1 AND rlm_detected = 0 AND sharp_money_detected = 0;
+```
+
+**C — Saturación del centro de lesiones NBA (techo 2.4), por día:**
+
+```sql
+WITH t AS (
+  SELECT snapshot_date_et AS d, source, team, MIN(SUM(impact_points), 5.0) AS team_capped
+  FROM nba_injury_snapshots
+  GROUP BY snapshot_date_et, source, team
+)
+SELECT d, source, ROUND(2.0 * SUM(team_capped) / 30.0, 3) AS raw_center,
+       MIN(2.4, MAX(1.0, 2.0 * SUM(team_capped) / 30.0)) AS used_center
+FROM t
+GROUP BY d, source
+ORDER BY d, source;
+```
