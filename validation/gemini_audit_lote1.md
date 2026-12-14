@@ -378,3 +378,27 @@ Si falla, se rechaza, se documenta en AGENTS.md con su artefacto y no se prueba 
   - con `f = 1` (sin normalizar) reproduce producción con diff 0.0.
 - **Si pasa**, producción necesita guardar `n_ot` en `nba_game_results`, que hoy no existe; eso se implementa solo con tu aprobación.
 - Artefacto: `validation/nba_totals_ot48_oos_results.json`.
+
+### Resultados T1–T3 (2026-12-14). Baseline `PROD_NBA_TOTAL_v6`; n_test = 1,278 (2025-26: 1,071, 2026-27: 207); B = 4,000
+
+**Paridad.** Diff 0.0 en preclose y en preopen: brazo de producción contra el replay, `calculate_nba_fair_line` y centro reconstruido. En T3, `f = 1` reproduce producción con diff 0.0.
+
+**Nota de transparencia.** La primera corrida de T1 falló en la paridad preopen: el centro reconstruido omitía las fechas sin lesiones. Corregí la reconstrucción, que ahora se captura directamente del replay. El gate no cambió.
+
+| | T1 encogimiento 1.00/1.00 (ambos folds) | T2 techo del centro (folds: sin techo / 3.6) | T3 tiempo extra a 48 min |
+|---|---|---|---|
+| MAE vs cierre | **−0.099 [−0.116, −0.081]*** | **+0.056 [+0.029, +0.083]*** (peor) | **−0.066 [−0.098, −0.034]*** |
+| MAE vs final | **−0.025 [−0.045, −0.007]*** | +0.009 | −0.028 [−0.065, +0.009] |
+| Brier del over | −0.00006 | +0.00004 | −0.00018 |
+| LL del over | −0.00013 | +0.00008 | −0.00035 |
+| MAE 1H | +0.0015 | −0.0075 | **−0.019 [−0.036, −0.003]*** |
+| CLV preopen | **+0.139 [+0.051, +0.237]*** (0.67 → 0.81 pts) | −0.009 | +0.085 [−0.027, +0.211] |
+| Por temporada (cierre) | −0.100 / −0.098 | +0.059 / +0.044 | −0.056 / −0.119 |
+| Decisión | **Pasa → pendiente de tu aprobación** | **RECHAZADO** | **Pasa → pendiente de tu aprobación** |
+
+Notas por cambio:
+- **T1.** En 2026-27 (n = 207), MAE vs final `+0.021`, Brier `+0.0003` y LL `+0.0006`, ninguno significativo. Los puntos intermedios de la grilla mejoran de forma monótona (0.90: −0.036*; 0.95: −0.069*).
+- **T2.** El centro crudo del replay sí satura: 96–98% de los días en 2024-26, con p50 3.3–3.6. Aun así, quitar el techo empeora OOS.
+- **T3.** El tiempo extra aparece en el 4.4–4.9% de los juegos por temporada completa.
+
+**T1 y T3 se probaron por separado contra producción; su combinación no está validada.** Si apruebas ambos, primero corre un gate conjunto con guarda de componentes. T3 además requiere guardar `n_ot` en `nba_game_results` (cambio de esquema y de ingesta).
