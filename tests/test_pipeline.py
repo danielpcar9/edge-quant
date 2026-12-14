@@ -604,7 +604,12 @@ def test_export_static_json_bundle(tmp_path: Path) -> None:
     seed_demo_data(db_path=db_file, reset=True)
     meta = export_static_json(db_path=db_file, out_dir=out_dir)
     assert meta["mode"] == "static"
-    assert meta["model_versions"] == {"nba_injury": "v6_official_pdf_single_040", "nba_injury_total_weights": {"off": 0.40, "def": 0.40}}
+    assert meta["model_versions"] == {
+        "nba_injury": "v6_official_pdf_single_040",
+        "nba_injury_total_weights": {"off": 0.40, "def": 0.40},
+        "nba_total": "v2_sos_noshrink_inj040",
+        "nba_total_shrinkage": {"off": 1.0, "def": 1.0},
+    }
     assert meta["spreads_count"] == 7
     assert meta["clv_count"] == 24
     for fname in ("spreads.json", "totals.json", "spreads_1h.json", "totals_1h.json", "clv.json", "clv_1h.json", "quiniela.json", "history.json", "meta.json"):
@@ -978,9 +983,9 @@ def test_nba_calibrated_totals_shrinkage_b2b_and_star_injury_drag() -> None:
         league_avg_rtg=113.0,
         league_avg_pace=99.0,
     )
-    # Unshrunk naive total would be ~232.7; OOS-calibrated (0.85/0.88/1.00) shrinkage pulls rested total down to 231.1
-    assert healthy_rested.fair_total is not None and healthy_rested.fair_total == pytest.approx(231.1, abs=0.1)
-    assert healthy_rested.fair_total < 232.0
+    # T1 (2026-12-14): Off/Def totals shrinkage 1.00/1.00 after the SOS ridge -> unshrunk rested total 232.5
+    # (was 231.1 with the pre-T1 0.85/0.88 double shrink).
+    assert healthy_rested.fair_total is not None and healthy_rested.fair_total == pytest.approx(232.5, abs=0.1)
     # Road B2B adds 0.0 total drag (OOS 6/6 seasons); star injury alone (2.4 * 0.40 = -0.96) drops total by ~1.0 pt
     assert b2b_injured.components["b2b_total_drag"] == 0.0
     assert b2b_injured.fair_total is not None and b2b_injured.fair_total <= healthy_rested.fair_total - 0.9
@@ -6589,8 +6594,9 @@ def test_nba_totals_shrinkage_085_088_100_and_option_a_1of3_skip_guardrail(tmp_p
     from engine.market_signals import MarketSignalResult
 
     # 1. Exact named constants & spread invariance
-    assert NBA_TOTAL_OFF_SHRINKAGE == pytest.approx(0.85)
-    assert NBA_TOTAL_DEF_SHRINKAGE == pytest.approx(0.88)
+    # T1 (2026-12-14): 0.85/0.88 -> 1.00/1.00 (nested OOS validation/nba_totals_shrink_postsos_oos_results.json)
+    assert NBA_TOTAL_OFF_SHRINKAGE == pytest.approx(1.00)
+    assert NBA_TOTAL_DEF_SHRINKAGE == pytest.approx(1.00)
     assert NBA_TOTAL_PACE_SHRINKAGE == pytest.approx(1.00)
     assert NBA_NET_RATING_SHRINKAGE == pytest.approx(0.78)
     assert NBA_PACE_SHRINKAGE == pytest.approx(0.75)
@@ -6603,8 +6609,8 @@ def test_nba_totals_shrinkage_085_088_100_and_option_a_1of3_skip_guardrail(tmp_p
     )
     # Spread math unchanged: (3.65 - 5.25) * 0.78 * ((0.75*98.715 + 0.25*99.2)/100) + 1.7 - 1.89 = -1.42 -> +1.42
     assert fl_bos_det.fair_home_spread == pytest.approx(1.42, abs=0.02)
-    # Total drops from 218.1 (old 0.72/0.75/0.85) to 216.9 (new 0.85/0.88/1.00)
-    assert fl_bos_det.fair_total == pytest.approx(216.9, abs=0.1)
+    # Total: 218.1 (0.72/0.75/0.85) -> 216.9 (0.85/0.88/1.00) -> 216.4 (T1 1.00/1.00/1.00)
+    assert fl_bos_det.fair_total == pytest.approx(216.4, abs=0.1)
 
     # 2. Shared helper parity (NBA full + 1H both require market confirmation; NFL/NHL unchanged)
     assert totals_allow_tier2_fair_only("NBA", is_1h=False) is False
@@ -11939,3 +11945,44 @@ def test_nhl_verdicts_report_zero_simulations_after_exact_pmf():
     assert pl.simulations == 0 and tot.simulations == 0
     assert nba.simulations == 10_000
     assert "n_sims=joint_sim.simulations if joint_sim is not None else 0" in inspect.getsource(srv)
+
+
+def test_nba_totals_t1_noshrink_post_sos_version_and_artifact() -> None:
+    """T1 (2026-12-14): NBA full-game totals drop the 0.85/0.88 double shrink after the SOS ridge.
+
+    Only the Off/Def totals shrinkage moves (1.00/1.00); injury weights 0.40/0.40, the 2.4 center
+    cap, pace shrink, spread constants and the model version published in meta.json are pinned.
+    """
+    import json
+
+    import pytest
+
+    import engine.fair_line as fl
+    from ingestors.injuries import NBA_INJURY_MODEL_VERSION
+
+    assert fl.NBA_TOTAL_OFF_SHRINKAGE == pytest.approx(1.00)
+    assert fl.NBA_TOTAL_DEF_SHRINKAGE == pytest.approx(1.00)
+    assert fl.NBA_TOTAL_PACE_SHRINKAGE == pytest.approx(1.00)
+    assert fl.NBA_TOTAL_MODEL_VERSION == "v2_sos_noshrink_inj040"
+    assert fl.NBA_INJURY_TOTAL_OFF_WEIGHT == pytest.approx(0.40)
+    assert fl.NBA_INJURY_TOTAL_DEF_WEIGHT == pytest.approx(0.40)
+    assert fl.NBA_NET_RATING_SHRINKAGE == pytest.approx(0.78)
+    assert fl.NBA_PACE_SHRINKAGE == pytest.approx(0.75)
+    assert NBA_INJURY_MODEL_VERSION == "v6_official_pdf_single_040"
+
+    # Unshrunk: neutral-league teams keep their exact off/def gap in the total.
+    home = {"team": "A", "off_metric": 118.0, "def_metric": 112.0, "net_metric": 6.0, "pace_or_tempo": 99.0, "rest_days": 2}
+    away = {"team": "B", "off_metric": 112.0, "def_metric": 112.0, "net_metric": 0.0, "pace_or_tempo": 99.0, "rest_days": 2}
+    base = fl.calculate_nba_fair_line(away, away, league_avg_rtg=112.0, league_avg_pace=99.0)
+    hot = fl.calculate_nba_fair_line(home, away, league_avg_rtg=112.0, league_avg_pace=99.0)
+    assert base.fair_total is not None and hot.fair_total is not None
+    # +6 OffRtg vs a league-average defense (off/def averaged per side) at 99 possessions -> +2.97 pts
+    # with 1.00 shrink (pre-T1 0.85/0.88 gave +2.5).
+    assert hot.fair_total - base.fair_total == pytest.approx(2.97, abs=0.1)
+
+    art = json.loads((Path(__file__).resolve().parents[1] / "validation" / "nba_totals_shrink_postsos_oos_results.json").read_text())
+    assert art["baseline"] == "PROD_NBA_TOTAL_v6"
+    assert art["n_test_games"] >= 1
+    assert art["gate"]["selected"] == ["shrink|off=1.00|def=1.00", "shrink|off=1.00|def=1.00"]
+    assert art["gate"]["significantly_worse"] == []
+    assert {"mae_vs_close", "mae_vs_final"} <= set(art["gate"]["significant_gains"])

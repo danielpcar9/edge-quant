@@ -22,7 +22,13 @@ from fastapi.testclient import TestClient
 
 from api.server import create_app
 from config.settings import settings
-from engine.fair_line import NBA_INJURY_TOTAL_DEF_WEIGHT, NBA_INJURY_TOTAL_OFF_WEIGHT
+from engine.fair_line import (
+    NBA_INJURY_TOTAL_DEF_WEIGHT,
+    NBA_INJURY_TOTAL_OFF_WEIGHT,
+    NBA_TOTAL_DEF_SHRINKAGE,
+    NBA_TOTAL_MODEL_VERSION,
+    NBA_TOTAL_OFF_SHRINKAGE,
+)
 from db.database import db_session, init_db
 from engine.evaluator import run_signal_evaluation
 from ingestors.defensive_context import ingest_defensive_context
@@ -275,6 +281,8 @@ def build_static_bundle(
         "model_versions": {
             "nba_injury": NBA_INJURY_MODEL_VERSION,
             "nba_injury_total_weights": {"off": NBA_INJURY_TOTAL_OFF_WEIGHT, "def": NBA_INJURY_TOTAL_DEF_WEIGHT},
+            "nba_total": NBA_TOTAL_MODEL_VERSION,
+            "nba_total_shrinkage": {"off": NBA_TOTAL_OFF_SHRINKAGE, "def": NBA_TOTAL_DEF_SHRINKAGE},
         },
     }
 

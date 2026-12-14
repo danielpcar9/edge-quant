@@ -40,10 +40,14 @@ NHL_GOALIE_ADJ_CAP = 0.35
 # Standard Bayesian shrinkage toward league average to prevent small-sample 4-10 game noise
 NBA_NET_RATING_SHRINKAGE = 0.78
 NBA_RATING_LEAGUE_AVG = 113.0
-# Full-game NBA totals shrinkage (nested walk-forward OOS validated in validation/nba_large_edges_oos_results.json:
-# improves all 3 seasons on both closing total -0.31 pts and actual final total -0.10 pts; spreads untouched)
-NBA_TOTAL_OFF_SHRINKAGE = 0.85
-NBA_TOTAL_DEF_SHRINKAGE = 0.88
+# Full-game NBA totals shrinkage. 0.85/0.88 was calibrated before the cloud totals SOS ridge (whose alpha already
+# shrinks); T1 (2026-12-14, scripts/eval_nba_totals_t1t2_oos.py --change shrink,
+# validation/nba_totals_shrink_postsos_oos_results.json, preopen-clean CLV) picks 1.00/1.00 in both folds: MAE vs close
+# -0.099*, vs final -0.025*, preopen CLV +0.139*, Brier/LL/1H n.s. -> no post-SOS shrinkage.
+NBA_TOTAL_OFF_SHRINKAGE = 1.00
+NBA_TOTAL_DEF_SHRINKAGE = 1.00
+# Bump on every NBA full-game totals formula/weight change (published in meta.json for forward measurement).
+NBA_TOTAL_MODEL_VERSION = "v2_sos_noshrink_inj040"
 NBA_PACE_LEAGUE_AVG = 99.2
 NBA_PACE_SHRINKAGE = 0.75
 NBA_TOTAL_PACE_SHRINKAGE = 1.00  # Full-game NBA totals use unshrunk matchup pace (0.85 over-compressed extremes)
@@ -222,7 +226,7 @@ def calculate_nba_fair_line(
     NBA Fair Spread & Total formula:
       - Spread: Net Rating diff regressed toward 0 (0.78x) * regressed_pace/100 + HCA (+1.7, 0 neutral) + B2B (±1.5) + injuries (travel_adj = 0.0)
       - Totals (calibrated on 2024-27 NBA OOS in validation/nba_large_edges_oos_results.json):
-          OffRtg (0.85x) & DefRtg (0.88x) regressed toward dynamic league mean rating,
+          OffRtg & DefRtg unshrunk after the SOS ridge (1.00x since T1, 2026-12-14),
           unshrunk matchup Pace (1.00x),
           zero B2B scoring drag (0.0 home / 0.0 away; improves OOS MAE 6/6 seasons), and centered bounded injury drag
           ((h_inj + a_inj - center) * 0.40, clamped to [-1.5, 4.5]), where center is dynamic league_avg_game_injury
