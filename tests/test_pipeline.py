@@ -6723,6 +6723,7 @@ def test_nba_totals_shrinkage_085_088_100_and_option_a_1of3_skip_guardrail(tmp_p
     assert by_gid["nba_tot_1of3"]["verdict"] == "SKIP"
     assert by_gid["nba_tot_1of3"]["tier"] == 0
     assert by_gid["nba_tot_1of3"]["stake_units"] == 0.0
+    assert by_gid["nba_tot_1of3"]["verdict_reason"].startswith("Totales NBA requieren confirmación de mercado")
     assert by_gid["nba_tot_2of3"]["verdict"] in ("PICK", "MAYBE")
     assert by_gid["nba_tot_2of3"]["tier"] == 1
 
@@ -6732,6 +6733,19 @@ def test_nba_totals_shrinkage_085_088_100_and_option_a_1of3_skip_guardrail(tmp_p
     sp_by_gid = {s["game_id"]: s for s in r_sp.json()["signals"]}
     assert sp_by_gid["nba_tot_1of3"]["verdict"] == "MAYBE"
     assert sp_by_gid["nba_tot_1of3"]["tier"] == 2
+
+    # A SKIP verdict (e.g. EV <= 0) never exports a non-zero tier / stake (was tier 2 / 0.5u on a SKIP)
+    import dataclasses as _dc
+
+    real_verdict = srv.compute_signal_verdict
+    monkeypatch.setattr(
+        srv,
+        "compute_signal_verdict",
+        lambda **kw: _dc.replace(real_verdict(**kw), verdict="SKIP"),
+    )
+    sp_skip = {s["game_id"]: s for s in client.get("/api/signals/active?sport=NBA&market=spreads").json()["signals"]}
+    assert sp_skip["nba_tot_1of3"]["verdict"] == "SKIP"
+    assert sp_skip["nba_tot_1of3"]["tier"] == 0 and sp_skip["nba_tot_1of3"]["stake_units"] == 0.0
 
 
 def test_nba_1h_totals_scale_050_and_1of3_skip_guardrail(tmp_path: Path) -> None:
@@ -8743,6 +8757,52 @@ def test_nhl_paso6_fix2_real_official_starter_confirmation_leaders0_stays_probab
     assert rows[("g_fut_mixed", "Vancouver Canucks")]["is_confirmed"] == 1
     assert rows[("g_fut_mixed", "Vancouver Canucks")]["gsax_per_60"] == pytest.approx(0.140, abs=1e-3)
 
+    # Scenario D: once a starter is confirmed it is never downgraded. A finished game (NHL OFF/FINAL while Action
+    # Network still says live) is skipped, and a later probable-only pass (no starter flag) never sets 1 -> 0.
+    def _fake_get_after(url: str, **kw):
+        if "/v1/score/" in url:
+            return _fake_get(url, **kw)
+        if "/gamecenter/1002/landing" in url:
+            return _FakeResp(
+                {
+                    "gameState": "OFF",
+                    "matchup": {
+                        "goalieComparison": {
+                            "homeTeam": {"leaders": [{"playerId": 11, "firstName": {"default": "Anthony"}, "lastName": {"default": "Stolarz"}, "gamesPlayed": 30}]},
+                            "awayTeam": {"leaders": [{"playerId": 13, "firstName": {"default": "Jakub"}, "lastName": {"default": "Dobes"}, "gamesPlayed": 25}]},
+                        }
+                    },
+                }
+            )
+        if "/gamecenter/1002/boxscore" in url:
+            raise AssertionError("finished games must not query the boxscore")
+        if "/gamecenter/1003/landing" in url:
+            return _FakeResp(
+                {
+                    "gameState": "PRE",
+                    "matchup": {
+                        "goalieComparison": {
+                            "homeTeam": {"leaders": [{"playerId": 21, "firstName": {"default": "Jake"}, "lastName": {"default": "Oettinger"}, "gamesPlayed": 22}]},
+                            "awayTeam": {"leaders": [{"playerId": 22, "firstName": {"default": "Leevi"}, "lastName": {"default": "Meriläinen"}, "gamesPlayed": 21}]},
+                        }
+                    },
+                }
+            )
+        return _fake_get(url, **kw)
+
+    monkeypatch.setattr(stats_nhl.cffi_requests, "get", _fake_get_after)
+    stats_nhl.fetch_nhl_confirmed_goalies(db_path=db_file)
+    with db_session(db_path=db_file, read_only=True) as conn:
+        rows2 = {
+            (r["game_id"], r["team"]): dict(r)
+            for r in conn.execute("SELECT * FROM nhl_game_goalies").fetchall()
+        }
+    assert rows2[("g_pre_boxconf", "Toronto Maple Leafs")]["goalie_name"] == "Joseph Woll"
+    assert rows2[("g_pre_boxconf", "Toronto Maple Leafs")]["is_confirmed"] == 1
+    assert rows2[("g_pre_boxconf", "Montreal Canadiens")]["is_confirmed"] == 1
+    assert rows2[("g_fut_mixed", "Vancouver Canucks")]["is_confirmed"] == 1
+    assert rows2[("g_fut_mixed", "Vancouver Canucks")]["goalie_name"] == rows[("g_fut_mixed", "Vancouver Canucks")]["goalie_name"]
+
 
 def test_nhl_paso6_fix3_regulation_only_lambdas_no_ot_en_double_counting(monkeypatch) -> None:
     """
@@ -10250,6 +10310,10 @@ def test_nba_official_pdf_parser_version_cutoff_snapshots_and_offdef_split(
     monkeypatch.setattr(inj_mod.cffi_requests, "get", _fake_get_espn_403)
     res_espn_down = ingest_injuries(sport="NBA", db_path=db_file, now=ref_pretip)
     assert res_espn_down["NBA"] == 1  # Kristaps Porzingis ingested despite ESPN 403!
+    # ...and the outage never wipes teams the PDF does not cover (Miami: NOT YET SUBMITTED keeps its last ESPN row)
+    with db_session(db_path=db_file, read_only=True) as conn:
+        ti_down = {r["player_name"]: r["team"] for r in conn.execute("SELECT * FROM team_injuries WHERE sport='NBA'").fetchall()}
+    assert ti_down == {"Kristaps Porzingis": "Boston Celtics", "Tyler Herro": "Miami Heat"}
 
 
 def test_nba_official_pdf_edge_cases_yesterday_skip_tomorrow_link_snapshot_replace_b2b_dst_and_surgery_parity(
@@ -10970,23 +11034,23 @@ def test_push_bundle_to_worker_skips_unchanged_json_and_always_writes_meta_and_d
         "meta.json": {"exported_at": "a"},
     }
 
-    # 1. First push after process start writes everything (3 JSON + DB).
+    # 1. First push after process start writes everything (DB first, then the JSON, meta.json always last).
     assert exp_mod.push_bundle_to_worker(db_file, files, url, "s") is True
-    assert puts == ["/internal/kv/spreads.json", "/internal/kv/clv.json", "/internal/kv/meta.json", "/internal/db"]
+    assert puts == ["/internal/db", "/internal/kv/spreads.json", "/internal/kv/clv.json", "/internal/kv/meta.json"]
 
     # 2. Same content 20 min later: only meta.json + DB are written.
     puts.clear()
     clock["t"] += 1_200
     files["meta.json"] = {"exported_at": "b"}
     exp_mod.push_bundle_to_worker(db_file, files, url, "s")
-    assert puts == ["/internal/kv/meta.json", "/internal/db"]
+    assert puts == ["/internal/db", "/internal/kv/meta.json"]
 
     # 3. A changed file is written again; the unchanged one stays skipped.
     puts.clear()
     clock["t"] += 1_200
     files["spreads.json"] = {"signals": [1, 2]}
     exp_mod.push_bundle_to_worker(db_file, files, url, "s")
-    assert puts == ["/internal/kv/spreads.json", "/internal/kv/meta.json", "/internal/db"]
+    assert puts == ["/internal/db", "/internal/kv/spreads.json", "/internal/kv/meta.json"]
 
     # 4. A failed PUT is not cached: the next sync retries that file.
     puts.clear()
@@ -10995,11 +11059,12 @@ def test_push_bundle_to_worker_skips_unchanged_json_and_always_writes_meta_and_d
     fail_paths.add("/internal/kv/clv.json")
     with pytest.raises(RuntimeError):
         exp_mod.push_bundle_to_worker(db_file, files, url, "s")
+    assert "/internal/kv/meta.json" not in puts  # a failed push never advertises a new exported_at
     fail_paths.clear()
     puts.clear()
     clock["t"] += 1_200
     exp_mod.push_bundle_to_worker(db_file, files, url, "s")
-    assert puts == ["/internal/kv/clv.json", "/internal/kv/meta.json", "/internal/db"]
+    assert puts == ["/internal/db", "/internal/kv/clv.json", "/internal/kv/meta.json"]
 
     # 5. After KV_FULL_PUSH_INTERVAL_SEC everything is written again (self-heal), then skipping resumes.
     puts.clear()
@@ -11009,7 +11074,7 @@ def test_push_bundle_to_worker_skips_unchanged_json_and_always_writes_meta_and_d
     puts.clear()
     clock["t"] += 1_200
     exp_mod.push_bundle_to_worker(db_file, files, url, "s")
-    assert puts == ["/internal/kv/meta.json", "/internal/db"]
+    assert puts == ["/internal/db", "/internal/kv/meta.json"]
 
     exp_mod.reset_kv_push_cache()
 
@@ -11336,3 +11401,385 @@ def test_nhl_exact_pmf_replaces_monte_carlo() -> None:
     c2 = simulate_total_probability("NHL", 6.2, 5.5, "over", -110, lambda_home=3.0, lambda_away=2.95)[0]
     assert c1 == c2
     assert isinstance(np.float64(c1), np.float64)
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# Lote 1 (Gemini audit, verified against main): operational fixes, no weights / thresholds / priors / sigma touched
+# ---------------------------------------------------------------------------------------------------------------
+
+
+def test_ingest_injuries_resets_stale_injury_flag_for_healthy_teams(tmp_path: Path, monkeypatch) -> None:
+    """A team that drops off the injury feed (fully healthy) must lose a stale team_stats.injury_flag = 1."""
+    import ingestors.injuries as inj_mod
+
+    db_file = tmp_path / "flags.db"
+    init_db(db_path=db_file)
+    now = datetime(2026, 12, 14, 18, 0, tzinfo=timezone.utc)
+    with db_session(db_path=db_file) as conn:
+        for team in ("Boston Bruins", "Toronto Maple Leafs"):
+            conn.execute(
+                "INSERT INTO team_stats (sport, team, off_metric, def_metric, net_metric, pace_or_tempo, rest_days, injury_flag, updated_at) "
+                "VALUES ('NHL', ?, 3.0, 3.0, 0.0, 60.0, 1, 1, ?)",
+                (team, now.isoformat()),
+            )
+    payload = {
+        "injuries": [
+            {
+                "displayName": "Toronto Maple Leafs",
+                "injuries": [
+                    {
+                        "status": "Out",
+                        "date": "2026-12-14T15:00Z",
+                        "shortComment": "Matthews (upper body) is out.",
+                        "details": {"type": "Upper Body"},
+                        "athlete": {"displayName": "Auston Matthews", "position": {"abbreviation": "C"}},
+                    }
+                ],
+            }
+        ]
+    }
+
+    class _Resp:
+        status_code = 200
+
+        def raise_for_status(self) -> None:
+            return None
+
+        def json(self) -> dict:
+            return payload
+
+    monkeypatch.setattr(inj_mod.cffi_requests, "get", lambda url, **kw: _Resp())
+    monkeypatch.setattr(
+        inj_mod,
+        "_fetch_nhl_player_usage",
+        lambda: {"auston matthews|F": {"points_per_game": 1.3, "toi_per_game": 21.0, "gp": 30, "team_gp": 30}},
+    )
+    monkeypatch.setattr(inj_mod, "_load_nhl_team_goalies_lookup", lambda db_path=None: {})
+    inj_mod.ingest_injuries(sport="NHL", db_path=db_file, now=now)
+    with db_session(db_path=db_file, read_only=True) as conn:
+        flags = {r["team"]: int(r["injury_flag"]) for r in conn.execute("SELECT team, injury_flag FROM team_stats").fetchall()}
+    assert flags["Boston Bruins"] == 0  # healthy team: stale flag cleared
+
+
+def test_stats_gameday_rolls_over_at_6am_et_and_finals_backfill_dates(tmp_path: Path) -> None:
+    """Daily NBA/NHL stats refresh waits for West Coast finals (06:00 ET rollover) and re-pulls dates missing a final."""
+    from scripts.export_static import finals_refresh_dates, stats_gameday
+
+    # 05:10 UTC Dec 11 = 00:10 ET: still the Dec 10 gameday (10:30 PM ET tips in play) -> no refresh yet
+    assert stats_gameday(datetime(2026, 12, 11, 5, 10, tzinfo=timezone.utc)) == date(2026, 12, 10)
+    assert stats_gameday(datetime(2026, 12, 11, 10, 50, tzinfo=timezone.utc)) == date(2026, 12, 10)
+    # 11:10 UTC = 06:10 ET: new gameday -> refresh with every Dec 10 final in
+    assert stats_gameday(datetime(2026, 12, 11, 11, 10, tzinfo=timezone.utc)) == date(2026, 12, 11)
+    # a refresh stamped 00:30 ET (05:30 UTC) is stale once the 06:00 ET rollover passes
+    assert stats_gameday(datetime(2026, 12, 11, 5, 30, tzinfo=timezone.utc)) < stats_gameday(
+        datetime(2026, 12, 11, 11, 10, tzinfo=timezone.utc)
+    )
+
+    db_file = tmp_path / "finals.db"
+    init_db(db_path=db_file)
+    with db_session(db_path=db_file) as conn:
+        conn.executemany(
+            "INSERT INTO games (game_id, sport, home_team, away_team, commence_time, status, home_score, away_score) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            [
+                ("n1", "NBA", "Golden State Warriors", "Denver Nuggets", "2026-12-09T03:00:00+00:00", "live", None, None),
+                ("n2", "NBA", "Boston Celtics", "Miami Heat", "2026-12-10T00:30:00+00:00", "final", 110, 101),
+                ("h1", "NHL", "Boston Bruins", "Detroit Red Wings", "2026-12-01T00:00:00+00:00", "live", None, None),
+                ("h2", "NHL", "Dallas Stars", "Vancouver Canucks", "2026-12-14T01:00:00+00:00", "scheduled", None, None),
+            ],
+        )
+    with db_session(db_path=db_file, read_only=True) as conn:
+        dates = finals_refresh_dates(conn, datetime(2026, 12, 14, 12, 0, tzinfo=timezone.utc))
+    # yesterday ET always; n1 (Dec 8 ET, still no final) re-pulled; n2 already final; h1 older than 7 days; h2 = yesterday
+    assert dates == {"NBA": {"20261213", "20261208"}, "NHL": {"20261213"}}
+
+
+def test_evaluate_matchup_spreads_parity_with_api_stake_and_opposing_signals() -> None:
+    """
+    evaluate_matchup (signals_log) follows /api/signals/active on spreads: 2/3 (fair + one market pillar) stakes
+    0.75u (3/3 stays 1.0u), and RLM / Sharp Money on the other side never logs the side (the API shows SKIP).
+    """
+    from engine.fair_line import FairLineResult
+    from engine.market_signals import MarketSignalResult
+
+    t0 = datetime(2026, 12, 14, 0, 0, tzinfo=timezone.utc)
+    game = {"game_id": "g_par", "sport": "NBA", "home_team": "Boston Celtics", "away_team": "Miami Heat", "commence_time": t0.isoformat()}
+    fair = FairLineResult(
+        sport="NBA", home_team="Boston Celtics", away_team="Miami Heat",
+        fair_home_spread=-9.0, expected_home_margin=9.0, fair_total=225.0,
+        home_rest_days=1, away_rest_days=1, rest_adjustment=0.0, components={},
+    )
+
+    def _mkt(rlm_side: str | None, sharp_side: str | None) -> MarketSignalResult:
+        return MarketSignalResult(
+            bookmaker="consensus", opening_home_line=-6.0, current_home_line=-6.0, line_move=0.0,
+            rlm_detected=rlm_side is not None, rlm_side=rlm_side,
+            sharp_money_detected=sharp_side is not None, sharp_side=sharp_side,
+            home_bets_pct=40.0, away_bets_pct=60.0, home_money_pct=60.0, away_money_pct=40.0,
+            money_diff_pct=20.0, injury_shock=False, key_number_crossed=None,
+            current_home_odds=-110.0, current_away_odds=-110.0, opening_home_odds=-110.0, opening_away_odds=-110.0,
+        )
+
+    full = evaluate_matchup(game, fair, _mkt("home", "home"))
+    assert full is not None and full.side_key == "home" and full.tier == 1 and full.stake_units == 1.0
+    two = evaluate_matchup(game, fair, _mkt(None, "home"))
+    assert two is not None and two.tier == 1 and two.stake_units == 0.75
+    # Sharp Money on the opposite side -> the API shows SKIP, so nothing is logged
+    assert evaluate_matchup(game, fair, _mkt("home", "away")) is None
+    assert evaluate_matchup(game, fair, _mkt(None, "away")) is None
+
+
+def test_nhl_puckline_edge_rounding_matches_api() -> None:
+    """The puck-line edge is cover% − no-vig market% with both rounded to 0.1 pp, as in /api/signals/active."""
+    import inspect
+
+    import engine.evaluator as ev
+
+    src = inspect.getsource(ev.evaluate_matchup)
+    assert "round(h_cov - round(mkt_hp, 1), 1)" in src
+    assert "round(a_cov - round(100.0 - mkt_hp, 1), 1)" in src
+    # 55.0 cover vs 52.04 no-vig: the API computes 55.0 - 52.0 = 3.0 (>= 3.0 threshold); so must the evaluator
+    assert round(55.0 - round(52.04, 1), 1) == 3.0
+
+
+
+def test_persist_public_splits_appends_only_changed_splits_and_drops_redundant_index(tmp_path: Path) -> None:
+    """Identical consecutive splits are not re-inserted (latest row unchanged); idx_splits_game_ts is dropped."""
+    from ingestors.splits_scraper import persist_public_splits
+
+    db_file = tmp_path / "splits.db"
+    init_db(db_path=db_file)
+    with db_session(db_path=db_file) as conn:
+        conn.execute(
+            "INSERT INTO games (game_id, sport, home_team, away_team, commence_time, status) "
+            "VALUES ('g_s', 'NBA', 'Boston Celtics', 'Miami Heat', '2026-12-15T00:00:00+00:00', 'scheduled')"
+        )
+    split = {
+        "game_id": "g_s", "home_team": "Boston Celtics", "away_team": "Miami Heat", "market": "spreads",
+        "home_bets_pct": 40.0, "away_bets_pct": 60.0, "home_money_pct": 55.0, "away_money_pct": 45.0,
+    }
+    t0 = datetime(2026, 12, 14, 18, 0, tzinfo=timezone.utc)
+    assert persist_public_splits("NBA", [split], captured_at=t0, db_path=db_file) == 1
+    assert persist_public_splits("NBA", [split], captured_at=t0 + timedelta(minutes=20), db_path=db_file) == 0
+    moved = {**split, "home_bets_pct": 38.0, "away_bets_pct": 62.0}
+    assert persist_public_splits("NBA", [moved], captured_at=t0 + timedelta(minutes=40), db_path=db_file) == 1
+    # back to the first values -> a new row again (it differs from the latest row)
+    assert persist_public_splits("NBA", [split], captured_at=t0 + timedelta(minutes=60), db_path=db_file) == 1
+    with db_session(db_path=db_file, read_only=True) as conn:
+        rows = conn.execute("SELECT home_bets_pct FROM public_splits ORDER BY timestamp").fetchall()
+        idx = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'public_splits'")}
+    assert [r[0] for r in rows] == [40.0, 38.0, 40.0]
+    assert "idx_splits_game_ts" not in idx and "idx_splits_game_market_ts" in idx
+
+
+def test_nfl_next_game_rest_map_uses_et_date_not_utc() -> None:
+    """SNF at 8:20 PM ET: a sync at 01:00 UTC Monday (8 PM ET Sunday) must still read the SNF game's rest."""
+    from ingestors.stats_nfl import nfl_next_game_rest_map
+
+    sched = pd.DataFrame(
+        [
+            {"gameday": "2026-12-13", "home_team": "KC", "away_team": "BUF", "home_rest": 7, "away_rest": 4},
+            {"gameday": "2026-12-20", "home_team": "BUF", "away_team": "NE", "home_rest": 7, "away_rest": 7},
+            {"gameday": "2026-12-21", "home_team": "KC", "away_team": "DEN", "home_rest": 8, "away_rest": 7},
+        ]
+    )
+    sunday_night = datetime(2026, 12, 14, 1, 0, tzinfo=timezone.utc)  # 8:00 PM ET Sunday Dec 13
+    rest = nfl_next_game_rest_map(sched, now=sunday_night)
+    assert rest["BUF"] == 4 and rest["KC"] == 7  # tonight's SNF rest (UTC 'today' would give 7 / 8)
+    tuesday = datetime(2026, 12, 15, 15, 0, tzinfo=timezone.utc)
+    assert nfl_next_game_rest_map(sched, now=tuesday)["KC"] == 8
+
+
+def test_model_predictions_log_opening_line_follows_side_flip(tmp_path: Path, monkeypatch) -> None:
+    """When the latest prediction flips side, opening_line is re-oriented to the new side (never a stale sign)."""
+    import api.server as srv
+    from validation.calibration import log_active_model_predictions
+
+    db_file = tmp_path / "mpl.db"
+    init_db(db_path=db_file)
+    t0 = datetime(2026, 12, 14, 12, 0, tzinfo=timezone.utc)
+    with db_session(db_path=db_file) as conn:
+        conn.execute(
+            "INSERT INTO games (game_id, sport, home_team, away_team, commence_time, status) "
+            "VALUES ('g_flip', 'NBA', 'Boston Celtics', 'Miami Heat', ?, 'scheduled')",
+            ((t0 + timedelta(hours=8)).isoformat(),),
+        )
+
+    def _sig(side_key: str) -> dict:
+        home = {"key": "home", "opening_line": -10.5, "market_prob": None, "odds": -110.0}
+        away = {"key": "away", "opening_line": 10.5, "market_prob": None, "odds": -110.0}
+        return {
+            "game_id": "g_flip", "sport": "NBA", "commence_time": (t0 + timedelta(hours=8)).isoformat(),
+            "verdict": "SKIP", "tier": 0, "confluence_score": 0, "recommended_side": side_key,
+            "side_key": side_key, "side_fair_line": -9.0 if side_key == "home" else 9.0,
+            "side_market_line": -9.0 if side_key == "home" else 9.0, "stat_edge": 0.5,
+            "cover_prob_pct": 50.0, "implied_prob_pct": 52.4, "side_odds": -110.0, "ev_pct": -4.0,
+            "sides": [home, away], "raw_inputs": {"raw_fair_spread": -9.0},
+        }
+
+    state = {"side": "home"}
+    monkeypatch.setattr(
+        srv,
+        "compute_active_signals_for_market",
+        lambda db_path, sport=None, market="spreads", now=None, include_raw_inputs=False: (
+            {"signals": [_sig(state["side"])]} if market == "spreads" else {"signals": []}
+        ),
+    )
+    log_active_model_predictions(db_path=db_file, now=t0)
+    state["side"] = "away"
+    log_active_model_predictions(db_path=db_file, now=t0 + timedelta(hours=1))
+    with db_session(db_path=db_file, read_only=True) as conn:
+        row = conn.execute("SELECT side_key, opening_line FROM model_predictions_log WHERE game_id = 'g_flip'").fetchone()
+    assert row["side_key"] == "away" and row["opening_line"] == 10.5  # not the home -10.5 frozen by COALESCE
+
+
+def test_finalize_closing_lines_skips_unpriced_rows_and_breaks_ties_by_id(tmp_path: Path) -> None:
+    from ingestors.odds_api import finalize_closing_lines
+
+    db_file = tmp_path / "close.db"
+    init_db(db_path=db_file)
+    tip = datetime(2026, 12, 14, 0, 0, tzinfo=timezone.utc)
+    with db_session(db_path=db_file) as conn:
+        conn.execute(
+            "INSERT INTO games (game_id, sport, home_team, away_team, commence_time, status) "
+            "VALUES ('g_c', 'NBA', 'Boston Celtics', 'Miami Heat', ?, 'final')",
+            (tip.isoformat(),),
+        )
+        rows = [
+            ((tip - timedelta(hours=2)).isoformat(), -5.0, -110.0, -110.0),
+            ((tip - timedelta(minutes=30)).isoformat(), -5.5, -108.0, -112.0),
+            ((tip - timedelta(minutes=30)).isoformat(), -6.0, -110.0, -110.0),  # same timestamp, later id
+            ((tip - timedelta(minutes=5)).isoformat(), -6.5, None, None),  # unpriced: never the close
+        ]
+        for ts, hl, ho, ao in rows:
+            conn.execute(
+                "INSERT INTO odds_snapshots (game_id, timestamp, bookmaker, market, home_line, home_odds, away_line, away_odds) "
+                "VALUES ('g_c', ?, 'consensus', 'spreads', ?, ?, ?, ?)",
+                (ts, hl, ho, -hl, ao),
+            )
+    finalize_closing_lines(db_path=db_file, now=tip + timedelta(hours=3))
+    with db_session(db_path=db_file, read_only=True) as conn:
+        closes = [r[0] for r in conn.execute("SELECT home_line FROM odds_snapshots WHERE is_closing = 1")]
+    assert closes == [-6.0]
+
+
+def test_sync_game_context_keeps_pregame_weather_once_live(tmp_path: Path, monkeypatch) -> None:
+    """ESPN's in-game weather never replaces the pre-kickoff Open-Meteo string of a live NFL game."""
+    import ingestors.game_context as gc
+
+    db_file = tmp_path / "wx.db"
+    init_db(db_path=db_file)
+    with db_session(db_path=db_file) as conn:
+        conn.execute(
+            "INSERT INTO games (game_id, sport, home_team, away_team, commence_time, status, weather_condition) "
+            "VALUES ('g_live', 'NFL', 'Chicago Bears', 'Green Bay Packers', '2026-12-13T18:00:00+00:00', 'live', 'Open-Meteo: 18F, wind 14 mph')"
+        )
+        conn.execute(
+            "INSERT INTO games (game_id, sport, home_team, away_team, commence_time, status, weather_condition) "
+            "VALUES ('g_sched', 'NFL', 'Buffalo Bills', 'New England Patriots', '2026-12-20T18:00:00+00:00', 'scheduled', NULL)"
+        )
+
+    class _R:
+        status_code = 200
+
+        def json(self) -> dict:
+            return {}
+
+    monkeypatch.setattr(gc.cffi_requests, "get", lambda url, **kw: _R())
+    monkeypatch.setattr(
+        gc,
+        "parse_espn_game_context",
+        lambda sp, payload: [
+            {"home_team": "Chicago Bears", "away_team": "Green Bay Packers", "is_neutral": 0, "is_indoor": 0, "weather_condition": "1 (49°F)"},
+            {"home_team": "Buffalo Bills", "away_team": "New England Patriots", "is_neutral": 0, "is_indoor": 0, "weather_condition": "7 (30°F)"},
+        ],
+    )
+    monkeypatch.setattr(gc, "fetch_open_meteo_nfl_weather", lambda rows: {})
+    gc.sync_game_context(sport="NFL", db_path=db_file)
+    with db_session(db_path=db_file, read_only=True) as conn:
+        wx = {r["game_id"]: r["weather_condition"] for r in conn.execute("SELECT game_id, weather_condition FROM games")}
+    assert wx["g_live"] == "Open-Meteo: 18F, wind 14 mph"
+    assert wx["g_sched"] == "7 (30°F)"
+
+
+def test_clv_roi_excludes_unpriced_losses_like_unpriced_wins_and_grades_only_finals(tmp_path: Path) -> None:
+    """A decided pick without the real taken price counts in win rate but never in ROI, win or loss alike."""
+    db_file = tmp_path / "roi.db"
+    init_db(db_path=db_file)
+    tip = datetime(2026, 12, 13, 0, 0, tzinfo=timezone.utc)
+    with db_session(db_path=db_file) as conn:
+        conn.executemany(
+            "INSERT INTO games (game_id, sport, home_team, away_team, commence_time, status, home_score, away_score) VALUES (?, 'NBA', ?, ?, ?, ?, ?, ?)",
+            [
+                ("r1", "Boston Celtics", "Miami Heat", tip.isoformat(), "final", 110, 100),  # BOS -5.5 wins
+                ("r2", "Denver Nuggets", "Utah Jazz", tip.isoformat(), "final", 100, 110),  # DEN -5.5 loses, no price
+                ("r3", "Los Angeles Lakers", "Phoenix Suns", tip.isoformat(), "live", 60, 40),  # not final yet
+            ],
+        )
+        sig_ts = (tip - timedelta(hours=2)).isoformat()
+        for gid, side, odds in (("r1", "Boston Celtics -5.5", -110.0), ("r2", "Denver Nuggets -5.5", None), ("r3", "Los Angeles Lakers -5.5", -110.0)):
+            conn.execute(
+                "INSERT INTO signals_log (game_id, timestamp, fair_line, market_line_at_signal, stat_edge, recommended_side, "
+                "stake_units, closing_line, clv_points, tier, market, side_odds, opp_odds, clv_method) "
+                "VALUES (?, ?, -8.0, -5.5, 2.5, ?, 1.0, -6.0, 0.5, 1, 'spreads', ?, -110.0, 'line_novig_v1')",
+                (gid, sig_ts, side, odds),
+            )
+    res = TestClient(create_app(db_path=db_file)).get("/api/validation/clv?market=spreads").json()
+    overall = res["overall"]
+    assert overall["win_rate_pct"] == 50.0  # 1 win (r1) + 1 loss (r2); r3 is not final -> not graded
+    assert overall["graded_odds_missing"] == 1
+    assert overall["net_units"] == round(100 / 110, 2)  # only the priced win counts in ROI
+    assert overall["roi_pct"] == round(100 / 110 * 100, 1)
+
+
+def test_ingest_nba_stats_cloud_path_clears_stale_local_1h_profiles(tmp_path: Path, monkeypatch) -> None:
+    """stats.nba.com blocked -> ESPN path: NBA team_half_profiles left by a local nba_api run are removed."""
+    import nba_api.stats.endpoints as nba_ep
+
+    import ingestors.stats_nba as stats_nba
+
+    db_file = tmp_path / "nba_cloud.db"
+    init_db(db_path=db_file)
+    with db_session(db_path=db_file) as conn:
+        conn.execute(
+            "INSERT INTO team_half_profiles (sport, team, updated_at, off_1h, def_1h, net_1h, pace_1h) "
+            "VALUES ('NBA', 'Boston Celtics', '2026-12-01T00:00:00+00:00', 118.0, 110.0, 8.0, 99.0)"
+        )
+        conn.execute(
+            "INSERT INTO team_half_profiles (sport, team, updated_at, rz_td_rate) VALUES ('NFL', 'Chicago Bears', '2026-12-01T00:00:00+00:00', 0.56)"
+        )
+
+    def _blocked(*a, **kw):
+        raise TimeoutError("stats.nba.com blocked")
+
+    monkeypatch.setattr(nba_ep, "LeagueDashTeamStats", _blocked)
+    monkeypatch.setattr(nba_ep, "LeagueGameFinder", _blocked)
+    monkeypatch.setattr(stats_nba, "_fetch_espn_nba_recent_games", lambda: ([], {}))
+    monkeypatch.setattr(
+        stats_nba,
+        "_fetch_espn_nba_team_stats",
+        lambda rest_map=None, recent_games=None: [
+            {"sport": "NBA", "team": "Boston Celtics", "updated_at": "2026-12-14T12:00:00+00:00", "off_metric": 118.0,
+             "def_metric": 110.0, "pace_or_tempo": 99.0, "rest_days": 1, "injury_flag": 0, "net_metric": 8.0, "success_rate": None}
+        ],
+    )
+    monkeypatch.setattr(stats_nba, "sync_espn_nba_season_results", lambda db_path=None: [])
+    assert stats_nba.ingest_nba_stats(db_path=db_file) >= 1
+    with db_session(db_path=db_file, read_only=True) as conn:
+        left = [(r["sport"], r["team"]) for r in conn.execute("SELECT sport, team FROM team_half_profiles")]
+    assert left == [("NFL", "Chicago Bears")]
+
+
+def test_moneyline_sides_export_cross_market_guard_for_calc_mx_parity():
+    """Calc. MX must apply the API's Moneyline cross-market guard (intraday crash, spread move, ML shock) to the
+    side the user prices, so both ML sides export market_against / injury_shock computed by the same rule."""
+    import inspect
+
+    import api.server as srv
+
+    src = inspect.getsource(srv)
+    assert "def _ml_market_against(k: str) -> bool:" in src
+    assert "market_against = _ml_market_against(side_key)" in src
+    assert '_s["market_against"] = _ml_market_against(_s["key"])' in src
+    assert '_s["injury_shock"] = ml_injury_shock' in src
+    # sides_payload only strips internal keys, so the guard reaches spreads/moneyline JSON
+    assert '{k: v for k, v in s.items() if k not in ("market_score", "injured")}' in src

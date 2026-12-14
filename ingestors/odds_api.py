@@ -964,7 +964,8 @@ def finalize_closing_lines(db_path: Path | None = None, now: datetime | None = N
                     """
                     SELECT id FROM odds_snapshots
                     WHERE game_id = ? AND bookmaker = ? AND market = ? AND timestamp <= ?
-                    ORDER BY timestamp DESC
+                      AND home_line IS NOT NULL AND home_odds IS NOT NULL AND away_odds IS NOT NULL
+                    ORDER BY timestamp DESC, id DESC
                     LIMIT 1
                     """,
                     (gid, bm, mkt, commence),

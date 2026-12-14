@@ -907,6 +907,11 @@ def ingest_nba_stats(season: str | None = None, db_path: Path | None = None) -> 
                     """,
                     fh_records,
                 )
+        elif season_df is None or season_df.empty:
+            # Cloud ESPN path: it never produces NBA 1H profiles, so any left by a local nba_api run (a DB pushed to KV)
+            # would freeze forever and silently re-enter the cloud 1H fair line. Clear them: the cloud 1H line is the
+            # validated full-game-scaled one (no team_half_profiles).
+            conn.execute("DELETE FROM team_half_profiles WHERE sport = 'NBA'")
 
         if recent_games:
             conn.execute("DELETE FROM team_recent_games WHERE sport = 'NBA'")

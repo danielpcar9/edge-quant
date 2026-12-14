@@ -1821,6 +1821,10 @@ def ingest_injuries(
         nba_l10_presence: dict[str, tuple[int, int]] | None = None
         nba_snapshots: list[dict[str, Any]] | None = [] if sp == "NBA" else None
         pdf_replace_team_dates: set[tuple[str, str]] = set()
+        # Teams whose team_injuries rows this run is authoritative for. None = every team of the sport (the feed
+        # answered); a set = only these teams (ESPN down, official NBA PDF only): every other team keeps its last
+        # known rows and injury_flag instead of being wiped to 0.0 by a feed outage.
+        replace_teams: set[str] | None = None
         team_log_sources: dict[str, dict[str, tuple[float, int]]] = {}
         team_log_report_time: dict[str, str | None] = {}
         if sp == "NBA":
@@ -1879,6 +1883,8 @@ def ingest_injuries(
                     nba_snapshots.extend(espn_snaps)
                 _fill_nba_injury_def(records)
                 team_log_sources["espn"] = _nba_team_log_impacts(espn_summary, espn_records)
+            else:
+                replace_teams = set(pdf_covered) | set(pdf_summary)
             team_log_sources["nba_pdf"] = _nba_team_log_impacts(pdf_summary, pdf_records)
             team_log_report_time["nba_pdf"] = official_nba_report.report_time_utc.isoformat()
         else:
@@ -1896,7 +1902,13 @@ def ingest_injuries(
                 team_log_sources["espn"] = _nba_team_log_impacts(team_summary, records)
 
         with db_session(db_path=db_path) as conn:
-            conn.execute("DELETE FROM team_injuries WHERE sport = ?", (sp,))
+            if replace_teams is None:
+                conn.execute("DELETE FROM team_injuries WHERE sport = ?", (sp,))
+            else:
+                conn.executemany(
+                    "DELETE FROM team_injuries WHERE sport = ? AND team = ?",
+                    [(sp, tm) for tm in sorted(replace_teams)],
+                )
             if records:
                 conn.executemany(
                     """
@@ -1913,7 +1925,31 @@ def ingest_injuries(
                     records,
                 )
 
-            # Reset injury_flag on latest team_stats rows for this sport, then apply fresh flags
+            # Reset injury_flag on the latest team_stats row of every team this run covers (a healthy team is absent
+            # from team_summary and must drop a stale 1), then apply fresh flags
+            if replace_teams is None:
+                stale_flag_teams = [
+                    r["team"]
+                    for r in conn.execute(
+                        "SELECT DISTINCT team FROM team_stats WHERE sport = ? AND injury_flag = 1", (sp,)
+                    ).fetchall()
+                ]
+            else:
+                stale_flag_teams = sorted(replace_teams)
+            for team_name in stale_flag_teams:
+                if team_name in team_summary:
+                    continue
+                latest = conn.execute(
+                    """
+                    SELECT id FROM team_stats
+                    WHERE sport = ? AND team = ?
+                    ORDER BY updated_at DESC, id DESC
+                    LIMIT 1
+                    """,
+                    (sp, team_name),
+                ).fetchone()
+                if latest:
+                    conn.execute("UPDATE team_stats SET injury_flag = 0 WHERE id = ?", (latest["id"],))
             for team_name, info in team_summary.items():
                 latest = conn.execute(
                     """

@@ -7,6 +7,7 @@ import logging
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+from zoneinfo import ZoneInfo
 
 import pandas as pd
 import polars as pl
@@ -33,6 +34,30 @@ def current_nfl_season(now: datetime | None = None) -> int:
     """Return the active NFL season year (Sept-Feb belongs to the Sept start year)."""
     dt = now or datetime.now(timezone.utc)
     return dt.year if dt.month >= 9 else dt.year - 1
+
+
+def nfl_next_game_rest_map(schedules_df: pd.DataFrame | None, now: datetime | None = None) -> dict[str, int]:
+    """
+    nflverse home_rest / away_rest of each team's next game (today included). `gameday` is an ET calendar date, so
+    'today' is the ET date, never the runner's UTC date: after 00:00 UTC (7 PM ET) a UTC 'today' already skipped
+    SNF/MNF and loaded next week's rest for those teams.
+    """
+    rest_map: dict[str, int] = {}
+    if schedules_df is None or schedules_df.empty or "gameday" not in schedules_df.columns:
+        return rest_map
+    sched = schedules_df.copy()
+    sched["gameday_dt"] = pd.to_datetime(sched["gameday"], errors="coerce")
+    ref = now or datetime.now(timezone.utc)
+    today = pd.Timestamp(ref.astimezone(ZoneInfo("America/New_York")).date())
+    upcoming = sched[sched["gameday_dt"] >= today].sort_values("gameday_dt")
+    for _, row in upcoming.iterrows():
+        home = str(row.get("home_team", ""))
+        away = str(row.get("away_team", ""))
+        if home and home not in rest_map and pd.notna(row.get("home_rest")):
+            rest_map[home] = int(row["home_rest"])
+        if away and away not in rest_map and pd.notna(row.get("away_rest")):
+            rest_map[away] = int(row["away_rest"])
+    return rest_map
 
 
 def compute_nfl_team_metrics(
@@ -91,20 +116,7 @@ def compute_nfl_team_metrics(
         .sort(["defteam", "week", "game_id"])
     )
 
-    rest_map: dict[str, int] = {}
-    if schedules_df is not None and not schedules_df.empty:
-        sched = schedules_df.copy()
-        if "gameday" in sched.columns:
-            sched["gameday_dt"] = pd.to_datetime(sched["gameday"], errors="coerce")
-            today = pd.Timestamp.now(tz=None).normalize()
-            upcoming = sched[sched["gameday_dt"] >= today].sort_values("gameday_dt")
-            for _, row in upcoming.iterrows():
-                home = str(row.get("home_team", ""))
-                away = str(row.get("away_team", ""))
-                if home and home not in rest_map and pd.notna(row.get("home_rest")):
-                    rest_map[home] = int(row["home_rest"])
-                if away and away not in rest_map and pd.notna(row.get("away_rest")):
-                    rest_map[away] = int(row["away_rest"])
+    rest_map = nfl_next_game_rest_map(schedules_df)
 
     teams = sorted(
         set(off_games["posteam"].unique().to_list())

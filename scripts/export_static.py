@@ -38,6 +38,45 @@ logger = logging.getLogger(__name__)
 
 DEFAULT_OUT_DIR = settings.base_dir / "frontend" / "public" / "data"
 
+ET_TZ = ZoneInfo("America/New_York")
+# The daily NBA/NHL stats refresh rolls over at 06:00 ET, not midnight: 10:00-10:30 PM ET West Coast tips are still
+# being played at 00:10 ET, and a midnight rollover froze team_stats / ESPN finals for 24 h without them.
+STATS_GAMEDAY_ROLLOVER_HOURS_ET = 6
+FINALS_BACKFILL_DAYS = 7
+
+
+def stats_gameday(dt: datetime) -> Any:
+    """ET 'gameday' of a UTC timestamp for the daily stats refresh (the day starts at 06:00 ET)."""
+    return (dt.astimezone(ET_TZ) - timedelta(hours=STATS_GAMEDAY_ROLLOVER_HOURS_ET)).date()
+
+
+def finals_refresh_dates(conn: Any, now_utc: datetime) -> dict[str, set[str]]:
+    """
+    ET dates (YYYYMMDD) to re-pull from the Action Network scoreboard so started NBA/NHL games record final scores and
+    CLV: always yesterday ET, plus any date in the last 7 days with a started game still missing its final.
+    """
+    et_now_date = now_utc.astimezone(ET_TZ).date()
+    yday = (et_now_date - timedelta(days=1)).strftime("%Y%m%d")
+    out: dict[str, set[str]] = {"NBA": {yday}, "NHL": {yday}}
+    cutoff = (now_utc - timedelta(days=FINALS_BACKFILL_DAYS)).isoformat()
+    rows = conn.execute(
+        """
+        SELECT sport, commence_time FROM games
+        WHERE sport IN ('NBA', 'NHL')
+          AND (home_score IS NULL OR status != 'final')
+          AND commence_time < ? AND commence_time >= ?
+        """,
+        (now_utc.isoformat(), cutoff),
+    ).fetchall()
+    for r in rows:
+        try:
+            et_d = datetime.fromisoformat(str(r["commence_time"]).replace("Z", "+00:00")).astimezone(ET_TZ).date()
+        except Exception:
+            continue
+        if et_d < et_now_date:
+            out[str(r["sport"])].add(et_d.strftime("%Y%m%d"))
+    return out
+
 
 def _checkpoint_sqlite(db_path: Path) -> None:
     """Flush WAL frames cleanly into the main SQLite file before committing/deploying."""
@@ -62,17 +101,25 @@ def run_cloud_sync(db_path: Path | None = None) -> dict[str, Any]:
             logger.warning("Cloud sync step %s failed (continuing): %s", label, exc)
             summary[label] = 0
 
-    # Refresh yesterday's ET NBA & NHL slates so finished games record final scores & CLV
+    # Refresh yesterday's ET NBA & NHL slates (+ any date of the last 7 days still missing a final) so finished
+    # games record final scores & CLV
     if not settings.odds_api_key or settings.odds_api_key == "your_the_odds_api_key_here":
-        yday_et = (datetime.now(ZoneInfo("America/New_York")).date() - timedelta(days=1)).strftime("%Y%m%d")
-        for sp_yday in ("NBA", "NHL"):
-            try:
-                fetch_action_network_live_schedule_and_odds(sp_yday, date_str=yday_et, db_path=target_db)
-            except Exception as exc:
-                logger.warning("Yesterday %s scoreboard sync skipped: %s", sp_yday, exc)
+        try:
+            with db_session(db_path=target_db, read_only=True) as conn:
+                refresh_dates = finals_refresh_dates(conn, datetime.now(timezone.utc))
+        except Exception as exc:
+            logger.warning("Final-score backfill date scan failed (yesterday only): %s", exc)
+            yday_et = (datetime.now(ET_TZ).date() - timedelta(days=1)).strftime("%Y%m%d")
+            refresh_dates = {"NBA": {yday_et}, "NHL": {yday_et}}
+        for sp_yday, date_set in refresh_dates.items():
+            for d_str in sorted(date_set):
+                try:
+                    fetch_action_network_live_schedule_and_odds(sp_yday, date_str=d_str, db_path=target_db)
+                except Exception as exc:
+                    logger.warning("%s scoreboard sync for %s skipped: %s", sp_yday, d_str, exc)
 
-    # Refresh NBA / NFL team stats & defensive context at most once per ET gameday
-    et_today = datetime.now(ZoneInfo("America/New_York")).date()
+    # Refresh NBA / NHL team stats & defensive context at most once per stats gameday (rolls over at 06:00 ET)
+    et_today = stats_gameday(datetime.now(timezone.utc))
 
     def _is_stale(table: str, sport: str | None = None, max_hours: float | None = None) -> bool:
         with db_session(db_path=target_db, read_only=True) as conn:
@@ -86,7 +133,7 @@ def run_cloud_sync(db_path: Path | None = None) -> dict[str, Any]:
             dt = datetime.fromisoformat(str(ts).replace("Z", "+00:00"))
             if max_hours is not None:
                 return (datetime.now(timezone.utc) - dt).total_seconds() / 3600.0 >= max_hours
-            return dt.astimezone(ZoneInfo("America/New_York")).date() < et_today
+            return stats_gameday(dt) < et_today
         except Exception:
             return True
 
@@ -396,7 +443,19 @@ def push_bundle_to_worker(
     skipped: list[str] = []
 
     with httpx.Client(timeout=30.0) as client:
-        for filename, content in files.items():
+        # The DB goes first and meta.json last: if a PUT fails mid-push, KV never advertises a new exported_at (which
+        # makes clients refresh) over a DB that the next sync would restore without this run's rows.
+        db_gz = gzip.compress(db_path.read_bytes(), compresslevel=6)
+        db_resp = client.put(
+            f"{base}/internal/db",
+            headers={**headers, "Content-Type": "application/gzip"},
+            content=db_gz,
+        )
+        db_resp.raise_for_status()
+
+        ordered = [k for k in files if k != "meta.json"] + (["meta.json"] if "meta.json" in files else [])
+        for filename in ordered:
+            content = files[filename]
             payload_bytes = json.dumps(content, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
             digest = hashlib.sha256(payload_bytes).hexdigest()
             if (
@@ -414,14 +473,6 @@ def push_bundle_to_worker(
             resp.raise_for_status()
             _last_pushed_digests[filename] = digest
             pushed.append(filename)
-
-        db_gz = gzip.compress(db_path.read_bytes(), compresslevel=6)
-        db_resp = client.put(
-            f"{base}/internal/db",
-            headers={**headers, "Content-Type": "application/gzip"},
-            content=db_gz,
-        )
-        db_resp.raise_for_status()
 
     if force_full:
         _last_full_push_monotonic = now

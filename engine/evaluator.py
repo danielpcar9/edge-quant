@@ -132,8 +132,10 @@ def evaluate_matchup(
             fair_total=fair.fair_total, lambda_side=lam_a, lambda_opp=lam_h,
             opening_side_ml_prob=open_a_ml_p,
         )
-        h_edge = round(h_cov - mkt_hp, 2)
-        a_edge = round(a_cov - mkt_ap, 2)
+        # Same rounding as /api/signals/active (market prob to 0.1 pp, edge to 0.1 pp), so a side sitting on the 3.0 pp
+        # threshold gets the same verdict in the UI and in signals_log (55.0 vs 52.04 -> 3.0, not 2.96)
+        h_edge = round(h_cov - round(mkt_hp, 1), 1)
+        a_edge = round(a_cov - round(100.0 - mkt_hp, 1), 1)
 
         if h_edge >= a_edge:
             side_key = "home"
@@ -195,6 +197,13 @@ def evaluate_matchup(
 
     rlm_confirms = market.rlm_detected and market.rlm_side == side_key
     sharp_confirms = market.sharp_money_detected and market.sharp_side == side_key
+    # RLM / Sharp Money on the OTHER side: /api/signals/active shows the side as SKIP (opposing_signals_label), so it
+    # is never logged either (same rule as the totals and Moneyline evaluators)
+    opp_key = "away" if side_key == "home" else "home"
+    opp_has_market = bool(
+        (market.rlm_detected and market.rlm_side == opp_key)
+        or (market.sharp_money_detected and market.sharp_side == opp_key)
+    )
 
     formatted_line = f"{side_market_line:+.1f}"
     rec_label = f"{side_team} {formatted_line}"
@@ -245,6 +254,8 @@ def evaluate_matchup(
     )
     if sp_adverse_crash and score < 3:
         return None
+    if opp_has_market:
+        return None
 
     tier = 0
     stake = 0.0
@@ -258,7 +269,9 @@ def evaluate_matchup(
 
     if stat_edge >= threshold and (rlm_confirms or sharp_confirms):
         tier = 1
-        stake = settings.tier1_stake_units
+        # 3/3 -> full stake, 2/3 (fair + one market pillar) -> 0.75u, 1:1 with /api/signals/active and the totals /
+        # Moneyline evaluators
+        stake = settings.tier1_stake_units if (rlm_confirms and sharp_confirms) else 0.75
         if rlm_confirms:
             notes_parts.append("RLM confirmed")
         if sharp_confirms:

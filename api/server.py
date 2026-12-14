@@ -741,10 +741,18 @@ def compute_active_signals_for_market(
                 intraday_rise_home = (curr_hp - min(ml_probs_series)) if ml_probs_series else 0.0
                 sp_move = sp_mkt_ml.line_move if (sp_mkt_ml and sp != "NHL") else 0.0
                 sp_adverse_limit = 1.5 if sp in ("NBA", "NFL") else 99.0
-                market_against = (
-                    (side_key == "home" and (pm <= -ml_adverse or intraday_drop_home <= -3.0 or sp_move >= sp_adverse_limit))
-                    or (side_key == "away" and (pm >= ml_adverse or intraday_rise_home >= 3.0 or sp_move <= -sp_adverse_limit))
-                )
+
+                def _ml_market_against(k: str) -> bool:
+                    return (
+                        (k == "home" and (pm <= -ml_adverse or intraday_drop_home <= -3.0 or sp_move >= sp_adverse_limit))
+                        or (k == "away" and (pm >= ml_adverse or intraday_rise_home >= 3.0 or sp_move <= -sp_adverse_limit))
+                    )
+
+                market_against = _ml_market_against(side_key)
+                # Exported per side so Calc. MX applies the same cross-market guards as the API (both sides)
+                for _s in sides_ordered:
+                    _s["market_against"] = _ml_market_against(_s["key"])
+                    _s["injury_shock"] = ml_injury_shock
 
                 if fair_missing or ml_injury_shock or opp_labels or (market_against and not lead["pillars"]["rlm"]):
                     rec_tier = 0
@@ -1208,6 +1216,15 @@ def compute_active_signals_for_market(
                     opening_total_over_prob=tot_over_novig if sp == "NHL" else None,
                     fair_missing=tot_fair_missing,
                 )
+                tot_fair_only_blocked = (
+                    not tot_fair_missing
+                    and not totals_allow_tier2_fair_only(sp, is_1h)
+                    and fair_edge_ok
+                    and lead["score"] == 1
+                )
+                if tot_fair_only_blocked and prob.verdict == "SKIP" and not prob.odds_missing and not prob.fair_missing:
+                    # Same explicit reason as fair-only blocked sides: say why a 1/3 NBA total is SKIP
+                    prob = dataclasses.replace(prob, verdict_reason=notes_str)
                 recommended_side_str = lead["label"]
                 fair_display_line = fair_tot
                 sides_payload = [
@@ -1277,8 +1294,9 @@ def compute_active_signals_for_market(
                 else (mkt.opening_home_odds if is_primary_side else mkt.opening_away_odds)
             )
 
-            if prob.odds_missing or prob.fair_missing:
-                # No real side price or no model fair -> never staked or logged as a pick (no -110 / 50/50 fallback)
+            if prob.odds_missing or prob.fair_missing or prob.verdict == "SKIP":
+                # No real side price, no model fair, or a SKIP verdict (e.g. EV <= 0) -> never staked: the exported
+                # tier/stake must agree with the verdict (no tier 2 / 0.5u on a SKIP), as in evaluate_matchup
                 rec_tier = 0
                 stake_units = 0.0
 
@@ -1677,7 +1695,6 @@ def create_app(db_path: Path | None = None) -> FastAPI:
         market: str = Query(default="spreads", pattern="^(moneyline|spreads|totals|spreads_1h|totals_1h)$"),
     ) -> dict[str, Any]:
         _ensure_db_exists()
-        _ensure_db_exists()
         return compute_active_signals_for_market(target_db, sport=sport, market=market)
 
     @app.get("/api/odds/history/{game_id}")
@@ -1991,12 +2008,17 @@ def create_app(db_path: Path | None = None) -> FastAPI:
                 hs, as_ = r.get("home_score"), r.get("away_score")
                 if hs is None or as_ is None:
                     return None, 0.0
+                if not is_1h_mkt and str(r.get("status") or "") != "final":
+                    return None, 0.0  # full-game picks are graded on the final score only
                 stake = float(r["stake_units"])
                 rec_str = str(r["recommended_side"])
                 rec_upper = rec_str.strip().upper()
                 rec_lower = rec_str.lower()
                 odds = _graded_side_odds(r)
                 win_profit = round(stake * american_to_decimal_profit(odds), 3) if odds is not None else None
+                # Without the real taken price a decided pick counts in win rate but never in ROI: excluding only the
+                # wins (and keeping the losses) biased ROI down
+                loss_profit = round(-stake, 3) if odds is not None else None
 
                 if is_tot_mkt:
                     total_pts = int(hs) + int(as_)
@@ -2006,7 +2028,7 @@ def create_app(db_path: Path | None = None) -> FastAPI:
                     if diff > 0:
                         return "win", win_profit
                     if diff < 0:
-                        return "loss", round(-stake, 3)
+                        return "loss", loss_profit
                     return "push", 0.0
 
                 is_home = str(r["home_team"]).lower() in rec_lower
@@ -2019,7 +2041,7 @@ def create_app(db_path: Path | None = None) -> FastAPI:
                     if margin == 0:
                         return "push", 0.0
                     if margin < 0:
-                        return "loss", round(-stake, 3)
+                        return "loss", loss_profit
                     return "win", win_profit
 
                 margin = (int(hs) - int(as_)) if is_home else (int(as_) - int(hs))
@@ -2027,7 +2049,7 @@ def create_app(db_path: Path | None = None) -> FastAPI:
                 if adjusted > 0:
                     return "win", win_profit
                 if adjusted < 0:
-                    return "loss", round(-stake, 3)
+                    return "loss", loss_profit
                 return "push", 0.0
 
             def _agg(subset: list[dict[str, Any]]) -> dict[str, Any]:

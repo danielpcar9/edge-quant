@@ -422,10 +422,13 @@ def sync_game_context(sport: str | None = None, db_path: Path | None = None) -> 
                     stadium = NFL_STADIUMS.get(item["home_team"])
                     if stadium and stadium[2]:
                         is_indoor = 1
+                # Weather is a pre-kickoff input: once a game is live, ESPN's in-game reading must not replace the
+                # Open-Meteo kickoff-window string the model used (it stays as the pre-game record).
                 cur = conn.execute(
                     """
                     UPDATE games
-                    SET is_neutral = ?, is_indoor = ?, weather_condition = ?
+                    SET is_neutral = ?, is_indoor = ?,
+                        weather_condition = CASE WHEN status = 'scheduled' THEN ? ELSE weather_condition END
                     WHERE sport = ? AND home_team = ? AND away_team = ? AND status IN ('scheduled', 'live')
                     """,
                     (

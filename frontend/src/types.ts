@@ -57,6 +57,10 @@ export interface SideComparison {
   score: number;
   cover_prob_pct: number;
   ev_pct: number;
+  /** Moneyline only: the API's cross-market adverse-move guard for this side (blocks without RLM). */
+  market_against?: boolean;
+  /** Moneyline only: spread or ML injury shock (cross-market). */
+  injury_shock?: boolean;
 }
 
 export interface NhlContextSummary {

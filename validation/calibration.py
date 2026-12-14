@@ -485,7 +485,11 @@ def log_active_model_predictions(
                 side_key = excluded.side_key,
                 fair_line = excluded.fair_line,
                 market_line = excluded.market_line,
-                opening_line = COALESCE(model_predictions_log.opening_line, excluded.opening_line),
+                opening_line = CASE
+                    WHEN model_predictions_log.side_key = excluded.side_key
+                        THEN COALESCE(model_predictions_log.opening_line, excluded.opening_line)
+                    ELSE excluded.opening_line
+                END,
                 stat_edge = excluded.stat_edge,
                 cover_prob_pct = excluded.cover_prob_pct,
                 push_prob_pct = excluded.push_prob_pct,

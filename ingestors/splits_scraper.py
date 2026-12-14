@@ -416,6 +416,22 @@ def persist_public_splits(
             if hb is None or ab is None:
                 continue
             hm, am = _sanitize_split_pair(sp.get("home_money_pct"), sp.get("away_money_pct"))
+            source = sp.get("source", "action_network")
+            market = sp.get("market", "spreads")
+            # Append only when the split changed: every consumer reads the latest row per (game_id, market), and
+            # identical consecutive rows (most syncs) only grew the KV-synced DB.
+            last = conn.execute(
+                """
+                SELECT home_bets_pct, away_bets_pct, home_money_pct, away_money_pct
+                FROM public_splits
+                WHERE game_id = ? AND market = ? AND source = ?
+                ORDER BY timestamp DESC, id DESC
+                LIMIT 1
+                """,
+                (game_id, market, source),
+            ).fetchone()
+            if last is not None and tuple(last) == (hb, ab, hm, am):
+                continue
 
             conn.execute(
                 """
@@ -428,8 +444,8 @@ def persist_public_splits(
                 (
                     game_id,
                     now_iso,
-                    sp.get("source", "action_network"),
-                    sp.get("market", "spreads"),
+                    source,
+                    market,
                     hb,
                     ab,
                     hm,

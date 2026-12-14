@@ -598,6 +598,11 @@ def fetch_nhl_confirmed_goalies(db_path: Path | None = None) -> int:
             except Exception as exc:
                 logger.debug("NHL gamecenter landing lookup skipped for %s: %s", nhl_gid, exc)
 
+            # A finished game (NHL OFF/FINAL while Action Network still lists it as live) has no boxscore starter lookup
+            # and would fall back to leaders/max(gamesPlayed) with is_confirmed=0, overwriting the real starter: skip it.
+            if gstate in ("OFF", "FINAL"):
+                continue
+
             # Official NHL boxscore exposes boolean `starter: true` once pregame/live starting goalies are official
             box_goalies_by_side: dict[str, list[dict[str, Any]]] = {}
             if gstate in ("PRE", "LIVE", "CRIT"):
@@ -727,6 +732,7 @@ def fetch_nhl_confirmed_goalies(db_path: Path | None = None) -> int:
                     save_pct = excluded.save_pct,
                     games_played = excluded.games_played,
                     updated_at = excluded.updated_at
+                WHERE NOT (nhl_game_goalies.is_confirmed = 1 AND excluded.is_confirmed = 0)
                 """,
                 upserts,
             )

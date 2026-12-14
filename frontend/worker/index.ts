@@ -55,6 +55,10 @@ const ALLOWED_DATA_FILES = new Set([
 const DB_KV_KEY = 'db:sports_mvp.db.gz';
 const COOLDOWN_KV_KEY = 'meta:last_refresh_ms';
 const REFRESH_COOLDOWN_SEC = 120;
+// GitHub Actions runs push all 12 KV keys (fresh process): the cron already spends up to
+// 54 × 12 = 648 of the 1,000 daily KV writes, so manual refreshes in dispatch mode are
+// limited to one per hour (≤ 24 × 13 = 312 writes incl. the cooldown key).
+const DISPATCH_REFRESH_COOLDOWN_SEC = 3600;
 
 async function timingSafeBearerCheck(
   request: Request,
@@ -194,7 +198,7 @@ const DEFAULT_GITHUB_SYNC_REF = 'main';
  */
 async function dispatchGithubSync(
   env: WorkerEnv,
-  source: 'cron'
+  source: 'cron' | 'manual'
 ): Promise<{ ok: boolean; status: number }> {
   const token = env.GITHUB_DISPATCH_TOKEN?.trim();
   if (!token) {
@@ -524,7 +528,10 @@ export default {
 
     // 2. Public on-demand cloud refresh (rate-limited with KV cooldown)
     if (request.method === 'POST' && pathname === '/api/live-refresh') {
-      if (!env.RENDER_SYNC_URL || !env.SYNC_SECRET) {
+      // When the GitHub dispatch token is set, GitHub Actions is the only KV writer: a manual
+      // refresh dispatches the same workflow and never calls Render (no double KV writes).
+      const dispatchMode = Boolean(env.GITHUB_DISPATCH_TOKEN?.trim());
+      if (!dispatchMode && (!env.RENDER_SYNC_URL || !env.SYNC_SECRET)) {
         return jsonResponse({ status: 'not_configured' }, 503);
       }
 
@@ -534,16 +541,30 @@ export default {
         return jsonResponse({
           status: 'cooldown',
           exported_at: previousExportedAt,
-          message: 'Datos actualizados hace menos de 2 minutos',
+          message: dispatchMode
+            ? 'Ya se pidió una actualización hace menos de 1 hora'
+            : 'Datos actualizados hace menos de 2 minutos',
         });
       }
 
+      // Dispatch mode keeps the cooldown even when the dispatch fails: deleting it let every
+      // failed call be retried at once (2 KV writes per attempt) with no rate limit at all.
       await env.EDGE_DATA.put(COOLDOWN_KV_KEY, String(Date.now()), {
-        expirationTtl: REFRESH_COOLDOWN_SEC,
+        expirationTtl: dispatchMode ? DISPATCH_REFRESH_COOLDOWN_SEC : REFRESH_COOLDOWN_SEC,
       });
+
+      if (dispatchMode) {
+        const dispatched = await dispatchGithubSync(env, 'manual');
+        if (!dispatched.ok) {
+          return jsonResponse({ status: 'upstream_error', upstream_status: dispatched.status, stage: 'dispatch' }, 502);
+        }
+        return jsonResponse({ status: 'started', previous_exported_at: previousExportedAt }, 202);
+      }
 
       const result = await triggerRenderSync(env, 'manual');
       if (!result.ok) {
+        // Render fallback only: the client's wake-up flow (GET wake_url, then retry) needs the
+        // cooldown cleared to retry; dispatch mode above never clears it.
         await env.EDGE_DATA.delete(COOLDOWN_KV_KEY);
         const wakeUrl = new URL('/api/health', env.RENDER_SYNC_URL).toString();
         return jsonResponse(

@@ -371,9 +371,6 @@ CREATE INDEX IF NOT EXISTS idx_odds_game_book_market_ts
 CREATE INDEX IF NOT EXISTS idx_odds_opening_closing
     ON odds_snapshots (game_id, market, is_opening, is_closing);
 
-CREATE INDEX IF NOT EXISTS idx_splits_game_ts
-    ON public_splits (game_id, timestamp DESC);
-
 CREATE INDEX IF NOT EXISTS idx_team_stats_sport_team_updated
     ON team_stats (sport, team, updated_at DESC);
 
@@ -822,6 +819,9 @@ def init_db(db_path: Path | None = None) -> dict[str, object]:
         conn.execute(
             "CREATE INDEX IF NOT EXISTS idx_splits_game_market_ts ON public_splits (game_id, market, timestamp DESC);"
         )
+        # Every public_splits query filters (game_id, market): idx_splits_game_market_ts covers them all, so the
+        # (game_id, timestamp) index only cost space in the KV-synced DB.
+        conn.execute("DROP INDEX IF EXISTS idx_splits_game_ts;")
         conn.execute(
             "CREATE INDEX IF NOT EXISTS idx_signals_game_market_ts ON signals_log (game_id, market, timestamp DESC);"
         )

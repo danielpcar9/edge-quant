@@ -29,6 +29,7 @@ import {
   FOLLOW_THROUGH_BODY_DELAY_S,
   FOLLOW_THROUGH_DELAY_S,
 } from '../utils/motion';
+import { calcMxVerdict, noVigImpliedPct } from '../utils/calcVerdict';
 import { fetchStaticGameHistory } from '../utils/staticFallback';
 import { formatVerifiedAgo } from '../utils/timeFormat';
 import { LineAxis } from './LineAxis';
@@ -1665,60 +1666,46 @@ export function SignalDetailsPanel({
                           (calcKey === 'under' && signal.line_move >= adverseMoveLimit)
                         : (calcKey === 'home' && signal.line_move >= adverseMoveLimit) ||
                           (calcKey === 'away' && signal.line_move <= -adverseMoveLimit);
-                  const roundedCustomEdge = Math.round(custom.customEdge * 100) / 100;
-                  const calcFairOk = roundedCustomEdge >= edgeMin;
-                  const calcScore = (calcFairOk ? 1 : 0) + (calcSharp ? 1 : 0) + (calcRlm ? 1 : 0);
-
-                  let customVerdict: 'Pick' | 'Valor' | 'Skip';
-                  let suggestedStake: number;
-                  if (signal.injury_shock || oppHasMarketSignal) {
-                    customVerdict = 'Skip';
-                    suggestedStake = 0;
-                  } else if (calcScore === 3) {
-                    if (custom.evPct > 0) {
-                      customVerdict = 'Pick';
-                      suggestedStake = Math.min(1.0, rawQuarterKelly);
-                    } else {
-                      customVerdict = 'Valor';
-                      suggestedStake = 0;
-                    }
-                  } else if (calcScore === 2) {
-                    if (!calcFairOk) {
-                      customVerdict = 'Pick';
-                      suggestedStake = 0.5;
-                    } else if (custom.evPct > 0) {
-                      customVerdict = 'Pick';
-                      suggestedStake = Math.min(0.75, rawQuarterKelly);
-                    } else {
-                      customVerdict = 'Valor';
-                      suggestedStake = 0;
-                    }
-                  } else if (
-                    calcFairOk &&
-                    roundedCustomEdge >= tier2EdgeMin &&
-                    !marketAgainst &&
-                    custom.evPct > 0
-                  ) {
-                    customVerdict = 'Valor';
-                    suggestedStake = Math.min(0.5, rawQuarterKelly);
-                  } else {
-                    customVerdict = 'Skip';
-                    suggestedStake = 0;
-                  }
+                  // Moneyline / puck-line edges in pp are measured vs the no-vig price, as the API does
+                  // (edge = cover prob − no-vig market prob, both rounded to 0.1)
+                  const isProbEdge = isMoneyline || isNhlPuckLine;
+                  const displayEdge = isProbEdge
+                    ? Math.round(
+                        (custom.pWin * 100 -
+                          Math.round(noVigImpliedPct(oddsInfo.impliedPct, calcSideOdds, activeOppSide?.odds) * 10) / 10) *
+                          10
+                      ) / 10
+                    : custom.customEdge;
+                  const roundedCustomEdge = Math.round(displayEdge * 100) / 100;
+                  const calc = calcMxVerdict({
+                    sport: signal.sport,
+                    isTotals,
+                    isFirstHalf,
+                    isMoneyline,
+                    isNhlPuckLine,
+                    calcKey,
+                    edge: roundedCustomEdge,
+                    edgeMin,
+                    tier2EdgeMin,
+                    sharp: calcSharp,
+                    rlm: calcRlm,
+                    evPct: custom.evPct,
+                    rawQuarterKelly,
+                    injuryShock: Boolean(signal.injury_shock || (isMoneyline && activeCalcSide?.injury_shock)),
+                    oppHasMarketSignal,
+                    lineMove: signal.line_move,
+                    marketAgainst,
+                    mlMarketAgainst: isMoneyline ? (activeCalcSide?.market_against ?? null) : null,
+                  });
+                  const customVerdict = calc.verdict;
+                  const suggestedStake = calc.stake;
 
                   const shortUnit = formatEdgeShortUnit(edgeUnit);
                   const skipReason =
-                    customVerdict === 'Skip' && custom.evPct > 0
-                      ? signal.injury_shock
-                        ? 'Sin apuesta: bloqueado por una noticia de lesión de último minuto (la línea se movió brusco en <15 min).'
-                        : oppHasMarketSignal
-                          ? 'Sin apuesta: el dinero profesional o la línea van en contra de este lado.'
-                          : calcFairOk && marketAgainst && calcScore < 2
-                            ? 'Sin apuesta: la línea se mueve en contra sin apoyo de dinero profesional.'
-                            : calcScore < 2
-                              ? `Sin apuesta: sin apoyo del dinero profesional se requiere ventaja ≥ ${tier2EdgeMin.toFixed(edgeUnit === 'goals' ? 2 : 1)} ${shortUnit}.`
-                              : null
-                      : null;
+                    calc.skipReason ??
+                    (customVerdict === 'Skip' && custom.evPct > 0 && calc.score < 2
+                      ? `Sin apuesta: sin apoyo del dinero profesional se requiere ventaja ≥ ${tier2EdgeMin.toFixed(edgeUnit === 'goals' ? 2 : 1)} ${shortUnit}.`
+                      : null);
 
                   return (
                     <div className="mt-3 grid grid-cols-2 gap-2.5 border-t border-white/[0.08] pt-2.5 text-small sm:grid-cols-3">
@@ -1740,7 +1727,7 @@ export function SignalDetailsPanel({
                           }`}
                         >
                           {formatEvSigned(custom.evPct)}{' '}
-                          ({formatEdgeValue(custom.customEdge, edgeUnit)})
+                          ({formatEdgeValue(displayEdge, edgeUnit)})
                         </p>
                       </div>
                       <div className="col-span-2 flex items-center justify-between border-t border-white/[0.08] pt-2 sm:col-span-1 sm:block sm:border-t-0 sm:pt-0 sm:text-right">
