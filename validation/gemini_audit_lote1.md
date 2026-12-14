@@ -233,3 +233,52 @@ FROM t
 GROUP BY d, source
 ORDER BY d, source;
 ```
+
+## 6. Gate E-02R — re-validación del split off/def de totales NBA con lesiones preopen (pre-registrado 2026-12-14, antes de correr)
+
+**Qué se repite.** El gate original de `scripts/eval_nba_injury_split_oos.py`, el que envió `w_off = 0.60` / `w_def = 0.0`, sin cambiar grilla, folds, criterio de selección ni bootstrap. Lo único que cambia es la fuente de lesiones de cada métrica:
+- **Métricas con entrada al cierre** (MAE vs cierre, MAE vs final, Brier/LL del over al cierre, MAE 1H vs 1H real): lesiones **preclose** (`report_time < tip`), como hasta ahora. Son legítimas, porque el cierre es en el tip.
+- **CLV al opener ESPN** (`|fair − open| ≥ nba_total_edge_threshold`): lesiones **preopen**, último reporte por jugador con `report_time <= tip − 18h`. Es la convención de NBA-1; el timestamp real del opener ESPN no existe en los datos. Tanto el fair de la apuesta como el pool de la liga (centro y φ) se reconstruyen con ese corte.
+
+**Implementación.** `scripts/eval_nba_large_edges_oos.py` recibe `INJURY_CUTOFF_HOURS_BEFORE_TIP`:
+- Con `0.0` (default) se conserva el `< tip` actual.
+- Con `> 0` aplica `report_time <= tip − H`.
+
+Script nuevo: `scripts/eval_nba_injury_split_preopen_oos.py`. Artefacto: `validation/nba_injury_split_preopen_oos_results.json`.
+
+**Brazos.** Todos sobre los mismos juegos de test.
+- **Baseline por nombre `PROD_V5_SPLIT_060_000`.** La producción actual, `0.60/0.0` fijo (`pinned`).
+- **Referencia `LEGACY_SINGLE_040`.** Un solo arrastre de 0.40. Es la producción anterior y contra la que se juzgó el split.
+- **`NESTED_SPLIT`.** Grilla de 24, elegida por MAE vs cierre (preclose) en las temporadas de entrenamiento.
+- **`NESTED_CTL`.** El peso único re-afinado, con la misma regla.
+
+La configuración que se elige con preclose se aplica tal cual a las filas preopen para medir el CLV. No se re-selecciona con preopen.
+
+**Folds y bootstrap.** Se selecciona en 2024-25 y se prueba en 2025-26; se selecciona en 2024-26 y se prueba en 2026-27. Bootstrap pareado por día de juego, `B = 4,000`, `seed = 7`.
+
+**Paridad (FAIL si no se cumple, nunca pasa en vacío).**
+1. Con corte 0, el script reproduce exactamente el artefacto vigente `validation/nba_injury_split_oos_results.json`: mismas selecciones por fold, `n_test = 1,242`, mismos deltas agrupados y mismo CLV `+0.133`.
+2. Con corte 18h:
+   - la paridad del replay contra el motor de producción (`games_checked ≥ 1`, diff 0) y la paridad engine/split siguen en 0;
+   - hay ≥ 1 juego con lesiones preopen no nulas.
+
+**Mínimos (FAIL si no se cumplen).**
+- `n_test ≥ 1,000` juegos, con ≥ 300 por temporada de test.
+- ≥ 100 apuestas CLV por brazo con preopen.
+- Cualquier métrica con `n = 0` falla.
+
+**Regla de decisión. Se mantiene el split solo si se cumple todo esto** (es la misma regla del gate original, aplicada a `NESTED_SPLIT` contra `LEGACY_SINGLE_040`):
+- **(a) Ganancia significativa** en al menos una de estas métricas: IC 95% agrupado `< 0` en MAE vs cierre, MAE vs final o Brier, o `> 0` en el CLV preopen.
+- **(b) Esa métrica cumple dos condiciones:**
+  - mejora en ambas temporadas de test;
+  - el split le gana significativamente a `NESTED_CTL` en ella.
+- **(c) Nada significativamente peor:** ni MAE vs cierre, ni MAE vs final, ni Brier, ni LL, ni MAE 1H, ni CLV preopen.
+- **(d) La producción tampoco empeora.** `PROD_V5_SPLIT_060_000` contra `LEGACY_SINGLE_040` no es significativamente peor en ninguna de esas métricas. Es descriptivo, porque `0.60/0.0` se eligió con todas las temporadas.
+
+**Si falla.** El split pierde su única ganancia propia. Se documenta como rechazado en AGENTS.md junto con el artefacto, y la recomendación es volver al arrastre único `0.40` (`NBA_INJURY_TOTAL_OFF_WEIGHT = NBA_INJURY_TOTAL_DEF_WEIGHT = 0.40`, bit-idéntico al legacy). Ese cambio de producción solo se hace con tu aprobación. No se prueba ningún otro peso en esta corrida.
+
+**Solo se reporta, no forma parte del gate:**
+- La magnitud de la filtración: CLV de cada brazo con preclose contra preopen.
+- Sensibilidad con corte 24h.
+- El CLV del SOS (`nba_totals_sos_oos`), re-expresado con preopen.
+- La cobertura: % de juegos con al menos un reporte preopen.
