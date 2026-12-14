@@ -1,0 +1,1487 @@
+{
+  "generated_at": "2026-12-14T19:12:35+00:00",
+  "replica": "Track 3 production (situational + LIN40_r90), AN opener/closer, lag 1",
+  "by_season": {
+    "2024": {
+      "n": 1303,
+      "fair_mean": 6.015,
+      "fair_sd": 0.211,
+      "open_line_mean": 5.957,
+      "close_line_mean": 5.957,
+      "close_line_sd": 0.441,
+      "final_mean": 6.086,
+      "fair_minus_close_mean": 0.058,
+      "slope_fair_on_close": 0.219,
+      "open_line_share": {
+        "5.5": 0.485,
+        "6.0": 0.107,
+        "6.5": 0.4
+      },
+      "share_fair_ge_6": 0.5,
+      "replica_rule_0.35": {
+        "n_triggers": 152,
+        "pct_over": 7.9,
+        "by_side_line": {
+          "over@5.5": 7,
+          "over@6.0": 5,
+          "under@6.5": 140
+        }
+      },
+      "prod_fair_only_0.525": {
+        "n_triggers": 104,
+        "pct_over": 9.6,
+        "by_side_line": {
+          "over@5.5": 7,
+          "over@6.0": 3,
+          "under@6.5": 94
+        }
+      },
+      "price_sensitivity_fair_only_0.525": {
+        "an_open_mean_hold_pct": 5.08,
+        "an_open_price": {
+          "n_triggers": 104,
+          "pct_over": 9.6,
+          "by_side_line": {
+            "over@5.5": 7,
+            "over@6.0": 3,
+            "under@6.5": 94
+          },
+          "outcome_by_side": {
+            "over": {
+              "n": 10,
+              "win_pct": 80.0,
+              "roi_pct": 49.1
+            },
+            "under": {
+              "n": 94,
+              "win_pct": 57.4,
+              "roi_pct": 3.8
+            }
+          }
+        },
+        "an_close_line_price": {
+          "n_triggers": 143,
+          "pct_over": 16.8,
+          "by_side_line": {
+            "over@5.0": 1,
+            "over@5.5": 18,
+            "over@6.0": 5,
+            "under@6.5": 119
+          },
+          "outcome_by_side": {
+            "over": {
+              "n": 24,
+              "win_pct": 54.2,
+              "roi_pct": 1.7
+            },
+            "under": {
+              "n": 119,
+              "win_pct": 51.3,
+              "roi_pct": -4.5
+            }
+          }
+        },
+        "an_open_line_hold_4.5pct": {
+          "n_triggers": 126,
+          "pct_over": 8.7,
+          "by_side_line": {
+            "over@5.5": 8,
+            "over@6.0": 3,
+            "under@6.5": 115
+          },
+          "outcome_by_side": {
+            "over": {
+              "n": 11,
+              "win_pct": 81.8,
+              "roi_pct": 52.5
+            },
+            "under": {
+              "n": 115,
+              "win_pct": 57.4,
+              "roi_pct": 3.2
+            }
+          }
+        },
+        "an_open_line_hold_3pct": {
+          "n_triggers": 158,
+          "pct_over": 15.2,
+          "by_side_line": {
+            "over@5.5": 21,
+            "over@6.0": 3,
+            "under@6.5": 134
+          },
+          "outcome_by_side": {
+            "over": {
+              "n": 24,
+              "win_pct": 66.7,
+              "roi_pct": 24.3
+            },
+            "under": {
+              "n": 134,
+              "win_pct": 59.0,
+              "roi_pct": 6.9
+            }
+          }
+        },
+        "an_open_line_hold_0pct": {
+          "n_triggers": 257,
+          "pct_over": 47.9,
+          "by_side_line": {
+            "over@5.5": 120,
+            "over@6.0": 3,
+            "under@6.5": 134
+          },
+          "outcome_by_side": {
+            "over": {
+              "n": 123,
+              "win_pct": 58.5,
+              "roi_pct": 9.8
+            },
+            "under": {
+              "n": 134,
+              "win_pct": 59.0,
+              "roi_pct": 10.1
+            }
+          }
+        }
+      }
+    },
+    "2025": {
+      "n": 1267,
+      "fair_mean": 5.972,
+      "fair_sd": 0.151,
+      "open_line_mean": 6.048,
+      "close_line_mean": 6.098,
+      "close_line_sd": 0.476,
+      "final_mean": 6.269,
+      "fair_minus_close_mean": -0.127,
+      "slope_fair_on_close": 0.13,
+      "open_line_share": {
+        "5.5": 0.407,
+        "6.0": 0.002,
+        "6.5": 0.495
+      },
+      "share_fair_ge_6": 0.47,
+      "replica_rule_0.35": {
+        "n_triggers": 349,
+        "pct_over": 0.6,
+        "by_side_line": {
+          "over@5.5": 2,
+          "under@6.5": 347
+        }
+      },
+      "prod_fair_only_0.525": {
+        "n_triggers": 193,
+        "pct_over": 1.0,
+        "by_side_line": {
+          "over@5.5": 2,
+          "under@6.5": 191
+        }
+      },
+      "price_sensitivity_fair_only_0.525": {
+        "an_open_mean_hold_pct": 4.61,
+        "an_open_price": {
+          "n_triggers": 193,
+          "pct_over": 1.0,
+          "by_side_line": {
+            "over@5.5": 2,
+            "under@6.5": 191
+          },
+          "outcome_by_side": {
+            "over": {
+              "n": 2,
+              "win_pct": 0.0,
+              "roi_pct": -100.0
+            },
+            "under": {
+              "n": 191,
+              "win_pct": 52.9,
+              "roi_pct": -3.5
+            }
+          }
+        },
+        "an_close_line_price": {
+          "n_triggers": 232,
+          "pct_over": 4.3,
+          "by_side_line": {
+            "over@5.5": 10,
+            "under@6.5": 219,
+            "under@7.0": 3
+          },
+          "outcome_by_side": {
+            "over": {
+              "n": 10,
+              "win_pct": 50.0,
+              "roi_pct": -0.9
+            },
+            "under": {
+              "n": 222,
+              "win_pct": 45.0,
+              "roi_pct": -16.0
+            }
+          }
+        },
+        "an_open_line_hold_4.5pct": {
+          "n_triggers": 202,
+          "pct_over": 1.0,
+          "by_side_line": {
+            "over@5.5": 2,
+            "under@6.5": 200
+          },
+          "outcome_by_side": {
+            "over": {
+              "n": 2,
+              "win_pct": 0.0,
+              "roi_pct": -100.0
+            },
+            "under": {
+              "n": 200,
+              "win_pct": 53.0,
+              "roi_pct": -3.5
+            }
+          }
+        },
+        "an_open_line_hold_3pct": {
+          "n_triggers": 233,
+          "pct_over": 3.9,
+          "by_side_line": {
+            "over@5.5": 9,
+            "under@6.5": 224
+          },
+          "outcome_by_side": {
+            "over": {
+              "n": 9,
+              "win_pct": 44.4,
+              "roi_pct": -16.0
+            },
+            "under": {
+              "n": 224,
+              "win_pct": 53.6,
+              "roi_pct": -1.7
+            }
+          }
+        },
+        "an_open_line_hold_0pct": {
+          "n_triggers": 311,
+          "pct_over": 27.3,
+          "by_side_line": {
+            "over@5.5": 85,
+            "under@6.5": 226
+          },
+          "outcome_by_side": {
+            "over": {
+              "n": 85,
+              "win_pct": 64.7,
+              "roi_pct": 20.6
+            },
+            "under": {
+              "n": 226,
+              "win_pct": 53.5,
+              "roi_pct": 1.1
+            }
+          }
+        }
+      }
+    },
+    "2026": {
+      "n": 487,
+      "fair_mean": 6.13,
+      "fair_sd": 0.143,
+      "open_line_mean": 6.142,
+      "close_line_mean": 6.207,
+      "close_line_sd": 0.445,
+      "final_mean": 6.386,
+      "fair_minus_close_mean": -0.077,
+      "slope_fair_on_close": 0.124,
+      "open_line_share": {
+        "5.5": 0.355,
+        "6.5": 0.637
+      },
+      "share_fair_ge_6": 0.838,
+      "replica_rule_0.35": {
+        "n_triggers": 104,
+        "pct_over": 1.9,
+        "by_side_line": {
+          "over@5.5": 2,
+          "under@6.5": 102
+        }
+      },
+      "prod_fair_only_0.525": {
+        "n_triggers": 23,
+        "pct_over": 4.3,
+        "by_side_line": {
+          "over@5.5": 1,
+          "under@6.5": 22
+        }
+      },
+      "price_sensitivity_fair_only_0.525": {
+        "an_open_mean_hold_pct": 4.6,
+        "an_open_price": {
+          "n_triggers": 23,
+          "pct_over": 4.3,
+          "by_side_line": {
+            "over@5.5": 1,
+            "under@6.5": 22
+          },
+          "outcome_by_side": {
+            "over": {
+              "n": 1,
+              "win_pct": 0.0,
+              "roi_pct": -100.0
+            },
+            "under": {
+              "n": 22,
+              "win_pct": 50.0,
+              "roi_pct": -4.2
+            }
+          }
+        },
+        "an_close_line_price": {
+          "n_triggers": 36,
+          "pct_over": 27.8,
+          "by_side_line": {
+            "over@5.5": 10,
+            "under@6.5": 26
+          },
+          "outcome_by_side": {
+            "over": {
+              "n": 10,
+              "win_pct": 30.0,
+              "roi_pct": -41.9
+            },
+            "under": {
+              "n": 26,
+              "win_pct": 34.6,
+              "roi_pct": -35.7
+            }
+          }
+        },
+        "an_open_line_hold_4.5pct": {
+          "n_triggers": 24,
+          "pct_over": 8.3,
+          "by_side_line": {
+            "over@5.5": 2,
+            "under@6.5": 22
+          },
+          "outcome_by_side": {
+            "over": {
+              "n": 2,
+              "win_pct": 0.0,
+              "roi_pct": -100.0
+            },
+            "under": {
+              "n": 22,
+              "win_pct": 50.0,
+              "roi_pct": -4.1
+            }
+          }
+        },
+        "an_open_line_hold_3pct": {
+          "n_triggers": 49,
+          "pct_over": 51.0,
+          "by_side_line": {
+            "over@5.5": 25,
+            "under@6.5": 24
+          },
+          "outcome_by_side": {
+            "over": {
+              "n": 25,
+              "win_pct": 44.0,
+              "roi_pct": -19.0
+            },
+            "under": {
+              "n": 24,
+              "win_pct": 45.8,
+              "roi_pct": -10.8
+            }
+          }
+        },
+        "an_open_line_hold_0pct": {
+          "n_triggers": 124,
+          "pct_over": 80.6,
+          "by_side_line": {
+            "over@5.5": 100,
+            "under@6.5": 24
+          },
+          "outcome_by_side": {
+            "over": {
+              "n": 100,
+              "win_pct": 59.0,
+              "roi_pct": 9.7
+            },
+            "under": {
+              "n": 24,
+              "win_pct": 45.8,
+              "roi_pct": -8.1
+            }
+          }
+        }
+      }
+    }
+  },
+  "window_2026_11_30_to_12_13": {
+    "n": 101,
+    "fair_mean": 6.159,
+    "fair_sd": 0.126,
+    "open_line_mean": 6.104,
+    "close_line_mean": 6.188,
+    "close_line_sd": 0.455,
+    "final_mean": 6.386,
+    "fair_minus_close_mean": -0.029,
+    "slope_fair_on_close": 0.091,
+    "open_line_share": {
+      "5.5": 0.396,
+      "6.5": 0.604
+    },
+    "share_fair_ge_6": 0.891,
+    "replica_rule_0.35": {
+      "n_triggers": 16,
+      "pct_over": 0.0,
+      "by_side_line": {
+        "under@6.5": 16
+      }
+    },
+    "prod_fair_only_0.525": {
+      "n_triggers": 3,
+      "pct_over": 0.0,
+      "by_side_line": {
+        "under@6.5": 3
+      }
+    },
+    "price_sensitivity_fair_only_0.525": {
+      "an_open_mean_hold_pct": 4.55,
+      "an_open_price": {
+        "n_triggers": 3,
+        "pct_over": 0.0,
+        "by_side_line": {
+          "under@6.5": 3
+        },
+        "outcome_by_side": {
+          "under": {
+            "n": 3,
+            "win_pct": 100.0,
+            "roi_pct": 90.6
+          }
+        }
+      },
+      "an_close_line_price": {
+        "n_triggers": 7,
+        "pct_over": 71.4,
+        "by_side_line": {
+          "over@5.5": 5,
+          "under@6.5": 2
+        },
+        "outcome_by_side": {
+          "over": {
+            "n": 5,
+            "win_pct": 20.0,
+            "roi_pct": -61.0
+          },
+          "under": {
+            "n": 2,
+            "win_pct": 50.0,
+            "roi_pct": -6.1
+          }
+        }
+      },
+      "an_open_line_hold_4.5pct": {
+        "n_triggers": 3,
+        "pct_over": 0.0,
+        "by_side_line": {
+          "under@6.5": 3
+        },
+        "outcome_by_side": {
+          "under": {
+            "n": 3,
+            "win_pct": 100.0,
+            "roi_pct": 90.5
+          }
+        }
+      },
+      "an_open_line_hold_3pct": {
+        "n_triggers": 11,
+        "pct_over": 63.6,
+        "by_side_line": {
+          "over@5.5": 7,
+          "under@6.5": 4
+        },
+        "outcome_by_side": {
+          "over": {
+            "n": 7,
+            "win_pct": 28.6,
+            "roi_pct": -47.4
+          },
+          "under": {
+            "n": 4,
+            "win_pct": 75.0,
+            "roi_pct": 45.0
+          }
+        }
+      },
+      "an_open_line_hold_0pct": {
+        "n_triggers": 31,
+        "pct_over": 87.1,
+        "by_side_line": {
+          "over@5.5": 27,
+          "under@6.5": 4
+        },
+        "outcome_by_side": {
+          "over": {
+            "n": 27,
+            "win_pct": 63.0,
+            "roi_pct": 17.0
+          },
+          "under": {
+            "n": 4,
+            "win_pct": 75.0,
+            "roi_pct": 49.3
+          }
+        }
+      }
+    }
+  },
+  "by_season_part": {
+    "2024_jan_apr": {
+      "n": 703,
+      "fair_mean": 5.909,
+      "fair_sd": 0.143,
+      "open_line_mean": 5.792,
+      "close_line_mean": 5.857,
+      "close_line_sd": 0.474,
+      "final_mean": 6.058,
+      "fair_minus_close_mean": 0.052,
+      "slope_fair_on_close": 0.116,
+      "open_line_share": {
+        "5.5": 0.694,
+        "6.0": 0.007,
+        "6.5": 0.284
+      },
+      "share_fair_ge_6": 0.306,
+      "replica_rule_0.35": {
+        "n_triggers": 103,
+        "pct_over": 0.0,
+        "by_side_line": {
+          "under@6.5": 103
+        }
+      },
+      "prod_fair_only_0.525": {
+        "n_triggers": 77,
+        "pct_over": 0.0,
+        "by_side_line": {
+          "under@6.5": 77
+        }
+      },
+      "price_sensitivity_fair_only_0.525": {
+        "an_open_mean_hold_pct": 4.81,
+        "an_open_price": {
+          "n_triggers": 77,
+          "pct_over": 0.0,
+          "by_side_line": {
+            "under@6.5": 77
+          },
+          "outcome_by_side": {
+            "under": {
+              "n": 77,
+              "win_pct": 57.1,
+              "roi_pct": 2.9
+            }
+          }
+        },
+        "an_close_line_price": {
+          "n_triggers": 105,
+          "pct_over": 4.8,
+          "by_side_line": {
+            "over@5.0": 1,
+            "over@5.5": 4,
+            "under@6.5": 100
+          },
+          "outcome_by_side": {
+            "over": {
+              "n": 5,
+              "win_pct": 40.0,
+              "roi_pct": -25.5
+            },
+            "under": {
+              "n": 100,
+              "win_pct": 48.0,
+              "roi_pct": -11.1
+            }
+          }
+        },
+        "an_open_line_hold_4.5pct": {
+          "n_triggers": 83,
+          "pct_over": 0.0,
+          "by_side_line": {
+            "under@6.5": 83
+          },
+          "outcome_by_side": {
+            "under": {
+              "n": 83,
+              "win_pct": 55.4,
+              "roi_pct": -0.3
+            }
+          }
+        },
+        "an_open_line_hold_3pct": {
+          "n_triggers": 100,
+          "pct_over": 6.0,
+          "by_side_line": {
+            "over@5.5": 6,
+            "under@6.5": 94
+          },
+          "outcome_by_side": {
+            "over": {
+              "n": 6,
+              "win_pct": 66.7,
+              "roi_pct": 25.4
+            },
+            "under": {
+              "n": 94,
+              "win_pct": 57.4,
+              "roi_pct": 4.2
+            }
+          }
+        },
+        "an_open_line_hold_0pct": {
+          "n_triggers": 156,
+          "pct_over": 39.7,
+          "by_side_line": {
+            "over@5.5": 62,
+            "under@6.5": 94
+          },
+          "outcome_by_side": {
+            "over": {
+              "n": 62,
+              "win_pct": 58.1,
+              "roi_pct": 9.0
+            },
+            "under": {
+              "n": 94,
+              "win_pct": 57.4,
+              "roi_pct": 7.4
+            }
+          }
+        }
+      }
+    },
+    "2024_oct_dec": {
+      "n": 600,
+      "fair_mean": 6.14,
+      "fair_sd": 0.21,
+      "open_line_mean": 6.147,
+      "close_line_mean": 6.074,
+      "close_line_sd": 0.365,
+      "final_mean": 6.118,
+      "fair_minus_close_mean": 0.065,
+      "slope_fair_on_close": 0.261,
+      "open_line_share": {
+        "5.5": 0.24,
+        "6.0": 0.225,
+        "6.5": 0.535
+      },
+      "share_fair_ge_6": 0.727,
+      "replica_rule_0.35": {
+        "n_triggers": 49,
+        "pct_over": 24.5,
+        "by_side_line": {
+          "over@5.5": 7,
+          "over@6.0": 5,
+          "under@6.5": 37
+        }
+      },
+      "prod_fair_only_0.525": {
+        "n_triggers": 27,
+        "pct_over": 37.0,
+        "by_side_line": {
+          "over@5.5": 7,
+          "over@6.0": 3,
+          "under@6.5": 17
+        }
+      },
+      "price_sensitivity_fair_only_0.525": {
+        "an_open_mean_hold_pct": 5.39,
+        "an_open_price": {
+          "n_triggers": 27,
+          "pct_over": 37.0,
+          "by_side_line": {
+            "over@5.5": 7,
+            "over@6.0": 3,
+            "under@6.5": 17
+          },
+          "outcome_by_side": {
+            "over": {
+              "n": 10,
+              "win_pct": 80.0,
+              "roi_pct": 49.1
+            },
+            "under": {
+              "n": 17,
+              "win_pct": 58.8,
+              "roi_pct": 7.9
+            }
+          }
+        },
+        "an_close_line_price": {
+          "n_triggers": 38,
+          "pct_over": 50.0,
+          "by_side_line": {
+            "over@5.5": 14,
+            "over@6.0": 5,
+            "under@6.5": 19
+          },
+          "outcome_by_side": {
+            "over": {
+              "n": 19,
+              "win_pct": 57.9,
+              "roi_pct": 8.9
+            },
+            "under": {
+              "n": 19,
+              "win_pct": 68.4,
+              "roi_pct": 30.3
+            }
+          }
+        },
+        "an_open_line_hold_4.5pct": {
+          "n_triggers": 43,
+          "pct_over": 25.6,
+          "by_side_line": {
+            "over@5.5": 8,
+            "over@6.0": 3,
+            "under@6.5": 32
+          },
+          "outcome_by_side": {
+            "over": {
+              "n": 11,
+              "win_pct": 81.8,
+              "roi_pct": 52.5
+            },
+            "under": {
+              "n": 32,
+              "win_pct": 62.5,
+              "roi_pct": 12.2
+            }
+          }
+        },
+        "an_open_line_hold_3pct": {
+          "n_triggers": 58,
+          "pct_over": 31.0,
+          "by_side_line": {
+            "over@5.5": 15,
+            "over@6.0": 3,
+            "under@6.5": 40
+          },
+          "outcome_by_side": {
+            "over": {
+              "n": 18,
+              "win_pct": 66.7,
+              "roi_pct": 23.9
+            },
+            "under": {
+              "n": 40,
+              "win_pct": 62.5,
+              "roi_pct": 13.0
+            }
+          }
+        },
+        "an_open_line_hold_0pct": {
+          "n_triggers": 101,
+          "pct_over": 60.4,
+          "by_side_line": {
+            "over@5.5": 58,
+            "over@6.0": 3,
+            "under@6.5": 40
+          },
+          "outcome_by_side": {
+            "over": {
+              "n": 61,
+              "win_pct": 59.0,
+              "roi_pct": 10.5
+            },
+            "under": {
+              "n": 40,
+              "win_pct": 62.5,
+              "roi_pct": 16.4
+            }
+          }
+        }
+      }
+    },
+    "2025_jan_apr": {
+      "n": 664,
+      "fair_mean": 5.982,
+      "fair_sd": 0.149,
+      "open_line_mean": 6.141,
+      "close_line_mean": 6.196,
+      "close_line_sd": 0.442,
+      "final_mean": 6.367,
+      "fair_minus_close_mean": -0.213,
+      "slope_fair_on_close": 0.15,
+      "open_line_share": {
+        "5.5": 0.355,
+        "6.0": 0.002,
+        "6.5": 0.634
+      },
+      "share_fair_ge_6": 0.492,
+      "replica_rule_0.35": {
+        "n_triggers": 244,
+        "pct_over": 0.0,
+        "by_side_line": {
+          "under@6.5": 244
+        }
+      },
+      "prod_fair_only_0.525": {
+        "n_triggers": 124,
+        "pct_over": 0.0,
+        "by_side_line": {
+          "under@6.5": 124
+        }
+      },
+      "price_sensitivity_fair_only_0.525": {
+        "an_open_mean_hold_pct": 4.61,
+        "an_open_price": {
+          "n_triggers": 124,
+          "pct_over": 0.0,
+          "by_side_line": {
+            "under@6.5": 124
+          },
+          "outcome_by_side": {
+            "under": {
+              "n": 124,
+              "win_pct": 52.4,
+              "roi_pct": -3.5
+            }
+          }
+        },
+        "an_close_line_price": {
+          "n_triggers": 131,
+          "pct_over": 2.3,
+          "by_side_line": {
+            "over@5.5": 3,
+            "under@6.5": 125,
+            "under@7.0": 3
+          },
+          "outcome_by_side": {
+            "over": {
+              "n": 3,
+              "win_pct": 33.3,
+              "roi_pct": -32.7
+            },
+            "under": {
+              "n": 128,
+              "win_pct": 43.0,
+              "roi_pct": -18.7
+            }
+          }
+        },
+        "an_open_line_hold_4.5pct": {
+          "n_triggers": 130,
+          "pct_over": 0.0,
+          "by_side_line": {
+            "under@6.5": 130
+          },
+          "outcome_by_side": {
+            "under": {
+              "n": 130,
+              "win_pct": 51.5,
+              "roi_pct": -5.2
+            }
+          }
+        },
+        "an_open_line_hold_3pct": {
+          "n_triggers": 144,
+          "pct_over": 2.1,
+          "by_side_line": {
+            "over@5.5": 3,
+            "under@6.5": 141
+          },
+          "outcome_by_side": {
+            "over": {
+              "n": 3,
+              "win_pct": 33.3,
+              "roi_pct": -36.8
+            },
+            "under": {
+              "n": 141,
+              "win_pct": 52.5,
+              "roi_pct": -2.7
+            }
+          }
+        },
+        "an_open_line_hold_0pct": {
+          "n_triggers": 175,
+          "pct_over": 18.9,
+          "by_side_line": {
+            "over@5.5": 33,
+            "under@6.5": 142
+          },
+          "outcome_by_side": {
+            "over": {
+              "n": 33,
+              "win_pct": 69.7,
+              "roi_pct": 29.0
+            },
+            "under": {
+              "n": 142,
+              "win_pct": 52.8,
+              "roi_pct": 0.8
+            }
+          }
+        }
+      }
+    },
+    "2025_oct_dec": {
+      "n": 603,
+      "fair_mean": 5.961,
+      "fair_sd": 0.153,
+      "open_line_mean": 5.924,
+      "close_line_mean": 5.991,
+      "close_line_sd": 0.489,
+      "final_mean": 6.161,
+      "fair_minus_close_mean": -0.031,
+      "slope_fair_on_close": 0.115,
+      "open_line_share": {
+        "5.5": 0.464,
+        "6.0": 0.003,
+        "6.5": 0.342
+      },
+      "share_fair_ge_6": 0.446,
+      "replica_rule_0.35": {
+        "n_triggers": 105,
+        "pct_over": 1.9,
+        "by_side_line": {
+          "over@5.5": 2,
+          "under@6.5": 103
+        }
+      },
+      "prod_fair_only_0.525": {
+        "n_triggers": 69,
+        "pct_over": 2.9,
+        "by_side_line": {
+          "over@5.5": 2,
+          "under@6.5": 67
+        }
+      },
+      "price_sensitivity_fair_only_0.525": {
+        "an_open_mean_hold_pct": 4.61,
+        "an_open_price": {
+          "n_triggers": 69,
+          "pct_over": 2.9,
+          "by_side_line": {
+            "over@5.5": 2,
+            "under@6.5": 67
+          },
+          "outcome_by_side": {
+            "over": {
+              "n": 2,
+              "win_pct": 0.0,
+              "roi_pct": -100.0
+            },
+            "under": {
+              "n": 67,
+              "win_pct": 53.7,
+              "roi_pct": -3.5
+            }
+          }
+        },
+        "an_close_line_price": {
+          "n_triggers": 101,
+          "pct_over": 6.9,
+          "by_side_line": {
+            "over@5.5": 7,
+            "under@6.5": 94
+          },
+          "outcome_by_side": {
+            "over": {
+              "n": 7,
+              "win_pct": 57.1,
+              "roi_pct": 12.7
+            },
+            "under": {
+              "n": 94,
+              "win_pct": 47.9,
+              "roi_pct": -12.5
+            }
+          }
+        },
+        "an_open_line_hold_4.5pct": {
+          "n_triggers": 72,
+          "pct_over": 2.8,
+          "by_side_line": {
+            "over@5.5": 2,
+            "under@6.5": 70
+          },
+          "outcome_by_side": {
+            "over": {
+              "n": 2,
+              "win_pct": 0.0,
+              "roi_pct": -100.0
+            },
+            "under": {
+              "n": 70,
+              "win_pct": 55.7,
+              "roi_pct": -0.5
+            }
+          }
+        },
+        "an_open_line_hold_3pct": {
+          "n_triggers": 89,
+          "pct_over": 6.7,
+          "by_side_line": {
+            "over@5.5": 6,
+            "under@6.5": 83
+          },
+          "outcome_by_side": {
+            "over": {
+              "n": 6,
+              "win_pct": 50.0,
+              "roi_pct": -5.6
+            },
+            "under": {
+              "n": 83,
+              "win_pct": 55.4,
+              "roi_pct": -0.1
+            }
+          }
+        },
+        "an_open_line_hold_0pct": {
+          "n_triggers": 136,
+          "pct_over": 38.2,
+          "by_side_line": {
+            "over@5.5": 52,
+            "under@6.5": 84
+          },
+          "outcome_by_side": {
+            "over": {
+              "n": 52,
+              "win_pct": 61.5,
+              "roi_pct": 15.2
+            },
+            "under": {
+              "n": 84,
+              "win_pct": 54.8,
+              "roi_pct": 1.7
+            }
+          }
+        }
+      }
+    },
+    "2026_oct_dec": {
+      "n": 487,
+      "fair_mean": 6.13,
+      "fair_sd": 0.143,
+      "open_line_mean": 6.142,
+      "close_line_mean": 6.207,
+      "close_line_sd": 0.445,
+      "final_mean": 6.386,
+      "fair_minus_close_mean": -0.077,
+      "slope_fair_on_close": 0.124,
+      "open_line_share": {
+        "5.5": 0.355,
+        "6.5": 0.637
+      },
+      "share_fair_ge_6": 0.838,
+      "replica_rule_0.35": {
+        "n_triggers": 104,
+        "pct_over": 1.9,
+        "by_side_line": {
+          "over@5.5": 2,
+          "under@6.5": 102
+        }
+      },
+      "prod_fair_only_0.525": {
+        "n_triggers": 23,
+        "pct_over": 4.3,
+        "by_side_line": {
+          "over@5.5": 1,
+          "under@6.5": 22
+        }
+      },
+      "price_sensitivity_fair_only_0.525": {
+        "an_open_mean_hold_pct": 4.6,
+        "an_open_price": {
+          "n_triggers": 23,
+          "pct_over": 4.3,
+          "by_side_line": {
+            "over@5.5": 1,
+            "under@6.5": 22
+          },
+          "outcome_by_side": {
+            "over": {
+              "n": 1,
+              "win_pct": 0.0,
+              "roi_pct": -100.0
+            },
+            "under": {
+              "n": 22,
+              "win_pct": 50.0,
+              "roi_pct": -4.2
+            }
+          }
+        },
+        "an_close_line_price": {
+          "n_triggers": 36,
+          "pct_over": 27.8,
+          "by_side_line": {
+            "over@5.5": 10,
+            "under@6.5": 26
+          },
+          "outcome_by_side": {
+            "over": {
+              "n": 10,
+              "win_pct": 30.0,
+              "roi_pct": -41.9
+            },
+            "under": {
+              "n": 26,
+              "win_pct": 34.6,
+              "roi_pct": -35.7
+            }
+          }
+        },
+        "an_open_line_hold_4.5pct": {
+          "n_triggers": 24,
+          "pct_over": 8.3,
+          "by_side_line": {
+            "over@5.5": 2,
+            "under@6.5": 22
+          },
+          "outcome_by_side": {
+            "over": {
+              "n": 2,
+              "win_pct": 0.0,
+              "roi_pct": -100.0
+            },
+            "under": {
+              "n": 22,
+              "win_pct": 50.0,
+              "roi_pct": -4.1
+            }
+          }
+        },
+        "an_open_line_hold_3pct": {
+          "n_triggers": 49,
+          "pct_over": 51.0,
+          "by_side_line": {
+            "over@5.5": 25,
+            "under@6.5": 24
+          },
+          "outcome_by_side": {
+            "over": {
+              "n": 25,
+              "win_pct": 44.0,
+              "roi_pct": -19.0
+            },
+            "under": {
+              "n": 24,
+              "win_pct": 45.8,
+              "roi_pct": -10.8
+            }
+          }
+        },
+        "an_open_line_hold_0pct": {
+          "n_triggers": 124,
+          "pct_over": 80.6,
+          "by_side_line": {
+            "over@5.5": 100,
+            "under@6.5": 24
+          },
+          "outcome_by_side": {
+            "over": {
+              "n": 100,
+              "win_pct": 59.0,
+              "roi_pct": 9.7
+            },
+            "under": {
+              "n": 24,
+              "win_pct": 45.8,
+              "roi_pct": -8.1
+            }
+          }
+        }
+      }
+    }
+  },
+  "live_signals": {
+    "n": 17,
+    "n_matched": 17,
+    "pct_over": 76.5,
+    "taken_line_by_side": {
+      "UNDER 6.5": 4,
+      "OVER 5.5": 12,
+      "OVER 6.5": 1
+    },
+    "live_fair_mean": 6.228,
+    "matched_live_minus_replica_fair_mean": 0.108,
+    "rows": [
+      {
+        "date_et": "2026-12-13",
+        "matchup": "Anaheim Ducks @ Toronto Maple Leafs",
+        "side": "UNDER 6.5",
+        "live_fair": 5.98,
+        "taken": 6.5,
+        "clv_pts": 0.02,
+        "rlm": false,
+        "tier": 2,
+        "replica_fair": 5.99,
+        "replica_open": 6.5,
+        "replica_close": 6.5,
+        "final": 7.0,
+        "replica_side_0.525": null
+      },
+      {
+        "date_et": "2026-12-12",
+        "matchup": "Vancouver Canucks @ Los Angeles Kings",
+        "side": "UNDER 6.5",
+        "live_fair": 5.95,
+        "taken": 6.5,
+        "clv_pts": 0.29,
+        "rlm": false,
+        "tier": 2,
+        "replica_fair": 6.02,
+        "replica_open": 6.5,
+        "replica_close": 6.5,
+        "final": 5.0,
+        "replica_side_0.525": null
+      },
+      {
+        "date_et": "2026-12-12",
+        "matchup": "St. Louis Blues @ Dallas Stars",
+        "side": "OVER 5.5",
+        "live_fair": 6.05,
+        "taken": 5.5,
+        "clv_pts": -0.03,
+        "rlm": false,
+        "tier": 2,
+        "replica_fair": 6.08,
+        "replica_open": 5.5,
+        "replica_close": 5.5,
+        "final": 12.0,
+        "replica_side_0.525": null
+      },
+      {
+        "date_et": "2026-12-10",
+        "matchup": "Boston Bruins @ Tampa Bay Lightning",
+        "side": "OVER 5.5",
+        "live_fair": 6.2,
+        "taken": 5.5,
+        "clv_pts": 0.0,
+        "rlm": false,
+        "tier": 2,
+        "replica_fair": 6.29,
+        "replica_open": 5.5,
+        "replica_close": 5.5,
+        "final": 6.0,
+        "replica_side_0.525": null
+      },
+      {
+        "date_et": "2026-12-08",
+        "matchup": "Boston Bruins @ Florida Panthers",
+        "side": "OVER 5.5",
+        "live_fair": 6.22,
+        "taken": 5.5,
+        "clv_pts": 0.61,
+        "rlm": false,
+        "tier": 2,
+        "replica_fair": 6.23,
+        "replica_open": 5.5,
+        "replica_close": 6.5,
+        "final": 10.0,
+        "replica_side_0.525": null
+      },
+      {
+        "date_et": "2026-12-07",
+        "matchup": "Columbus Blue Jackets @ Tampa Bay Lightning",
+        "side": "OVER 5.5",
+        "live_fair": 6.09,
+        "taken": 5.5,
+        "clv_pts": -0.06,
+        "rlm": false,
+        "tier": 2,
+        "replica_fair": 6.13,
+        "replica_open": 5.5,
+        "replica_close": 5.5,
+        "final": 5.0,
+        "replica_side_0.525": null
+      },
+      {
+        "date_et": "2026-12-06",
+        "matchup": "Edmonton Oilers @ Chicago Blackhawks",
+        "side": "UNDER 6.5",
+        "live_fair": 6.04,
+        "taken": 6.5,
+        "clv_pts": 0.51,
+        "rlm": true,
+        "tier": 1,
+        "replica_fair": 6.08,
+        "replica_open": 6.5,
+        "replica_close": 5.5,
+        "final": 6.0,
+        "replica_side_0.525": null
+      },
+      {
+        "date_et": "2026-12-05",
+        "matchup": "Dallas Stars @ Vancouver Canucks",
+        "side": "UNDER 6.5",
+        "live_fair": 5.95,
+        "taken": 6.5,
+        "clv_pts": 0.03,
+        "rlm": false,
+        "tier": 2,
+        "replica_fair": 5.96,
+        "replica_open": 6.5,
+        "replica_close": 6.5,
+        "final": 7.0,
+        "replica_side_0.525": null
+      },
+      {
+        "date_et": "2026-12-05",
+        "matchup": "Tampa Bay Lightning @ Ottawa Senators",
+        "side": "OVER 5.5",
+        "live_fair": 6.17,
+        "taken": 5.5,
+        "clv_pts": -0.24,
+        "rlm": false,
+        "tier": 2,
+        "replica_fair": 6.16,
+        "replica_open": 5.5,
+        "replica_close": 5.5,
+        "final": 4.0,
+        "replica_side_0.525": null
+      },
+      {
+        "date_et": "2026-12-03",
+        "matchup": "New York Islanders @ Philadelphia Flyers",
+        "side": "OVER 5.5",
+        "live_fair": 6.3,
+        "taken": 5.5,
+        "clv_pts": -0.08,
+        "rlm": false,
+        "tier": 2,
+        "replica_fair": 6.08,
+        "replica_open": 5.5,
+        "replica_close": 5.5,
+        "final": 5.0,
+        "replica_side_0.525": null
+      },
+      {
+        "date_et": "2026-12-03",
+        "matchup": "Columbus Blue Jackets @ Carolina Hurricanes",
+        "side": "OVER 5.5",
+        "live_fair": 6.32,
+        "taken": 5.5,
+        "clv_pts": 0.0,
+        "rlm": false,
+        "tier": 2,
+        "replica_fair": 6.18,
+        "replica_open": 5.5,
+        "replica_close": 6.5,
+        "final": 5.0,
+        "replica_side_0.525": null
+      },
+      {
+        "date_et": "2026-12-03",
+        "matchup": "San Jose Sharks @ New York Rangers",
+        "side": "OVER 5.5",
+        "live_fair": 6.28,
+        "taken": 5.5,
+        "clv_pts": 0.67,
+        "rlm": false,
+        "tier": 2,
+        "replica_fair": 6.16,
+        "replica_open": 5.5,
+        "replica_close": 6.5,
+        "final": 13.0,
+        "replica_side_0.525": null
+      },
+      {
+        "date_et": "2026-12-02",
+        "matchup": "Pittsburgh Penguins @ St. Louis Blues",
+        "side": "OVER 6.5",
+        "live_fair": 7.09,
+        "taken": 6.5,
+        "clv_pts": 0.0,
+        "rlm": false,
+        "tier": 2,
+        "replica_fair": 6.29,
+        "replica_open": 6.5,
+        "replica_close": 6.5,
+        "final": 5.0,
+        "replica_side_0.525": null
+      },
+      {
+        "date_et": "2026-12-01",
+        "matchup": "Dallas Stars @ Seattle Kraken",
+        "side": "OVER 5.5",
+        "live_fair": 6.09,
+        "taken": 5.5,
+        "clv_pts": 0.11,
+        "rlm": false,
+        "tier": 2,
+        "replica_fair": 6.02,
+        "replica_open": 5.5,
+        "replica_close": 5.5,
+        "final": 6.0,
+        "replica_side_0.525": null
+      },
+      {
+        "date_et": "2026-12-01",
+        "matchup": "Calgary Flames @ Detroit Red Wings",
+        "side": "OVER 5.5",
+        "live_fair": 6.08,
+        "taken": 5.5,
+        "clv_pts": 0.0,
+        "rlm": false,
+        "tier": 2,
+        "replica_fair": 6.03,
+        "replica_open": 5.5,
+        "replica_close": 5.5,
+        "final": 4.0,
+        "replica_side_0.525": null
+      },
+      {
+        "date_et": "2026-12-01",
+        "matchup": "Florida Panthers @ New York Islanders",
+        "side": "OVER 5.5",
+        "live_fair": 6.2,
+        "taken": 5.5,
+        "clv_pts": -0.06,
+        "rlm": false,
+        "tier": 2,
+        "replica_fair": 6.15,
+        "replica_open": 5.5,
+        "replica_close": 5.5,
+        "final": 9.0,
+        "replica_side_0.525": null
+      },
+      {
+        "date_et": "2026-11-30",
+        "matchup": "Ottawa Senators @ Nashville Predators",
+        "side": "OVER 5.5",
+        "live_fair": 6.87,
+        "taken": 5.5,
+        "clv_pts": -0.07,
+        "rlm": false,
+        "tier": 2,
+        "replica_fair": 6.19,
+        "replica_open": 5.5,
+        "replica_close": 5.5,
+        "final": 5.0,
+        "replica_side_0.525": null
+      }
+    ]
+  },
+  "live_slate": {
+    "n": 15,
+    "fair_mean": 6.158,
+    "fair_sd": 0.092,
+    "line_share": {
+      "5.5": 2,
+      "6.5": 13
+    },
+    "lean": {
+      "OVER": 2,
+      "UNDER": 13
+    }
+  }
+}

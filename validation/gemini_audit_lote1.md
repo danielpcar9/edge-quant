@@ -604,3 +604,177 @@ El harness anterior, con el fallback, se llama `PROD_NFL_TOTAL_v1_legacy` y es s
 No se reintenta con otro ajuste en esta corrida.
 
 **Qué queda en producción:** sin cambios. Término posicional sin centrar con cap [−3.5, +2.0], ritmo, zona roja y mapping. Queda documentado que ese mapping se ajustó con el fallback de lesiones, y que re-ajustarlo con el término real no mostró ganancia.
+
+## 10. Diagnóstico: por qué los totales NHL en vivo salen cargados a OVER y la réplica histórica a UNDER (2026-12-14; diagnóstico, sin cambio de modelo)
+
+**Artefactos.**
+- Script: `scripts/diag_nhl_totals_over_lean.py`.
+- Salida: `validation/nhl_totals_over_lean_diagnostic.json`.
+- Réplica: Track 3 de producción (situacional + prior S-1 `LIN40_r90`), AN opener/cierre, lag 1. Captura `(λh, λa, fair, B2B)` por juego y verifica que la secuencia coincide 1:1 con el `n` de Track 3.
+- Señales vivas: las 17 de `clv.json` (`by_market.totals.recent_signals`, NHL), emparejadas juego a juego, 17/17.
+
+**Cómo decide producción un total NHL solo-fair.**
+1. Edge en goles contra la línea **cruda**, sin mirar el precio (`engine/evaluator.py:420`).
+2. Tier 2 solo-fair exige `edge ≥ 0.35 × 1.5 = 0.525` y que no haya movimiento adverso ≥ 0.5 (`evaluator.py:462-468`, `settings.py:103,113`).
+3. Prior 0.60 anclado al no-vig **actual** (`evaluator.py:472-494`).
+4. EV > 0 al precio actual de consensus.
+
+### 10.1 Qué se comparó y qué salió
+
+| | Vivo (17 señales, 30-nov a 13-dic) | Réplica, misma ventana (n = 101) |
+|---|---|---|
+| Fair medio | 6.228 | 6.159 (vivo − réplica emparejado: +0.108) |
+| SD del fair | 0.09 (pizarra del 14-dic) | 0.126 (cierre SD 0.455, pendiente fair~cierre 0.09) |
+| Juegos con fair ≥ 6.0 | — | 89% |
+| Líneas | 12 OVER 5.5, 1 OVER 6.5, 4 UNDER 6.5 | opener: 39.6% en 5.5, 60.4% en 6.5, ninguna en 6.0 |
+| % OVER de los triggers | 76.5% | **0%** al precio del opener AN (3 triggers) |
+
+**Lambdas.** Iguales en construcción. `_lambdas_and_fair_total` es la réplica de `calculate_nhl_fair_line` con paridad 0.0 verificada en Track 3. El nivel de fair vivo y el de la réplica difieren en solo +0.108.
+
+**Sensibilidad al precio, misma regla de producción (0.525 + EV), mismo fair y misma línea, cambiando solo el precio de entrada:**
+
+| Precio de entrada | Ventana 30-nov a 13-dic | 2026-27 completo (n = 487) | 2025-26 | 2024-25 |
+|---|---|---|---|---|
+| Opener AN (book 30, hold medio 4.55%) | 0% OVER (3) | 4.3% (23) | 1.0% (193) | 9.6% (104) |
+| Opener re-preciado a hold 4.5% | 0% (3) | 8.3% (24) | 1.0% (202) | 8.7% (126) |
+| Opener re-preciado a hold 3% | 63.6% (11) | 51.0% (49) | 3.9% (233) | 15.2% (158) |
+| Cierre AN (línea y precio) | **71.4% (7)** | 27.8% (36) | 4.3% (232) | 16.8% (143) |
+| Opener sin vig (cota, ficticio) | 87.1% (31) | 80.6% (124) | 27.3% (311) | 47.9% (257) |
+
+**Precio de los 12 OVER 5.5 vivos.** Medio −123 en vivo contra −129 en el opener AN, con −141 en varios juegos. Al precio del opener AN, el EV de la réplica para cada OVER 5.5 sale negativo, entre −0.65% y −5.0%, aunque el edge en goles sea ≥ 0.525. Los UNDER 6.5 a +105/+123 sí pasan.
+
+### 10.2 Clasificación
+
+**1. Medición (sí, es la causa de la divergencia).**
+- El "la réplica sale a UNDER" es un artefacto del precio de entrada del harness. El harness entra al opener de un solo libro (book 30), con OVER 5.5 muy cargado; producción entra al consensus del momento.
+- Con el precio de cierre, la misma réplica, en la misma ventana, da 71.4% OVER contra 76.5% en vivo.
+- La precondición de G3 (§4), "el harness da 0.5% OVER contra ~90% en vivo", medía eso, no una diferencia de modelo.
+- La regla 0.35 de los harnesses viejos tampoco es la de producción: solo-fair exige 0.525.
+
+**2. Población de apuestas (sí, explica la carga OVER en vivo).**
+- El fair está comprimido: SD 0.13 contra 0.455 del cierre, pendiente fair~cierre 0.09–0.22 en todas las temporadas. Está centrado en ~6.15 en 2026-27, contra 5.97 en 2025-26.
+- Con eso, el lado lo decide la línea que cuelga el libro, no el juego:
+  - una línea 5.5 pasa el edge de 0.525 casi siempre (fair ≥ 6.025 en ~89% de los juegos);
+  - una 6.5 casi nunca (necesita fair ≤ 5.975).
+- El filtro EV al precio decide cuáles OVER 5.5 entran.
+- En 2026-27 hay 35–40% de líneas en 5.5 y ninguna en 6.0, más que la mezcla de 2025-26. Por eso la población viva es OVER 5.5.
+
+**3. Modelo (no causa la divergencia, pero la habilita).**
+- No hay diferencia de modelo entre vivo y réplica: mismo nivel, misma compresión, mismas lambdas.
+- La compresión del fair es un rasgo del modelo compartido por ambos. Hace que la señal dependa de la línea y del precio más que de información del juego.
+- No es algo que este diagnóstico autorice a cambiar. El edge en pp ya se rechazó el 2026-12-10, y los umbrales, el prior y σ no se tocan.
+
+**4. Datos en vivo (menor, no explica la dirección).**
+- El vivo sale +0.108 por encima de la réplica.
+- El caché de gamelogs de la réplica termina el 2026-11-30, así que en diciembre sus lesiones y porteros están congelados. Por eso no puedo atribuir esos +0.108 con precisión.
+- Es chico frente al 0.525 y no cambia el lado: la réplica a precio de cierre ya reproduce la carga OVER sin datos vivos.
+
+### 10.3 ¿Hay valor? (para M-01, informativo)
+
+- **Vivo, CLV E-01 (consulta B de Muse):** n = 16, +0.074 goles, 37.5% positivas.
+- **Vivo, récord (export):** 8-9, ROI −10.6%. OVER 6-7 (OVER 5.5 6-6), UNDER 2-2.
+- **Réplica, OVER disparados a precio de cierre:**
+  - 2024-25: n = 24, 54.2%, ROI +1.7%.
+  - 2025-26: n = 10, 50%, −0.9%.
+  - 2026-27: n = 10, 30%, −41.9%.
+- Ninguna muestra es suficiente para un IC.
+
+**Conclusión.** No hay evidencia de valor ni de daño significativo. La carga OVER no es un bug de datos en vivo ni una divergencia del modelo. Es la combinación de:
+- un fair comprimido;
+- una regla de edge contra la línea cruda;
+- la mezcla de líneas 5.5/6.5 de esta temporada;
+- un filtro EV sensible al precio.
+
+M-01 queda sin bloquear. Bloquear o re-gatear los totales NHL solo-fair tocaría el guard 1/3 y necesitaría su propio gate pre-registrado; no se propone aquí.
+
+## 11. Gate B2B NHL: rebalanceo ofensivo/defensivo con el margen fijo (pre-registrado 2026-12-14, antes de correr; sustituye a G3 de §4; no reabre NHL-1)
+
+### 11.1 Split actual verificado (`engine/fair_line.py`, `main` = `9e94404`)
+
+**Penalización**, `fair_line.py:569-574`:
+- `pen = 0.24` sin portero confirmado (`settings.py:62`).
+- `pen = 0.12` solo skaters con portero confirmado (`settings.py:63`).
+
+**Lambdas**:
+- `fair_line.py:632-633`: `exp_home_reg = … − 1.00·h_pen + 0.35·a_pen`.
+- `fair_line.py:642-643`: `exp_away_reg = … − 1.00·a_pen + 0.35·h_pen`.
+- Después se aplica `× NHL_REG_SCALE 0.953` (`:647-648`).
+
+**`rest_adj`**: `(a_pen − h_pen) × 1.35` en `fair_line.py:658`. Es informativo; el margen sale de las lambdas.
+
+**Efecto actual** (equipo B2B, λ base 3.05 por lado, PMF exacta):
+
+| Portero | Margen | Total final esperado |
+|---|---|---|
+| Sin confirmar (0.24) | −0.309 | −0.148 |
+| Confirmado (0.12) | −0.154 | −0.073 |
+
+**Réplica de harness:**
+- `scripts/eval_nhl_preseason_prior_oos.py:280-283`, con 0.24 fijo.
+- `scripts/eval_nhl_goalie_fatigue_oos.py:1138-1139`, el buffer vectorizado de NHL-1.
+
+### 11.2 Candidatos
+
+- `b_def` = coeficiente sobre la λ del **rival**: la defensa del equipo B2B cede.
+- `b_off = 1.35 − b_def` = coeficiente sobre la λ **propia**.
+- El margen queda fijo en `1.35·pen` para todo candidato. Solo se mueve el total, `(b_def − b_off)·pen`.
+- `b_def ∈ {0.00, 0.175, 0.35 (prod), 0.50, 0.675, 0.85, 1.00}`.
+
+Efecto en el total para un equipo sin portero confirmado:
+
+| `b_def` | 0.00 | 0.175 | 0.35 | 0.50 | 0.675 | 0.85 | 1.00 |
+|---|---|---|---|---|---|---|---|
+| Δ total | −0.304 | −0.226 | −0.148 | −0.081 | −0.002 | +0.076 | +0.143 |
+
+**Fijos:**
+- Las magnitudes 0.24 / 0.12 (NHL-1 cerrado).
+- Porteros, viaje (0.0), lesiones, umbrales, prior 0.60, σ y el guard 1/3.
+
+### 11.3 Harness
+
+- **Baseline por nombre: `PROD_NHL_B2B_v1`.** Es Track 3 de producción (situacional + `LIN40_r90`) con `b_def = 0.35`, en el buffer de `eval_nhl_goalie_fatigue_oos.py` con `keep_024|bak=0|fat=0`.
+- **Paridad:** 0.0 contra `calculate_nhl_fair_line` (λ, fair total y margen) en todos los juegos de test. Paridad ≠ 0.0, o 0 filas revisadas, hacen **FAIL**.
+- **Folds anidados:**
+  - selección en 2024-25 → test 2025-26;
+  - selección en 2024-26 → test 2026-27.
+- **Horizonte:** lag = 2 principal, sin filtración al opener AN según NHL-1. Lag = 1 solo como sensibilidad.
+- **Selección dentro del fold:** mínima Log-Loss de OVER (PMF exacta a la línea de cierre) en las temporadas de entrenamiento. En empate gana producción. Es un solo candidato anidado por fold, así que basta un IC al 95%. Las 7 variantes fijas se reportan, pero no deciden.
+- **Bootstrap:** por día de juego, B = 4,000, semilla fija.
+
+**Precondiciones; si alguna falla, el resultado es INCONCLUSO y no se implementa:**
+- ≥ 300 juegos de test con B2B. Conteo previo, sin resultados: 2025-26 = 352, 2026-27 = 102, total 454.
+- Paridad 0.0.
+- n > 0 en cada métrica.
+
+### 11.4 Métricas
+
+Todas sobre todos los juegos de test; los que no tienen B2B tienen delta 0 por construcción.
+
+**Principales:**
+- (P1) MAE del total contra el total de cierre sin vig.
+- (P2) CLV de totales E-01: `line_clv_symmetric` (`validation/clv_tracker.py:315`, `line_novig_sym_v2`). Entrada al opener AN (línea y precios de ambos lados) contra el cierre AN, con la regla de producción (0.525 solo-fair + EV > 0 al precio de entrada, prior 0.60). También se reporta en pp a la misma línea.
+
+**De resultado** (no pueden empeorar):
+- MAE del total contra el final.
+- Brier y Log-Loss de OVER a la línea de cierre.
+
+**Guardas:**
+- MAE contra el margen de cierre. Debe ser ≈ 0 por construcción; se verifica.
+- Brier y LL de ML y PL.
+- CLV de ML y de PL en pp (E-01, misma línea).
+
+**Descriptivo** (no decide, por §10): % OVER y mezcla de líneas de los triggers al precio del opener y al de cierre, contra producción.
+
+### 11.5 Qué haría que NO se implemente (cualquiera basta)
+
+1. Algún fold elige `b_def = 0.35`, o los dos folds eligen valores distintos.
+2. Ni P1 ni P2 mejoran con un IC 95% que excluya 0.
+3. MAE vs final, Brier OVER o LL OVER con delta puntual > 0 (peor), aunque no sea significativo; o cualquiera de ellos significativamente peor.
+4. Cualquier guarda significativamente peor (IC 95%).
+5. La métrica principal significativa es < 0 en alguna temporada de test por separado (2026-27 solo tiene 102 juegos B2B: se reporta igual).
+6. Precondiciones incumplidas (INCONCLUSO), paridad ≠ 0.0 o 0 filas (FAIL).
+7. El resultado depende de lag = 1: si a lag = 2 no pasa, no pasa.
+
+**Si no pasa:** se rechaza y queda en AGENTS.md con el artefacto `validation/nhl_b2b_offdef_rebalance_oos_results.json`. No se reintenta con otro ajuste en la misma corrida.
+
+**Si pasa:** se cambia solo el coeficiente 0.35 → `b_def` y 1.00 → `1.35 − b_def`, en `fair_line.py:632-633,642-643` y en las réplicas de harness. Va con test de regresión y versión de modelo NHL publicada, y a `main` solo con tu aprobación y la suite en verde.

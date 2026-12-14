@@ -34,7 +34,7 @@ if str(_ROOT) not in sys.path:
 
 import scripts.eval_nhl_preseason_prior_oos as pp  # noqa: E402
 from config.settings import settings  # noqa: E402
-from engine.probability import OPENING_PRIOR_WEIGHT_BY_SPORT, american_to_decimal_profit  # noqa: E402
+from engine.probability import OPENING_PRIOR_WEIGHT_BY_SPORT, american_to_decimal_profit, american_to_implied_prob  # noqa: E402
 
 OUT_JSON = _ROOT / "validation" / "nhl_totals_over_lean_diagnostic.json"
 CLV_URL = "https://edge-quant.eldanypalomo.workers.dev/data/clv.json"
@@ -94,11 +94,25 @@ def replica_games() -> list[dict[str, Any]]:
     return out
 
 
-def _trigger(g: dict[str, Any], thr: float, which: str = "open") -> tuple[str | None, float | None]:
-    """(side, entry line) when the rule triggers at the opener (or closer), with production EV at the real price."""
+def _revig(o_over: float, o_under: float, hold: float) -> tuple[float, float]:
+    """Same no-vig probabilities as (o_over, o_under), re-priced with a fixed total hold (proportional)."""
+    pov = pp.no_vig_implied_probs(o_over, o_under)[0] / 100.0  # helper returns percent
+    out = []
+    for q in (pov, 1.0 - pov):
+        imp = q * (1.0 + hold)
+        out.append(-100.0 * imp / (1.0 - imp) if imp >= 0.5 else 100.0 * (1.0 - imp) / imp)
+    return out[0], out[1]
+
+
+def _trigger(g: dict[str, Any], thr: float, which: str = "open", hold: float | None = None) -> tuple[str | None, float | None]:
+    """(side, entry line) when the rule triggers at the opener (or closer), with production EV at the real price.
+
+    `hold` re-prices the same no-vig line with a fixed total hold (price-sensitivity check only)."""
     t = g["tot_open"] if which == "open" else g["tot_close"]
     if t[0] is None or not (5.0 <= float(t[0]) <= 7.5) or not pp._valid_vig(t[1], t[2]):
         return None, None
+    if hold is not None:
+        t = [t[0], *_revig(float(t[1]), float(t[2]), hold)]
     mt = float(t[0])
     tovo = pp.no_vig_implied_probs(t[1], t[2])[0]
     ors = pp.invert_nhl_reg_sum_for_total(mt, tovo, 0.5) if tovo is not None else None
@@ -149,6 +163,38 @@ def _block(gs: list[dict[str, Any]]) -> dict[str, Any]:
         n_t = sum(sides.values())
         out[name] = {"n_triggers": n_t, "pct_over": round(100.0 * sides["over"] / n_t, 1) if n_t else None,
                      "by_side_line": dict(sorted(lines.items()))}
+    # Price sensitivity of the production fair-only rule: same fair, same line, different entry price
+    thr = round(settings.nhl_total_edge_threshold * settings.tier2_edge_multiplier, 2)
+    holds = []
+    for g in gs:
+        t = g["tot_open"]
+        if t[0] is not None and pp._valid_vig(t[1], t[2]):
+            a, b = american_to_implied_prob(float(t[1])), american_to_implied_prob(float(t[2]))
+            holds.append(a + b - 1.0)
+    ps: dict[str, Any] = {"an_open_mean_hold_pct": round(100.0 * float(np.mean(holds)), 2) if holds else None}
+    for name, which, hold in (("an_open_price", "open", None), ("an_close_line_price", "close", None),
+                              ("an_open_line_hold_4.5pct", "open", 0.045), ("an_open_line_hold_3pct", "open", 0.03),
+                              ("an_open_line_hold_0pct", "open", 0.0)):
+        lines = Counter()
+        res: dict[str, list[float]] = defaultdict(list)
+        for g in gs:
+            s, mt = _trigger(g, thr, which=which, hold=hold)
+            if s:
+                lines[f"{s}@{mt:.1f}"] += 1
+                t = g["tot_open"] if which == "open" else g["tot_close"]
+                if hold is not None:
+                    t = [t[0], *_revig(float(t[1]), float(t[2]), hold)]
+                price = float(t[1] if s == "over" else t[2])
+                won = g["final"] > mt if s == "over" else g["final"] < mt
+                push = g["final"] == mt
+                res[s].append(0.0 if push else (american_to_decimal_profit(price) if won else -1.0))
+        n_t = sum(lines.values())
+        n_over = sum(v for k, v in lines.items() if k.startswith("over"))
+        ps[name] = {"n_triggers": n_t, "pct_over": round(100.0 * n_over / n_t, 1) if n_t else None,
+                    "by_side_line": dict(sorted(lines.items())),
+                    "outcome_by_side": {k: {"n": len(v), "win_pct": round(100.0 * float(np.mean([x > 0 for x in v])), 1),
+                                            "roi_pct": round(100.0 * float(np.mean(v)), 1)} for k, v in sorted(res.items())}}
+    out["price_sensitivity_fair_only_0.525"] = ps
     return out
 
 
