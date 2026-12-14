@@ -13,7 +13,8 @@ NBA_NET_RATING_SHRINKAGE, thresholds, guards, the 0.65 cover prior and sigma are
 Pre-registered arms:
   * joint    : L_base = L_ridge = L, L in {0.0, 0.3, 0.45, 0.6, 0.75, 0.9, 1.0}            (7 configs)
   * separate : L_base x L_ridge over the same grid                                         (49 configs)
-(0.6, 0.6) is production and must reproduce the cloud-ridge artifact's production in-sample metrics exactly.
+(0.6, 0.6) is production and must reproduce the production metrics of the complete 2025-26 season in
+validation/nba_preseason_prior_oos_results.json exactly (2026-27 is still in progress).
 
 Zero leakage: same causal replay as scripts/eval_nba_preseason_prior_oos.py (ratings and league 3P% for day D use
 only games < D). Nested walk-forward: 2025-26 selected on 2024-25, 2026-27 on 2024-26, production rule
@@ -61,6 +62,7 @@ from ingestors.stats_nba import (  # noqa: E402
 from scripts.eval_nba_injury_oos import SEASONS, _paired_block_bootstrap_ci  # noqa: E402
 
 OUT_JSON = _ROOT / "validation" / "nba_3pt_luck_oos_results.json"
+PRESEASON_JSON = _ROOT / "validation" / "nba_preseason_prior_oos_results.json"
 L_GRID: tuple[float, ...] = (0.0, 0.3, 0.45, 0.6, 0.75, 0.9, 1.0)
 PROD_L = 0.6
 PROD_K = 0.14
@@ -231,22 +233,28 @@ def run_audit(write_json: bool = True) -> dict[str, Any]:
             row[_key(*cfg)] = _cand_fair(pre, m, *cfg)
         rows.append(row)
 
-    ref = json.loads(pp.CLOUD_RIDGE_JSON.read_text(encoding="utf-8"))["production_config"]["in_sample_metrics"]
+    # Anchor on the COMPLETE 2025-26 season (2026-27 is still in progress, so its row count grows): the production
+    # arm must reproduce the preseason-prior artifact's production test metrics for 2025-26 exactly.
+    ref = json.loads(PRESEASON_JSON.read_text(encoding="utf-8"))
+    ref_n = ref["n_games_by_season"]
+    ref_t = ref["nested_minimax_segment"]["per_season"]["2025-26"]["test_vs_prod"]
+    r26 = [r for r in rows if r["season"] == "2025-26"]
     anchor = {
-        "n_rows": len(rows),
-        "ref_n": ref["n"],
-        "prod_mae_vs_close": round(float(np.mean([abs(r[PROD_KEY] - r["close"]) for r in rows])), 4),
-        "ref_mae_vs_close": ref["mae_vs_close"],
-        "prod_mae_vs_final": round(float(np.mean([abs(r[PROD_KEY] + r["actual_home_margin"]) for r in rows])), 4),
-        "ref_mae_vs_final": ref["mae_vs_final"],
+        "n_by_season": {s: sum(1 for r in rows if r["season"] == s) for _, s in SEASONS},
+        "ref_n_by_season": ref_n,
+        "prod_2025_26_mae_vs_close": round(float(np.mean([abs(r[PROD_KEY] - r["close"]) for r in r26])), 5),
+        "ref_2025_26_mae_vs_close": ref_t["mae_vs_close"]["base"],
+        "prod_2025_26_mae_vs_final": round(float(np.mean([abs(r[PROD_KEY] + r["actual_home_margin"]) for r in r26])), 5),
+        "ref_2025_26_mae_vs_final": ref_t["mae_vs_final"]["base"],
     }
     anchor["match"] = bool(
-        anchor["n_rows"] == ref["n"]
-        and anchor["prod_mae_vs_close"] == ref["mae_vs_close"]
-        and anchor["prod_mae_vs_final"] == ref["mae_vs_final"]
+        anchor["n_by_season"]["2024-25"] == ref_n["2024-25"]
+        and len(r26) == ref_n["2025-26"]
+        and abs(anchor["prod_2025_26_mae_vs_close"] - anchor["ref_2025_26_mae_vs_close"]) < 1e-5
+        and abs(anchor["prod_2025_26_mae_vs_final"] - anchor["ref_2025_26_mae_vs_final"]) < 1e-5
     )
     print("anchor", anchor, flush=True)
-    assert anchor["match"], f"production arm does not reproduce the cloud-ridge artifact: {anchor}"
+    assert anchor["match"], f"production arm does not reproduce the preseason-prior artifact: {anchor}"
 
     seasons = [lbl for _, lbl in SEASONS]
     by_season = {s: [r for r in rows if r["season"] == s] for s in seasons}
