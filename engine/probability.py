@@ -332,31 +332,17 @@ def _nhl_lambdas_from_spread_total(
     return max(1.20, min(5.50, lh)), max(1.20, min(5.50, la))
 
 
-def simulate_nhl_joint_goals(
-    lambda_home: float,
-    lambda_away: float,
-    opening_total: float | None = None,
-    opening_home_ml_prob: float | None = None,
-    n_sims: int = DEFAULT_SIMULATIONS,
-    opening_total_over_prob: float | None = None,
-    prior_weight: float | None = None,
-) -> tuple[np.ndarray, np.ndarray, JointSimulationResult]:
+def nhl_final_goal_pmf(lambda_home: float, lambda_away: float) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """
-    10,000-trial discrete NHL Monte Carlo using calibrated Dixon-Coles tie-boosted Poisson
-    + Empty-Net Goal (ENG on 1-goal regulation leads) + OT/SO resolution (+1 goal to winner).
-    Produces coherent final (home_goals, away_goals) arrays for ML, Puck Line (±1.5), and O/U.
+    Exact discrete PMF of the FINAL NHL score (home_goals, away_goals, prob) under the calibrated tie-boosted
+    regulation Poisson (Dixon-Coles NHL_TIE_BOOST, 0..NHL_MAX_REG_GOALS each) + Empty-Net (+1 to the leader on
+    NHL_EMPTY_NET_RATE of 1-goal regulation leads) + OT/SO (+1 to the winner on regulation ties, home share
+    clamp(0.5 + NHL_OT_LAMBDA_TILT * (lh - la), 0.38, 0.62)). Same states and weights as
+    `nhl_total_over_prob_exact` / `expected_nhl_final_goals` and `frontend/src/utils/lineModel.ts`
+    (`evaluateNhlDiscreteLine`); probabilities sum to 1 and no final state is a tie.
     """
-    lh, la = _nhl_lambdas_from_spread_total(
-        fair_home_spread=-(lambda_home - lambda_away),
-        fair_total=(lambda_home + lambda_away) + NHL_EXPECTED_OT_EN_DELTA,
-        opening_total=opening_total,
-        lambda_home=lambda_home,
-        lambda_away=lambda_away,
-        opening_home_ml_prob=opening_home_ml_prob,
-        opening_total_over_prob=opening_total_over_prob,
-        prior_weight=prior_weight,
-    )
-
+    lh = float(lambda_home)
+    la = float(lambda_away)
     k_max = NHL_MAX_REG_GOALS
     ks = np.arange(k_max + 1, dtype=np.float64)
     log_fact = np.array([math.lgamma(k + 1) for k in range(k_max + 1)], dtype=np.float64)
@@ -367,48 +353,81 @@ def simulate_nhl_joint_goals(
     joint[diag, diag] *= 1.0 + NHL_TIE_BOOST
     joint /= np.sum(joint)
 
-    flat_cdf = np.cumsum(joint.ravel())
-    flat_cdf[-1] = 1.0
-
-    seed_bytes = f"nhl_joint:{lh:.3f}:{la:.3f}".encode("utf-8")
-    rng = np.random.default_rng(zlib.crc32(seed_bytes) & 0xFFFFFFFF)
-
-    u = rng.random(n_sims)
-    flat_idx = np.searchsorted(flat_cdf, u, side="right")
-    flat_idx = np.minimum(flat_idx, (k_max + 1) * (k_max + 1) - 1)
-    home_goals = (flat_idx // (k_max + 1)).astype(np.float64)
-    away_goals = (flat_idx % (k_max + 1)).astype(np.float64)
-
-    # 1. Empty-Net Goal on 1-goal regulation leads
-    reg_diff = home_goals - away_goals
-    u_en = rng.random(n_sims)
-    home_eng = (reg_diff == 1) & (u_en < NHL_EMPTY_NET_RATE)
-    away_eng = (reg_diff == -1) & (u_en < NHL_EMPTY_NET_RATE)
-    home_goals = home_goals + home_eng.astype(np.float64)
-    away_goals = away_goals + away_eng.astype(np.float64)
-
-    # 2. Overtime / Shootout resolution on regulation ties (+1 goal to OT/SO winner)
-    ties = reg_diff == 0
     p_ot_h = min(0.62, max(0.38, 0.5 + NHL_OT_LAMBDA_TILT * (lh - la)))
-    u_ot = rng.random(n_sims)
-    home_ot_win = ties & (u_ot < p_ot_h)
-    away_ot_win = ties & (~home_ot_win)
-    home_goals = home_goals + home_ot_win.astype(np.float64)
-    away_goals = away_goals + away_ot_win.astype(np.float64)
+    hs: list[float] = []
+    as_: list[float] = []
+    ps: list[float] = []
+    for h in range(k_max + 1):
+        for a in range(k_max + 1):
+            w = float(joint[h, a])
+            d = h - a
+            if d == 0:
+                hs += [h + 1.0, float(h)]
+                as_ += [float(a), a + 1.0]
+                ps += [w * p_ot_h, w * (1.0 - p_ot_h)]
+            elif d == 1:
+                hs += [h + 1.0, float(h)]
+                as_ += [float(a), float(a)]
+                ps += [w * NHL_EMPTY_NET_RATE, w * (1.0 - NHL_EMPTY_NET_RATE)]
+            elif d == -1:
+                hs += [float(h), float(h)]
+                as_ += [a + 1.0, float(a)]
+                ps += [w * NHL_EMPTY_NET_RATE, w * (1.0 - NHL_EMPTY_NET_RATE)]
+            else:
+                hs.append(float(h))
+                as_.append(float(a))
+                ps.append(w)
+    return np.array(hs), np.array(as_), np.array(ps)
 
-    p_home = min(0.99, max(0.01, float(np.mean(home_goals > away_goals))))
+
+def _pmf_win_push_loss(result: np.ndarray, probs: np.ndarray) -> tuple[float, float, float]:
+    """(P(result > 0), P(result == 0), P(result < 0)) of a settled-bet margin over the exact PMF."""
+    p_win = float(np.sum(probs[result > 1e-9]))
+    p_loss = float(np.sum(probs[result < -1e-9]))
+    return p_win, max(0.0, 1.0 - p_win - p_loss), p_loss
+
+
+def simulate_nhl_joint_goals(
+    lambda_home: float,
+    lambda_away: float,
+    opening_total: float | None = None,
+    opening_home_ml_prob: float | None = None,
+    n_sims: int = DEFAULT_SIMULATIONS,
+    opening_total_over_prob: float | None = None,
+    prior_weight: float | None = None,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, JointSimulationResult]:
+    """
+    Exact (no Monte Carlo) NHL joint final-score distribution: calibrated Dixon-Coles tie-boosted Poisson
+    + Empty-Net Goal (ENG on 1-goal regulation leads) + OT/SO resolution (+1 goal to winner), after the
+    market prior of `_nhl_lambdas_from_spread_total`. Returns (home_goals, away_goals, probs, summary): the
+    support of the final-score PMF and its probabilities (ALWAYS weight by `probs`; never take plain means).
+    `n_sims` is kept for call compatibility only (the result is exact and deterministic).
+    """
+    _ = n_sims
+    lh, la = _nhl_lambdas_from_spread_total(
+        fair_home_spread=-(lambda_home - lambda_away),
+        fair_total=(lambda_home + lambda_away) + NHL_EXPECTED_OT_EN_DELTA,
+        opening_total=opening_total,
+        lambda_home=lambda_home,
+        lambda_away=lambda_away,
+        opening_home_ml_prob=opening_home_ml_prob,
+        opening_total_over_prob=opening_total_over_prob,
+        prior_weight=prior_weight,
+    )
+    home_goals, away_goals, probs = nhl_final_goal_pmf(lh, la)
+    p_home = min(0.99, max(0.01, float(np.sum(probs[home_goals > away_goals]))))
     p_away = 1.0 - p_home
 
     summary = JointSimulationResult(
-        simulations=n_sims,
-        projected_home_pts=round(float(np.mean(home_goals)), 2),
-        projected_away_pts=round(float(np.mean(away_goals)), 2),
+        simulations=0,
+        projected_home_pts=round(float(np.dot(probs, home_goals)), 2),
+        projected_away_pts=round(float(np.dot(probs, away_goals)), 2),
         home_win_prob_pct=round(p_home * 100.0, 1),
         away_win_prob_pct=round(p_away * 100.0, 1),
         home_fair_ml_odds=prob_to_american_odds(p_home),
         away_fair_ml_odds=prob_to_american_odds(p_away),
     )
-    return home_goals, away_goals, summary
+    return home_goals, away_goals, probs, summary
 
 
 def _student_t_sample(rng: np.random.Generator, loc: float, sigma: float, df: float, size: int) -> np.ndarray:
@@ -465,7 +484,8 @@ def simulate_joint_scores(
             opening_total_over_prob=opening_total_over_prob,
             prior_weight=prior_weight,
         )
-        return simulate_nhl_joint_goals(lh, la, opening_total=None, n_sims=n_sims)
+        home_g, away_g, _probs, nhl_summary = simulate_nhl_joint_goals(lh, la, opening_total=None, n_sims=n_sims)
+        return home_g, away_g, nhl_summary
     df = STUDENT_T_DF_BY_SPORT.get(sport_upper, 10.0)
     is_1h = period == "1h"
     sigma_m = (
@@ -545,7 +565,7 @@ def simulate_spread_probability(
     opening_side_ml_prob: float | None = None,
     prior_weight: float | None = None,
 ) -> tuple[float, float, float, float, float]:
-    """Compute Spread (exact Student-t CDF for NFL/NBA) or Puck Line (Poisson+OT/EN MC for NHL) cover probability."""
+    """Compute Spread (exact Student-t CDF for NFL/NBA) or Puck Line (exact Poisson+OT/EN PMF for NHL) cover probability."""
     sport_upper = sport.upper()
     odds = float(side_odds) if side_odds is not None and side_odds != 0 else -110.0
     if sport_upper == "NHL":
@@ -557,14 +577,9 @@ def simulate_spread_probability(
             opening_home_ml_prob=opening_side_ml_prob,
             prior_weight=prior_weight,
         )
-        side_goals, opp_goals, _ = simulate_nhl_joint_goals(lh, la, n_sims=n_sims)
+        side_goals, opp_goals, probs, _ = simulate_nhl_joint_goals(lh, la, n_sims=n_sims)
         ats_result = (side_goals - opp_goals) + float(side_market_line)
-        return _ev_and_kelly(
-            float(np.mean(ats_result > 0)),
-            float(np.mean(ats_result == 0)),
-            float(np.mean(ats_result < 0)),
-            odds,
-        )
+        return _ev_and_kelly(*_pmf_win_push_loss(ats_result, probs), odds)
     is_1h = period == "1h"
     sigma = (
         MARGIN_STD_1H_BY_SPORT.get(sport_upper, 9.0)
@@ -622,15 +637,10 @@ def simulate_total_probability(
             opening_total_over_prob=opening_total_over_prob,
             prior_weight=prior_weight,
         )
-        home_g, away_g, _ = simulate_nhl_joint_goals(lh, la, n_sims=n_sims)
+        home_g, away_g, probs, _ = simulate_nhl_joint_goals(lh, la, n_sims=n_sims)
         tot_g = home_g + away_g
         diff = (tot_g - float(market_total)) if side.lower() == "over" else (float(market_total) - tot_g)
-        return _ev_and_kelly(
-            float(np.mean(diff > 0)),
-            float(np.mean(diff == 0)),
-            float(np.mean(diff < 0)),
-            odds,
-        )
+        return _ev_and_kelly(*_pmf_win_push_loss(diff, probs), odds)
     is_1h = period == "1h"
     sigma = (
         TOTAL_STD_1H_BY_SPORT.get(sport_upper, 11.5)

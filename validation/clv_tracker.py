@@ -242,8 +242,8 @@ def compute_nhl_puckline_clv(
         opening_total_over_prob=over_prob,
         prior_weight=1.0,
     )
-    side_goals, opp_goals, _ = simulate_nhl_joint_goals(lam_side, lam_opp)
-    close_prob = round(float(np.mean((side_goals - opp_goals) + float(taken_line) > 0)) * 100.0, 2)
+    side_goals, opp_goals, probs, _ = simulate_nhl_joint_goals(lam_side, lam_opp)
+    close_prob = round(float(np.sum(probs[(side_goals - opp_goals) + float(taken_line) > 0])) * 100.0, 2)
     return first_close_line, close_prob, round(close_prob - float(taken_novig_prob), 2), CLV_METHOD_PL_ML_MAPPED
 
 

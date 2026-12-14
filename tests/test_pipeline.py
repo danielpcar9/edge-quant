@@ -1112,11 +1112,12 @@ def test_nhl_poisson_model_goalies_b2b_and_ml_puckline_rlm() -> None:
     # Poisson + OT/SO + Empty-Net simulation coherence
     lh = fair_rested.components["lambda_home"]
     la = fair_rested.components["lambda_away"]
-    hg, ag, sim = simulate_nhl_joint_goals(lh, la)
+    hg, ag, probs, sim = simulate_nhl_joint_goals(lh, la)
     assert sim.home_win_prob_pct > 62.0
     assert abs((sim.home_win_prob_pct + sim.away_win_prob_pct) - 100.0) < 0.2
     # Never ties in final NHL score (OT/SO resolves every regulation tie)
     assert int((hg == ag).sum()) == 0
+    assert abs(float(probs.sum()) - 1.0) < 1e-12
     # Puck Line -1.5 probability must be meaningfully below ML win prob (1-goal & OT wins don't cover -1.5)
     pl_cov, pl_push, _, _, _ = simulate_spread_probability(
         "NHL", fair_rested.fair_home_spread, -1.5, +125, fair_total=fair_rested.fair_total, lambda_side=lh, lambda_opp=la
@@ -8841,8 +8842,8 @@ def test_nhl_paso6_fix3_regulation_only_lambdas_no_ot_en_double_counting(monkeyp
         # Exact conservation of goals: Poisson+OT/EN expectation reproduces 2*lg within 0.02g (no +0.30g double-count!)
         assert abs(exact_final - 2.0 * lg) < 0.02
         # 1:1 coherence with Monte Carlo simulation
-        hg, ag, _ = simulate_nhl_joint_goals(lh, la, n_sims=20_000)
-        assert float((hg + ag).mean()) == pytest.approx(fair.fair_total, abs=0.04)
+        hg, ag, probs, _ = simulate_nhl_joint_goals(lh, la, prior_weight=0.0)
+        assert float(probs @ (hg + ag)) == pytest.approx(exact_final, abs=1e-9)
 
     # 3. Fallback _nhl_lambdas_from_spread_total and Calc. MX lineModel.ts stay synced on 0.29
     fb_lh, fb_la = _nhl_lambdas_from_spread_total(0.0, 6.10)
@@ -11278,3 +11279,60 @@ def test_active_signals_expose_matchup_stats_and_pure_model_score(tmp_path: Path
         from ingestors.matchup_stats import load_team_matchup_stats
 
         assert load_team_matchup_stats(conn, "NFL", "Detroit Lions") is None
+
+
+def test_nhl_exact_pmf_replaces_monte_carlo() -> None:
+    """M-02: NHL puck line / totals / ML come from the exact Poisson+OT/EN PMF (no Monte Carlo noise)."""
+    import numpy as np
+
+    from engine.probability import (
+        expected_nhl_final_goals,
+        nhl_final_goal_pmf,
+        nhl_total_over_prob_exact,
+        simulate_joint_scores,
+        simulate_nhl_joint_goals,
+        simulate_spread_probability,
+        simulate_total_probability,
+    )
+
+    for lh, la in ((2.95, 2.70), (3.40, 2.30), (2.10, 3.05), (2.75, 2.75)):
+        hg, ag, probs = nhl_final_goal_pmf(lh, la)
+        assert abs(float(probs.sum()) - 1.0) < 1e-12
+        assert int((hg == ag).sum()) == 0  # OT/SO resolves every regulation tie
+        # Same expectation as the closed-form helper used for fair_total
+        assert abs(float(probs @ (hg + ag)) - expected_nhl_final_goals(lh, la)) < 1e-9
+        # Totals: no-push Over prob equals nhl_total_over_prob_exact for half-point and whole-number lines
+        for line in (5.5, 6.0, 6.5):
+            tot = hg + ag
+            p_over = float(probs[tot > line].sum())
+            p_under = float(probs[tot < line].sum())
+            assert abs(p_over / (p_over + p_under) - nhl_total_over_prob_exact(lh + la, lh / (lh + la), line)) < 1e-9
+
+        # Puck line: P(home -1.5) + P(away +1.5) == 100% exactly (no MC gap)
+        h_cov, h_push, _, _, _ = simulate_spread_probability(
+            "NHL", -(lh - la), -1.5, -110, lambda_side=lh, lambda_opp=la, prior_weight=0.0
+        )
+        a_cov, a_push, _, _, _ = simulate_spread_probability(
+            "NHL", lh - la, 1.5, -110, lambda_side=la, lambda_opp=lh, prior_weight=0.0
+        )
+        assert h_push == 0.0 and a_push == 0.0
+        assert abs(h_cov + a_cov - 100.0) <= 0.1  # each side rounded to 0.1 pp
+        # Totals over + under at a half-point line sum to 100%
+        o_cov, _, _, _, _ = simulate_total_probability("NHL", lh + la + 0.29, 5.5, "over", -110, lambda_home=lh, lambda_away=la)
+        u_cov, _, _, _, _ = simulate_total_probability("NHL", lh + la + 0.29, 5.5, "under", -110, lambda_home=lh, lambda_away=la)
+        assert abs(o_cov + u_cov - 100.0) <= 0.1
+
+        # ML from the joint summary matches the PMF exactly and is deterministic
+        _, _, _, s1 = simulate_nhl_joint_goals(lh, la)
+        _, _, _, s2 = simulate_nhl_joint_goals(lh, la, n_sims=123)
+        assert s1 == s2
+        assert abs(s1.home_win_prob_pct - round(100.0 * float(probs[hg > ag].sum()), 1)) < 1e-9
+
+    # simulate_joint_scores keeps its 3-tuple contract for NHL
+    out = simulate_joint_scores("NHL", fair_home_spread=-0.3, fair_total=6.1, lambda_home=3.0, lambda_away=2.8)
+    assert len(out) == 3 and out[2].home_win_prob_pct > 50.0
+    # Cent-level price changes can no longer flip the probability (old MC seed was price/lambda sensitive)
+    c1 = simulate_total_probability("NHL", 6.2, 5.5, "over", -112, lambda_home=3.0, lambda_away=2.95)[0]
+    c2 = simulate_total_probability("NHL", 6.2, 5.5, "over", -110, lambda_home=3.0, lambda_away=2.95)[0]
+    assert c1 == c2
+    assert isinstance(np.float64(c1), np.float64)

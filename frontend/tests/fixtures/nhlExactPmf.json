@@ -1,0 +1,365 @@
+{
+ "source": "engine.probability.nhl_final_goal_pmf (exact Poisson+OT/EN PMF)",
+ "cases": [
+  {
+   "lambdaHome": 2.95,
+   "lambdaAway": 2.7,
+   "isTotals": false,
+   "calcKey": "home",
+   "line": -1.5,
+   "pWin": 0.32646583355446074,
+   "pLoss": 0.6735341664455394
+  },
+  {
+   "lambdaHome": 2.95,
+   "lambdaAway": 2.7,
+   "isTotals": false,
+   "calcKey": "home",
+   "line": 1.5,
+   "pWin": 0.741568865510779,
+   "pLoss": 0.25843113448922095
+  },
+  {
+   "lambdaHome": 2.95,
+   "lambdaAway": 2.7,
+   "isTotals": false,
+   "calcKey": "away",
+   "line": -1.5,
+   "pWin": 0.25843113448922095,
+   "pLoss": 0.741568865510779
+  },
+  {
+   "lambdaHome": 2.95,
+   "lambdaAway": 2.7,
+   "isTotals": false,
+   "calcKey": "away",
+   "line": 1.5,
+   "pWin": 0.6735341664455394,
+   "pLoss": 0.32646583355446074
+  },
+  {
+   "lambdaHome": 2.95,
+   "lambdaAway": 2.7,
+   "isTotals": true,
+   "calcKey": "over",
+   "line": 5.5,
+   "pWin": 0.5304455205940879,
+   "pLoss": 0.469554479405912
+  },
+  {
+   "lambdaHome": 2.95,
+   "lambdaAway": 2.7,
+   "isTotals": true,
+   "calcKey": "over",
+   "line": 6.0,
+   "pWin": 0.3939298035021511,
+   "pLoss": 0.469554479405912
+  },
+  {
+   "lambdaHome": 2.95,
+   "lambdaAway": 2.7,
+   "isTotals": true,
+   "calcKey": "over",
+   "line": 6.5,
+   "pWin": 0.3939298035021511,
+   "pLoss": 0.6060701964978489
+  },
+  {
+   "lambdaHome": 2.95,
+   "lambdaAway": 2.7,
+   "isTotals": true,
+   "calcKey": "under",
+   "line": 5.5,
+   "pWin": 0.469554479405912,
+   "pLoss": 0.5304455205940879
+  },
+  {
+   "lambdaHome": 2.95,
+   "lambdaAway": 2.7,
+   "isTotals": true,
+   "calcKey": "under",
+   "line": 6.0,
+   "pWin": 0.469554479405912,
+   "pLoss": 0.3939298035021511
+  },
+  {
+   "lambdaHome": 2.95,
+   "lambdaAway": 2.7,
+   "isTotals": true,
+   "calcKey": "under",
+   "line": 6.5,
+   "pWin": 0.6060701964978489,
+   "pLoss": 0.3939298035021511
+  },
+  {
+   "lambdaHome": 3.4,
+   "lambdaAway": 2.3,
+   "isTotals": false,
+   "calcKey": "home",
+   "line": -1.5,
+   "pWin": 0.45579629726271115,
+   "pLoss": 0.5442037027372886
+  },
+  {
+   "lambdaHome": 3.4,
+   "lambdaAway": 2.3,
+   "isTotals": false,
+   "calcKey": "home",
+   "line": 1.5,
+   "pWin": 0.8379201315753887,
+   "pLoss": 0.16207986842461114
+  },
+  {
+   "lambdaHome": 3.4,
+   "lambdaAway": 2.3,
+   "isTotals": false,
+   "calcKey": "away",
+   "line": -1.5,
+   "pWin": 0.16207986842461114,
+   "pLoss": 0.8379201315753887
+  },
+  {
+   "lambdaHome": 3.4,
+   "lambdaAway": 2.3,
+   "isTotals": false,
+   "calcKey": "away",
+   "line": 1.5,
+   "pWin": 0.5442037027372886,
+   "pLoss": 0.45579629726271115
+  },
+  {
+   "lambdaHome": 3.4,
+   "lambdaAway": 2.3,
+   "isTotals": true,
+   "calcKey": "over",
+   "line": 5.5,
+   "pWin": 0.5354415550592712,
+   "pLoss": 0.4645584449407287
+  },
+  {
+   "lambdaHome": 3.4,
+   "lambdaAway": 2.3,
+   "isTotals": true,
+   "calcKey": "over",
+   "line": 6.0,
+   "pWin": 0.39560666809946693,
+   "pLoss": 0.4645584449407287
+  },
+  {
+   "lambdaHome": 3.4,
+   "lambdaAway": 2.3,
+   "isTotals": true,
+   "calcKey": "over",
+   "line": 6.5,
+   "pWin": 0.39560666809946693,
+   "pLoss": 0.6043933319005329
+  },
+  {
+   "lambdaHome": 3.4,
+   "lambdaAway": 2.3,
+   "isTotals": true,
+   "calcKey": "under",
+   "line": 5.5,
+   "pWin": 0.4645584449407287,
+   "pLoss": 0.5354415550592712
+  },
+  {
+   "lambdaHome": 3.4,
+   "lambdaAway": 2.3,
+   "isTotals": true,
+   "calcKey": "under",
+   "line": 6.0,
+   "pWin": 0.4645584449407287,
+   "pLoss": 0.39560666809946693
+  },
+  {
+   "lambdaHome": 3.4,
+   "lambdaAway": 2.3,
+   "isTotals": true,
+   "calcKey": "under",
+   "line": 6.5,
+   "pWin": 0.6043933319005329,
+   "pLoss": 0.39560666809946693
+  },
+  {
+   "lambdaHome": 2.1,
+   "lambdaAway": 3.05,
+   "isTotals": false,
+   "calcKey": "home",
+   "line": -1.5,
+   "pWin": 0.16541925694262022,
+   "pLoss": 0.8345807430573796
+  },
+  {
+   "lambdaHome": 2.1,
+   "lambdaAway": 3.05,
+   "isTotals": false,
+   "calcKey": "home",
+   "line": 1.5,
+   "pWin": 0.5715450197741585,
+   "pLoss": 0.42845498022584133
+  },
+  {
+   "lambdaHome": 2.1,
+   "lambdaAway": 3.05,
+   "isTotals": false,
+   "calcKey": "away",
+   "line": -1.5,
+   "pWin": 0.42845498022584133,
+   "pLoss": 0.5715450197741585
+  },
+  {
+   "lambdaHome": 2.1,
+   "lambdaAway": 3.05,
+   "isTotals": false,
+   "calcKey": "away",
+   "line": 1.5,
+   "pWin": 0.8345807430573796,
+   "pLoss": 0.16541925694262022
+  },
+  {
+   "lambdaHome": 2.1,
+   "lambdaAway": 3.05,
+   "isTotals": true,
+   "calcKey": "over",
+   "line": 5.5,
+   "pWin": 0.44215715518499377,
+   "pLoss": 0.5578428448150061
+  },
+  {
+   "lambdaHome": 2.1,
+   "lambdaAway": 3.05,
+   "isTotals": true,
+   "calcKey": "over",
+   "line": 6.0,
+   "pWin": 0.30788279705448873,
+   "pLoss": 0.5578428448150061
+  },
+  {
+   "lambdaHome": 2.1,
+   "lambdaAway": 3.05,
+   "isTotals": true,
+   "calcKey": "over",
+   "line": 6.5,
+   "pWin": 0.30788279705448873,
+   "pLoss": 0.692117202945511
+  },
+  {
+   "lambdaHome": 2.1,
+   "lambdaAway": 3.05,
+   "isTotals": true,
+   "calcKey": "under",
+   "line": 5.5,
+   "pWin": 0.5578428448150061,
+   "pLoss": 0.44215715518499377
+  },
+  {
+   "lambdaHome": 2.1,
+   "lambdaAway": 3.05,
+   "isTotals": true,
+   "calcKey": "under",
+   "line": 6.0,
+   "pWin": 0.5578428448150061,
+   "pLoss": 0.30788279705448873
+  },
+  {
+   "lambdaHome": 2.1,
+   "lambdaAway": 3.05,
+   "isTotals": true,
+   "calcKey": "under",
+   "line": 6.5,
+   "pWin": 0.692117202945511,
+   "pLoss": 0.30788279705448873
+  },
+  {
+   "lambdaHome": 2.75,
+   "lambdaAway": 2.75,
+   "isTotals": false,
+   "calcKey": "home",
+   "line": -1.5,
+   "pWin": 0.2890663162824029,
+   "pLoss": 0.710933683717597
+  },
+  {
+   "lambdaHome": 2.75,
+   "lambdaAway": 2.75,
+   "isTotals": false,
+   "calcKey": "home",
+   "line": 1.5,
+   "pWin": 0.7109336837175971,
+   "pLoss": 0.2890663162824029
+  },
+  {
+   "lambdaHome": 2.75,
+   "lambdaAway": 2.75,
+   "isTotals": false,
+   "calcKey": "away",
+   "line": -1.5,
+   "pWin": 0.2890663162824029,
+   "pLoss": 0.7109336837175971
+  },
+  {
+   "lambdaHome": 2.75,
+   "lambdaAway": 2.75,
+   "isTotals": false,
+   "calcKey": "away",
+   "line": 1.5,
+   "pWin": 0.710933683717597,
+   "pLoss": 0.2890663162824029
+  },
+  {
+   "lambdaHome": 2.75,
+   "lambdaAway": 2.75,
+   "isTotals": true,
+   "calcKey": "over",
+   "line": 5.5,
+   "pWin": 0.5055639648889593,
+   "pLoss": 0.49443603511104084
+  },
+  {
+   "lambdaHome": 2.75,
+   "lambdaAway": 2.75,
+   "isTotals": true,
+   "calcKey": "over",
+   "line": 6.0,
+   "pWin": 0.36998572602948004,
+   "pLoss": 0.49443603511104084
+  },
+  {
+   "lambdaHome": 2.75,
+   "lambdaAway": 2.75,
+   "isTotals": true,
+   "calcKey": "over",
+   "line": 6.5,
+   "pWin": 0.36998572602948004,
+   "pLoss": 0.63001427397052
+  },
+  {
+   "lambdaHome": 2.75,
+   "lambdaAway": 2.75,
+   "isTotals": true,
+   "calcKey": "under",
+   "line": 5.5,
+   "pWin": 0.49443603511104084,
+   "pLoss": 0.5055639648889593
+  },
+  {
+   "lambdaHome": 2.75,
+   "lambdaAway": 2.75,
+   "isTotals": true,
+   "calcKey": "under",
+   "line": 6.0,
+   "pWin": 0.49443603511104084,
+   "pLoss": 0.36998572602948004
+  },
+  {
+   "lambdaHome": 2.75,
+   "lambdaAway": 2.75,
+   "isTotals": true,
+   "calcKey": "under",
+   "line": 6.5,
+   "pWin": 0.63001427397052,
+   "pLoss": 0.36998572602948004
+  }
+ ]
+}

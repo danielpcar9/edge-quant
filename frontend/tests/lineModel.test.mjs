@@ -124,3 +124,25 @@ describe('alt-line picks in Mis picks', () => {
     assert.equal(picks.pickStorageId({ market: 'spreads', game_id: 'g1' }), 'spreads:g1');
   });
 });
+
+// Backend exact NHL PMF (engine/probability.py:nhl_final_goal_pmf, generated fixture) == Calc. MX evaluator.
+const nhlPmf = JSON.parse(readFileSync(path.join(__dirname, 'fixtures/nhlExactPmf.json'), 'utf8'));
+
+describe('NHL exact PMF parity with the backend', () => {
+  it('evaluateNhlDiscreteLine reproduces backend pWin/pLoss for puck lines and totals', () => {
+    for (const c of nhlPmf.cases) {
+      const r = lm.evaluateNhlDiscreteLine({
+        line: c.line,
+        oddsMultiplier: { b: 100 / 110, impliedPct: 52.38 },
+        calcKey: c.calcKey,
+        lambdaHome: c.lambdaHome,
+        lambdaAway: c.lambdaAway,
+        isTotals: c.isTotals,
+        calcFair: 0,
+      });
+      const tag = `${c.isTotals ? 'tot' : 'pl'} ${c.calcKey} ${c.line} (${c.lambdaHome}/${c.lambdaAway})`;
+      assert.ok(Math.abs(r.pWin - c.pWin) < 1e-9, `${tag}: pWin ${r.pWin} vs ${c.pWin}`);
+      assert.ok(Math.abs(r.pLoss - c.pLoss) < 1e-9, `${tag}: pLoss ${r.pLoss} vs ${c.pLoss}`);
+    }
+  });
+});
