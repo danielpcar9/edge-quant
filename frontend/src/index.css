@@ -3768,3 +3768,18 @@ body:has(.stage-modal-open) .neon-dock > * {
   .mu-cols .mu-c-label,
   .mu-cols .mu-c-adv { display: block; }
 }
+
+/* ── Carga: línea skeleton (Top 5 y franja de auditoría) ─────────────── */
+.skeleton-line {
+  background: var(--line-2);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .skeleton-line {
+    animation: skeleton-line-pulse 1.4s ease-in-out infinite;
+  }
+}
+@keyframes skeleton-line-pulse {
+  50% {
+    opacity: 0.45;
+  }
+}
