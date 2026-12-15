@@ -383,6 +383,7 @@ export function TopFiveCard({
               score={signal.confluence_score}
               compact
               dense
+              staticRender={staticRender}
             />
           </div>
           <p className="mt-0.5 truncate text-caption text-[#CBD5E1]" title={confluenceSubLabel}>
