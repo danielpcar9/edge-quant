@@ -3821,6 +3821,26 @@ body:has(.stage-modal-open) .neon-dock > * {
     border-radius: 0;
   }
 }
+/* Variante diálogo (banca, calculadora): hoja inferior en móvil y caja centrada desde 640 px. */
+@media (min-width: 640px) {
+  .detail-sheet.detail-sheet--dialog {
+    inset: 0;
+    margin: auto;
+    width: min(560px, calc(100% - 32px));
+    height: fit-content;
+    max-height: 85vh;
+    max-height: 85dvh;
+    padding-bottom: 0;
+    border: 1px solid var(--line-3);
+    border-radius: 24px;
+  }
+  :root[data-theme="light"] .detail-sheet.detail-sheet--dialog {
+    box-shadow: 0 24px 60px rgb(15 23 42 / 0.22);
+  }
+  .detail-sheet--dialog .detail-sheet-grabber { display: none; }
+  .detail-sheet--dialog .detail-sheet-header { padding: 18px 20px 12px; }
+  .detail-sheet--dialog .detail-sheet-body { padding: 16px 20px 20px; }
+}
 .detail-sheet-grabber {
   display: block;
   width: 36px;

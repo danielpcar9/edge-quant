@@ -14,7 +14,8 @@ import {
  * Hoja de detalle (§6.7 de DESIGN_SYSTEM.md). Escrita desde cero, sin código de terceros.
  *
  * - < 1024 px: hoja inferior que sube desde el borde (máx. 92 dvh).
- * - ≥ 1024 px: cajón lateral derecho de 500 px.
+ * - ≥ 1024 px: cajón lateral derecho de 500 px (variante `side`).
+ * - Variante `dialog` (banca, calculadora): desde 640 px es una caja centrada de 560 px.
  * - Un solo cierre visible («Cerrar»), más Esc y toque en el fondo.
  * - Foco: al abrir va a «Cerrar», Tab no sale de la hoja y al cerrar vuelve al control que la abrió.
  * - El fondo usa `.stage-modal-open`, que atenúa encabezado, filtros y dock; al cerrar todo recupera color.
@@ -30,29 +31,40 @@ interface DetailSheetProps {
   subtitle?: ReactNode;
   /** Acciones extra en el encabezado, antes de «Cerrar». */
   headerActions?: ReactNode;
+  /** `side` (detalle): lateral en >= 1024 px. `dialog` (banca, calculadora): centrado desde 640 px. */
+  variant?: 'side' | 'dialog';
   children: ReactNode;
 }
 
 const DESKTOP_QUERY = '(min-width: 1024px)';
+const DIALOG_QUERY = '(min-width: 640px)';
 const FOCUSABLE =
   'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
-function useIsDesktop(): boolean {
-  const [isDesktop, setIsDesktop] = useState(() =>
-    typeof window !== 'undefined' ? window.matchMedia(DESKTOP_QUERY).matches : false
+function useMediaQuery(query: string): boolean {
+  const [matches, setMatches] = useState(() =>
+    typeof window !== 'undefined' ? window.matchMedia(query).matches : false
   );
   useEffect(() => {
-    const mq = window.matchMedia(DESKTOP_QUERY);
-    const onChange = () => setIsDesktop(mq.matches);
+    const mq = window.matchMedia(query);
+    const onChange = () => setMatches(mq.matches);
     mq.addEventListener('change', onChange);
     return () => mq.removeEventListener('change', onChange);
-  }, []);
-  return isDesktop;
+  }, [query]);
+  return matches;
 }
 
-export function DetailSheet({ open, onClose, title, subtitle, headerActions, children }: DetailSheetProps) {
+export function DetailSheet({
+  open,
+  onClose,
+  title,
+  subtitle,
+  headerActions,
+  variant = 'side',
+  children,
+}: DetailSheetProps) {
   const reduced = useReducedMotion();
-  const isDesktop = useIsDesktop();
+  const isWide = useMediaQuery(variant === 'dialog' ? DIALOG_QUERY : DESKTOP_QUERY);
   const titleId = useId();
   const sheetRef = useRef<HTMLDivElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
@@ -115,9 +127,11 @@ export function DetailSheet({ open, onClose, title, subtitle, headerActions, chi
 
   if (typeof document === 'undefined') return null;
 
-  const sheetMotion = isDesktop
-    ? { hidden: { x: '100%' }, shown: { x: 0 } }
-    : { hidden: { y: '100%' }, shown: { y: 0 } };
+  const sheetMotion = !isWide
+    ? { hidden: { y: '100%', opacity: 1 }, shown: { y: 0, opacity: 1 } }
+    : variant === 'dialog'
+      ? { hidden: { y: 16, opacity: 0 }, shown: { y: 0, opacity: 1 } }
+      : { hidden: { x: '100%', opacity: 1 }, shown: { x: 0, opacity: 1 } };
 
   return createPortal(
     <AnimatePresence>
@@ -146,7 +160,7 @@ export function DetailSheet({ open, onClose, title, subtitle, headerActions, chi
                 ? { opacity: 0, transition: { duration: 0 } }
                 : { ...sheetMotion.hidden, transition: { duration: DRAWER_CLOSE_S, ease: EASE_STANDARD } }
             }
-            className="detail-sheet depth-raised"
+            className={`detail-sheet depth-raised${variant === 'dialog' ? ' detail-sheet--dialog' : ''}`}
           >
             <span aria-hidden="true" className="detail-sheet-grabber" />
             <header className="detail-sheet-header">

@@ -14,6 +14,7 @@ import {
   SlidersHorizontal,
   Sparkles,
 } from 'lucide-react';
+import { CloudNotice } from './components/CloudNotice';
 import { AmbientGrid } from './components/AmbientGrid';
 import { AuthModal, type AuthModalMode } from './components/AuthModal';
 import { BrandLockup } from './components/BrandMark';
@@ -1464,7 +1465,7 @@ export default function App() {
             {/* Level 1: Minimalist Desktop Primary Nav (underline accent, zero capsule clutter) */}
             <nav
               aria-label="Vistas principales"
-              className="hidden h-full shrink-0 items-center gap-0.5 lg:flex xl:gap-1.5"
+              className="hidden h-full min-w-0 items-center gap-0.5 overflow-x-auto [scrollbar-width:none] lg:flex xl:gap-1.5"
             >
               {navItems.map((item) => {
                 const isCurrent = activeView === item.id;
@@ -1973,24 +1974,10 @@ export default function App() {
           {activeView === 'mispicks' && (
             <>
               {!authUser && (
-                <div className="elevated-card mt-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-teal-400/30 bg-teal-500/[0.06] px-4 py-3 text-small">
-                  <div className="flex items-center gap-2.5 text-[#CBD5E1]">
-                    <Cloud className="h-4 w-4 shrink-0 text-teal-300" aria-hidden="true" />
-                    <span>
-                      <strong className="text-[#F8FAFC]">Modo local activo.</strong> Inicia sesión para
-                      respaldar y sincronizar tus picks, tu banca, el Reto Escalera y tu Quiniela en la nube
-                      sin perder nada.
-                    </span>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => openAuthModal('signup')}
-                    className="inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-full bg-[#C8F135] px-3.5 text-small font-extrabold text-[#080C18] transition-opacity hover:opacity-90"
-                  >
-                    <span>Guardar en la nube</span>
-                    <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
-                  </button>
-                </div>
+                <CloudNotice
+                  detail="Inicia sesión para respaldar y sincronizar tus picks, tu banca, el Reto Escalera y tu Quiniela en la nube sin perder nada."
+                  onSignup={() => openAuthModal('signup')}
+                />
               )}
               <MyPicksSection
                 picks={trackedPicks}
@@ -2021,24 +2008,10 @@ export default function App() {
           {activeView === 'quiniela' && (
             <>
               {!authUser && (
-                <div className="elevated-card mt-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-teal-400/30 bg-teal-500/[0.06] px-4 py-3 text-small">
-                  <div className="flex items-center gap-2.5 text-[#CBD5E1]">
-                    <Cloud className="h-4 w-4 shrink-0 text-teal-300" aria-hidden="true" />
-                    <span>
-                      <strong className="text-[#F8FAFC]">Modo local activo.</strong> Inicia sesión para
-                      respaldar y sincronizar tu Quiniela en tiempo real entre computadora y celular sin
-                      perder tus respuestas.
-                    </span>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => openAuthModal('signup')}
-                    className="inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-full bg-[#C8F135] px-3.5 text-small font-extrabold text-[#080C18] transition-opacity hover:opacity-90"
-                  >
-                    <span>Guardar en la nube</span>
-                    <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
-                  </button>
-                </div>
+                <CloudNotice
+                  detail="Inicia sesión para respaldar y sincronizar tu Quiniela en tiempo real entre computadora y celular sin perder tus respuestas."
+                  onSignup={() => openAuthModal('signup')}
+                />
               )}
               <QuinielaSection
                 data={quinielaData}

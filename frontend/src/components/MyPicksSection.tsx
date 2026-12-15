@@ -51,6 +51,7 @@ import type { Notify } from '../utils/notify';
 import { AnimatedNumber } from './AnimatedNumber';
 import { BankrollEquityChart } from './BankrollEquityChart';
 import { DashedTeaserCard } from './DashedTeaserCard';
+import { DetailSheet } from './DetailSheet';
 import { LadderChallengeSection } from './LadderChallengeSection';
 import { FieldHint, ODDS_FORMAT_ERROR, ODDS_FORMAT_HINT } from './FieldHint';
 import { MorphIcon } from './MorphIcon';
@@ -160,6 +161,7 @@ export function MyPicksSection({
   const importInputRef = useRef<HTMLInputElement | null>(null);
 
   const [subTab, setSubTab] = useState<MyPicksSubTab>('bankroll');
+  const [openDialog, setOpenDialog] = useState<'bankroll' | 'calculator' | null>(null);
   const liveScores = useLiveScores(picks);
   const [filter, setFilter] = useState<ResultFilter>('all');
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -731,102 +733,50 @@ export function MyPicksSection({
         </div>
 
         {/* Interactive SVG Equity Curve */}
-        <BankrollEquityChart picks={picks} bankroll={bankroll} summary={summary} />
+        {picks.length > 0 && (
+          <BankrollEquityChart picks={picks} bankroll={bankroll} summary={summary} />
+        )}
 
-        {/* Simple Initial Money + 3 Risk Level Cards */}
-        <div className="mt-4 space-y-3 border-b border-white/[0.08] pb-4">
-          <div className="grid grid-cols-1 gap-3 lg:grid-cols-12 lg:items-end">
-            <div className="lg:col-span-4">
-              <label htmlFor={bankrollId} className="block text-small font-medium text-[#CBD5E1]">
-                ¿Con cuánto dinero empiezas? (MXN)
-              </label>
-              <input
-                id={bankrollId}
-                name="bankroll_mxn"
-                type="number"
-                min="0"
-                step="100"
-                inputMode="decimal"
-                value={bankroll.bankrollMxn === 0 ? '' : bankroll.bankrollMxn}
-                onChange={(e) => {
-                  const parsed = Number(e.target.value);
-                  const nextBank = Number.isFinite(parsed) && parsed >= 0 ? parsed : 0;
-                  onChangeBankroll({
-                    ...bankroll,
-                    bankrollMxn: nextBank,
-                  });
-                }}
-                className="mono-nums mt-1.5 w-full rounded-xl border border-white/[0.14] bg-[#090A0D]/75 px-3 py-2 text-body text-[#F3F4F6]"
-              />
-            </div>
-
-            <div className="lg:col-span-8">
-              <p className="text-small font-medium text-[#CBD5E1]">
-                ¿Cómo quieres apostar?
-              </p>
-              <div
-                role="group"
-                aria-label="Nivel de apuesta"
-                className="mt-1.5 grid grid-cols-1 gap-2 sm:grid-cols-3"
-              >
-                {BETTING_LEVELS.map((lvl) => {
-                  const isActive = activeLevel === lvl.id;
-                  return (
-                    <button
-                      key={lvl.id}
-                      type="button"
-                      aria-pressed={isActive}
-                      onClick={() =>
-                        onChangeBankroll(applyBettingLevelToConfig(bankroll, lvl.id))
-                      }
-                      className={`flex min-h-[58px] flex-col justify-between rounded-xl border px-3 py-2 text-left transition-colors ${
-                        isActive
-                          ? 'border-[#C8F135]/65 bg-[#C8F135]/14 ring-1 ring-[#C8F135]/30'
-                          : 'border-white/[0.12] bg-white/[0.03] hover:border-white/25'
-                      }`}
-                    >
-                      <span className="flex items-center justify-between gap-1.5">
-                        <span
-                          className={`text-small font-bold ${
-                            isActive ? 'text-[#C8F135]' : 'text-[#F8FAFC]'
-                          }`}
-                        >
-                          {lvl.label}
-                        </span>
-                        {lvl.id === 'normal' && (
-                          <span className="rounded-full border border-[#C8F135]/40 bg-[#C8F135]/12 px-1.5 py-0.5 text-caption font-bold text-[#C8F135]">
-                            Recomendado
-                          </span>
-                        )}
-                      </span>
-                      <span className="mt-0.5 text-caption leading-snug text-[#8B9BB8]">
-                        {lvl.shortDesc}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
+        {/* Banca y calculadora: resumen a la vista, configuración en diálogo (§6.4) */}
+        <div className="navy-inset mt-2.5 flex flex-col gap-2.5 rounded-xl p-3 sm:flex-row sm:items-center sm:justify-between">
+          <p className="mono-nums text-small text-[#8B9BB8]">
+            Banca inicial <strong className="text-[#F8FAFC]">{formatMxn(summary.initialBankrollMxn)}</strong> · Nivel{' '}
+            <strong className="text-[#F8FAFC]">{activeLevelMeta.label}</strong> · Límite{' '}
+            <strong className="text-[#C8F135]">
+              {formatMxn(roundMoney(summary.currentBankrollMxn * MAX_KELLY_BANKROLL_CAP))}
+            </strong>{' '}
+            Pick /{' '}
+            <strong className="text-amber-200">
+              {formatMxn(roundMoney(summary.currentBankrollMxn * MAX_KELLY_MAYBE_CAP))}
+            </strong>{' '}
+            Valor
+          </p>
+          <div className="grid shrink-0 grid-cols-1 gap-2 min-[400px]:grid-cols-2">
+            <button
+              type="button"
+              onClick={() => setOpenDialog('bankroll')}
+              aria-haspopup="dialog"
+              className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-full border border-white/[0.14] bg-white/[0.04] px-3 text-small font-semibold text-[#F8FAFC] transition-colors hover:border-white/30"
+            >
+              <SlidersHorizontal className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <span>Ajustar banca</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setOpenDialog('calculator')}
+              aria-haspopup="dialog"
+              className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-full border border-white/[0.14] bg-white/[0.04] px-3 text-small font-semibold text-[#F8FAFC] transition-colors hover:border-white/30"
+            >
+              <Calculator className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <span>¿Cuánto apostar?</span>
+            </button>
           </div>
-
-          {/* Plain-Spanish Protection Cap Strip + Optional Sync Button */}
-          <div className="mono-nums flex flex-wrap items-center justify-between gap-2 text-small text-[#8B9BB8]">
-            <p>
-              Límite para cuidar tu dinero:{' '}
-              <strong className="text-[#C8F135]">
-                máx. {formatMxn(roundMoney(summary.currentBankrollMxn * MAX_KELLY_BANKROLL_CAP))}
-              </strong>{' '}
-              en Pick (2.5%) y{' '}
-              <strong className="text-amber-200">
-                máx. {formatMxn(roundMoney(summary.currentBankrollMxn * MAX_KELLY_MAYBE_CAP))}
-              </strong>{' '}
-              en Valor (1%).
-            </p>
-            {pendingOutOfSync.length > 0 && (
+        </div>
+        {pendingOutOfSync.length > 0 && (
               <button
                 type="button"
                 onClick={handleApplyLevelToPending}
-                className="inline-flex min-h-[44px] items-center gap-1 rounded-full border border-[#C8F135]/45 bg-[#C8F135]/12 px-3 py-1 text-caption font-bold text-[#C8F135] transition-colors hover:bg-[#C8F135]/20"
+                className="mt-2.5 inline-flex min-h-[44px] items-center gap-1 rounded-full border border-[#C8F135]/45 bg-[#C8F135]/12 px-3 py-1 text-caption font-bold text-[#C8F135] transition-colors hover:bg-[#C8F135]/20"
               >
                 <Check className="h-3 w-3 shrink-0" aria-hidden="true" />
                 <span>
@@ -834,8 +784,6 @@ export function MyPicksSection({
                 </span>
               </button>
             )}
-          </div>
-        </div>
 
         {/* Filter pills (Todos / Pendientes / Cerrados) */}
         {picks.length > 0 && (
@@ -1345,23 +1293,121 @@ export function MyPicksSection({
         )}
       </div>
 
-      {/* Plain-Spanish Bet Size Calculator ("¿Cuánto apostar?") + 3-Col Reference Table */}
-      <div className="elevated-card rounded-2xl p-4 sm:rounded-3xl sm:p-6">
-        <div className="flex flex-wrap items-start justify-between gap-3 border-b border-white/[0.08] pb-3.5">
-          <div>
-            <p className="mono-nums text-small font-semibold tracking-[0.14em] text-[#9CA3AF] uppercase">
-              Calculadora en pesos · Máx. 2.5% Pick · 1% Valor
+            </motion.div>
+          )}
+        </AnimatePresence>
+      </div>
+      <DetailSheet
+        variant="dialog"
+        open={openDialog === 'bankroll'}
+        onClose={() => setOpenDialog(null)}
+        title="Ajustar banca"
+        subtitle="Tu dinero inicial y cómo quieres apostar"
+      >
+        <div className="space-y-3">
+          <div className="grid grid-cols-1 gap-3">
+            <div>
+              <label htmlFor={bankrollId} className="block text-small font-medium text-[#CBD5E1]">
+                ¿Con cuánto dinero empiezas? (MXN)
+              </label>
+              <input
+                id={bankrollId}
+                name="bankroll_mxn"
+                type="number"
+                min="0"
+                step="100"
+                inputMode="decimal"
+                value={bankroll.bankrollMxn === 0 ? '' : bankroll.bankrollMxn}
+                onChange={(e) => {
+                  const parsed = Number(e.target.value);
+                  const nextBank = Number.isFinite(parsed) && parsed >= 0 ? parsed : 0;
+                  onChangeBankroll({
+                    ...bankroll,
+                    bankrollMxn: nextBank,
+                  });
+                }}
+                className="mono-nums mt-1.5 w-full rounded-xl border border-white/[0.14] bg-[#090A0D]/75 px-3 py-2 text-body text-[#F3F4F6]"
+              />
+            </div>
+
+            <div>
+              <p className="text-small font-medium text-[#CBD5E1]">
+                ¿Cómo quieres apostar?
+              </p>
+              <div
+                role="group"
+                aria-label="Nivel de apuesta"
+                className="mt-1.5 grid grid-cols-1 gap-2"
+              >
+                {BETTING_LEVELS.map((lvl) => {
+                  const isActive = activeLevel === lvl.id;
+                  return (
+                    <button
+                      key={lvl.id}
+                      type="button"
+                      aria-pressed={isActive}
+                      onClick={() =>
+                        onChangeBankroll(applyBettingLevelToConfig(bankroll, lvl.id))
+                      }
+                      className={`flex min-h-[58px] flex-col justify-between rounded-xl border px-3 py-2 text-left transition-colors ${
+                        isActive
+                          ? 'border-[#C8F135]/65 bg-[#C8F135]/14 ring-1 ring-[#C8F135]/30'
+                          : 'border-white/[0.12] bg-white/[0.03] hover:border-white/25'
+                      }`}
+                    >
+                      <span className="flex items-center justify-between gap-1.5">
+                        <span
+                          className={`text-small font-bold ${
+                            isActive ? 'text-[#C8F135]' : 'text-[#F8FAFC]'
+                          }`}
+                        >
+                          {lvl.label}
+                        </span>
+                        {lvl.id === 'normal' && (
+                          <span className="rounded-full border border-[#C8F135]/40 bg-[#C8F135]/12 px-1.5 py-0.5 text-caption font-bold text-[#C8F135]">
+                            Recomendado
+                          </span>
+                        )}
+                      </span>
+                      <span className="mt-0.5 text-caption leading-snug text-[#8B9BB8]">
+                        {lvl.shortDesc}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+
+          {/* Plain-Spanish Protection Cap Strip + Optional Sync Button */}
+          <div className="mono-nums flex flex-wrap items-center justify-between gap-2 text-small text-[#8B9BB8]">
+            <p>
+              Límite para cuidar tu dinero:{' '}
+              <strong className="text-[#C8F135]">
+                máx. {formatMxn(roundMoney(summary.currentBankrollMxn * MAX_KELLY_BANKROLL_CAP))}
+              </strong>{' '}
+              en Pick (2.5%) y{' '}
+              <strong className="text-amber-200">
+                máx. {formatMxn(roundMoney(summary.currentBankrollMxn * MAX_KELLY_MAYBE_CAP))}
+              </strong>{' '}
+              en Valor (1%).
             </p>
-            <h3 className="font-display-condensed mt-1 flex items-center gap-2 text-display font-extrabold text-[#F8FAFC]">
-              <Calculator className="h-5 w-5 text-[#C8F135]" aria-hidden="true" />
-              <span>¿Cuánto apostar?</span>
-            </h3>
-            <p className="mt-1 text-small text-[#9CA3AF]">
+          </div>
+        </div>
+      </DetailSheet>
+
+      <DetailSheet
+        variant="dialog"
+        open={openDialog === 'calculator'}
+        onClose={() => setOpenDialog(null)}
+        title="¿Cuánto apostar?"
+        subtitle="Calculadora en pesos · Máx. 2.5% Pick · 1% Valor"
+      >
+        <div className="space-y-4">
+            <p className="text-small text-[#9CA3AF]">
               Elige un partido o escribe la cuota de tu casa. Calculamos cuánto meter en pesos según tu dinero y tu nivel{' '}
               <strong className="text-[#CBD5E1]">{activeLevelMeta.label}</strong> para ganar bien sin arriesgar de más.
             </p>
-          </div>
-
           {simBankOverride !== null && (
             <button
               type="button"
@@ -1372,10 +1418,8 @@ export function MyPicksSection({
               <span>Usar mi dinero ({formatMxn(summary.currentBankrollMxn)})</span>
             </button>
           )}
-        </div>
-
         {/* Simulator controls */}
-        <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div>
             {simBankOverride === null ? (
               <>
@@ -1586,11 +1630,8 @@ export function MyPicksSection({
         <p className="mt-2 text-caption text-[#9CA3AF]">
           Cuando la cuota es más alta (+200, +300), es más difícil acertar; por eso bajamos el monto para cuidar tu dinero (Máx. = límite de seguridad: 2.5% Pick / 1% Valor). Toca cualquier fila para probar esa cuota.
         </p>
-      </div>
-            </motion.div>
-          )}
-        </AnimatePresence>
-      </div>
+        </div>
+      </DetailSheet>
     </section>
   );
 }
