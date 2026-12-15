@@ -3783,3 +3783,128 @@ body:has(.stage-modal-open) .neon-dock > * {
     opacity: 0.45;
   }
 }
+
+/* ── §6.7 Hoja de detalle (DetailSheet.tsx) ───────────────────────────── */
+.detail-sheet-scrim {
+  background: rgb(2 6 23 / 0.7);
+}
+:root[data-theme="light"] .detail-sheet-scrim {
+  background: rgb(15 23 42 / 0.45);
+}
+.detail-sheet {
+  position: fixed;
+  inset-inline: 0;
+  bottom: 0;
+  display: flex;
+  flex-direction: column;
+  max-height: 92vh;
+  max-height: 92dvh;
+  background: var(--surface-raised, var(--bg-surface));
+  border-top: 1px solid var(--line-3);
+  border-radius: 28px 28px 0 0;
+  padding-bottom: env(safe-area-inset-bottom);
+  box-shadow: 0 -1px 0 rgb(255 255 255 / 0.06) inset;
+}
+:root[data-theme="light"] .detail-sheet {
+  box-shadow: 0 -12px 40px rgb(15 23 42 / 0.18);
+}
+@media (min-width: 1024px) {
+  .detail-sheet {
+    inset-block: 0;
+    inset-inline: auto 0;
+    width: min(500px, 100%);
+    max-height: none;
+    height: 100vh;
+    height: 100dvh;
+    border-top: 0;
+    border-left: 1px solid var(--line-3);
+    border-radius: 0;
+  }
+}
+.detail-sheet-grabber {
+  display: block;
+  width: 36px;
+  height: 4px;
+  margin: 8px auto 0;
+  border-radius: 9999px;
+  background: var(--line-4);
+}
+@media (min-width: 1024px) {
+  .detail-sheet-grabber { display: none; }
+}
+.detail-sheet-header {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px 16px 10px;
+  border-bottom: 1px solid var(--line-1);
+}
+@media (min-width: 1024px) {
+  .detail-sheet-header {
+    padding: 20px 20px 14px;
+  }
+}
+.detail-sheet-close {
+  display: inline-flex;
+  min-height: 44px;
+  align-items: center;
+  gap: 4px;
+  padding-inline: 12px;
+  border-radius: 9999px;
+  border: 1px solid var(--line-3);
+  font-size: var(--text-small);
+  font-weight: 600;
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+.detail-sheet-close:hover {
+  color: var(--text-primary);
+  border-color: var(--line-4);
+}
+.detail-sheet-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 12px 16px 24px;
+}
+@media (min-width: 1024px) {
+  .detail-sheet-body {
+    padding: 16px 20px 28px;
+  }
+}
+
+/* §6.7 Pestañas del detalle: rejilla de 2 filas (4 + 3), todas visibles y sin scroll,
+   dentro de la hoja a cualquier ancho y en cualquier detalle por debajo de 640 px. */
+.detail-sheet .details-tablist {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+  overflow: visible;
+  -webkit-mask-image: none;
+  mask-image: none;
+}
+.detail-sheet .details-tab {
+  justify-content: center;
+  padding-inline: 6px;
+  border-radius: 12px;
+  text-align: center;
+  line-height: 1.15;
+}
+@media (max-width: 639.98px) {
+  .details-tablist {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 6px;
+    overflow: visible;
+    -webkit-mask-image: none;
+    mask-image: none;
+  }
+  .details-tab {
+    justify-content: center;
+    padding-inline: 6px;
+    border-radius: 12px;
+    text-align: center;
+    line-height: 1.15;
+  }
+}

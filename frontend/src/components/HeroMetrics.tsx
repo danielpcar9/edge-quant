@@ -104,7 +104,7 @@ export function HeroMetrics({
   const auditPending = loading && !activeClvRoot;
 
   return (
-    <section aria-label="Resumen del día" className="space-y-3 pt-2.5 pb-1 sm:space-y-4 sm:pt-4 sm:pb-2">
+    <section aria-label="Resumen del día" className="space-y-2 pt-1.5 pb-1 sm:space-y-4 sm:pt-4 sm:pb-2">
       {/* Single balanced hero row on desktop: bold headline left + compact verified OOS strip right */}
       <div className="stage-dimmable flex flex-col gap-2.5 lg:flex-row lg:items-center lg:justify-between lg:gap-4">
         <h1 className="font-display-condensed hidden text-display leading-[0.95] font-extrabold tracking-tight text-[#F8FAFC] sm:block">
@@ -117,7 +117,7 @@ export function HeroMetrics({
         </h1>
 
         <div className="trust-pill-shell overflow-hidden rounded-xl border border-teal-400/30 bg-teal-500/[0.07] sm:rounded-full lg:shrink-0">
-          <div className="mono-nums flex items-center gap-2 px-3 py-2 text-caption sm:px-4 sm:text-small">
+          <div className="mono-nums flex items-center gap-2 px-3 py-1.5 text-caption sm:px-4 sm:py-2 sm:text-small">
             <span
               aria-hidden="true"
               className={`live-halo-dot shrink-0 ${!motionPaused ? 'live-halo-dot-active' : ''}`}

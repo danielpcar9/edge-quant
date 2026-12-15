@@ -1,16 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
+import { useReducedMotion } from 'framer-motion';
 import {
-  ChevronDown,
+  ChevronUp,
   ChevronLeft,
   ChevronRight,
-  X,
 } from 'lucide-react';
 import type { ActiveSignal } from '../types';
 import { useRubberBand } from '../hooks/useRubberBand';
 import { useEdgeFade } from '../hooks/useEdgeFade';
 import { primeSuccessPulse } from '../utils/motionFrequency';
-import { EASE_STANDARD, PANEL_CLOSE_S, PANEL_OPEN_S } from '../utils/motion';
 import {
   pickStorageId,
   type BankrollConfig,
@@ -19,6 +17,7 @@ import {
 import { DashedTeaserCard } from './DashedTeaserCard';
 import { ShareSignalButton } from './ShareSignalButton';
 import { SignalDetailsPanel, type DetailTabId } from './SignalDetailsPanel';
+import { DetailSheet } from './DetailSheet';
 import { TopFiveCard } from './TopFiveCard';
 
 interface TopFiveCarouselProps {
@@ -68,7 +67,6 @@ export function TopFiveCarousel({
   useRubberBand(trackRef, { axis: 'x' });
   useEdgeFade(trackRef, [signals.length]);
   const slideRefs = useRef<(HTMLElement | null)[]>([]);
-  const detailsPanelRef = useRef<HTMLDivElement>(null);
   const heroRectRef = useRef<DOMRect | null>(null);
   const lastSweepAtRef = useRef(0);
   const followPopTimerRef = useRef<number | null>(null);
@@ -104,17 +102,6 @@ export function TopFiveCarousel({
 
   const expandedSignal =
     signals.find((s) => pickStorageId(s) === expandedSignalId) ?? null;
-
-  useEffect(() => {
-    if (!expandedSignal || typeof document === 'undefined') return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        setExpandedSignalId(null);
-      }
-    };
-    document.addEventListener('keydown', onKeyDown);
-    return () => document.removeEventListener('keydown', onKeyDown);
-  }, [expandedSignal]);
 
   useEffect(() => {
     if (!leadId || prefersReducedMotion) return;
@@ -298,21 +285,21 @@ export function TopFiveCarousel({
     <section
       aria-roledescription="carousel"
       aria-label="Top 5 jugadas de hoy"
-      className="space-y-3"
+      className="space-y-2 sm:space-y-3"
     >
       {/* Header: Condensed title + honest counts + desktop carousel controls */}
       <div className="stage-dimmable flex flex-wrap items-end justify-between gap-2">
-        <div>
+        <div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 sm:block">
           <h2 className="font-display-condensed text-display font-extrabold text-[#F8FAFC]">
             {heading}
           </h2>
           {loading ? (
-            <p className="mt-0.5 text-small text-[#8B9BB8]">
+            <p className="text-small text-[#8B9BB8] sm:mt-0.5">
               <span className="visually-hidden">Cargando partidos</span>
               <span aria-hidden="true" className="skeleton-line inline-block h-3 w-40 rounded-full align-middle" />
             </p>
           ) : (
-            <p className="mono-nums mt-0.5 text-small text-[#8B9BB8]">
+            <p className="mono-nums text-small text-[#8B9BB8] sm:mt-0.5">
               {totalGamesCount} {totalGamesCount === 1 ? 'partido' : 'partidos'} ·{' '}
               <strong className={actionableCount > 0 ? 'text-[#C8F135]' : 'text-[#CBD5E1]'}>
                 {actionableCount} {actionableCount === 1 ? 'accionable' : 'accionables'}
@@ -444,29 +431,17 @@ export function TopFiveCarousel({
                       <button
                         type="button"
                         onClick={() => {
-                          if (isExpanded) {
-                            setExpandedSignalId(null);
-                          } else {
-                            setExpandedSignalId(id);
-                            setExpandedTab('lectura');
-                            setExpandedTabNonce((n) => n + 1);
-                          }
+                          setExpandedSignalId(id);
+                          setExpandedTab('lectura');
+                          setExpandedTabNonce((n) => n + 1);
                         }}
+                        aria-haspopup="dialog"
                         aria-expanded={isExpanded}
                         data-details-toggle=""
-                        className={`inline-flex min-h-[44px] flex-1 items-center justify-center gap-1 rounded-xl border px-2.5 py-1.5 text-small font-semibold transition-colors ${
-                          isExpanded
-                            ? 'border-[#C8F135]/55 bg-[#C8F135]/12 text-[#C8F135]'
-                            : 'border-white/[0.14] bg-white/[0.04] text-[#CBD5E1] hover:border-white/25 hover:text-[#F8FAFC]'
-                        }`}
+                        className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-1 rounded-xl border border-white/[0.14] bg-white/[0.04] px-2.5 py-1.5 text-small font-semibold text-[#CBD5E1] transition-colors hover:border-white/25 hover:text-[#F8FAFC]"
                       >
-                        <span>{isExpanded ? 'Ocultar detalles' : 'Ver detalles'}</span>
-                        <ChevronDown
-                          className={`h-3.5 w-3.5 transition-transform ${
-                            isExpanded ? 'rotate-180' : ''
-                          }`}
-                          aria-hidden="true"
-                        />
+                        <span>Ver detalles</span>
+                        <ChevronUp className="h-3.5 w-3.5" aria-hidden="true" />
                       </button>
 
                       <ShareSignalButton
@@ -511,75 +486,27 @@ export function TopFiveCarousel({
             </nav>
           )}
 
-          {/* Full-width expanded Details / Calc. MX panel (Fast closing: 220ms ease-out open, 110ms ease-in close) */}
-          <AnimatePresence initial={false}>
+          {/* Detalle como hoja (§6.7): un solo cierre, foco atrapado y devuelto a «Ver detalles» */}
+          <DetailSheet
+            open={expandedSignal !== null}
+            onClose={() => setExpandedSignalId(null)}
+            title={expandedSignal ? `Detalles · ${expandedSignal.recommended_side}` : ''}
+            subtitle={expandedSignal ? `${expandedSignal.away_team} @ ${expandedSignal.home_team}` : undefined}
+          >
             {expandedSignal && (
-              <motion.div
-                key={`top5-details-${pickStorageId(expandedSignal)}`}
-                initial={prefersReducedMotion ? false : { opacity: 0, height: 0 }}
-                animate={{
-                  opacity: 1,
-                  height: 'auto',
-                  transition: prefersReducedMotion
-                    ? { duration: 0 }
-                    : { duration: PANEL_OPEN_S, ease: EASE_STANDARD },
-                }}
-                exit={
-                  prefersReducedMotion
-                    ? { opacity: 0, transition: { duration: 0 } }
-                    : {
-                        opacity: 0,
-                        height: 0,
-                        transition: { duration: PANEL_CLOSE_S, ease: EASE_STANDARD },
-                      }
-                }
-                className="stage-focus scroll-mt-20 overflow-hidden md:scroll-mt-40"
-                onAnimationComplete={(def) => {
-                  // Figura-fondo: si el detalle abre fuera de la vista, se trae a ella.
-                  if (typeof def !== 'object' || def === null || !('height' in def)) return;
-                  if ((def as { height?: unknown }).height !== 'auto') return;
-                  const el = detailsPanelRef.current;
-                  if (!el) return;
-                  const top = el.getBoundingClientRect().top;
-                  if (top > window.innerHeight * 0.6) {
-                    el.scrollIntoView({ block: 'start', behavior: prefersReducedMotion ? 'auto' : 'smooth' });
-                  }
-                }}
-                ref={detailsPanelRef}
-              >
-                <div className="mi-reveal elevated-card cc-1 cc-detail">
-                  <div className="mb-2 flex items-start justify-between gap-2 border-b border-white/[0.08] pb-2">
-                    <p className="mono-nums min-w-0 flex-1 pt-[13px] text-small font-semibold text-[#F8FAFC]">
-                      Detalles · {expandedSignal.recommended_side}{' '}
-                      <span className="font-normal text-[#8B9BB8]">
-                        ({expandedSignal.away_team} @ {expandedSignal.home_team})
-                      </span>
-                    </p>
-                    <button
-                      type="button"
-                      onClick={() => setExpandedSignalId(null)}
-                      aria-label="Cerrar panel de detalles"
-                      className="inline-flex min-h-[44px] shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-white/[0.14] px-2.5 text-small font-medium text-[#CBD5E1] hover:text-[#F8FAFC]"
-                    >
-                      <X className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                      <span>Cerrar</span>
-                    </button>
-                  </div>
-                  <SignalDetailsPanel
-                    signal={expandedSignal}
-                    apiBaseUrl={apiBaseUrl}
-                    staticMode={staticMode}
-                    nowMs={nowMs}
-                    lastUpdatedAt={lastUpdatedAt}
-                    initialTab={expandedTab}
-                    tabRequestNonce={expandedTabNonce}
-                    trackedIds={trackedIds}
-                    onToggleTrack={onToggleTrack}
-                  />
-                </div>
-              </motion.div>
+              <SignalDetailsPanel
+                signal={expandedSignal}
+                apiBaseUrl={apiBaseUrl}
+                staticMode={staticMode}
+                nowMs={nowMs}
+                lastUpdatedAt={lastUpdatedAt}
+                initialTab={expandedTab}
+                tabRequestNonce={expandedTabNonce}
+                trackedIds={trackedIds}
+                onToggleTrack={onToggleTrack}
+              />
             )}
-          </AnimatePresence>
+          </DetailSheet>
         </>
       )}
     </section>
