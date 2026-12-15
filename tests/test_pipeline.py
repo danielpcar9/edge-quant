@@ -12238,3 +12238,32 @@ def test_nhl_b2b_offdef_gate_rejected_and_production_split_untouched() -> None:
     row = {"ho": 3.05, "hd": 3.05, "ao": 3.05, "ad": 3.05, "hb": 1, "ab": 0, "hi": 0.0, "ai": 0.0}
     lh, la, ft = lambdas(row, 0.35)
     assert (lh, la, ft) == (rest.components["lambda_home"], rest.components["lambda_away"], rest.fair_total)
+
+
+def test_meta_signal_index_counts_pick_value_by_day_without_extra_kv_keys():
+    """F3 option A: meta.json carries a compact signal index + Pick/Valor counts per local day."""
+    from scripts.export_static import build_signal_index
+
+    payloads = {
+        "moneyline": {
+            "signals": [
+                {"game_id": "g1", "commence_time": "2026-12-20T18:00:00Z", "sport": "NFL", "verdict": "PICK"},
+                # 03:00Z on the 21st is still the 20th in Mexico City (UTC-6)
+                {"game_id": "g2", "commence_time": "2026-12-21T03:00:00Z", "sport": "NBA", "verdict": "MAYBE"},
+                {"game_id": "g3", "commence_time": "2026-12-21T03:00:00Z", "sport": "NBA", "verdict": "PICK",
+                 "injury_shock": True},
+            ]
+        },
+        "spreads_1h": {
+            "signals": [{"game_id": "g1", "commence_time": "2026-12-20T18:00:00Z", "sport": "NFL", "verdict": "SKIP"}]
+        },
+    }
+    index = build_signal_index(payloads)
+    assert index["version"] == 1
+    assert index["rows"] == [
+        ["g1", "2026-12-20T18:00:00Z", "NFL", "moneyline", "P"],
+        ["g2", "2026-12-21T03:00:00Z", "NBA", "moneyline", "M"],
+        ["g3", "2026-12-21T03:00:00Z", "NBA", "moneyline", "S"],
+        ["g1", "2026-12-20T18:00:00Z", "NFL", "spreads_1h", "S"],
+    ]
+    assert index["pick_value_by_day"] == {"2026-12-20": {"pick": 1, "value": 1}}

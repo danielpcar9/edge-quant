@@ -243,6 +243,38 @@ def _nba_ot48_status(db_path: Path) -> dict[str, Any]:
         return {"active": False, "error": str(exc)[:120]}
 
 
+SIGNAL_INDEX_MARKETS: tuple[str, ...] = ("moneyline", "spreads", "totals", "spreads_1h", "totals_1h")
+SIGNAL_INDEX_VERDICT_CODES = {"PICK": "P", "MAYBE": "M"}
+PICK_VALUE_DAY_TZ = ZoneInfo("America/Mexico_City")
+
+
+def build_signal_index(payloads: dict[str, dict[str, Any]]) -> dict[str, Any]:
+    """Compact index of every exported signal for meta.json (F3 option A).
+
+    The Top 5 heading, its empty state and its "N partidos · M accionables" line depend on which local
+    days have games and how many Pick/Valor signals there are, which before this needed the 5 market
+    files. Each row is ``[game_id, commence_time, sport, market, verdict]`` with verdict ``P`` (Pick),
+    ``M`` (Valor) or ``S`` (anything else, incl. injury-shock picks, which are never actionable).
+    meta.json is pushed on every sync anyway, so this adds 0 KV writes.
+    """
+    rows: list[list[str]] = []
+    by_day: dict[str, dict[str, int]] = {}
+    for market in SIGNAL_INDEX_MARKETS:
+        for sig in (payloads.get(market) or {}).get("signals", []) or []:
+            verdict = "S" if sig.get("injury_shock") else SIGNAL_INDEX_VERDICT_CODES.get(sig.get("verdict"), "S")
+            commence = str(sig.get("commence_time") or "")
+            rows.append([str(sig.get("game_id")), commence, str(sig.get("sport")), market, verdict])
+            if verdict == "S":
+                continue
+            try:
+                day = datetime.fromisoformat(commence.replace("Z", "+00:00")).astimezone(PICK_VALUE_DAY_TZ).date()
+            except ValueError:
+                continue
+            counts = by_day.setdefault(day.isoformat(), {"pick": 0, "value": 0})
+            counts["pick" if verdict == "P" else "value"] += 1
+    return {"version": 1, "rows": rows, "pick_value_by_day": dict(sorted(by_day.items())), "day_tz": "America/Mexico_City"}
+
+
 def build_static_bundle(
     db_path: Path | None = None,
     mode: str = "static",
@@ -290,6 +322,15 @@ def build_static_bundle(
         "clv_1h_count": clv_1h.get("overall", {}).get("count", 0),
         "quiniela_count": quiniela.get("count", 0),
         "results_count": results.get("count", 0),
+        "signal_index": build_signal_index(
+            {
+                "moneyline": moneyline,
+                "spreads": spreads,
+                "totals": totals,
+                "spreads_1h": spreads_1h,
+                "totals_1h": totals_1h,
+            }
+        ),
         # Live audit of model constants (meta.json is pushed on every sync anyway: 0 extra KV writes)
         "model_versions": {
             "nba_injury": NBA_INJURY_MODEL_VERSION,

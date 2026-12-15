@@ -35,6 +35,8 @@ interface HeroMetricsProps {
   motionPaused?: boolean;
   /** True while the first exports are still loading. */
   loading?: boolean;
+  /** True mientras no se sabe cómo queda el Top 5 (pool o índice de meta.json); por defecto, `loading`. */
+  topFiveLoading?: boolean;
 }
 
 /** Placeholder sized in `ch` so the loading strip wraps exactly like the final text (no layout shift). */
@@ -73,6 +75,7 @@ export function HeroMetrics({
   onResetFilters,
   motionPaused = false,
   loading = false,
+  topFiveLoading,
 }: HeroMetricsProps) {
   const activeClvRoot = periodFilter === '1h' ? clv1h : clv;
   const isSpreadsMarket = marketFilter === 'spreads' || marketFilter === 'spreads_1h';
@@ -234,7 +237,7 @@ export function HeroMetrics({
         onUpdateTrackedUnits={onUpdateTrackedUnits}
         hasActiveFilters={hasActiveFilters}
         onResetFilters={onResetFilters}
-        loading={loading}
+        loading={topFiveLoading ?? loading}
       />
     </section>
   );

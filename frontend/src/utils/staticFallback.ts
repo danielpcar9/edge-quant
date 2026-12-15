@@ -9,6 +9,7 @@ import type {
   QuinielaResponse,
   SportFilter,
 } from '../types';
+import { parseSignalIndex, type SignalIndex } from './signalIndex';
 
 interface StaticMeta {
   exported_at: string;
@@ -23,21 +24,30 @@ function isJsonResponse(resp: Response | null): resp is Response {
   return ct.toLowerCase().includes('application/json');
 }
 
-// Una sola descarga por URL en vuelo: el tablero y el pool del Top 5 piden el mismo
-// /data/<mercado>.json al arrancar. Se olvida al resolver, así que nunca sirve datos viejos.
-const inflightSignalsJson = new Map<string, Promise<ActiveSignalsResponse | null>>();
+// Una sola descarga por URL en vuelo: el tablero, el pool del Top 5 y el índice de meta.json
+// piden los mismos /data/*.json al arrancar. Se olvida al resolver, así que nunca sirve datos viejos.
+const inflightJson = new Map<string, Promise<unknown | null>>();
 
-function fetchSignalsJsonShared(url: string): Promise<ActiveSignalsResponse | null> {
-  const pending = inflightSignalsJson.get(url);
-  if (pending) return pending;
+function fetchJsonShared<T>(url: string): Promise<T | null> {
+  const pending = inflightJson.get(url);
+  if (pending) return pending as Promise<T | null>;
   const request = fetch(url)
-    .then((resp) => (isJsonResponse(resp) ? (resp.json() as Promise<ActiveSignalsResponse>) : null))
+    .then((resp) => (isJsonResponse(resp) ? (resp.json() as Promise<unknown>) : null))
     .catch(() => null)
     .finally(() => {
-      inflightSignalsJson.delete(url);
+      inflightJson.delete(url);
     });
-  inflightSignalsJson.set(url, request);
-  return request;
+  inflightJson.set(url, request);
+  return request as Promise<T | null>;
+}
+
+function fetchSignalsJsonShared(url: string): Promise<ActiveSignalsResponse | null> {
+  return fetchJsonShared<ActiveSignalsResponse>(url);
+}
+
+/** meta.json (≈1 KB comprimido): llega antes que los mercados y trae `signal_index` (opción A de F3). */
+export async function fetchStaticSignalIndex(): Promise<SignalIndex | null> {
+  return parseSignalIndex(await fetchJsonShared<unknown>('/data/meta.json'));
 }
 
 function emptySignalsResponse(market: MarketFilter): ActiveSignalsResponse {
@@ -116,7 +126,7 @@ export async function fetchStaticDashboard(
     fetch(`/data/clv_1h.json${qs}`).catch(() => null),
     fetch(`/data/quiniela.json${qs}`).catch(() => null),
     fetch(`/data/results.json${qs}`).catch(() => null),
-    fetch(`/data/meta.json${qs}`).catch(() => null),
+    fetchJsonShared<StaticMeta>(`/data/meta.json${qs}`),
   ]);
 
   if (!isJsonResponse(clvResp)) {
@@ -142,15 +152,7 @@ export async function fetchStaticDashboard(
     isJsonResponse(resultsResp) ? resultsResp.json() : Promise.resolve(null),
   ]);
 
-  let exportedAt: string | null = null;
-  if (isJsonResponse(metaResp)) {
-    try {
-      const meta: StaticMeta = await metaResp.json();
-      exportedAt = meta.exported_at ?? null;
-    } catch {
-      exportedAt = null;
-    }
-  }
+  const exportedAt: string | null = metaResp?.exported_at ?? null;
 
   return {
     active: filterStaticSignals(rawSig, sport),

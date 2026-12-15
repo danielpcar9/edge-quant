@@ -60,8 +60,10 @@ import type {
 import {
   clearStaticHistoryCache,
   fetchAllMarketsSignals,
+  fetchStaticSignalIndex,
   fetchStaticDashboard,
 } from './utils/staticFallback';
+import { summarizeTopFiveFromIndex, type SignalIndex } from './utils/signalIndex';
 import {
   DROPDOWN_CLOSE_S,
   DROPDOWN_OPEN_S,
@@ -243,6 +245,9 @@ export default function App() {
   // y tablero) espera a que esa carga termine (bien, mal o por tiempo) para salir en un solo commit:
   // sin el aviso vacío intermedio ni saltos de layout (CLS).
   const [topPoolSettled, setTopPoolSettled] = useState(false);
+  // Índice de meta.json (≈1 KB): si dice que el Top 5 queda vacío, el aviso sale sin esperar los
+  // 5 mercados; si hay jugadas, se espera al pool como antes (nunca «no hay pick» sin saberlo).
+  const [signalIndex, setSignalIndex] = useState<SignalIndex | null>(null);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const [toastsPaused, setToastsPaused] = useState(false);
   const toastIdRef = useRef(1);
@@ -1119,6 +1124,17 @@ export default function App() {
   }, [sportFilter, marketFilter, fetchDashboard]);
 
   useEffect(() => {
+    if (!(FORCE_STATIC || staticMode)) return;
+    let cancelled = false;
+    void fetchStaticSignalIndex().then((index) => {
+      if (!cancelled) setSignalIndex(index);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [staticMode]);
+
+  useEffect(() => {
     let cancelled = false;
     fetchAllMarketsSignals(FORCE_STATIC || staticMode, API_BASE, false)
       .then((all) => {
@@ -1278,15 +1294,19 @@ export default function App() {
             ? todayKey
             : null;
 
-  const topFiveHeading = useMemo(() => {
-    if (activeDayKey === todayKey) return 'TOP 5 DE HOY';
-    if (activeDayKey === tomorrowKey) return 'TOP 5 DE MAÑANA';
-    if (activeDayKey) {
-      const match = dayOptions.find((d) => d.key === activeDayKey);
-      if (match) return `TOP 5 · ${match.compactLabel.toUpperCase()}`;
-    }
-    return 'TOP 5 PRÓXIMOS';
-  }, [activeDayKey, todayKey, tomorrowKey, dayOptions]);
+  const topFiveHeadingFor = useCallback(
+    (dayKey: string | null) => {
+      if (dayKey === todayKey) return 'TOP 5 DE HOY';
+      if (dayKey === tomorrowKey) return 'TOP 5 DE MAÑANA';
+      if (dayKey) {
+        const match = dayOptions.find((d) => d.key === dayKey);
+        if (match) return `TOP 5 · ${match.compactLabel.toUpperCase()}`;
+      }
+      return 'TOP 5 PRÓXIMOS';
+    },
+    [todayKey, tomorrowKey, dayOptions]
+  );
+  const topFiveHeading = topFiveHeadingFor(activeDayKey);
 
   // Carril único de filtros: en móvil se desliza con bordes difuminados (Truco 5).
   useEdgeFade(filterScrollerRef, [activeView, moreFiltersOpen]);
@@ -1357,7 +1377,23 @@ export default function App() {
     [sportDayFilteredPool]
   );
 
-  const firstPaintPending = (loading && !activeData) || !topPoolSettled;
+  // Resumen del Top 5 desde el índice mientras el pool no llega (mismo día, partidos y accionables).
+  const indexTopFive = useMemo(
+    () =>
+      signalIndex && !topPoolSettled
+        ? summarizeTopFiveFromIndex(signalIndex, {
+            marketFilter,
+            effectivePeriod,
+            sportFilter,
+            daySelection,
+            nowMs,
+          })
+        : null,
+    [signalIndex, topPoolSettled, marketFilter, effectivePeriod, sportFilter, daySelection, nowMs]
+  );
+  const topFiveKnownEmpty = indexTopFive?.actionable === 0;
+  const topFivePending = !topPoolSettled && !topFiveKnownEmpty;
+  const firstPaintPending = (loading && !activeData) || topFivePending;
 
   const anyNonDefaultFilter =
     sportFilter !== 'ALL' || effectivePeriod !== 'full' || (activeDayKey !== null && dayOptions.length > 1);
@@ -1918,10 +1954,14 @@ export default function App() {
                 periodFilter={effectivePeriod}
                 marketFilter={marketFilter}
                 topFiveSignals={topFiveSignals}
-                totalGamesCount={topTotalGamesCount}
-                actionableCount={topActionableCount}
+                totalGamesCount={indexTopFive ? indexTopFive.totalGames : topTotalGamesCount}
+                actionableCount={indexTopFive ? indexTopFive.actionable : topActionableCount}
                 sportFilter={sportFilter}
-                topFiveHeading={topFiveHeading}
+                topFiveHeading={
+                  indexTopFive && !activeData
+                    ? topFiveHeadingFor(indexTopFive.activeDayKey)
+                    : topFiveHeading
+                }
                 nowMs={nowMs}
                 lastUpdatedAt={lastUpdatedAt}
                 apiBaseUrl={API_BASE}
@@ -1937,6 +1977,7 @@ export default function App() {
                 onResetFilters={handleResetFilters}
                 motionPaused={bgPaused}
                 loading={firstPaintPending}
+                topFiveLoading={topFivePending}
               />
 
               {/* Unified Modelo vs Mercado Split Workspace. Mientras el alto del Top 5 no se conoce
