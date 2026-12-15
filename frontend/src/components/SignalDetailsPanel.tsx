@@ -15,9 +15,9 @@ import type { ActiveSignal, OddsHistoryResponse, SideComparison } from '../types
 import {
   buildSignalSummaryContext,
   extractBookQuotes,
+  formatAxisEdgeLabel,
   formatAxisMarker,
   formatEdgeShortUnit,
-  formatEdgeValue,
   formatOdds,
   formatSpread,
   getConsensusNoVigProbPct,
@@ -486,6 +486,7 @@ export function SignalDetailsPanel({
                   modelLine={axisValues.modelVal}
                   edgePts={signal.stat_edge}
                   edgeUnit={edgeUnit}
+                  currentIsNoVig={axisValues.currentIsNoVig}
                   bookmaker={signal.bookmaker}
                   market={signal.market}
                   sideLabel={signal.recommended_side}
@@ -522,10 +523,10 @@ export function SignalDetailsPanel({
               </div>
               <div className="flex flex-wrap items-baseline justify-between gap-3">
                 <p className="mono-nums text-body font-semibold text-[#F3F4F6]">
-                  Prob. {signal.cover_prob_pct.toFixed(1)}%{' '}
+                  Modelo {signal.cover_prob_pct.toFixed(1)}%{' '}
                   <span className="text-small font-normal text-[#9CA3AF]">
                     (impl. {signal.implied_prob_pct.toFixed(1)}%
-                    {signal.push_prob_pct > 0 ? ` · empate ${signal.push_prob_pct.toFixed(1)}%` : ''})
+                    {signal.push_prob_pct >= 0.05 ? ` · empate ${signal.push_prob_pct.toFixed(1)}%` : ''})
                   </span>
                 </p>
                 <p
@@ -684,7 +685,11 @@ export function SignalDetailsPanel({
               {(signal.sides ?? []).map((side, idx) => {
                 const shortName = isTotals ? side.team : side.team.split(' ').slice(-1)[0];
                 const edgeVal = side.edge_pts;
-                const edgeFmt = formatEdgeValue(edgeVal, edgeUnit);
+                const edgeFmt = formatAxisEdgeLabel(
+                  edgeVal,
+                  edgeUnit,
+                  edgeUnit !== 'prob_pct' || side.market_prob != null || isMoneyline
+                );
                 const fairBadge = side.pillars.fair_line
                   ? {
                       icon: '✓',
@@ -1707,10 +1712,18 @@ export function SignalDetailsPanel({
                       ? `Sin apuesta: sin apoyo del dinero profesional se requiere ventaja ≥ ${tier2EdgeMin.toFixed(edgeUnit === 'goals' ? 2 : 1)} ${shortUnit}.`
                       : null);
 
+                  const calcHasNoVig =
+                    !isProbEdge ||
+                    (Number.isFinite(calcSideOdds) &&
+                      calcSideOdds !== 0 &&
+                      activeOppSide?.odds != null &&
+                      Number.isFinite(activeOppSide.odds) &&
+                      activeOppSide.odds !== 0);
+
                   return (
                     <div className="mt-3 grid grid-cols-2 gap-2.5 border-t border-white/[0.08] pt-2.5 text-small sm:grid-cols-3">
                       <div>
-                        <p className="text-[#9CA3AF]">Prob. vs impl.</p>
+                        <p className="text-[#9CA3AF]">Modelo vs impl.</p>
                         <p className="mono-nums font-semibold text-[#F3F4F6]">
                           {(custom.pWin * 100).toFixed(1)}% / {oddsInfo.impliedPct.toFixed(1)}%
                         </p>
@@ -1727,7 +1740,7 @@ export function SignalDetailsPanel({
                           }`}
                         >
                           {formatEvSigned(custom.evPct)}{' '}
-                          ({formatEdgeValue(displayEdge, edgeUnit)})
+                          ({formatAxisEdgeLabel(displayEdge, edgeUnit, calcHasNoVig)})
                         </p>
                       </div>
                       <div className="col-span-2 flex items-center justify-between border-t border-white/[0.08] pt-2 sm:col-span-1 sm:block sm:border-t-0 sm:pt-0 sm:text-right">

@@ -3,9 +3,10 @@ import type { ActiveSignal, Sport } from '../types';
 import {
   buildSignalSummaryContext,
   extractBookQuotes,
+  formatAxisEdgeLabel,
   formatAxisMarker,
+  formatAxisMarkerSecondary,
   formatCondensedPickHeadline,
-  formatEdgeValue,
   formatMarketLine,
   formatOdds,
   type BookQuote,
@@ -822,6 +823,7 @@ function drawThreeMarkerAxis(
     isTotals,
     handicapLine: isNhlPuckLineAxis ? signal.side_market_line : null,
     explicitOdds: signal.side_opening_odds ?? null,
+    probKind: axisValues.isProbAxis ? 'no_vig' : undefined,
   });
   const currDisp = formatAxisMarker({
     val: axisValues.currentVal,
@@ -829,13 +831,18 @@ function drawThreeMarkerAxis(
     isTotals,
     handicapLine: isNhlPuckLineAxis ? signal.side_market_line : null,
     explicitOdds: signal.side_odds,
+    probKind: axisValues.isProbAxis ? (axisValues.currentIsNoVig ? 'no_vig' : 'implied') : undefined,
   });
   const modelDisp = formatAxisMarker({
     val: axisValues.modelVal,
     isProbAxis: axisValues.isProbAxis,
     isTotals,
     handicapLine: isNhlPuckLineAxis ? signal.side_market_line : null,
+    probKind: axisValues.isProbAxis ? 'model' : undefined,
   });
+  const openSec = formatAxisMarkerSecondary(openDisp);
+  const currSec = formatAxisMarkerSecondary(currDisp);
+  const modelSec = formatAxisMarkerSecondary(modelDisp);
 
   // Col 1: Apertura
   ctx.beginPath();
@@ -853,10 +860,10 @@ function drawThreeMarkerAxis(
   ctx.font = `600 11.5px ${MONO_FONT}`;
   ctx.fillStyle = pal.textSecondary;
   ctx.fillText(openDisp.primary, axX, legY + 15);
-  if (openDisp.secondary) {
+  if (openSec) {
     ctx.font = `400 10px ${MONO_FONT}`;
     ctx.fillStyle = pal.textMuted;
-    ctx.fillText(openDisp.secondary, axX, legY + 30);
+    ctx.fillText(openSec, axX, legY + 30);
   }
 
   // Col 2: Momio actual
@@ -872,11 +879,11 @@ function drawThreeMarkerAxis(
   ctx.fillStyle = pal.textPrimary;
   ctx.fillText(currDisp.primary, col2X, legY + 15);
   const currValW = ctx.measureText(currDisp.primary).width;
-  if (currDisp.secondary) {
+  if (currSec) {
     ctx.font = `400 10px ${MONO_FONT}`;
     ctx.fillStyle = pal.textMuted;
     ctx.fillText(
-      truncateText(ctx, `${currDisp.secondary} (${displayBookName(signal.bookmaker)})`, axW * 0.38),
+      truncateText(ctx, `${currSec} (${displayBookName(signal.bookmaker)})`, axW * 0.38),
       col2X,
       legY + 30
     );
@@ -890,24 +897,25 @@ function drawThreeMarkerAxis(
     );
   }
 
-  // Col 3: Modelo (right-aligned)
+  // Col 3: Modelo / Precio justo (right-aligned)
   const rightEdge = axX + axW;
+  const modelColLabel = axisValues.isProbAxis ? 'Precio justo' : 'Modelo';
   ctx.font = `500 10px ${MONO_FONT}`;
-  const modeloLblW = ctx.measureText('Modelo').width;
+  const modeloLblW = ctx.measureText(modelColLabel).width;
   ctx.beginPath();
   ctx.arc(rightEdge - modeloLblW - 8, legY + 5, 3.5, 0, Math.PI * 2);
   ctx.fillStyle = modelDotColor;
   ctx.fill();
   ctx.fillStyle = pal.textMuted;
   ctx.textAlign = 'right';
-  ctx.fillText('Modelo', rightEdge, legY);
+  ctx.fillText(modelColLabel, rightEdge, legY);
   ctx.font = `700 11.5px ${MONO_FONT}`;
   ctx.fillStyle = isPos ? posTextColor : isNeg ? pal.rose.text : pal.textPrimary;
   ctx.fillText(modelDisp.primary, rightEdge, legY + 15);
-  if (modelDisp.secondary) {
+  if (modelSec) {
     ctx.font = `400 10px ${MONO_FONT}`;
     ctx.fillStyle = pal.textMuted;
-    ctx.fillText(modelDisp.secondary, rightEdge, legY + 30);
+    ctx.fillText(modelSec, rightEdge, legY + 30);
   }
 }
 
@@ -1019,8 +1027,12 @@ function drawFullSignalCardLayout(
   // --- 2. Pick Header Row (Condensed Bi-Color Headline + Frameless Logo + Edge/Stake/PillarDots) ---
   const heroH = 68;
   if (!dryRun) {
-    const edgeHeroStr = formatEdgeValue(signal.stat_edge, edgeUnit);
-    ctx.font = `700 19px ${MONO_FONT}`;
+    const edgeHeroStr = formatAxisEdgeLabel(
+      signal.stat_edge,
+      edgeUnit,
+      axisValues.currentIsNoVig
+    );
+    ctx.font = `700 ${edgeUnit === 'prob_pct' ? 15.5 : 19}px ${MONO_FONT}`;
     const edgeHeroW = ctx.measureText(edgeHeroStr).width;
     ctx.fillStyle =
       isSkip
@@ -1234,7 +1246,11 @@ function drawFullSignalCardLayout(
       y + 18
     );
 
-    const edgeBadgeStr = formatEdgeValue(signal.stat_edge, edgeUnit);
+    const edgeBadgeStr = formatAxisEdgeLabel(
+      signal.stat_edge,
+      edgeUnit,
+      axisValues.currentIsNoVig
+    );
     const gapTone = isPos ? (isPick ? pal.limeTint : pal.teal) : isNeg ? pal.rose : pal.neutral;
     ctx.font = `700 10.5px ${MONO_FONT}`;
     const ebW = ctx.measureText(edgeBadgeStr).width + 14;
@@ -1282,14 +1298,14 @@ function drawFullSignalCardLayout(
     ctx.textAlign = 'left';
     ctx.font = `700 13px ${MONO_FONT}`;
     ctx.fillStyle = pal.textPrimary;
-    const probMain = `Prob. ${signal.cover_prob_pct.toFixed(1)}%`;
+    const probMain = `Modelo ${signal.cover_prob_pct.toFixed(1)}%`;
     ctx.fillText(probMain, ex, y + 31);
     const probMainW = ctx.measureText(probMain).width;
 
     ctx.font = `400 10.5px ${MONO_FONT}`;
     ctx.fillStyle = pal.textMuted;
-    const pushPart = signal.push_prob_pct > 0 ? ` · empate ${signal.push_prob_pct.toFixed(1)}%` : '';
-    ctx.fillText(` (casa ${signal.implied_prob_pct.toFixed(1)}%${pushPart})`, ex + probMainW, y + 33);
+    const pushPart = signal.push_prob_pct >= 0.05 ? ` · empate ${signal.push_prob_pct.toFixed(1)}%` : '';
+    ctx.fillText(` (impl. ${signal.implied_prob_pct.toFixed(1)}%${pushPart})`, ex + probMainW, y + 33);
 
     const evStr = `Valor ${signal.ev_pct >= 0 ? `+${signal.ev_pct.toFixed(1)}%` : `−${Math.abs(signal.ev_pct).toFixed(1)}%`}`;
     const oddsStr = ` (${formatOdds(signal.side_odds)})`;
@@ -1449,7 +1465,11 @@ function drawFullSignalCardLayout(
 
         // Row 2: 3 mini chips + splits
         const edgeVal = side.edge_pts;
-        const edgeFmt = formatEdgeValue(edgeVal, edgeUnit);
+        const edgeFmt = formatAxisEdgeLabel(
+          edgeVal,
+          edgeUnit,
+          edgeUnit !== 'prob_pct' || side.market_prob != null || isMoneyline
+        );
         const fairTone = side.pillars.fair_line
           ? pal.teal
           : edgeVal > 0.05

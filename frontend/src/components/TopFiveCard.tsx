@@ -326,7 +326,9 @@ export function TopFiveCard({
             </p>
             <p className="mono-nums mt-0.5 truncate text-caption text-[#8B9BB8]">
               {formatGapPp(probBridge.gapPp)}
-              <span className="hidden sm:inline"> vs casa</span>
+              <span className="hidden sm:inline">
+                {signal.push_prob_pct >= 0.05 ? ' vs equilibrio' : ' vs impl.'}
+              </span>
             </p>
           </div>
           <TopFiveProbChart
@@ -402,6 +404,7 @@ export function TopFiveCard({
           modelLine={axis.modelVal}
           edgePts={signal.stat_edge}
           edgeUnit={edgeUnit}
+          currentIsNoVig={axis.currentIsNoVig}
           bookmaker={displayBookName(signal.bookmaker)}
           market={signal.market}
           sideLabel={signal.recommended_side}
