@@ -10,6 +10,7 @@
  */
 import { useId, type ComponentProps, type ReactNode } from 'react';
 import { ResponsiveContainer } from 'recharts';
+import { cn } from './utils';
 
 const THEMES = { dark: '', light: ':root[data-theme="light"]' } as const;
 
@@ -22,9 +23,6 @@ export type ChartConfig = {
   );
 };
 
-function cn(...classes: Array<string | false | null | undefined>) {
-  return classes.filter(Boolean).join(' ');
-}
 
 export function ChartContainer({
   id,

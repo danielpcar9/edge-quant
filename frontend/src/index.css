@@ -1829,7 +1829,7 @@
 }
 
 .filter-option[aria-pressed="true"] {
-  color: #080C18;
+  color: var(--color-bg-base);
   font-weight: 700;
 }
 
@@ -1843,7 +1843,7 @@
   inset: 0;
   z-index: -1;
   border-radius: 9px;
-  background-color: #C8F135;
+  background-color: var(--color-accent-lime);
   box-shadow: 0 1px 2px rgba(2, 6, 23, 0.35);
 }
 
@@ -1861,7 +1861,7 @@
 }
 
 .filter-option[aria-pressed="true"] .filter-option-count {
-  color: rgba(8, 12, 24, 0.7);
+  color: color-mix(in srgb, var(--color-bg-base) 70%, transparent);
 }
 
 /* El contorno de foco va hacia dentro: el carril recorta lo que sale de sus 44 px. */
@@ -2000,7 +2000,7 @@
   justify-content: center;
 }
 
-.filter-more[aria-expanded="true"] {
+.filter-more[data-state="open"] {
   background-color: var(--seg-tray-bg);
   box-shadow: inset 0 0 0 1px var(--surface-border);
 }
@@ -2009,9 +2009,6 @@
   transition: transform 200ms var(--ease-standard);
 }
 
-.filter-more-panel .filter-group {
-  gap: 8px;
-}
 
 .filter-group-label.filter-group-label--always {
   display: inline;
@@ -2042,6 +2039,179 @@
 
 @media (prefers-reduced-motion: reduce) {
   .filter-more-chevron { transition: none; }
+}
+
+/* Desde 1024 px Liga y Periodo van en línea: «Más filtros» no se muestra
+   (la regla de arriba es sin capa y ganaría a la utilidad lg:hidden). */
+@media (min-width: 1024px) {
+  .filter-more { display: none; }
+}
+
+/* Barra de filtros: superficie de cromo con tokens (Dark/Light). */
+.filter-bar {
+  --chrome-bar-bg: rgb(8 12 24 / 0.92);
+  border-bottom: 1px solid var(--divider-subtle);
+  background-color: var(--chrome-bar-bg);
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+}
+
+:root[data-theme="light"] .filter-bar {
+  --chrome-bar-bg: rgb(255 255 255 / 0.93);
+}
+
+/* Filtros secundarios (Liga, Periodo): ToggleGroup variante «plain». Sin bandeja ni
+   relleno lima: la opción activa sube a --text-primary en negrita, con fondo interno,
+   anillo y un subrayado de acento de 2 px (no depende solo del color). Un escalón
+   más chico que Mercado en escritorio (15 px frente a 20 px). */
+.filter-seg {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+}
+
+.filter-seg-option {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 44px;
+  min-height: 44px;
+  padding-inline: 10px;
+  border-radius: 9px;
+  background: none;
+  color: var(--text-secondary);
+  font-family: var(--font-condensed);
+  font-size: var(--text-body);
+  line-height: 1;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.filter-seg-option[aria-pressed="true"] {
+  color: var(--text-primary);
+  font-weight: 700;
+  background-color: var(--card-inset);
+  box-shadow: inset 0 0 0 1px var(--surface-border-strong);
+}
+
+.filter-seg-option[aria-pressed="true"]::before {
+  content: "";
+  position: absolute;
+  inset-inline: 10px;
+  bottom: 5px;
+  height: 2px;
+  border-radius: 2px;
+  background-color: var(--accent-ink);
+}
+
+.filter-seg-option[aria-pressed="true"] .filter-option-count {
+  color: var(--text-secondary);
+}
+
+/* Liga sin partidos: se lee más apagada pero con contraste ≥ 4.5:1 (sin opacidad). */
+.filter-seg-option[data-empty="true"]:not([aria-pressed="true"]) {
+  color: var(--text-muted);
+  font-weight: 500;
+}
+
+.filter-seg-option:focus-visible {
+  outline-offset: -2px;
+}
+
+@media (hover: hover) {
+  .filter-seg-option:not([aria-pressed="true"]):hover {
+    color: var(--text-primary);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .filter-seg-option {
+    transition: color 160ms var(--ease-standard), background-color 160ms var(--ease-standard);
+  }
+  .filter-seg-option:active {
+    transform: scale(0.97);
+  }
+}
+
+@media (forced-colors: active) {
+  .filter-seg-option[aria-pressed="true"]::before {
+    forced-color-adjust: none;
+    background-color: Highlight;
+  }
+}
+
+/* Escritorio (≥ 1024 px): Liga y Periodo en línea tras Mercado, separados por un filete. */
+.filter-secondary-inline {
+  align-items: center;
+  gap: 20px;
+  padding-left: 20px;
+  border-left: 1px solid var(--divider-mid);
+}
+
+.filter-secondary-inline .filter-group,
+.filter-popover .filter-group {
+  gap: 8px;
+}
+
+/* Superficie flotante de shadcn (Popover, Dropdown Menu) con tokens. */
+.ui-floating {
+  background-color: var(--bg-surface);
+  color: var(--text-primary);
+  border: 1px solid var(--surface-border-strong);
+  box-shadow: 0 16px 38px rgba(2, 6, 23, 0.68);
+  transform-origin: var(--radix-popover-content-transform-origin, var(--radix-dropdown-menu-content-transform-origin));
+}
+
+:root:not([data-theme="light"]) .ui-floating {
+  background-color: var(--surface-raised);
+}
+
+:root[data-theme="light"] .ui-floating {
+  box-shadow: 0 12px 32px rgba(15, 23, 42, 0.14);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .ui-floating[data-state="open"] {
+    animation: popover-enter-95 160ms var(--ease-standard) both;
+  }
+}
+
+.ui-menu-label {
+  color: var(--text-muted);
+}
+
+.ui-menu-item {
+  color: var(--text-primary);
+  font-weight: 500;
+  border: 1px solid transparent;
+}
+
+.ui-menu-item[data-highlighted] {
+  background-color: var(--bg-surface-hover);
+}
+
+.ui-menu-item[data-state="checked"] {
+  color: var(--accent-ink);
+  font-weight: 700;
+  border-color: color-mix(in srgb, var(--accent-ink) 45%, transparent);
+  background-color: color-mix(in srgb, var(--accent-ink) 12%, transparent);
+}
+
+.ui-menu-count {
+  color: var(--text-muted);
+}
+
+.ui-menu-item[data-state="checked"] .ui-menu-count {
+  color: inherit;
+}
+
+.ui-menu-dot {
+  background-color: var(--accent-ink);
 }
 
 /* Fecha: misma letra y alto que las opciones; lima solo con un día elegido. */
