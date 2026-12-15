@@ -116,6 +116,32 @@
   --chart-neutral: #CBD5E1;
   --chart-dot-stroke: #080C18;
 
+  /* Top 5 shadcn-pattern chart tokens (Dark default) */
+  --top5-chart-track: rgba(148, 163, 184, 0.16);
+  --top5-chart-base-fill: rgba(148, 163, 184, 0.34);
+  --top5-chart-grid: rgba(148, 163, 184, 0.24);
+  --top5-chart-pick: #C8F135;
+  --top5-chart-pick-soft: rgba(200, 241, 53, 0.26);
+  --top5-chart-pick-text: #C8F135;
+  --top5-chart-pick-bg: rgba(200, 241, 53, 0.14);
+  --top5-chart-pick-border: rgba(200, 241, 53, 0.45);
+  --top5-chart-teal: #2DD4BF;
+  --top5-chart-teal-soft: rgba(45, 212, 191, 0.24);
+  --top5-chart-teal-text: #5EEAD4;
+  --top5-chart-teal-bg: rgba(20, 184, 166, 0.15);
+  --top5-chart-teal-border: rgba(45, 212, 191, 0.45);
+  --top5-chart-neg: #FB7185;
+  --top5-chart-neg-soft: rgba(251, 113, 133, 0.24);
+  --top5-chart-neg-text: #FDA4AF;
+  --top5-chart-neg-bg: rgba(244, 63, 94, 0.14);
+  --top5-chart-neg-border: rgba(251, 113, 133, 0.45);
+  --top5-chart-neutral: #CBD5E1;
+  --top5-chart-neutral-bg: rgba(255, 255, 255, 0.05);
+  --top5-chart-neutral-border: rgba(255, 255, 255, 0.16);
+  --top5-chart-marker-open: #94A3B8;
+  --top5-chart-marker-curr: #F8FAFC;
+  --top5-chart-marker-stroke: #141E36;
+
   /* "Nuestra lectura" (signal detail) chart tones */
   --read-pick: #C8F135;
   --read-other: #334155;
@@ -245,6 +271,32 @@
   --chart-neg-fill: rgba(225, 29, 72, 0.14);
   --chart-neutral: #475569;
   --chart-dot-stroke: #FFFFFF;
+
+  /* Top 5 shadcn-pattern chart tokens (Light) */
+  --top5-chart-track: rgba(15, 23, 42, 0.11);
+  --top5-chart-base-fill: rgba(15, 23, 42, 0.24);
+  --top5-chart-grid: rgba(15, 23, 42, 0.18);
+  --top5-chart-pick: #65A30D;
+  --top5-chart-pick-soft: rgba(132, 204, 22, 0.26);
+  --top5-chart-pick-text: #3F6212;
+  --top5-chart-pick-bg: rgba(132, 204, 22, 0.16);
+  --top5-chart-pick-border: rgba(77, 124, 15, 0.45);
+  --top5-chart-teal: #0D9488;
+  --top5-chart-teal-soft: rgba(13, 148, 136, 0.20);
+  --top5-chart-teal-text: #0F766E;
+  --top5-chart-teal-bg: rgba(13, 148, 136, 0.11);
+  --top5-chart-teal-border: rgba(13, 148, 136, 0.42);
+  --top5-chart-neg: #E11D48;
+  --top5-chart-neg-soft: rgba(225, 29, 72, 0.18);
+  --top5-chart-neg-text: #BE123C;
+  --top5-chart-neg-bg: rgba(225, 29, 72, 0.10);
+  --top5-chart-neg-border: rgba(225, 29, 72, 0.40);
+  --top5-chart-neutral: #475569;
+  --top5-chart-neutral-bg: rgba(15, 23, 42, 0.05);
+  --top5-chart-neutral-border: rgba(15, 23, 42, 0.16);
+  --top5-chart-marker-open: #64748B;
+  --top5-chart-marker-curr: #0F172A;
+  --top5-chart-marker-stroke: #F8FAFC;
 
   --table-head-bg: #F8FAFC;
   --table-sticky-bg: #FFFFFF;
@@ -1387,6 +1439,44 @@
   .top5-dot-btn[aria-current="true"] .top5-dot-indicator {
     width: 18px;
     background-color: var(--dot-active);
+  }
+
+  /* Top 5 shadcn-pattern charts: semantic text/badge/swatch helpers */
+  .top5-chart-tone-pick { color: var(--top5-chart-pick-text); }
+  .top5-chart-tone-teal { color: var(--top5-chart-teal-text); }
+  .top5-chart-tone-neg { color: var(--top5-chart-neg-text); }
+  .top5-chart-tone-neutral { color: var(--top5-chart-neutral); }
+
+  .top5-chart-badge-pick {
+    border-color: var(--top5-chart-pick-border);
+    background-color: var(--top5-chart-pick-bg);
+    color: var(--top5-chart-pick-text);
+  }
+  .top5-chart-badge-teal {
+    border-color: var(--top5-chart-teal-border);
+    background-color: var(--top5-chart-teal-bg);
+    color: var(--top5-chart-teal-text);
+  }
+  .top5-chart-badge-neg {
+    border-color: var(--top5-chart-neg-border);
+    background-color: var(--top5-chart-neg-bg);
+    color: var(--top5-chart-neg-text);
+  }
+  .top5-chart-badge-neutral {
+    border-color: var(--top5-chart-neutral-border);
+    background-color: var(--top5-chart-neutral-bg);
+    color: var(--top5-chart-neutral);
+  }
+
+  .top5-chart-swatch-open {
+    border: 1.5px solid var(--top5-chart-marker-open);
+    background-color: var(--card-inset);
+  }
+  .top5-chart-swatch-curr {
+    background-color: var(--top5-chart-marker-curr);
+  }
+  .top5-chart-swatch-model {
+    border: 1px solid var(--top5-chart-marker-stroke);
   }
 
   /* Projections Our vs Market sticky-column responsive table */
@@ -2967,6 +3057,20 @@ th[aria-sort="descending"] .sort-indicator {
   .prob-bridge-limit-line,
   .prob-bridge-limit-swatch {
     border-left-color: CanvasText;
+  }
+  [data-slot="chart"] svg {
+    forced-color-adjust: auto;
+  }
+  .top5-chart-swatch-open {
+    background-color: Canvas;
+    border-color: CanvasText;
+  }
+  .top5-chart-swatch-curr {
+    background-color: CanvasText;
+  }
+  .top5-chart-swatch-model {
+    background-color: Highlight !important;
+    border-color: CanvasText;
   }
   .dashed-teaser {
     border: 2px dashed CanvasText;
