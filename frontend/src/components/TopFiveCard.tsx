@@ -27,7 +27,11 @@ import {
   type BankrollConfig,
   type TrackedPick,
 } from '../utils/trackedPicks';
-import { LineAxis } from './LineAxis';
+import {
+  TopFiveLineChart,
+  TopFiveProbChart,
+  TopFiveValueChart,
+} from './TopFiveCharts';
 import { MorphIcon } from './MorphIcon';
 import { MiniL10Bars } from './MiniL10Bars';
 import { PillarDots } from './PillarDots';
@@ -312,45 +316,63 @@ export function TopFiveCard({
 
       {/* Single non-redundant 3-cell Decision Strip (Prob. modelo · Valor · Señales) */}
       <div className="mt-1.5 grid grid-cols-3 gap-1.5 sm:mt-2 sm:gap-2">
-        <div className="navy-inset min-w-0 rounded-xl px-2 py-1 sm:px-2.5 sm:py-2">
-          <p className="text-caption font-medium text-[#8B9BB8] whitespace-nowrap">
-            Prob.<span className="hidden sm:inline"> modelo</span>
-          </p>
-          <p className="num mt-0.5 truncate text-small font-bold text-[#F8FAFC] sm:text-body">
-            {signal.cover_prob_pct.toFixed(1)}%
-          </p>
-          <p className="mono-nums mt-0.5 truncate text-caption text-[#8B9BB8]">
-            {formatGapPp(probBridge.gapPp)}
-            <span className="hidden sm:inline"> vs casa</span>
-          </p>
+        <div className="navy-inset flex min-w-0 flex-col justify-between rounded-xl px-2 py-1 sm:px-2.5 sm:py-2">
+          <div>
+            <p className="text-caption font-medium text-[#8B9BB8] whitespace-nowrap">
+              Prob.<span className="hidden sm:inline"> modelo</span>
+            </p>
+            <p className="num mt-0.5 truncate text-small font-bold text-[#F8FAFC] sm:text-body">
+              {signal.cover_prob_pct.toFixed(1)}%
+            </p>
+            <p className="mono-nums mt-0.5 truncate text-caption text-[#8B9BB8]">
+              {formatGapPp(probBridge.gapPp)}
+              <span className="hidden sm:inline"> vs casa</span>
+            </p>
+          </div>
+          <TopFiveProbChart
+            modelProbPct={signal.cover_prob_pct}
+            equilibriumProbPct={probBridge.equilibriumProbPct}
+            gapPp={probBridge.gapPp}
+            pushProbPct={signal.push_prob_pct}
+            accentTone={isPick ? 'lime' : 'teal'}
+            isSkip={isSkip}
+          />
         </div>
 
-        <div className="navy-inset min-w-0 rounded-xl px-2 py-1 sm:px-2.5 sm:py-2">
-          <p className="text-caption font-medium text-[#8B9BB8]">Valor</p>
-          <p
-            className={`num mt-0.5 truncate text-small font-bold sm:text-body ${
-              signal.ev_pct > 0
-                ? 'text-[#C8F135]'
-                : signal.ev_pct < 0
-                  ? 'text-rose-400'
-                  : 'text-[#F8FAFC]'
-            }`}
-          >
-            {isLead && !staticRender ? (
-              <span>
-                {signal.ev_pct >= 0
-                  ? `+${signal.ev_pct.toFixed(1)}%`
-                  : `−${Math.abs(signal.ev_pct).toFixed(1)}%`}
-              </span>
-            ) : signal.ev_pct >= 0 ? (
-              `+${signal.ev_pct.toFixed(1)}%`
-            ) : (
-              `−${Math.abs(signal.ev_pct).toFixed(1)}%`
-            )}
-          </p>
-          <p className="mono-nums mt-0.5 truncate text-caption text-[#8B9BB8]">
-            {displayBookName(signal.bookmaker)}
-          </p>
+        <div className="navy-inset flex min-w-0 flex-col justify-between rounded-xl px-2 py-1 sm:px-2.5 sm:py-2">
+          <div>
+            <p className="text-caption font-medium text-[#8B9BB8]">Valor</p>
+            <p
+              className={`num mt-0.5 truncate text-small font-bold sm:text-body ${
+                signal.ev_pct > 0
+                  ? 'text-[#C8F135]'
+                  : signal.ev_pct < 0
+                    ? 'text-rose-400'
+                    : 'text-[#F8FAFC]'
+              }`}
+            >
+              {isLead && !staticRender ? (
+                <span>
+                  {signal.ev_pct >= 0
+                    ? `+${signal.ev_pct.toFixed(1)}%`
+                    : `−${Math.abs(signal.ev_pct).toFixed(1)}%`}
+                </span>
+              ) : signal.ev_pct >= 0 ? (
+                `+${signal.ev_pct.toFixed(1)}%`
+              ) : (
+                `−${Math.abs(signal.ev_pct).toFixed(1)}%`
+              )}
+            </p>
+            <p className="mono-nums mt-0.5 truncate text-caption text-[#8B9BB8]">
+              {displayBookName(signal.bookmaker)}
+            </p>
+          </div>
+          <TopFiveValueChart
+            evPct={signal.ev_pct}
+            bookmaker={displayBookName(signal.bookmaker)}
+            accentTone={isPick ? 'lime' : 'teal'}
+            isSkip={isSkip}
+          />
         </div>
 
         <div className="navy-inset flex min-w-0 flex-col justify-between rounded-xl px-2 py-1 sm:px-2.5 sm:py-2">
@@ -369,11 +391,9 @@ export function TopFiveCard({
         </div>
       </div>
 
-      {/* Visual 3-marker LineAxis (hideCallout avoids repeating edge/prob!) + MiniL10 */}
+      {/* Top 5 shadcn-pattern Line trajectory chart + MiniL10 */}
       <div className="navy-inset mt-1.5 space-y-2 rounded-xl p-2 sm:mt-2 sm:p-3">
-        <LineAxis
-          compact
-          hideCallout
+        <TopFiveLineChart
           isSkip={isSkip}
           accentTone={isPick ? 'lime' : 'teal'}
           openingLine={axis.openingVal}
