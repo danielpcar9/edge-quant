@@ -23,6 +23,23 @@ function isJsonResponse(resp: Response | null): resp is Response {
   return ct.toLowerCase().includes('application/json');
 }
 
+// Una sola descarga por URL en vuelo: el tablero y el pool del Top 5 piden el mismo
+// /data/<mercado>.json al arrancar. Se olvida al resolver, así que nunca sirve datos viejos.
+const inflightSignalsJson = new Map<string, Promise<ActiveSignalsResponse | null>>();
+
+function fetchSignalsJsonShared(url: string): Promise<ActiveSignalsResponse | null> {
+  const pending = inflightSignalsJson.get(url);
+  if (pending) return pending;
+  const request = fetch(url)
+    .then((resp) => (isJsonResponse(resp) ? (resp.json() as Promise<ActiveSignalsResponse>) : null))
+    .catch(() => null)
+    .finally(() => {
+      inflightSignalsJson.delete(url);
+    });
+  inflightSignalsJson.set(url, request);
+  return request;
+}
+
 function emptySignalsResponse(market: MarketFilter): ActiveSignalsResponse {
   return {
     market,
@@ -93,8 +110,8 @@ export async function fetchStaticDashboard(
   exportedAt: string | null;
 }> {
   const qs = bustCache ? `?t=${Date.now()}` : '';
-  const [sigResp, clvResp, clv1hResp, quinielaResp, resultsResp, metaResp] = await Promise.all([
-    fetch(`/data/${market}.json${qs}`).catch(() => null),
+  const [sigJson, clvResp, clv1hResp, quinielaResp, resultsResp, metaResp] = await Promise.all([
+    fetchSignalsJsonShared(`/data/${market}.json${qs}`),
     fetch(`/data/clv.json${qs}`).catch(() => null),
     fetch(`/data/clv_1h.json${qs}`).catch(() => null),
     fetch(`/data/quiniela.json${qs}`).catch(() => null),
@@ -107,7 +124,7 @@ export async function fetchStaticDashboard(
   }
 
   const isOptionalMarket = market === 'spreads_1h' || market === 'totals_1h' || market === 'moneyline';
-  if (!isJsonResponse(sigResp) && !isOptionalMarket) {
+  if (!sigJson && !isOptionalMarket) {
     throw new Error(`No se encontró el snapshot estático (/data/${market}.json)`);
   }
 
@@ -118,7 +135,7 @@ export async function fetchStaticDashboard(
     QuinielaResponse | null,
     GameResultsResponse | null,
   ] = await Promise.all([
-    isJsonResponse(sigResp) ? sigResp.json() : Promise.resolve(emptySignalsResponse(market)),
+    Promise.resolve(sigJson ?? emptySignalsResponse(market)),
     clvResp.json(),
     isJsonResponse(clv1hResp) ? clv1hResp.json() : Promise.resolve(null),
     isJsonResponse(quinielaResp) ? quinielaResp.json() : Promise.resolve(null),
@@ -193,16 +210,9 @@ export async function fetchAllMarketsSignals(
           // Fall through to static snapshot
         }
       }
-      try {
-        const resp = await fetch(`/data/${market}.json${qs}`);
-        if (isJsonResponse(resp)) {
-          const json = (await resp.json()) as ActiveSignalsResponse;
-          if (Array.isArray(json.signals)) return json.signals;
-        }
-      } catch {
-        // Optional market missing
-      }
-      return [];
+      // Optional market missing → null → []
+      const json = await fetchSignalsJsonShared(`/data/${market}.json${qs}`);
+      return json && Array.isArray(json.signals) ? json.signals : [];
     })
   );
   return results.flat();

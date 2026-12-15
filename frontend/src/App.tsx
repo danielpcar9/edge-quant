@@ -239,8 +239,9 @@ export default function App() {
   const [ladderSignals, setLadderSignals] = useState<ActiveSignal[]>([]);
   const [ladderSignalsLoading, setLadderSignalsLoading] = useState(false);
   const ladderLoadedRef = useRef(false);
-  // El Top 5 se arma con todos los mercados: hasta que esa carga termine (bien o mal) se muestra
-  // el skeleton, nunca el aviso vacío intermedio (evita skeleton → aviso → tarjetas, CLS).
+  // El Top 5 se arma con todos los mercados. La primera pintura de Partidos (cifras del hero, Top 5
+  // y tablero) espera a que esa carga termine (bien, mal o por tiempo) para salir en un solo commit:
+  // sin el aviso vacío intermedio ni saltos de layout (CLS).
   const [topPoolSettled, setTopPoolSettled] = useState(false);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const [toastsPaused, setToastsPaused] = useState(false);
@@ -1132,8 +1133,11 @@ export default function App() {
       .finally(() => {
         if (!cancelled) setTopPoolSettled(true);
       });
+    // Una red atascada no deja Partidos en skeleton: tras 5 s se pinta con lo que haya.
+    const settleTimer = window.setTimeout(() => setTopPoolSettled(true), 5000);
     return () => {
       cancelled = true;
+      window.clearTimeout(settleTimer);
     };
   }, [staticMode]);
 
@@ -1353,7 +1357,7 @@ export default function App() {
     [sportDayFilteredPool]
   );
 
-  const topFivePending = (loading && !activeData) || !topPoolSettled;
+  const firstPaintPending = (loading && !activeData) || !topPoolSettled;
 
   const anyNonDefaultFilter =
     sportFilter !== 'ALL' || effectivePeriod !== 'full' || (activeDayKey !== null && dayOptions.length > 1);
@@ -1932,13 +1936,12 @@ export default function App() {
                 hasActiveFilters={anyNonDefaultFilter}
                 onResetFilters={handleResetFilters}
                 motionPaused={bgPaused}
-                loading={loading && !activeData}
-                topFiveLoading={topFivePending}
+                loading={firstPaintPending}
               />
 
               {/* Unified Modelo vs Mercado Split Workspace. Mientras el alto del Top 5 no se conoce
                   (tarjetas o aviso vacío), debajo solo hay reserva: así nada visible se mueve (CLS). */}
-              {topFivePending ? (
+              {firstPaintPending ? (
                 <div aria-hidden="true" className="mt-4 min-h-[100svh] sm:mt-6" />
               ) : (
               <section

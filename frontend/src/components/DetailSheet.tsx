@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { X } from 'lucide-react';
@@ -33,6 +33,8 @@ interface DetailSheetProps {
   headerActions?: ReactNode;
   /** `side` (detalle): lateral en >= 1024 px. `dialog` (banca, calculadora): centrado desde 640 px. */
   variant?: 'side' | 'dialog';
+  /** Elemento que recibe el foco al abrir (p. ej. el campo de la banca). Por defecto, «Cerrar». */
+  initialFocusRef?: RefObject<HTMLElement | null>;
   children: ReactNode;
 }
 
@@ -61,6 +63,7 @@ export function DetailSheet({
   subtitle,
   headerActions,
   variant = 'side',
+  initialFocusRef,
   children,
 }: DetailSheetProps) {
   const reduced = useReducedMotion();
@@ -83,7 +86,9 @@ export function DetailSheet({
     const appRoot = document.getElementById('root');
     const prevInert = appRoot?.inert ?? false;
     if (appRoot) appRoot.inert = true;
-    const raf = requestAnimationFrame(() => closeRef.current?.focus({ preventScroll: true }));
+    const raf = requestAnimationFrame(() =>
+      (initialFocusRef?.current ?? closeRef.current)?.focus({ preventScroll: true })
+    );
 
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
@@ -123,7 +128,7 @@ export function DetailSheet({
       if (appRoot) appRoot.inert = prevInert;
       if (opener && opener.isConnected) opener.focus({ preventScroll: true });
     };
-  }, [open]);
+  }, [open, initialFocusRef]);
 
   if (typeof document === 'undefined') return null;
 

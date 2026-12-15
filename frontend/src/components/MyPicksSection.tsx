@@ -159,6 +159,7 @@ export function MyPicksSection({
   const simOddsId = useId();
   const simModeId = useId();
   const importInputRef = useRef<HTMLInputElement | null>(null);
+  const bankrollInputRef = useRef<HTMLInputElement | null>(null);
 
   const [subTab, setSubTab] = useState<MyPicksSubTab>('bankroll');
   const [openDialog, setOpenDialog] = useState<'bankroll' | 'calculator' | null>(null);
@@ -667,8 +668,56 @@ export function MyPicksSection({
           </div>
         )}
 
+        {/* Banca y calculadora: resumen arriba (2 toques desde el dock), configuración en diálogo (§6.4) */}
+        <div className="navy-inset mt-4 flex flex-col gap-2.5 rounded-xl p-3 sm:flex-row sm:items-center sm:justify-between">
+          <p className="mono-nums text-small text-[#8B9BB8]">
+            Banca inicial <strong className="text-[#F8FAFC]">{formatMxn(summary.initialBankrollMxn)}</strong> · Nivel{' '}
+            <strong className="text-[#F8FAFC]">{activeLevelMeta.label}</strong> · Límite{' '}
+            <strong className="text-[#C8F135]">
+              {formatMxn(roundMoney(summary.currentBankrollMxn * MAX_KELLY_BANKROLL_CAP))}
+            </strong>{' '}
+            Pick /{' '}
+            <strong className="text-amber-200">
+              {formatMxn(roundMoney(summary.currentBankrollMxn * MAX_KELLY_MAYBE_CAP))}
+            </strong>{' '}
+            Valor
+          </p>
+          <div className="grid shrink-0 grid-cols-1 gap-2 min-[400px]:grid-cols-2">
+            <button
+              type="button"
+              onClick={() => setOpenDialog('bankroll')}
+              aria-haspopup="dialog"
+              className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-full border border-white/[0.14] bg-white/[0.04] px-3 text-small font-semibold text-[#F8FAFC] transition-colors hover:border-white/30"
+            >
+              <SlidersHorizontal className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <span>Ajustar banca</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setOpenDialog('calculator')}
+              aria-haspopup="dialog"
+              className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-full border border-white/[0.14] bg-white/[0.04] px-3 text-small font-semibold text-[#F8FAFC] transition-colors hover:border-white/30"
+            >
+              <Calculator className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <span>¿Cuánto apostar?</span>
+            </button>
+          </div>
+        </div>
+        {pendingOutOfSync.length > 0 && (
+              <button
+                type="button"
+                onClick={handleApplyLevelToPending}
+                className="mt-2.5 inline-flex min-h-[44px] items-center gap-1 rounded-full border border-[#C8F135]/45 bg-[#C8F135]/12 px-3 py-1 text-caption font-bold text-[#C8F135] transition-colors hover:bg-[#C8F135]/20"
+              >
+                <Check className="h-3 w-3 shrink-0" aria-hidden="true" />
+                <span>
+                  Ajustar {pendingOutOfSync.length} pend. a nivel {activeLevelMeta.label}
+                </span>
+              </button>
+            )}
+
         {/* Live KPI Strip in plain Spanish */}
-        <div className="mt-4 grid grid-cols-2 gap-2.5 lg:grid-cols-4">
+        <div className="mt-2.5 grid grid-cols-2 gap-2.5 lg:grid-cols-4">
           <div className="navy-inset rounded-xl p-3">
             <p className="text-caption font-medium text-[#8B9BB8]">Tu dinero actual</p>
             <p className="mono-nums mt-1 text-title font-bold text-[#F8FAFC]">
@@ -736,54 +785,6 @@ export function MyPicksSection({
         {picks.length > 0 && (
           <BankrollEquityChart picks={picks} bankroll={bankroll} summary={summary} />
         )}
-
-        {/* Banca y calculadora: resumen a la vista, configuración en diálogo (§6.4) */}
-        <div className="navy-inset mt-2.5 flex flex-col gap-2.5 rounded-xl p-3 sm:flex-row sm:items-center sm:justify-between">
-          <p className="mono-nums text-small text-[#8B9BB8]">
-            Banca inicial <strong className="text-[#F8FAFC]">{formatMxn(summary.initialBankrollMxn)}</strong> · Nivel{' '}
-            <strong className="text-[#F8FAFC]">{activeLevelMeta.label}</strong> · Límite{' '}
-            <strong className="text-[#C8F135]">
-              {formatMxn(roundMoney(summary.currentBankrollMxn * MAX_KELLY_BANKROLL_CAP))}
-            </strong>{' '}
-            Pick /{' '}
-            <strong className="text-amber-200">
-              {formatMxn(roundMoney(summary.currentBankrollMxn * MAX_KELLY_MAYBE_CAP))}
-            </strong>{' '}
-            Valor
-          </p>
-          <div className="grid shrink-0 grid-cols-1 gap-2 min-[400px]:grid-cols-2">
-            <button
-              type="button"
-              onClick={() => setOpenDialog('bankroll')}
-              aria-haspopup="dialog"
-              className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-full border border-white/[0.14] bg-white/[0.04] px-3 text-small font-semibold text-[#F8FAFC] transition-colors hover:border-white/30"
-            >
-              <SlidersHorizontal className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-              <span>Ajustar banca</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setOpenDialog('calculator')}
-              aria-haspopup="dialog"
-              className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-full border border-white/[0.14] bg-white/[0.04] px-3 text-small font-semibold text-[#F8FAFC] transition-colors hover:border-white/30"
-            >
-              <Calculator className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-              <span>¿Cuánto apostar?</span>
-            </button>
-          </div>
-        </div>
-        {pendingOutOfSync.length > 0 && (
-              <button
-                type="button"
-                onClick={handleApplyLevelToPending}
-                className="mt-2.5 inline-flex min-h-[44px] items-center gap-1 rounded-full border border-[#C8F135]/45 bg-[#C8F135]/12 px-3 py-1 text-caption font-bold text-[#C8F135] transition-colors hover:bg-[#C8F135]/20"
-              >
-                <Check className="h-3 w-3 shrink-0" aria-hidden="true" />
-                <span>
-                  Ajustar {pendingOutOfSync.length} pend. a nivel {activeLevelMeta.label}
-                </span>
-              </button>
-            )}
 
         {/* Filter pills (Todos / Pendientes / Cerrados) */}
         {picks.length > 0 && (
@@ -1303,6 +1304,7 @@ export function MyPicksSection({
         onClose={() => setOpenDialog(null)}
         title="Ajustar banca"
         subtitle="Tu dinero inicial y cómo quieres apostar"
+        initialFocusRef={bankrollInputRef}
       >
         <div className="space-y-3">
           <div className="grid grid-cols-1 gap-3">
@@ -1311,6 +1313,7 @@ export function MyPicksSection({
                 ¿Con cuánto dinero empiezas? (MXN)
               </label>
               <input
+                ref={bankrollInputRef}
                 id={bankrollId}
                 name="bankroll_mxn"
                 type="number"
