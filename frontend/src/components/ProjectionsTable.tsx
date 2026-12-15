@@ -1,10 +1,8 @@
 import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
-import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
-import { ArrowDownUp, Bookmark, BookmarkCheck, ChevronDown, Clock, X } from 'lucide-react';
+import { motion, useReducedMotion } from 'framer-motion';
+import { ArrowDownUp, Bookmark, BookmarkCheck, ChevronRight, Clock } from 'lucide-react';
 import type { ActiveSignal, EdgeUnit, MarketFilter } from '../types';
 import {
-  formatCondensedPickHeadline,
   formatGapPp,
   formatMarketLine,
   formatOdds,
@@ -15,16 +13,7 @@ import {
   isActionableSignal,
   displayBookName,
 } from '../utils/signalSummary';
-import {
-  DRAWER_CLOSE_S,
-  DRAWER_OPEN_S,
-  EASE_STANDARD,
-  PANEL_CLOSE_S,
-  PANEL_OPEN_S,
-  SCRIM_CLOSE_S,
-  SCRIM_OPEN_S,
-  rowStaggerDelay,
-} from '../utils/motion';
+import { EASE_STANDARD, rowStaggerDelay } from '../utils/motion';
 import { getTeamBranding } from '../utils/teamLogos';
 import { formatGameSchedule } from '../utils/timeFormat';
 import { peekMotionIntensity, primeSuccessPulse } from '../utils/motionFrequency';
@@ -41,7 +30,7 @@ import { MorphIcon } from './MorphIcon';
 import { PillarDots } from './PillarDots';
 import { ShareSignalButton } from './ShareSignalButton';
 import { SignalDetailsPanel, type DetailTabId } from './SignalDetailsPanel';
-import { RubberScroll } from './RubberScroll';
+import { DetailSheet } from './DetailSheet';
 import { MatchupLogos } from './TeamLogo';
 
 interface ProjectionsTableProps {
@@ -225,9 +214,6 @@ export function ProjectionsTable({
   const [valueOnly, setValueOnly] = useState(false);
   const [sortAnnouncement, setSortAnnouncement] = useState('');
   const [openRowKey, setOpenRowKey] = useState<string | null>(null);
-  const [isDesktop, setIsDesktop] = useState<boolean>(() =>
-    typeof window !== 'undefined' ? window.matchMedia('(min-width: 1024px)').matches : true
-  );
   const [inspectorTab, setInspectorTab] = useState<DetailTabId>('lectura');
   const [inspectorTabNonce, setInspectorTabNonce] = useState<number>(0);
   const [poppingFollowId, setPoppingFollowId] = useState<string | null>(null);
@@ -235,14 +221,6 @@ export function ProjectionsTable({
 
   const closeDetails = useCallback(() => {
     setOpenRowKey(null);
-  }, []);
-
-  useEffect(() => {
-    if (typeof window === 'undefined') return;
-    const mq = window.matchMedia('(min-width: 1024px)');
-    const onChange = (e: MediaQueryListEvent) => setIsDesktop(e.matches);
-    mq.addEventListener('change', onChange);
-    return () => mq.removeEventListener('change', onChange);
   }, []);
 
   useEffect(() => {
@@ -299,27 +277,6 @@ export function ProjectionsTable({
     if (!openRowKey || sortedSignals.length === 0) return null;
     return sortedSignals.find((s) => `${s.market}:${s.game_id}` === openRowKey) ?? null;
   }, [sortedSignals, openRowKey]);
-
-  const inspectedSignal = isDesktop ? activeSignal : null;
-
-  // Close details on Escape (desktop + mobile) and lock background scroll only for desktop drawer
-  useEffect(() => {
-    if (!activeSignal || typeof window === 'undefined') return;
-    const prevOverflow = document.body.style.overflow;
-    if (isDesktop) {
-      document.body.style.overflow = 'hidden';
-    }
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        closeDetails();
-      }
-    };
-    document.addEventListener('keydown', onKeyDown);
-    return () => {
-      document.body.style.overflow = prevOverflow;
-      document.removeEventListener('keydown', onKeyDown);
-    };
-  }, [activeSignal, isDesktop, closeDetails]);
 
   const handleSort = (key: SortKey, label: string) => {
     const nextDir: SortDir =
@@ -462,10 +419,6 @@ export function ProjectionsTable({
       </div>
     );
   }
-
-  const inspectedKey = inspectedSignal
-    ? `${inspectedSignal.market}:${inspectedSignal.game_id}`
-    : null;
 
   const handleRowSelect = (rowKey: string, openCalc = false) => {
     if (openCalc) {
@@ -638,8 +591,7 @@ export function ProjectionsTable({
               <tbody>
                 {sortedSignals.map((signal, idx) => {
                   const rowKey = `${signal.market}:${signal.game_id}`;
-                  const isExpanded = !isDesktop && activeSignal !== null && openRowKey === rowKey;
-                  const isDesktopSelected = isDesktop && inspectedKey === rowKey;
+                  const isOpen = activeSignal !== null && openRowKey === rowKey;
                   const sched = formatGameSchedule(signal.commence_time, nowMs);
                   const unit = getEdgeUnit(signal);
                   const edgeParts = formatEdgeDisplayParts(signal.stat_edge, unit);
@@ -666,10 +618,6 @@ export function ProjectionsTable({
                   const skipReason = isSkip ? getSkipReason(signal) : null;
                   const isFirstHalf =
                     signal.market === 'spreads_1h' || signal.market === 'totals_1h';
-                  const stakeStr =
-                    !isSkip && signal.stake_units > 0
-                      ? formatStakeUnits(signal.stake_units)
-                      : null;
                   const isNewlySynced = newlySyncedPickIds?.has(id) ?? false;
 
                   return (
@@ -689,12 +637,11 @@ export function ProjectionsTable({
                               }
                         }
                         onClick={() => handleRowSelect(rowKey)}
-                        aria-selected={isDesktopSelected}
-                        data-stage-source={isExpanded || undefined}
+                        aria-selected={isOpen}
                         className={`stage-dimmable proj-data-row cursor-pointer transition-colors ${
-                          isExpanded ? 'bg-white/[0.04]' : ''
+                          isOpen ? 'bg-white/[0.04]' : ''
                         } ${
-                          isDesktopSelected
+                          isOpen
                             ? 'lg:bg-[#C8F135]/[0.07] lg:shadow-[inset_3px_0_0_0_#C8F135]'
                             : ''
                         } ${isNewlySynced ? 'pick-row-pop-in' : ''}`}
@@ -706,7 +653,8 @@ export function ProjectionsTable({
                               e.stopPropagation();
                               handleRowSelect(rowKey);
                             }}
-                            aria-expanded={isExpanded}
+                            aria-haspopup="dialog"
+                            aria-expanded={isOpen}
                             className="flex min-h-[44px] w-full items-center justify-between gap-1.5 text-left"
                           >
                             <div className="proj-row-shift sm:max-w-[265px] lg:max-w-[315px]">
@@ -719,11 +667,14 @@ export function ProjectionsTable({
                                 />
                               </span>
                               <div className="min-w-0">
-                                <p className="flex items-center gap-1.5 truncate text-small font-semibold text-[#F8FAFC]">
-                                  <span className="truncate sm:hidden">
+                                <p className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-small font-semibold text-[#F8FAFC]">
+                                  <span className="whitespace-nowrap sm:hidden">
                                     {awayAbbr} @ {homeAbbr}
                                   </span>
-                                  <span className="hidden truncate sm:inline">
+                                  <span className="hidden sm:inline lg:hidden">
+                                    {getShortTeamMascot(signal.away_team)} @ {getShortTeamMascot(signal.home_team)}
+                                  </span>
+                                  <span className="hidden lg:inline">
                                     {signal.away_team} @ {signal.home_team}
                                   </span>
                                   {!isSkip && (
@@ -738,14 +689,14 @@ export function ProjectionsTable({
                                     </span>
                                   )}
                                 </p>
-                                <p className="mono-nums truncate text-caption font-medium text-[#CBD5E1] sm:hidden">
+                                <p className="mono-nums text-caption font-medium break-words text-[#CBD5E1] sm:hidden">
                                   {formattedCompact.sideCompact}
                                   {skipReason && (
-                                    <span className="ml-1.5 text-[#8B9BB8]">· {skipReason}</span>
+                                    <span className="ml-1.5 inline-block whitespace-nowrap text-[#8B9BB8]">· {skipReason}</span>
                                   )}
                                 </p>
                                 <p
-                                  className={`mono-nums truncate text-caption font-normal ${
+                                  className={`mono-nums text-caption font-normal ${
                                     sched.isLive ? 'text-amber-300' : 'text-[#8B9BB8]'
                                   }`}
                                 >
@@ -759,10 +710,8 @@ export function ProjectionsTable({
                                 </p>
                               </div>
                             </div>
-                            <ChevronDown
-                              className={`h-3.5 w-3.5 shrink-0 text-[#8B9BB8] transition-transform lg:hidden ${
-                                isExpanded ? 'rotate-180 text-[#F8FAFC]' : ''
-                              }`}
+                            <ChevronRight
+                              className="h-3.5 w-3.5 shrink-0 text-[#8B9BB8] lg:hidden"
                               aria-hidden="true"
                             />
                           </button>
@@ -770,7 +719,7 @@ export function ProjectionsTable({
 
                         {/* Recommended side + explicit SKIP micro-tag (desktop/tablet) */}
                         <td className="hidden whitespace-nowrap px-2 py-2.5 text-small font-semibold text-[#CBD5E1] sm:table-cell lg:px-2.5">
-                          <span className={`block ${isDesktopSelected ? 'lg:text-[#C8F135]' : ''}`}>
+                          <span className={`block ${isOpen ? 'lg:text-[#C8F135]' : ''}`}>
                             {formatted.sideCompact}
                           </span>
                           {skipReason ? (
@@ -872,153 +821,6 @@ export function ProjectionsTable({
                         </td>
                       </motion.tr>
 
-                      {/* Mobile & Tablet (< lg) inline accordion details (Fast closing: 220ms open, 110ms close) */}
-                      <AnimatePresence initial={false}>
-                        {isExpanded && (
-                          <tr key={`exp-${rowKey}`} className="stage-focus bg-[#0B1224] lg:hidden">
-                            <td colSpan={7} className="p-0">
-                              <motion.div
-                                initial={
-                                  prefersReducedMotion ? false : { opacity: 0, height: 0 }
-                                }
-                                animate={{
-                                  opacity: 1,
-                                  height: 'auto',
-                                  transition: prefersReducedMotion
-                                    ? { duration: 0 }
-                                    : { duration: PANEL_OPEN_S, ease: EASE_STANDARD },
-                                }}
-                                exit={
-                                  prefersReducedMotion
-                                    ? { opacity: 0, transition: { duration: 0 } }
-                                    : {
-                                        opacity: 0,
-                                        height: 0,
-                                        transition: { duration: PANEL_CLOSE_S, ease: EASE_STANDARD },
-                                      }
-                                }
-                                className="overflow-hidden"
-                              >
-                                <div className="mi-reveal max-w-[calc(100vw-26px)] space-y-3 border-b border-white/[0.08] px-2.5 py-3 sm:max-w-none sm:px-5 sm:py-4">
-                                  <div className="navy-inset cc-1 cc-detail-row">
-                                    <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-                                      <div className="min-w-0 flex-1 space-y-2">
-                                        <div className="flex flex-wrap items-center gap-1.5">
-                                          <span
-                                            className={`inline-flex items-center rounded-full px-2 py-0.5 text-caption font-bold tracking-wide uppercase ${
-                                              isPick
-                                                ? 'bg-[#C8F135] text-[#080C18]'
-                                                : isSkip
-                                                  ? 'border border-white/[0.14] bg-white/[0.05] text-[#8B9BB8]'
-                                                  : 'border border-teal-400/40 bg-teal-500/15 text-teal-300'
-                                            }`}
-                                          >
-                                            {isPick ? 'Pick' : isSkip ? 'Sin valor' : 'Valor'}
-                                          </span>
-                                          {isFirstHalf && (
-                                            <span className="inline-flex items-center rounded-full border border-sky-400/45 bg-sky-500/14 px-1.5 py-0.5 text-caption font-bold text-sky-300">
-                                              1H
-                                            </span>
-                                          )}
-                                          <span className="mono-nums min-w-0 break-words text-small font-semibold text-[#F8FAFC] sm:text-body">
-                                            {signal.recommended_side}
-                                          </span>
-                                          <span className="mono-nums text-small text-[#8B9BB8]">
-                                            · {displayBookName(signal.bookmaker)} ({formatOdds(signal.side_odds)})
-                                          </span>
-                                        </div>
-
-                                        <div className="flex flex-wrap items-center gap-2 text-small">
-                                          {stakeStr ? (
-                                            <span className="mono-nums inline-flex items-center rounded-full border border-[#C8F135]/40 bg-[#C8F135]/12 px-2.5 py-0.5 text-small font-bold text-[#C8F135]">
-                                              Stake {stakeStr}
-                                              {oneUnitMxn > 0
-                                                ? ` (${formatMxn(roundMoney(oneUnitMxn * signal.stake_units))})`
-                                                : ''}
-                                            </span>
-                                          ) : isSkip ? (
-                                            <span className="inline-flex items-center rounded-full border border-white/[0.12] bg-white/[0.04] px-2.5 py-0.5 text-small font-medium text-[#CBD5E1]">
-                                              {skipReason}
-                                            </span>
-                                          ) : null}
-
-                                          <PillarDots
-                                            pillars={signal.confluence_pillars}
-                                            score={signal.confluence_score}
-                                            compact
-                                          />
-
-                                          <span
-                                            className={`mono-nums inline-flex items-center gap-1 text-small ${
-                                              sched.isLive
-                                                ? 'font-semibold text-amber-300'
-                                                : 'text-[#CBD5E1]'
-                                            }`}
-                                          >
-                                            <Clock
-                                              className="h-3.5 w-3.5 shrink-0 opacity-80"
-                                              aria-hidden="true"
-                                            />
-                                            <time dateTime={signal.commence_time}>
-                                              {sched.fullLabel}
-                                            </time>
-                                          </span>
-                                        </div>
-                                      </div>
-
-                                      <div className="flex w-full shrink-0 items-center gap-2 sm:w-auto sm:flex-wrap">
-                                        {!isSkip && (
-                                          <button
-                                            type="button"
-                                            onClick={() => handleFollowClick(signal)}
-                                            aria-pressed={isTracked}
-                                            className={`btn-overshoot mi-thumb-cta inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-full px-3.5 text-small font-bold sm:flex-none transition-colors ${
-                                              poppingFollowId === id ? 'btn-overshoot-pop' : ''
-                                            } ${
-                                              isTracked
-                                                ? 'border border-[#C8F135]/60 bg-[#C8F135]/15 text-[#C8F135]'
-                                                : 'bg-[#C8F135] text-[#080C18] hover:opacity-90'
-                                            }`}
-                                          >
-                                            <MorphIcon stateKey={isTracked ? 'on' : 'off'} intensity={peekMotionIntensity('follow')}>
-                                              {isTracked ? (
-                                                <BookmarkCheck className="h-4 w-4" aria-hidden="true" />
-                                              ) : (
-                                                <Bookmark className="h-4 w-4" aria-hidden="true" />
-                                              )}
-                                            </MorphIcon>
-                                            <span>{followButtonLabel(signal, isTracked)}</span>
-                                          </button>
-                                        )}
-                                        <ShareSignalButton
-                                          signal={signal}
-                                          compact
-                                          trackedIds={trackedIds}
-                                          trackedPicksById={trackedPicksById}
-                                          bankroll={bankroll}
-                                          currentBankrollMxn={currentBankrollMxn}
-                                          oneUnitMxn={oneUnitMxn}
-                                          nowMs={nowMs}
-                                        />
-                                      </div>
-                                    </div>
-                                  </div>
-
-                                  <SignalDetailsPanel
-                                    signal={signal}
-                                    apiBaseUrl={apiBaseUrl}
-                                    staticMode={staticMode}
-                                    nowMs={nowMs}
-                                    lastUpdatedAt={lastUpdatedAt}
-                                    trackedIds={trackedIds}
-                                    onToggleTrack={onToggleTrack}
-                                  />
-                                </div>
-                              </motion.div>
-                            </td>
-                          </tr>
-                        )}
-                      </AnimatePresence>
                     </Fragment>
                   );
                 })}
@@ -1036,206 +838,121 @@ export function ProjectionsTable({
           </p>
       </div>
 
-      {/* On-Demand Desktop Slide-Over Drawer ("DETALLE DE LA TABLA", opens ONLY on row click in lg+) */}
-      {typeof document !== 'undefined' &&
-        createPortal(
-          <AnimatePresence>
-            {inspectedSignal && (() => {
-              const inspId = pickStorageId(inspectedSignal);
-              const inspTracked = trackedIds.has(inspId);
-              const inspSkip = inspectedSignal.verdict === 'SKIP';
-              const inspPick = inspectedSignal.verdict === 'PICK';
-              const inspHeadline = formatCondensedPickHeadline(inspectedSignal);
-              const inspUnits = inspectedSignal.stake_units > 0 ? inspectedSignal.stake_units : 0.5;
-              const inspMxn = oneUnitMxn > 0 ? roundMoney(oneUnitMxn * inspUnits) : 0;
-              const inspStakeTxt =
-                inspMxn > 0
-                  ? `${formatStakeUnits(inspUnits)} (${formatMxn(inspMxn)})`
-                  : formatStakeUnits(inspUnits);
-              const inspAwayAbbr =
-                getTeamBranding(inspectedSignal.sport, inspectedSignal.away_team)?.abbr ??
-                getShortTeamMascot(inspectedSignal.away_team).slice(0, 3);
-              const inspHomeAbbr =
-                getTeamBranding(inspectedSignal.sport, inspectedSignal.home_team)?.abbr ??
-                getShortTeamMascot(inspectedSignal.home_team).slice(0, 3);
-
-              return (
-                <div key="desktop-inspector" className="stage-modal-open fixed inset-0 z-50 hidden lg:block">
-                  {/* Dark Scrim (ui-principles #10: 68% opacity for dark UI, fast-closing) */}
-                  <motion.div
-                    aria-hidden="true"
-                    onClick={closeDetails}
-                    initial={prefersReducedMotion ? false : { opacity: 0 }}
-                    animate={{
-                      opacity: 1,
-                      transition: prefersReducedMotion
-                        ? { duration: 0 }
-                        : { duration: SCRIM_OPEN_S, ease: EASE_STANDARD },
-                    }}
-                    exit={{
-                      opacity: 0,
-                      transition: prefersReducedMotion
-                        ? { duration: 0 }
-                        : { duration: SCRIM_CLOSE_S, ease: EASE_STANDARD },
-                    }}
-                    className="fixed inset-0 bg-[#020617]/70 backdrop-blur-[2px]"
-                  />
-
-                  {/* Slide-Over Panel */}
-                  <motion.aside
-                    role="dialog"
-                    aria-modal="true"
-                    aria-label="Detalle de la tabla y Calc. MX"
-                    initial={
-                      prefersReducedMotion
-                        ? false
-                        : { x: 48, clipPath: 'inset(0% 0% 0% 100%)' }
-                    }
-                    animate={{
-                      x: 0,
-                      clipPath: 'inset(0% 0% 0% 0%)',
-                      transition: prefersReducedMotion
-                        ? { duration: 0 }
-                        : { duration: DRAWER_OPEN_S, ease: EASE_STANDARD },
-                      transitionEnd: { clipPath: 'none' },
-                    }}
-                    exit={
-                      prefersReducedMotion
-                        ? { opacity: 0, transition: { duration: 0 } }
-                        : {
-                            x: '100%',
-                            transition: { duration: DRAWER_CLOSE_S, ease: EASE_STANDARD },
-                          }
-                    }
-                    className="elevated-card depth-raised sheet-dvh fixed inset-y-0 right-0 flex w-full max-w-[500px] flex-col border-l border-white/[0.12] p-5 shadow-2xl"
+      {/* Detalle: la misma hoja que el Top 5 (inferior en móvil, lateral en >= 1024 px). */}
+      <DetailSheet
+        open={activeSignal !== null}
+        onClose={closeDetails}
+        title={activeSignal ? `Detalles · ${activeSignal.recommended_side}` : ''}
+        subtitle={activeSignal ? `${activeSignal.away_team} @ ${activeSignal.home_team}` : undefined}
+      >
+        {activeSignal && (() => {
+          const s = activeSignal;
+          const sId = pickStorageId(s);
+          const sTracked = trackedIds.has(sId);
+          const sSkip = s.verdict === 'SKIP';
+          const sPick = s.verdict === 'PICK';
+          const sFirstHalf = s.market === 'spreads_1h' || s.market === 'totals_1h';
+          const sSched = formatGameSchedule(s.commence_time, nowMs);
+          const sUnits = s.stake_units > 0 ? s.stake_units : 0.5;
+          const sMxn = oneUnitMxn > 0 ? roundMoney(oneUnitMxn * sUnits) : 0;
+          const sStakeTxt =
+            sMxn > 0 ? `${formatStakeUnits(sUnits)} (${formatMxn(sMxn)})` : formatStakeUnits(sUnits);
+          return (
+            <div className="space-y-3">
+              <div className="navy-inset cc-1 space-y-2.5 p-3">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span
+                    className={`inline-flex items-center rounded-full px-2 py-0.5 text-caption font-bold tracking-wide uppercase ${
+                      sPick
+                        ? 'bg-[#C8F135] text-[#080C18]'
+                        : sSkip
+                          ? 'border border-white/[0.14] bg-white/[0.05] text-[#8B9BB8]'
+                          : 'border border-teal-400/40 bg-teal-500/15 text-teal-300'
+                    }`}
                   >
-                    {/* Drawer Header */}
-                    <div className="space-y-2.5 border-b border-white/[0.08] pb-3.5">
-                      <div className="flex items-start justify-between gap-2">
-                        <div className="min-w-0">
-                          <div className="mono-nums flex flex-wrap items-center gap-1.5 text-caption font-bold">
-                            <span className="text-[#C8F135]">
-                              DETALLE DE LA TABLA · {inspAwayAbbr} @ {inspHomeAbbr}
-                            </span>
-                          </div>
-                          <h3 className="font-display-condensed mt-1 text-display font-extrabold text-[#F8FAFC]">
-                            <span
-                              className={
-                                inspPick
-                                  ? 'text-[#C8F135]'
-                                  : inspSkip
-                                    ? 'text-[#CBD5E1]'
-                                    : 'text-teal-300'
-                              }
-                            >
-                              {inspHeadline.accent}
-                            </span>{' '}
-                            <span>{inspHeadline.suffix}</span>
-                          </h3>
-                        </div>
-
-                        <div className="flex shrink-0 items-center gap-1.5">
-                          <span
-                            className={`mono-nums rounded-full px-2 py-0.5 text-caption font-bold uppercase ${
-                              inspPick
-                                ? 'bg-[#C8F135] text-[#080C18]'
-                                : inspSkip
-                                  ? 'border border-white/[0.14] bg-white/[0.05] text-[#8B9BB8]'
-                                  : 'border border-teal-400/45 bg-teal-500/15 text-teal-300'
-                            }`}
-                          >
-                            {inspPick ? '● PICK' : inspSkip ? 'SKIP' : '◐ VALOR'}
-                          </span>
-                          <button
-                            type="button"
-                            onClick={closeDetails}
-                            aria-label="Cerrar detalle de la tabla"
-                            className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-white/[0.14] bg-white/[0.04] text-[#CBD5E1] transition-colors hover:border-white/30 hover:text-[#F8FAFC]"
-                          >
-                            <X className="h-4 w-4" aria-hidden="true" />
-                          </button>
-                        </div>
-                      </div>
-
-                      {/* Quick Status + Share (Calc. MX vive como tab del panel: una sola ruta) */}
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <PillarDots
-                            pillars={inspectedSignal.confluence_pillars}
-                            score={inspectedSignal.confluence_score}
-                            compact
-                          />
-                          {inspSkip && (
-                            <span className="mono-nums rounded-full border border-white/[0.12] bg-white/[0.04] px-2 py-0.5 text-caption font-medium text-[#CBD5E1]">
-                              {getSkipReason(inspectedSignal)}
-                            </span>
-                          )}
-                        </div>
-
-                        <div className="flex items-center gap-1.5">
-                          <ShareSignalButton
-                            signal={inspectedSignal}
-                            compact
-                            trackedIds={trackedIds}
-                            trackedPicksById={trackedPicksById}
-                            bankroll={bankroll}
-                            currentBankrollMxn={currentBankrollMxn}
-                            oneUnitMxn={oneUnitMxn}
-                            nowMs={nowMs}
-                          />
-                        </div>
-                      </div>
-
-                      {!inspSkip && (
-                        <button
-                          type="button"
-                          onClick={() => handleFollowClick(inspectedSignal)}
-                          aria-pressed={inspTracked}
-                          className={`btn-overshoot mono-nums inline-flex min-h-[48px] w-full items-center justify-center gap-1.5 rounded-xl px-3.5 py-2 text-small font-bold transition-colors ${
-                            poppingFollowId === inspId ? 'btn-overshoot-pop' : ''
-                          } ${
-                            inspTracked
-                              ? 'border border-[#C8F135]/60 bg-[#C8F135]/15 text-[#C8F135]'
-                              : 'cta-close-shadow bg-[#C8F135] text-[#080C18] hover:opacity-90'
-                          }`}
-                        >
-                          <MorphIcon stateKey={inspTracked ? 'on' : 'off'} intensity={peekMotionIntensity('follow')}>
-                            {inspTracked ? (
-                              <BookmarkCheck className="h-4 w-4 shrink-0" aria-hidden="true" />
-                            ) : (
-                              <Bookmark className="h-4 w-4 shrink-0" aria-hidden="true" />
-                            )}
-                          </MorphIcon>
-                          <span>
-                            {`${followButtonLabel(inspectedSignal, inspTracked)} · ${inspStakeTxt}`}
-                          </span>
-                        </button>
-                      )}
-                    </div>
-
-                    {/* Scrollable Embedded SignalDetailsPanel */}
-                    <RubberScroll axis="y" className="mt-3 min-h-0 flex-1 overflow-y-auto pr-1">
-                      <SignalDetailsPanel
-                        key={inspectedKey ?? 'empty'}
-                        signal={inspectedSignal}
-                        apiBaseUrl={apiBaseUrl}
-                        staticMode={staticMode}
-                        nowMs={nowMs}
-                        lastUpdatedAt={lastUpdatedAt}
-                        stackedLayout
-                        initialTab={inspectorTab}
-                        tabRequestNonce={inspectorTabNonce}
-                        trackedIds={trackedIds}
-                        onToggleTrack={onToggleTrack}
-                      />
-                    </RubberScroll>
-                  </motion.aside>
+                    {sPick ? 'Pick' : sSkip ? 'Sin valor' : 'Valor'}
+                  </span>
+                  {sFirstHalf && (
+                    <span className="inline-flex items-center rounded-full border border-sky-400/45 bg-sky-500/14 px-1.5 py-0.5 text-caption font-bold text-sky-300">
+                      1H
+                    </span>
+                  )}
+                  <span className="mono-nums text-small text-[#CBD5E1]">
+                    {displayBookName(s.bookmaker)} ({formatOdds(s.side_odds)})
+                  </span>
                 </div>
-              );
-            })()}
-          </AnimatePresence>,
-          document.body
-        )}
+
+                <div className="flex flex-wrap items-center gap-2 text-small">
+                  {sSkip && (
+                    <span className="inline-flex items-center rounded-full border border-white/[0.12] bg-white/[0.04] px-2.5 py-0.5 text-small font-medium text-[#CBD5E1]">
+                      {getSkipReason(s)}
+                    </span>
+                  )}
+                  <PillarDots pillars={s.confluence_pillars} score={s.confluence_score} compact />
+                  <span
+                    className={`mono-nums inline-flex items-center gap-1 text-small ${
+                      sSched.isLive ? 'font-semibold text-amber-300' : 'text-[#CBD5E1]'
+                    }`}
+                  >
+                    <Clock className="h-3.5 w-3.5 shrink-0 opacity-80" aria-hidden="true" />
+                    <time dateTime={s.commence_time}>{sSched.fullLabel}</time>
+                  </span>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  {!sSkip && (
+                    <button
+                      type="button"
+                      onClick={() => handleFollowClick(s)}
+                      aria-pressed={sTracked}
+                      className={`btn-overshoot mono-nums inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-full px-3.5 text-small font-bold transition-colors ${
+                        poppingFollowId === sId ? 'btn-overshoot-pop' : ''
+                      } ${
+                        sTracked
+                          ? 'border border-[#C8F135]/60 bg-[#C8F135]/15 text-[#C8F135]'
+                          : 'cta-close-shadow bg-[#C8F135] text-[#080C18] hover:opacity-90'
+                      }`}
+                    >
+                      <MorphIcon stateKey={sTracked ? 'on' : 'off'} intensity={peekMotionIntensity('follow')}>
+                        {sTracked ? (
+                          <BookmarkCheck className="h-4 w-4 shrink-0" aria-hidden="true" />
+                        ) : (
+                          <Bookmark className="h-4 w-4 shrink-0" aria-hidden="true" />
+                        )}
+                      </MorphIcon>
+                      <span>{`${followButtonLabel(s, sTracked)} · ${sStakeTxt}`}</span>
+                    </button>
+                  )}
+                  <ShareSignalButton
+                    signal={s}
+                    compact
+                    trackedIds={trackedIds}
+                    trackedPicksById={trackedPicksById}
+                    bankroll={bankroll}
+                    currentBankrollMxn={currentBankrollMxn}
+                    oneUnitMxn={oneUnitMxn}
+                    nowMs={nowMs}
+                  />
+                </div>
+              </div>
+
+              <SignalDetailsPanel
+                key={openRowKey ?? 'empty'}
+                signal={s}
+                apiBaseUrl={apiBaseUrl}
+                staticMode={staticMode}
+                nowMs={nowMs}
+                lastUpdatedAt={lastUpdatedAt}
+                stackedLayout
+                initialTab={inspectorTab}
+                tabRequestNonce={inspectorTabNonce}
+                trackedIds={trackedIds}
+                onToggleTrack={onToggleTrack}
+              />
+            </div>
+          );
+        })()}
+      </DetailSheet>
     </div>
   );
 }

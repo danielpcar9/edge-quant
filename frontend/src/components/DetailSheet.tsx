@@ -75,6 +75,14 @@ export function DetailSheet({ open, onClose, title, subtitle, headerActions, chi
 
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
+        // Un popover abierto dentro de la hoja (Compartir) se cierra primero; la hoja sigue abierta.
+        let popoverOpen = false;
+        try {
+          popoverOpen = !!sheetRef.current?.querySelector(':popover-open');
+        } catch {
+          popoverOpen = false;
+        }
+        if (popoverOpen) return;
         e.stopPropagation();
         onCloseRef.current();
         return;
