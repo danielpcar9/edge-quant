@@ -92,14 +92,15 @@ export function DetailSheet({
 
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        // Un popover abierto dentro de la hoja (Compartir) se cierra primero; la hoja sigue abierta.
+        // Un popover o tooltip abierto dentro de la hoja se cierra primero; la hoja sigue abierta.
         let popoverOpen = false;
         try {
           popoverOpen = !!sheetRef.current?.querySelector(':popover-open');
         } catch {
           popoverOpen = false;
         }
-        if (popoverOpen) return;
+        const tooltipOpen = !!document.querySelector('[data-od-tooltip-open="true"]');
+        if (popoverOpen || tooltipOpen) return;
         e.stopPropagation();
         onCloseRef.current();
         return;

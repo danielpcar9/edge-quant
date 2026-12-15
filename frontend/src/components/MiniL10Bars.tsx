@@ -1,62 +1,96 @@
-import { useEffect, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import type { ActiveSignal } from '../types';
 import { buildL10Series } from '../utils/signalSummary';
+import { CleanTooltipSurface } from './CleanTooltip';
+import { readTooltipAnchorRect, type TooltipAnchorRect } from '../utils/tooltipPosition';
 
 interface MiniL10BarsProps {
   signal: ActiveSignal;
   compact?: boolean;
 }
 
-interface AnchorRect {
-  left: number;
-  top: number;
-  bottom: number;
-  width: number;
-}
-
 interface ActiveBarState {
   index: number;
-  rect: AnchorRect;
-  pinned: boolean;
-}
-
-function readAnchorRect(el: HTMLElement): AnchorRect {
-  const r = el.getBoundingClientRect();
-  return { left: r.left, top: r.top, bottom: r.bottom, width: r.width };
+  rect: TooltipAnchorRect;
+  source: 'hover' | 'focus' | 'click';
 }
 
 /**
  * Full-width responsive Last-10 real game bar strip with dashed reference line
- * and a portal-mounted real-score tooltip (zero clipping inside overflow-hidden cards).
+ * and a portal-mounted CleanTooltip (zero clipping inside overflow-hidden cards).
  */
 export function MiniL10Bars({ signal, compact = false }: MiniL10BarsProps) {
   const series = buildL10Series(signal);
+  const rawId = useId();
+  const tooltipId = `od-l10-tip-${rawId.replace(/:/g, '')}`;
   const rootRef = useRef<HTMLDivElement>(null);
+  const surfaceRef = useRef<HTMLDivElement | null>(null);
+  const closeTimerRef = useRef<number | null>(null);
+  const lastPointerTypeRef = useRef<string>('');
   const [active, setActive] = useState<ActiveBarState | null>(null);
+  const [lastShown, setLastShown] = useState<{ index: number; rect: TooltipAnchorRect } | null>(null);
+
+  const clearCloseTimer = useCallback(() => {
+    if (closeTimerRef.current !== null) {
+      window.clearTimeout(closeTimerRef.current);
+      closeTimerRef.current = null;
+    }
+  }, []);
+
+  const dismiss = useCallback(() => {
+    clearCloseTimer();
+    setActive(null);
+  }, [clearCloseTimer]);
+
+  const scheduleHoverClose = useCallback(() => {
+    clearCloseTimer();
+    closeTimerRef.current = window.setTimeout(() => {
+      setActive((prev) => (prev?.source === 'hover' ? null : prev));
+      closeTimerRef.current = null;
+    }, 90);
+  }, [clearCloseTimer]);
+
+  const activateBar = useCallback(
+    (index: number, el: HTMLElement, source: 'hover' | 'focus' | 'click') => {
+      clearCloseTimer();
+      const rect = readTooltipAnchorRect(el);
+      setLastShown({ index, rect });
+      setActive({ index, rect, source });
+    },
+    [clearCloseTimer]
+  );
+
+  useEffect(() => clearCloseTimer, [clearCloseTimer]);
 
   useEffect(() => {
     if (active === null) return;
-    const dismiss = () => setActive(null);
     const onPointerDown = (e: PointerEvent) => {
-      if (rootRef.current && !rootRef.current.contains(e.target as Node)) {
+      const target = e.target as Node | null;
+      if (
+        target &&
+        (rootRef.current?.contains(target) || surfaceRef.current?.contains(target))
+      ) {
+        return;
+      }
+      dismiss();
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation();
         dismiss();
       }
     };
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') dismiss();
-    };
     window.addEventListener('scroll', dismiss, { passive: true, capture: true });
     window.addEventListener('resize', dismiss, { passive: true });
-    window.addEventListener('pointerdown', onPointerDown);
-    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('pointerdown', onPointerDown, true);
+    window.addEventListener('keydown', onKeyDown, true);
     return () => {
       window.removeEventListener('scroll', dismiss, { capture: true });
       window.removeEventListener('resize', dismiss);
-      window.removeEventListener('pointerdown', onPointerDown);
-      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('pointerdown', onPointerDown, true);
+      window.removeEventListener('keydown', onKeyDown, true);
     };
-  }, [active]);
+  }, [active, dismiss]);
 
   if (!series || series.bars.length < 3) {
     const count = series?.bars.length ?? 0;
@@ -104,18 +138,9 @@ export function MiniL10Bars({ signal, compact = false }: MiniL10BarsProps) {
   const refTopPct = threshold !== null ? toTopPct(threshold) : 96;
 
   const ariaLabel = `${title}: ${summaryText} (${bars.map((b) => b.tooltip).join('; ')})`;
-  const activeBar = active !== null ? bars[active.index] ?? null : null;
-
-  let tooltipStyle: React.CSSProperties | undefined;
-  if (active && activeBar && typeof window !== 'undefined') {
-    const width = 186;
-    const centerX = active.rect.left + active.rect.width / 2;
-    const left = Math.max(10, Math.min(window.innerWidth - width - 10, centerX - width / 2));
-    const placeBelow = active.rect.top < 94;
-    tooltipStyle = placeBelow
-      ? { left, top: active.rect.bottom + 8, width }
-      : { left, top: active.rect.top - 8, width, transform: 'translateY(-100%)' };
-  }
+  const shownIndex = active?.index ?? lastShown?.index ?? null;
+  const shownBar = shownIndex !== null ? bars[shownIndex] ?? null : null;
+  const shownRect = active?.rect ?? lastShown?.rect ?? null;
 
   return (
     <div ref={rootRef} className="space-y-1">
@@ -132,7 +157,11 @@ export function MiniL10Bars({ signal, compact = false }: MiniL10BarsProps) {
       <div
         role="group"
         aria-label={ariaLabel}
-        onMouseLeave={() => setActive((prev) => (prev?.pinned ? prev : null))}
+        onPointerLeave={(e) => {
+          if (e.pointerType !== 'touch') {
+            scheduleHoverClose();
+          }
+        }}
         className={`relative w-full select-none ${compact ? 'h-[38px] sm:h-[46px]' : 'h-[54px]'}`}
       >
         {/* Vertical 5+5 divider for Totals */}
@@ -202,27 +231,47 @@ export function MiniL10Bars({ signal, compact = false }: MiniL10BarsProps) {
               <button
                 key={`${signal.game_id}-${signal.market}-${bar.date}-${bar.label}-${i}`}
                 type="button"
-                aria-label={bar.tooltip}
+                aria-label={`${bar.teamAbbr} ${bar.isHome ? 'vs' : '@'} ${bar.label} (${bar.date})`}
+                aria-describedby={isActive ? tooltipId : undefined}
                 aria-pressed={isActive}
+                onPointerDown={(e) => {
+                  lastPointerTypeRef.current = e.pointerType;
+                }}
+                onPointerCancel={() => {
+                  lastPointerTypeRef.current = '';
+                }}
                 onPointerEnter={(e) => {
                   if (e.pointerType !== 'touch') {
-                    setActive({ index: i, rect: readAnchorRect(e.currentTarget), pinned: false });
+                    const nextSource =
+                      active?.index === i && active.source === 'click' ? 'click' : 'hover';
+                    activateBar(i, e.currentTarget, nextSource);
                   }
                 }}
                 onFocus={(e) => {
-                  setActive({ index: i, rect: readAnchorRect(e.currentTarget), pinned: false });
+                  if (lastPointerTypeRef.current === 'touch') return;
+                  activateBar(i, e.currentTarget, 'focus');
                 }}
-                onBlur={() => {
-                  setActive((prev) => (prev?.index === i && !prev.pinned ? null : prev));
+                onBlur={(e) => {
+                  lastPointerTypeRef.current = '';
+                  const next = e.relatedTarget as Node | null;
+                  if (next && (rootRef.current?.contains(next) || surfaceRef.current?.contains(next))) {
+                    return;
+                  }
+                  dismiss();
                 }}
                 onClick={(e) => {
                   e.stopPropagation();
-                  const rect = readAnchorRect(e.currentTarget);
-                  setActive((prev) =>
-                    prev?.index === i && prev.pinned
-                      ? null
-                      : { index: i, rect, pinned: true }
-                  );
+                  const el = e.currentTarget;
+                  lastPointerTypeRef.current = '';
+                  if (active?.index === i && active.source === 'hover') {
+                    activateBar(i, el, 'click');
+                    return;
+                  }
+                  if (active?.index === i) {
+                    dismiss();
+                  } else {
+                    activateBar(i, el, 'click');
+                  }
                 }}
                 className="l10-bar-btn relative flex h-full w-full cursor-pointer items-stretch justify-center p-0"
               >
@@ -268,50 +317,50 @@ export function MiniL10Bars({ signal, compact = false }: MiniL10BarsProps) {
         </div>
       )}
 
-      {/* Portal-mounted real-score tooltip (never clipped by overflow-hidden Top 5 cards) */}
-      {active &&
-        activeBar &&
-        tooltipStyle &&
-        typeof document !== 'undefined' &&
-        createPortal(
-          <div
-            role="tooltip"
-            className="l10-tooltip pointer-events-none fixed z-[70] rounded-xl px-2.5 py-2 text-caption"
-            style={tooltipStyle}
-          >
+      {/* Portal-mounted CleanTooltip (never clipped by overflow-hidden Top 5 cards) */}
+      <CleanTooltipSurface
+        id={tooltipId}
+        open={active !== null && shownBar !== null}
+        anchorRect={shownRect}
+        width={196}
+        estimatedHeight={74}
+        surfaceRef={surfaceRef}
+        onSurfacePointerEnter={clearCloseTimer}
+        onSurfacePointerLeave={scheduleHoverClose}
+      >
+        {shownBar && (
+          <>
             <div className="flex items-center justify-between gap-2 text-caption">
-              <span className="font-bold text-[#F8FAFC]">
-                {activeBar.teamAbbr} {activeBar.isHome ? 'vs' : '@'} {activeBar.label}
+              <span className="od-tooltip-title">
+                {shownBar.teamAbbr} {shownBar.isHome ? 'vs' : '@'} {shownBar.label}
               </span>
-              <span className="mono-nums text-[#8B9BB8]">{activeBar.date}</span>
+              <span className="od-tooltip-meta mono-nums">{shownBar.date}</span>
             </div>
-            <div className="mono-nums mt-0.5 flex items-baseline justify-between gap-2">
-              <span className="text-small font-bold text-[#F8FAFC]">
-                {activeBar.teamScore}–{activeBar.oppScore}
+            <div className="mt-0.5 flex items-baseline justify-between gap-2">
+              <span className="od-tooltip-title num text-small">
+                {shownBar.teamScore}–{shownBar.oppScore}
               </span>
-              <span className="text-caption font-semibold text-[#CBD5E1]">
-                {activeBar.valueLabel}
-              </span>
+              <span className="od-tooltip-sub num text-caption">{shownBar.valueLabel}</span>
             </div>
             <p
-              className={`mt-0.5 text-caption font-semibold ${
-                activeBar.outcome === 'hit'
-                  ? 'text-[#C8F135]'
-                  : activeBar.outcome === 'miss'
-                    ? 'text-rose-300'
-                    : 'text-[#CBD5E1]'
+              className={`mt-0.5 text-caption ${
+                shownBar.outcome === 'hit'
+                  ? 'od-tooltip-pos'
+                  : shownBar.outcome === 'miss'
+                    ? 'od-tooltip-neg'
+                    : 'od-tooltip-sub'
               }`}
             >
-              {activeBar.outcome === 'hit'
+              {shownBar.outcome === 'hit'
                 ? '✓ '
-                : activeBar.outcome === 'miss'
+                : shownBar.outcome === 'miss'
                   ? '✕ '
                   : '= '}
-              {activeBar.outcomeLabel}
+              {shownBar.outcomeLabel}
             </p>
-          </div>,
-          document.body
+          </>
         )}
+      </CleanTooltipSurface>
     </div>
   );
 }

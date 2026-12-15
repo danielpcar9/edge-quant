@@ -201,9 +201,14 @@
   --l10-ref-tag-bg: rgba(8, 12, 24, 0.88);
   --l10-ref-tag-text: #CBD5E1;
   --l10-split-line: rgba(148, 163, 184, 0.34);
-  --l10-tooltip-bg: #10192E;
-  --l10-tooltip-border: rgba(148, 163, 184, 0.30);
-  --l10-tooltip-shadow: 0 12px 28px rgba(2, 6, 23, 0.72);
+  --od-tooltip-bg: #18233F;
+  --od-tooltip-border: rgb(255 255 255 / 0.24);
+  --od-tooltip-shadow: inset 0 1px 0 rgb(255 255 255 / 0.12), 0 14px 30px rgb(2 6 23 / 0.72);
+  --od-tooltip-text: #F8FAFC;
+  --od-tooltip-sub: #CBD5E1;
+  --od-tooltip-muted: #94A3B8;
+  --od-tooltip-pos: #C8F135;
+  --od-tooltip-neg: #FDA4AF;
 
   /* Edge-only heat cell tokens */
   --edge-heat-strong-bg: rgba(200, 241, 53, 0.22);
@@ -348,9 +353,14 @@
   --l10-ref-tag-bg: rgba(255, 255, 255, 0.92);
   --l10-ref-tag-text: #334155;
   --l10-split-line: rgba(15, 23, 42, 0.24);
-  --l10-tooltip-bg: #FFFFFF;
-  --l10-tooltip-border: rgba(15, 23, 42, 0.18);
-  --l10-tooltip-shadow: 0 10px 26px rgba(15, 23, 42, 0.16);
+  --od-tooltip-bg: #FFFFFF;
+  --od-tooltip-border: rgb(15 23 42 / 0.18);
+  --od-tooltip-shadow: 0 12px 28px rgb(15 23 42 / 0.16), 0 2px 6px rgb(15 23 42 / 0.08);
+  --od-tooltip-text: #0B1224;
+  --od-tooltip-sub: #334155;
+  --od-tooltip-muted: #475569;
+  --od-tooltip-pos: #3F6212;
+  --od-tooltip-neg: #BE123C;
 
   --edge-heat-strong-bg: rgba(132, 204, 22, 0.28);
   --edge-heat-strong-text: #2F4B0C;
@@ -1079,7 +1089,7 @@
 
 @media (prefers-reduced-motion: reduce) {
   .share-popover,
-  .l10-tooltip,
+  .od-tooltip-surface,
   .ladder-step-celebrate,
   .btn-launch-anticipate {
     animation: none !important;
@@ -1677,6 +1687,16 @@
     min-inline-size: 0 !important;
   }
 
+  /* Expand vertical touch target to 44px without increasing card height on 360px. */
+  .l10-bar-btn::after {
+    content: "";
+    position: absolute;
+    inset-inline: 0;
+    top: 50%;
+    height: max(100%, var(--target-size));
+    transform: translateY(-50%);
+  }
+
   .l10-bar-btn:active {
     scale: 1 !important;
   }
@@ -1721,17 +1741,94 @@
     outline-offset: 1px;
   }
 
-  .l10-tooltip {
-    background-color: var(--l10-tooltip-bg);
-    border: 1px solid var(--l10-tooltip-border);
-    box-shadow: var(--l10-tooltip-shadow);
-    transform-origin: center bottom;
+  /* Adapted "Dark clean tooltip" (Uiverse.io by mahiatlinux / honest-emu-97, MIT):
+     elevated surface with rise + fade (opacity/visibility/transform ~0.3s ease),
+     scoped .od-tooltip-* classes, Dark/Light var(--od-tooltip-*) tokens (>= 4.5:1 AA). */
+  .od-tooltip-portal {
+    position: fixed;
+    z-index: 70;
+    width: max-content;
+    pointer-events: none;
+  }
+
+  .od-tooltip-portal[data-placement="top"] {
+    transform: translateY(-100%);
+  }
+
+  .od-tooltip-surface {
+    position: relative;
+    border-radius: 0.75rem;
+    padding: 0.5rem 0.6875rem;
+    background-color: var(--od-tooltip-bg);
+    border: 1px solid var(--od-tooltip-border);
+    box-shadow: var(--od-tooltip-shadow);
+    color: var(--od-tooltip-text);
+    font-family: var(--font-display);
+    font-size: var(--text-caption);
+    line-height: var(--text-caption--line-height);
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+  }
+
+  .od-tooltip-surface[data-open="true"] {
+    opacity: 1;
+    visibility: visible;
+  }
+
+  .od-tooltip-title {
+    color: var(--od-tooltip-text);
+    font-weight: 700;
+  }
+
+  .od-tooltip-sub {
+    color: var(--od-tooltip-sub);
+    font-weight: 600;
+  }
+
+  .od-tooltip-meta {
+    color: var(--od-tooltip-muted);
+  }
+
+  .od-tooltip-pos {
+    color: var(--od-tooltip-pos);
+    font-weight: 600;
+  }
+
+  .od-tooltip-neg {
+    color: var(--od-tooltip-neg);
+    font-weight: 600;
+  }
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .od-tooltip-surface[data-open="true"] {
+    pointer-events: auto;
   }
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .l10-tooltip {
-    animation: popover-enter-95 160ms var(--ease-standard) both;
+  .od-tooltip-surface[data-placement="top"] {
+    transform: translateY(12px);
+  }
+
+  .od-tooltip-surface[data-placement="bottom"] {
+    transform: translateY(-12px);
+  }
+
+  .od-tooltip-surface {
+    transition:
+      opacity 0.18s ease,
+      visibility 0.18s ease,
+      transform 0.18s ease;
+  }
+
+  .od-tooltip-surface[data-open="true"] {
+    transform: translateY(0);
+    transition:
+      opacity 0.3s ease,
+      visibility 0.3s ease,
+      transform 0.3s ease;
   }
 }
 
@@ -3116,7 +3213,7 @@ th[aria-sort="descending"] .sort-indicator {
     background-color: Canvas;
     border: 1px solid CanvasText;
   }
-  .l10-tooltip {
+  .od-tooltip-surface {
     background-color: Canvas;
     color: CanvasText;
     border: 1px solid CanvasText;
