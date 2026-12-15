@@ -509,12 +509,12 @@ export function ClvAuditSection({
             </div>
           </div>
 
-          {/* Flat KPI strip separated by hairline borders (max 2 card nesting levels) */}
-          <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          {/* Rejilla de resumen (bento §6.4): número primero, misma celda que Mis picks */}
+          <div className="mt-4 grid grid-cols-2 gap-2.5 lg:grid-cols-4">
             {/* 1. Sample size */}
-            <div className="border-l-2 border-white/[0.12] pl-3">
-              <p className="text-small font-medium text-[#D1D5DB]">
-                Muestra auditada <span className="mono-nums text-[#9CA3AF]">· n={health.bucket.count}</span>
+            <div className="navy-inset flex flex-col rounded-xl p-3">
+              <p className="text-caption font-medium text-[#8B9BB8]">
+                Muestra auditada
               </p>
               <p className="mono-nums mt-1 text-title font-bold text-[#F3F4F6]">
                 {health.bucket.count} / {health.minSample}
@@ -525,7 +525,7 @@ export function ClvAuditSection({
                   style={{ width: `${Math.max(4, health.samplePct)}%` }}
                 />
               </div>
-              <p className="mt-1.5 text-small text-[#9CA3AF]">
+              <p className="mt-1.5 text-caption text-[#8B9BB8]">
                 {health.remaining > 0
                   ? `Faltan ${health.remaining} para concluir sin sesgo`
                   : 'Muestra mínima alcanzada'}
@@ -533,9 +533,9 @@ export function ClvAuditSection({
             </div>
 
             {/* 2. Beating the closing line */}
-            <div className="border-l-2 border-white/[0.12] pl-3">
-              <p className="text-small font-medium text-[#D1D5DB]">
-                Le ganaron al cierre <span className="mono-nums text-[#9CA3AF]">· {health.bucket.count} picks</span>
+            <div className="navy-inset flex flex-col rounded-xl p-3">
+              <p className="text-caption font-medium text-[#8B9BB8]">
+                Le ganaron al cierre
               </p>
               <p
                 className={`num mt-1 text-title font-bold ${
@@ -546,26 +546,35 @@ export function ClvAuditSection({
                       : 'text-rose-400'
                 }`}
               >
-                {health.bucket.positive_clv_pct.toFixed(1)}% · {formatSpread(health.bucket.avg_clv_points, 2)}{health.unitSuffix}
+                {health.bucket.positive_clv_pct.toFixed(1)}%
               </p>
-              <p className="mt-1.5 text-small text-[#9CA3AF]">
+              <p className="text-small text-[#CBD5E1]">
+                <span className="num font-semibold text-[#E5E7EB]">
+                  {formatSpread(health.bucket.avg_clv_points, 2)}{health.unitSuffix}
+                </span>{' '}
+                promedio
+              </p>
+              <p className="mt-1.5 text-caption text-[#8B9BB8]">
                 Meta: más de 55% ganándole al cierre y &gt;+{health.avgTarget.toFixed(2)}{health.unitSuffix}
               </p>
             </div>
 
             {/* 3. Market convergence (MAE) */}
-            <div className="border-l-2 border-white/[0.12] pl-3">
-              <p className="text-small font-medium text-[#D1D5DB]">
-                Dirección del mercado <span className="mono-nums text-[#9CA3AF]">· n={health.bucket.count}</span>
+            <div className="navy-inset flex flex-col rounded-xl p-3">
+              <p className="text-caption font-medium text-[#8B9BB8]">
+                Dirección del mercado
               </p>
               <p
                 className={`mono-nums mt-1 text-title font-bold ${
                   health.maeConverges ? 'text-teal-300' : 'text-[#F3F4F6]'
                 }`}
               >
-                {health.maeOpen.toFixed(2)} → {health.maeClose.toFixed(2)}{health.maeUnitSuffix}
+                {health.maeOpen.toFixed(2)}→{health.maeClose.toFixed(2)}
               </p>
-              <p className="mt-1.5 text-small text-[#9CA3AF]">
+              <p className="text-small text-[#CBD5E1]">
+                Error en {health.maeUnitSuffix.trim()}: apertura → cierre
+              </p>
+              <p className="mt-1.5 text-caption text-[#8B9BB8]">
                 {health.maeConverges
                   ? 'El cierre converge hacia el precio del modelo'
                   : 'El cierre no converge hacia el precio del modelo'}
@@ -573,28 +582,32 @@ export function ClvAuditSection({
             </div>
 
             {/* 4. Real outcome */}
-            <div className="border-l-2 border-white/[0.12] pl-3">
-              <p className="text-small font-medium text-[#D1D5DB]">
-                Acierto y retorno <span className="mono-nums text-[#9CA3AF]">· n={health.bucket.count}</span>
+            <div className="navy-inset flex flex-col rounded-xl p-3">
+              <p className="text-caption font-medium text-[#8B9BB8]">
+                Acierto y retorno
               </p>
               <p
                 className={`mono-nums mt-1 text-title font-bold ${
                   health.atsProfitable ? 'text-teal-300' : 'text-[#F3F4F6]'
                 }`}
               >
-                {health.bucket.win_rate_pct.toFixed(1)}% ·{' '}
-                {`${health.bucket.net_units >= 0 ? '+' : '−'}${Math.abs(health.bucket.net_units).toFixed(2)}u`}
+                {health.bucket.win_rate_pct.toFixed(1)}%
               </p>
-              <p className="mt-1.5 text-small text-[#9CA3AF]">
-                ROI{' '}
+              <p className="mono-nums text-small font-semibold text-[#E5E7EB]">
+                {`${health.bucket.net_units >= 0 ? '+' : '−'}${Math.abs(health.bucket.net_units).toFixed(2)}u`} · ROI{' '}
                 {`${health.bucket.roi_pct >= 0 ? '+' : '−'}${Math.abs(health.bucket.roi_pct).toFixed(1)}%`}
-                {health.isMoneyline ? ' (momio tomado exacto)' : ' (punto de equilibrio 52.4%)'}
+              </p>
+              <p className="mt-1.5 text-caption text-[#8B9BB8]">
+                {health.isMoneyline ? 'Momio tomado exacto' : 'Punto de equilibrio 52.4%'}
               </p>
             </div>
           </div>
 
           {/* CLV breakdown by league (NFL vs NBA vs NHL) with honest empty states, separated by hairline */}
-          <div className="mt-4 grid grid-cols-1 gap-3 border-t border-white/[0.08] pt-4 sm:grid-cols-3">
+          <p className="mt-4 border-t border-white/[0.08] pt-4 text-caption font-medium text-[#8B9BB8]">
+            Ventaja al cierre por liga
+          </p>
+          <div className="mt-2 grid grid-cols-1 gap-3 sm:grid-cols-3">
             {(
               [
                 { sport: 'NFL' as const, bucket: nflBucket },
@@ -610,9 +623,9 @@ export function ClvAuditSection({
                   <span className="mono-nums text-small font-bold text-[#F3F4F6]">
                     {sport}
                   </span>
-                  <span className="text-small text-[#9CA3AF]">
-                    Ventaja al cierre por liga {bucket && bucket.count > 0 ? `· ${bucket.count} picks` : ''}
-                  </span>
+                  {bucket && bucket.count > 0 && (
+                    <span className="mono-nums text-small text-[#9CA3AF]">· {bucket.count} picks</span>
+                  )}
                 </div>
                 {bucket && bucket.count > 0 ? (
                   <div className="mono-nums flex flex-wrap items-center gap-2 text-small">
