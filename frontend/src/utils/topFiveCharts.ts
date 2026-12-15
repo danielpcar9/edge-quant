@@ -1,8 +1,9 @@
 import type { EdgeUnit, MarketFilter } from '../types';
 import {
   displayBookName,
+  formatAxisEdgeLabel,
   formatAxisMarker,
-  formatEdgeValue,
+  formatAxisMarkerSecondary,
   formatGapPp,
   type AxisMarkerDisplay,
 } from './signalSummary';
@@ -78,7 +79,7 @@ export function computeProbChartGeometry(params: {
       : tone === 'negative'
         ? 'modelo por debajo del equilibrio'
         : 'sin brecha frente al equilibrio';
-  const pushNote = pushProbPct > 0 ? ` con ${pushProbPct.toFixed(1)}% de empate` : '';
+  const pushNote = pushProbPct >= 0.05 ? ` con ${pushProbPct.toFixed(1)}% de empate` : '';
   const srText =
     `Gráfica de probabilidad: modelo en ${modelProbPct.toFixed(1)}% frente a equilibrio del momio ` +
     `en ${equilibriumProbPct.toFixed(1)}% (${formatGapPp(gapPp)}, ${relation}${pushNote}).`;
@@ -138,6 +139,7 @@ export function computeLineChartGeometry(params: {
   modelLine: number;
   edgePts: number;
   edgeUnit?: EdgeUnit;
+  currentIsNoVig?: boolean;
   bookmaker: string;
   market: MarketFilter;
   sideLabel: string;
@@ -152,6 +154,7 @@ export function computeLineChartGeometry(params: {
     modelLine,
     edgePts,
     edgeUnit = 'pts',
+    currentIsNoVig = true,
     bookmaker,
     market,
     sideLabel,
@@ -172,6 +175,7 @@ export function computeLineChartGeometry(params: {
     isTotals,
     handicapLine: isPuckLine ? handicapLine : null,
     explicitOdds: openingOdds,
+    probKind: isProbAxis ? 'no_vig' : undefined,
   });
   const currDisplay = formatAxisMarker({
     val: currentLine,
@@ -179,12 +183,14 @@ export function computeLineChartGeometry(params: {
     isTotals,
     handicapLine: isPuckLine ? handicapLine : null,
     explicitOdds: currentOdds,
+    probKind: isProbAxis ? (currentIsNoVig ? 'no_vig' : 'implied') : undefined,
   });
   const modelDisplay = formatAxisMarker({
     val: modelLine,
     isProbAxis,
     isTotals,
     handicapLine: isPuckLine ? handicapLine : null,
+    probKind: isProbAxis ? 'model' : undefined,
   });
 
   const values = [openingLine, currentLine, modelLine];
@@ -216,7 +222,7 @@ export function computeLineChartGeometry(params: {
         ? 'negative'
         : 'neutral';
   const edgeGlyph = edgeTone === 'positive' ? '▲' : edgeTone === 'negative' ? '▼' : '●';
-  const edgeLabel = formatEdgeValue(edgePts, edgeUnit);
+  const edgeLabel = formatAxisEdgeLabel(edgePts, edgeUnit, currentIsNoVig);
 
   const axisTitle =
     market === 'moneyline'
@@ -229,10 +235,13 @@ export function computeLineChartGeometry(params: {
             ? 'Línea 1H'
             : 'Línea';
 
-  const fmtSr = (d: AxisMarkerDisplay) => (d.secondary ? `${d.primary} (${d.secondary})` : d.primary);
+  const fmtSr = (d: AxisMarkerDisplay) => {
+    const sec = formatAxisMarkerSecondary(d);
+    return sec ? `${d.primary} (${sec})` : d.primary;
+  };
   const srText =
     `${axisTitle} para ${sideLabel}: apertura ${fmtSr(openDisplay)}, momio actual ` +
-    `(${displayBookName(bookmaker)}) ${fmtSr(currDisplay)}, modelo ${fmtSr(modelDisplay)}. ` +
+    `(${displayBookName(bookmaker)}) ${fmtSr(currDisplay)}, ${isProbAxis ? 'precio justo del modelo' : 'modelo'} ${fmtSr(modelDisplay)}. ` +
     `Brecha: ${edgeLabel}.`;
 
   return {

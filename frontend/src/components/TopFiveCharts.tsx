@@ -266,6 +266,7 @@ export interface TopFiveLineChartProps {
   modelLine: number;
   edgePts: number;
   edgeUnit?: EdgeUnit;
+  currentIsNoVig?: boolean;
   bookmaker: string;
   market: MarketFilter;
   sideLabel: string;
@@ -288,6 +289,7 @@ export function TopFiveLineChart({
   modelLine,
   edgePts,
   edgeUnit = 'pts',
+  currentIsNoVig = true,
   bookmaker,
   market,
   sideLabel,
@@ -305,6 +307,7 @@ export function TopFiveLineChart({
     modelLine,
     edgePts,
     edgeUnit,
+    currentIsNoVig,
     bookmaker,
     market,
     sideLabel,
@@ -460,7 +463,13 @@ export function TopFiveLineChart({
             <span className="num block whitespace-nowrap">{geo.openDisplay.primary}</span>
             {geo.openDisplay.secondary && (
               <span className="num block text-caption font-normal text-[var(--text-muted)]">
-                {geo.openDisplay.secondary}
+                <span className="whitespace-nowrap">{geo.openDisplay.secondary}</span>
+                {geo.openDisplay.secondaryTag && (
+                  <span className="block whitespace-nowrap sm:inline">
+                    <span className="hidden sm:inline"> </span>
+                    {geo.openDisplay.secondaryTag}
+                  </span>
+                )}
               </span>
             )}
           </dd>
@@ -479,26 +488,38 @@ export function TopFiveLineChart({
             <span className="num block whitespace-nowrap">{geo.currDisplay.primary}</span>
             {geo.currDisplay.secondary && (
               <span className="num block text-caption font-normal text-[var(--text-muted)]">
-                {geo.currDisplay.secondary}
+                <span className="whitespace-nowrap">{geo.currDisplay.secondary}</span>
+                {geo.currDisplay.secondaryTag && (
+                  <span className="block whitespace-nowrap sm:inline">
+                    <span className="hidden sm:inline"> </span>
+                    {geo.currDisplay.secondaryTag}
+                  </span>
+                )}
               </span>
             )}
           </dd>
         </div>
 
         <div className="min-w-0 text-right">
-          <dt className="flex items-center justify-end gap-1.5 text-[var(--text-muted)]">
+          <dt className="flex items-center justify-end gap-1.5 whitespace-nowrap text-[var(--text-muted)]">
             <span
               className="top5-chart-swatch-model inline-block h-2 w-2 shrink-0 rotate-45 rounded-[1px]"
               style={{ backgroundColor: modelToken }}
               aria-hidden="true"
             />
-            <span>Modelo</span>
+            <span>{geo.isProbAxis ? 'Precio justo' : 'Modelo'}</span>
           </dt>
           <dd className={`font-semibold sm:mt-0.5 ${edgeTextClass}`}>
             <span className="num block whitespace-nowrap">{geo.modelDisplay.primary}</span>
             {geo.modelDisplay.secondary && (
               <span className="num block text-caption font-normal text-[var(--text-muted)]">
-                {geo.modelDisplay.secondary}
+                <span className="whitespace-nowrap">{geo.modelDisplay.secondary}</span>
+                {geo.modelDisplay.secondaryTag && (
+                  <span className="block whitespace-nowrap sm:inline">
+                    <span className="hidden sm:inline"> </span>
+                    {geo.modelDisplay.secondaryTag}
+                  </span>
+                )}
               </span>
             )}
           </dd>

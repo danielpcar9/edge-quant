@@ -16,8 +16,8 @@ import {
 import type { ActiveSignal, ClvValidationResponse } from '../types';
 import { EASE_STANDARD } from '../utils/motion';
 import {
+  formatAxisEdgeLabel,
   formatCondensedPickHeadline,
-  formatEdgeValue,
   getEdgeUnit,
   getShortTeamMascot,
   getSignalAxisValues,
@@ -462,7 +462,11 @@ export function LandingPage({
                                 : 'landing-ink-teal bg-teal-500/16 text-teal-300 ring-1 ring-teal-400/35'
                             }`}
                           >
-                            {formatEdgeValue(sig.stat_edge, unit)}
+                            {formatAxisEdgeLabel(
+                              sig.stat_edge,
+                              unit,
+                              getSignalAxisValues(sig).currentIsNoVig
+                            )}
                           </span>
                           <span className="landing-ink-secondary hidden text-caption font-bold text-[#CBD5E1] sm:inline">
                             {sig.ev_pct >= 0 ? `+${sig.ev_pct.toFixed(1)}%` : `${sig.ev_pct.toFixed(1)}%`}
@@ -599,9 +603,15 @@ export function LandingPage({
                             modelLine={axis.modelVal}
                             edgePts={activeDemoSignal.stat_edge}
                             edgeUnit={unit}
+                            currentIsNoVig={axis.currentIsNoVig}
                             bookmaker={activeDemoSignal.bookmaker}
                             market={activeDemoSignal.market}
                             sideLabel={activeDemoSignal.recommended_side}
+                            handicapLine={
+                              activeDemoSignal.sport === 'NHL' && activeDemoSignal.market === 'spreads'
+                                ? activeDemoSignal.side_market_line
+                                : null
+                            }
                             openingOdds={activeDemoSignal.side_opening_odds ?? null}
                             currentOdds={activeDemoSignal.side_odds}
                           />

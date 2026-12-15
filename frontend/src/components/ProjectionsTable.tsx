@@ -3,9 +3,9 @@ import { motion, useReducedMotion } from 'framer-motion';
 import { ArrowDownUp, Bookmark, BookmarkCheck, ChevronRight, Clock } from 'lucide-react';
 import type { ActiveSignal, EdgeUnit, MarketFilter } from '../types';
 import {
-  formatGapPp,
   formatMarketLine,
   formatOdds,
+  formatProbabilityBridgeGapBadge,
   getEdgeUnit,
   getShortTeamMascot,
   getSignalAxisValues,
@@ -61,7 +61,8 @@ function formatStakeUnits(units: number): string {
 
 function formatEdgeDisplayParts(
   val: number,
-  unit: EdgeUnit
+  unit: EdgeUnit,
+  currentIsNoVig = true
 ): { number: string; unitCompact: string; unitDesktop: string } {
   const sign = val >= 0 ? '+' : '−';
   const abs = Math.abs(val);
@@ -69,7 +70,7 @@ function formatEdgeDisplayParts(
     return {
       number: `${sign}${abs.toFixed(1)}`,
       unitCompact: '%',
-      unitDesktop: '% prob',
+      unitDesktop: currentIsNoVig ? '% vs sin vig' : '% vs impl.',
     };
   }
   if (unit === 'goals') {
@@ -166,11 +167,12 @@ function formatModelAndMarketCell(signal: ActiveSignal, compact = false): {
   if (unit === 'prob_pct') {
     const modelText = `${axis.modelVal.toFixed(1)}%`;
     const marketText = `${axis.currentVal.toFixed(1)}%`;
+    const marketLabeled = `${marketText} ${axis.currentIsNoVig ? 'sin vig' : 'impl.'}`;
     const oddsStr = formatOdds(signal.side_odds);
     return {
       modelText,
       marketText: compact ? marketText : oddsStr,
-      marketSub: compact ? oddsStr : marketText,
+      marketSub: compact ? oddsStr : marketLabeled,
       sideCompact,
       sideFull,
     };
@@ -594,7 +596,12 @@ export function ProjectionsTable({
                   const isOpen = activeSignal !== null && openRowKey === rowKey;
                   const sched = formatGameSchedule(signal.commence_time, nowMs);
                   const unit = getEdgeUnit(signal);
-                  const edgeParts = formatEdgeDisplayParts(signal.stat_edge, unit);
+                  const axis = getSignalAxisValues(signal);
+                  const edgeParts = formatEdgeDisplayParts(
+                    signal.stat_edge,
+                    unit,
+                    axis.currentIsNoVig
+                  );
                   const heatTier = getEdgeHeatTier(signal);
                   const heatClass = getEdgeHeatClass(heatTier, signal.verdict === 'SKIP');
                   const formatted = formatModelAndMarketCell(signal);
@@ -769,7 +776,7 @@ export function ProjectionsTable({
                             </span>
                           </span>
                           <span className="mt-0.5 hidden text-caption font-medium opacity-85 sm:block">
-                            {formatGapPp(bridge.gapPp)} vs momio
+                            {formatProbabilityBridgeGapBadge(bridge.gapPp, signal.push_prob_pct)}
                           </span>
                         </td>
 

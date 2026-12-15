@@ -42,10 +42,11 @@ export interface SideComparison {
   market_line: number;
   opening_line?: number;
   fair_line: number;
-  market_prob?: number;
-  opening_prob?: number;
-  fair_prob?: number;
+  market_prob?: number | null;
+  opening_prob?: number | null;
+  fair_prob?: number | null;
   odds: number;
+  odds_missing?: boolean;
   edge_pts: number;
   bets_pct: number | null;
   money_pct: number | null;
@@ -136,6 +137,7 @@ export interface ActiveSignal {
   side_fair_line: number;
   side_market_line: number;
   side_odds: number;
+  odds_missing?: boolean;
   side_opening_odds?: number | null;
   simulations: number;
   cover_prob_pct: number;

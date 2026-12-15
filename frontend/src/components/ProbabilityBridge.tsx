@@ -2,6 +2,7 @@ import {
   computeProbabilityBridgeMetrics,
   formatGapPp,
   formatOdds,
+  formatProbabilityBridgeGapBadge,
   displayBookName,
 } from '../utils/signalSummary';
 
@@ -83,8 +84,9 @@ export function ProbabilityBridge({
   const overlapsModel = Math.abs(limitPct - modelPct) < 1.2;
   const limitShiftPx = overlapsModel ? (gapPp > 0 ? 7 : -7) : 0;
 
+  const hasPush = pushProbPct >= 0.05;
   const gapText = formatGapPp(gapPp);
-  const absEqGapText = Math.abs(gapPp) < 0.05 ? '0.0% · sin valor' : `${gapText} vs momio`;
+  const absEqGapText = formatProbabilityBridgeGapBadge(gapPp, pushProbPct);
 
   const badgeClass = isNoValue
     ? 'border-rose-400/45 bg-rose-500/15 text-rose-200'
@@ -97,11 +99,11 @@ export function ProbabilityBridge({
     : 'bg-[#C8F135]/70';
 
   const srSummary =
-    `${title} para ${sideLabel}: equilibrio del momio ${formatOdds(sideOdds)} en ${equilibriumProbPct.toFixed(1)}%` +
-    `${pushProbPct > 0 ? ` (ajustado por ${pushProbPct.toFixed(1)}% de empate)` : ''}, ` +
-    `probabilidad del modelo ${modelProbPct.toFixed(1)}%, ventaja ${gapText}, ` +
-    `límite sin valor en ${noValueLimitOdds ? `${noValueLimitOdds.american} (${noValueLimitOdds.decimal})` : `${noValueLimitProbPct.toFixed(1)}%`}` +
-    `${consensusNoVigProbPct !== null ? `, promedio de casas ${consensusNoVigProbPct.toFixed(1)}%` : ''}.`;
+    `${title} para ${sideLabel}: equilibrio${hasPush ? '' : ' (implícito)'} del momio ${formatOdds(sideOdds)} en ${equilibriumProbPct.toFixed(1)}%` +
+    `${hasPush ? ` (ajustado por ${pushProbPct.toFixed(1)}% de empate)` : ''}, ` +
+    `probabilidad del modelo ${modelProbPct.toFixed(1)}%, brecha ${absEqGapText}, ` +
+    `precio justo (0% EV) en ${noValueLimitOdds ? `${noValueLimitOdds.american} (${noValueLimitOdds.decimal})` : `${noValueLimitProbPct.toFixed(1)}%`}` +
+    `${consensusNoVigProbPct !== null ? `, probabilidad sin vig del mercado ${consensusNoVigProbPct.toFixed(1)}%` : ''}.`;
 
   return (
     <div className="space-y-2 pt-1.5">
@@ -187,9 +189,10 @@ export function ProbabilityBridge({
           </dt>
           <dd className="mt-0.5 font-semibold text-[#F3F4F6]">
             <span className="block">{equilibriumProbPct.toFixed(1)}%</span>
-            <span className="block text-caption font-normal text-[#9CA3AF]">
-              {formatOdds(sideOdds)}
-              {pushProbPct > 0 ? ' · aj. emp.' : ''}
+            <span className="block whitespace-nowrap text-caption font-normal text-[#9CA3AF]">
+              {hasPush
+                ? `${formatOdds(sideOdds)} · aj. emp.`
+                : `impl. ${formatOdds(sideOdds)}`}
             </span>
           </dd>
         </div>
@@ -210,11 +213,11 @@ export function ProbabilityBridge({
             }`}
           >
             <span className="block">{modelProbPct.toFixed(1)}%</span>
-            <span className="block text-caption font-normal text-[#9CA3AF]">
-              {pushProbPct > 0
+            <span className="block whitespace-nowrap text-caption font-normal text-[#9CA3AF]">
+              {hasPush
                 ? `empate ${pushProbPct.toFixed(1)}%`
                 : consensusNoVigProbPct !== null
-                  ? `prom. ${consensusNoVigProbPct.toFixed(1)}%`
+                  ? `sin vig ${consensusNoVigProbPct.toFixed(1)}%`
                   : gapText}
             </span>
           </dd>
@@ -226,7 +229,7 @@ export function ProbabilityBridge({
               className="prob-bridge-limit-swatch inline-block h-2.5 shrink-0"
               aria-hidden="true"
             />
-            <span className="truncate">Sin valor</span>
+            <span className="truncate">Precio justo</span>
           </dt>
           <dd className="mt-0.5 font-semibold text-rose-300">
             <span className="block">
@@ -234,10 +237,10 @@ export function ProbabilityBridge({
                 ? noValueLimitOdds.american
                 : `${noValueLimitProbPct.toFixed(1)}%`}
             </span>
-            <span className="block text-caption font-normal text-[#9CA3AF]">
+            <span className="block whitespace-nowrap text-caption font-normal text-[#9CA3AF]">
               {noValueLimitOdds
-                ? `(${noValueLimitOdds.decimal})`
-                : 'límite sin valor'}
+                ? `(${noValueLimitOdds.decimal}) · 0% EV`
+                : 'límite 0% EV'}
             </span>
           </dd>
         </div>

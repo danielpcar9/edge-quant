@@ -1,5 +1,10 @@
 import type { EdgeUnit, MarketFilter } from '../types';
-import { displayBookName, formatAxisMarker, formatEdgeValue } from '../utils/signalSummary';
+import {
+  displayBookName,
+  formatAxisEdgeLabel,
+  formatAxisMarker,
+  formatAxisMarkerSecondary,
+} from '../utils/signalSummary';
 
 interface LineAxisProps {
   openingLine: number;
@@ -7,6 +12,7 @@ interface LineAxisProps {
   modelLine: number;
   edgePts: number;
   edgeUnit?: EdgeUnit;
+  currentIsNoVig?: boolean;
   bookmaker: string;
   market: MarketFilter;
   sideLabel: string;
@@ -30,6 +36,7 @@ export function LineAxis({
   modelLine,
   edgePts,
   edgeUnit = 'pts',
+  currentIsNoVig = true,
   bookmaker,
   market,
   sideLabel,
@@ -52,6 +59,7 @@ export function LineAxis({
     isTotals,
     handicapLine: isPuckLine ? handicapLine : null,
     explicitOdds: openingOdds,
+    probKind: isProbAxis ? 'no_vig' : undefined,
   });
   const currDisplay = formatAxisMarker({
     val: currentLine,
@@ -59,16 +67,24 @@ export function LineAxis({
     isTotals,
     handicapLine: isPuckLine ? handicapLine : null,
     explicitOdds: currentOdds,
+    probKind: isProbAxis ? (currentIsNoVig ? 'no_vig' : 'implied') : undefined,
   });
   const modelDisplay = formatAxisMarker({
     val: modelLine,
     isProbAxis,
     isTotals,
     handicapLine: isPuckLine ? handicapLine : null,
+    probKind: isProbAxis ? 'model' : undefined,
   });
 
-  const fmtSr = (d: { primary: string; secondary?: string }) =>
-    d.secondary ? `${d.primary} (${d.secondary})` : d.primary;
+  const openSecondary = formatAxisMarkerSecondary(openDisplay);
+  const currSecondary = formatAxisMarkerSecondary(currDisplay);
+  const modelSecondary = formatAxisMarkerSecondary(modelDisplay);
+
+  const fmtSr = (d: { primary: string; secondary?: string; secondaryTag?: string }) => {
+    const sec = formatAxisMarkerSecondary(d);
+    return sec ? `${d.primary} (${sec})` : d.primary;
+  };
 
   const values = [openingLine, currentLine, modelLine];
   const rawMin = Math.min(...values);
@@ -119,7 +135,7 @@ export function LineAxis({
         ? 'bg-rose-400 ring-2 ring-rose-400/35'
         : 'bg-[#D1D5DB] ring-2 ring-white/20';
 
-  const edgeLabel = formatEdgeValue(edgePts, edgeUnit);
+  const edgeLabel = formatAxisEdgeLabel(edgePts, edgeUnit, currentIsNoVig);
   const compactCallout = isProbAxis
     ? `${edgePts >= 0 ? '+' : '−'}${Math.abs(edgePts).toFixed(1)}%`
     : `${edgePts >= 0 ? '+' : '−'}${Math.abs(edgePts).toFixed(edgeUnit === 'goals' ? 2 : 1)}`;
@@ -133,7 +149,8 @@ export function LineAxis({
           : isFirstHalf
             ? 'Línea 1H: apertura, momio actual y modelo'
             : 'Línea: apertura, momio actual y modelo';
-  const srSummary = `${axisTitle} para ${sideLabel}: apertura ${fmtSr(openDisplay)}, momio actual (${displayBookName(bookmaker)}) ${fmtSr(currDisplay)}, modelo ${fmtSr(modelDisplay)}. Brecha: ${edgeLabel}.`;
+  const modelColLabel = isProbAxis ? 'Precio justo' : 'Modelo';
+  const srSummary = `${axisTitle} para ${sideLabel}: apertura ${fmtSr(openDisplay)}, momio actual (${displayBookName(bookmaker)}) ${fmtSr(currDisplay)}, ${isProbAxis ? 'precio justo del modelo' : 'modelo'} ${fmtSr(modelDisplay)}. Brecha: ${edgeLabel}.`;
 
   return (
     <div className={compact ? 'space-y-1.5' : 'space-y-2.5'}>
@@ -199,7 +216,9 @@ export function LineAxis({
                     ? 'text-rose-300'
                     : 'text-[#D1D5DB]'
             }`}
-            style={{ left: `${Math.min(82, Math.max(18, gapCenter))}%` }}
+            style={{
+              left: `${Math.min(compact && isProbAxis ? 74 : 82, Math.max(compact && isProbAxis ? 26 : 18, gapCenter))}%`,
+            }}
           >
             {compact ? edgeLabel : compactCallout}
           </span>
@@ -215,9 +234,9 @@ export function LineAxis({
           </dt>
           <dd className="mt-0.5 font-semibold text-[#D1D5DB]">
             <span className="num block whitespace-nowrap">{openDisplay.primary}</span>
-            {openDisplay.secondary && (
-              <span className="num block text-caption font-normal text-[#9CA3AF]">
-                {openDisplay.secondary}
+            {openSecondary && (
+              <span className="num block whitespace-nowrap text-caption font-normal text-[#9CA3AF]">
+                {openSecondary}
               </span>
             )}
           </dd>
@@ -234,16 +253,16 @@ export function LineAxis({
               {currDisplay.primary}
               {!compact && <span className="hidden font-display font-normal text-[#9CA3AF] sm:inline"> ({displayBookName(bookmaker)})</span>}
             </span>
-            {currDisplay.secondary && (
-              <span className="num block text-caption font-normal text-[#9CA3AF]">
-                {currDisplay.secondary}
+            {currSecondary && (
+              <span className="num block whitespace-nowrap text-caption font-normal text-[#9CA3AF]">
+                {currSecondary}
               </span>
             )}
           </dd>
         </div>
 
         <div className="min-w-0 text-right">
-          <dt className="flex items-center justify-end gap-1.5 text-[#9CA3AF]">
+          <dt className="flex items-center justify-end gap-1.5 whitespace-nowrap text-[#9CA3AF]">
             <span
               className={`h-2 w-2 shrink-0 rounded-full ${
                 useLime
@@ -256,7 +275,7 @@ export function LineAxis({
               }`}
               aria-hidden="true"
             />
-            <span>Modelo</span>
+            <span>{modelColLabel}</span>
           </dt>
           <dd
             className={`mt-0.5 font-semibold ${
@@ -270,9 +289,9 @@ export function LineAxis({
             }`}
           >
             <span className="num block whitespace-nowrap">{modelDisplay.primary}</span>
-            {modelDisplay.secondary && (
-              <span className="num block text-caption font-normal text-[#9CA3AF]">
-                {modelDisplay.secondary}
+            {modelSecondary && (
+              <span className="num block whitespace-nowrap text-caption font-normal text-[#9CA3AF]">
+                {modelSecondary}
               </span>
             )}
           </dd>

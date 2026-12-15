@@ -18,6 +18,7 @@ export interface SignalAxisValues {
   currentVal: number;
   modelVal: number;
   isProbAxis: boolean;
+  currentIsNoVig: boolean;
   edgeUnit: EdgeUnit;
 }
 
@@ -76,6 +77,19 @@ export function formatEdgeValue(val: number, unit: EdgeUnit): string {
   return `${sign}${abs.toFixed(1)} pts`;
 }
 
+export function formatAxisEdgeLabel(
+  val: number,
+  unit: EdgeUnit,
+  currentIsNoVig = true
+): string {
+  if (unit === 'prob_pct') {
+    const sign = val >= 0 ? '+' : '−';
+    const abs = Math.abs(val);
+    return `${sign}${abs.toFixed(1)}% ${currentIsNoVig ? 'vs sin vig' : 'vs impl.'}`;
+  }
+  return formatEdgeValue(val, unit);
+}
+
 export function formatCompactEdgeValue(val: number, unit: EdgeUnit): string {
   const sign = val >= 0 ? '+' : '−';
   const abs = Math.abs(val);
@@ -113,9 +127,23 @@ export function probToFairAmericanOdds(probPct: number): number {
   return Math.round((100 * (1 - p)) / p);
 }
 
+export type AxisProbKind = 'no_vig' | 'implied' | 'model';
+
 export interface AxisMarkerDisplay {
   primary: string;
   secondary?: string;
+  secondaryTag?: string;
+}
+
+const PROB_KIND_TAG: Record<AxisProbKind, string> = {
+  no_vig: 'sin vig',
+  implied: 'impl.',
+  model: 'modelo',
+};
+
+export function formatAxisMarkerSecondary(disp: AxisMarkerDisplay): string | undefined {
+  if (!disp.secondary) return undefined;
+  return disp.secondaryTag ? `${disp.secondary} ${disp.secondaryTag}` : disp.secondary;
 }
 
 export function formatAxisMarker(params: {
@@ -124,8 +152,16 @@ export function formatAxisMarker(params: {
   isTotals: boolean;
   handicapLine?: number | null;
   explicitOdds?: number | null;
+  probKind?: AxisProbKind;
 }): AxisMarkerDisplay {
-  const { val, isProbAxis, isTotals, handicapLine = null, explicitOdds = null } = params;
+  const {
+    val,
+    isProbAxis,
+    isTotals,
+    handicapLine = null,
+    explicitOdds = null,
+    probKind,
+  } = params;
   const hasExplicitOdds =
     explicitOdds !== null && Number.isFinite(explicitOdds) && explicitOdds !== 0;
 
@@ -141,15 +177,18 @@ export function formatAxisMarker(params: {
   const oddsNum = hasExplicitOdds ? explicitOdds : probToFairAmericanOdds(val);
   const oddsStr = formatOdds(oddsNum);
   const probStr = `${val.toFixed(1)}%`;
+  const secondaryTag = probKind ? PROB_KIND_TAG[probKind] : undefined;
   if (handicapLine !== null && Number.isFinite(handicapLine)) {
     return {
       primary: `${formatSpread(handicapLine)} (${oddsStr})`,
       secondary: probStr,
+      ...(secondaryTag ? { secondaryTag } : {}),
     };
   }
   return {
     primary: oddsStr,
     secondary: probStr,
+    ...(secondaryTag ? { secondaryTag } : {}),
   };
 }
 
@@ -168,11 +207,21 @@ export function getSignalAxisValues(signal: ActiveSignal): SignalAxisValues {
       leadSide?.opening_prob ??
       leadSide?.opening_line ??
       (signal.side_key === 'away' ? 100 - signal.opening_line : signal.opening_line);
+    const hasNoVigMarketProb =
+      (leadSide?.market_prob !== undefined && leadSide.market_prob !== null) ||
+      signal.market === 'moneyline';
     const currentVal =
       leadSide?.market_prob ??
       (signal.market === 'moneyline' ? signal.side_market_line : signal.implied_prob_pct);
     const modelVal = leadSide?.fair_prob ?? signal.cover_prob_pct;
-    return { openingVal, currentVal, modelVal, isProbAxis: true, edgeUnit };
+    return {
+      openingVal,
+      currentVal,
+      modelVal,
+      isProbAxis: true,
+      currentIsNoVig: hasNoVigMarketProb,
+      edgeUnit,
+    };
   }
 
   const openingVal =
@@ -183,6 +232,7 @@ export function getSignalAxisValues(signal: ActiveSignal): SignalAxisValues {
     currentVal: signal.side_market_line,
     modelVal: signal.side_fair_line,
     isProbAxis: false,
+    currentIsNoVig: false,
     edgeUnit,
   };
 }
@@ -634,16 +684,22 @@ export function buildSignalSummaryContext(signal: ActiveSignal): SignalSummaryCo
   });
 
   const edgeFormatted = formatEdgeValue(signal.stat_edge, edgeUnit);
+  const axisEdgeFormatted = formatAxisEdgeLabel(
+    signal.stat_edge,
+    edgeUnit,
+    axisValues.currentIsNoVig
+  );
   const evSigned =
     signal.ev_pct >= 0
       ? `+${signal.ev_pct.toFixed(1)}%`
       : `−${Math.abs(signal.ev_pct).toFixed(1)}%`;
 
+  const probMarketRef = axisValues.currentIsNoVig ? 'sin vig del mercado' : 'implícito del momio';
   const reason1Text =
     edgeUnit === 'prob_pct'
       ? signal.stat_edge > 0.05
-        ? `El modelo asigna ${axisValues.modelVal.toFixed(1)}% frente a ${axisValues.currentVal.toFixed(1)}% del mercado (sin comisión de la casa; ${edgeFormatted} · momio ${formatOdds(signal.side_odds)}, valor ${evSigned}).`
-        : `Sin ventaja de probabilidad frente al mercado (${edgeFormatted} · Prob. ${axisValues.modelVal.toFixed(1)}%, valor ${evSigned}).`
+        ? `El modelo asigna ${axisValues.modelVal.toFixed(1)}% frente a ${axisValues.currentVal.toFixed(1)}% ${probMarketRef} (${axisEdgeFormatted} · momio ${formatOdds(signal.side_odds)}, impl. ${signal.implied_prob_pct.toFixed(1)}%, valor ${evSigned}).`
+        : `Sin ventaja frente al mercado (${axisEdgeFormatted} · modelo ${axisValues.modelVal.toFixed(1)}%, impl. ${signal.implied_prob_pct.toFixed(1)}%, valor ${evSigned}).`
       : signal.stat_edge > 0.05
         ? `El modelo proyecta ${fmtLine(signal.side_fair_line)} frente al momio actual ${fmtLine(signal.side_market_line)} (${edgeFormatted} de ventaja · Prob. ${signal.cover_prob_pct.toFixed(1)}%, valor ${evSigned}).`
         : `Sin ventaja estadística frente al momio actual (${edgeFormatted} · Prob. ${signal.cover_prob_pct.toFixed(1)}%, valor ${evSigned}).`;
@@ -742,13 +798,14 @@ export function computeNoVigTwoWayProbPct(
 }
 
 export function getConsensusNoVigProbPct(signal: ActiveSignal): number | null {
+  if (signal.odds_missing) return null;
   const sides = signal.sides ?? [];
   const lead = sides.find((s) => s.key === signal.side_key);
   const opp = sides.find((s) => s.key !== signal.side_key);
   if (lead?.market_prob !== undefined && lead.market_prob !== null && Number.isFinite(lead.market_prob)) {
     return Math.round(lead.market_prob * 10) / 10;
   }
-  if (lead && opp) {
+  if (lead && opp && !lead.odds_missing && !opp.odds_missing) {
     return computeNoVigTwoWayProbPct(lead.odds, opp.odds);
   }
   return null;
@@ -763,6 +820,11 @@ export function displayBookName(book: string | null | undefined): string {
 export function formatGapPp(gapPp: number): string {
   if (Math.abs(gapPp) < 0.05) return '0.0%';
   return gapPp > 0 ? `+${gapPp.toFixed(1)}%` : `−${Math.abs(gapPp).toFixed(1)}%`;
+}
+
+export function formatProbabilityBridgeGapBadge(gapPp: number, pushProbPct = 0): string {
+  const target = pushProbPct >= 0.05 ? 'equilibrio' : 'impl.';
+  return `${formatGapPp(gapPp)} vs ${target}`;
 }
 
 export function computeProbabilityBridgeMetrics(params: {
@@ -890,10 +952,11 @@ export function buildTopFiveProofLines(signal: ActiveSignal): [ProofLine, ProofL
   const fmtLine = (v: number) => formatMarketLine(v, isTotals, isMoneyline);
 
   // Proof 1: Concrete model vs market number + probability gap
+  const bridgeTarget = signal.push_prob_pct >= 0.05 ? 'equilibrio' : 'impl.';
   const line1Text =
     edgeUnit === 'prob_pct'
-      ? `Modelo ${axisValues.modelVal.toFixed(1)}% vs ${axisValues.currentVal.toFixed(1)}% del mercado (${formatCompactEdgeValue(signal.stat_edge, edgeUnit)} · ${gapStr} vs momio).`
-      : `Modelo proyecta ${fmtLine(signal.side_fair_line)} vs ${fmtLine(signal.side_market_line)} (${formatEdgeValue(signal.stat_edge, edgeUnit)} · ${gapStr} vs momio).`;
+      ? `Modelo ${axisValues.modelVal.toFixed(1)}% vs ${axisValues.currentVal.toFixed(1)}% ${axisValues.currentIsNoVig ? 'sin vig' : 'impl.'} (${formatAxisEdgeLabel(signal.stat_edge, edgeUnit, axisValues.currentIsNoVig)} · ${gapStr} vs ${bridgeTarget}).`
+      : `Modelo proyecta ${fmtLine(signal.side_fair_line)} vs ${fmtLine(signal.side_market_line)} (${formatEdgeValue(signal.stat_edge, edgeUnit)} · ${gapStr} vs ${bridgeTarget}).`;
 
   // Proof 2: Strongest independent corroboration (Sharp/RLM -> Matchup -> Context)
   let line2: ProofLine;
