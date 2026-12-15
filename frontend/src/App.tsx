@@ -1923,6 +1923,7 @@ export default function App() {
                 hasActiveFilters={anyNonDefaultFilter}
                 onResetFilters={handleResetFilters}
                 motionPaused={bgPaused}
+                loading={loading && !activeData}
               />
 
               {/* Unified Modelo vs Mercado Split Workspace */}

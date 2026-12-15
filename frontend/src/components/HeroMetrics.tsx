@@ -33,6 +33,8 @@ interface HeroMetricsProps {
   hasActiveFilters?: boolean;
   onResetFilters?: () => void;
   motionPaused?: boolean;
+  /** True while the first exports are still loading. */
+  loading?: boolean;
 }
 
 export function HeroMetrics({
@@ -59,6 +61,7 @@ export function HeroMetrics({
   hasActiveFilters = false,
   onResetFilters,
   motionPaused = false,
+  loading = false,
 }: HeroMetricsProps) {
   const activeClvRoot = periodFilter === '1h' ? clv1h : clv;
   const isSpreadsMarket = marketFilter === 'spreads' || marketFilter === 'spreads_1h';
@@ -98,6 +101,7 @@ export function HeroMetrics({
   const sampleCount = bucket?.count ?? 0;
   const sampleTarget = activeClv?.targets?.min_sample_size ?? 150;
   const sampleComplete = sampleCount >= sampleTarget;
+  const auditPending = loading && !activeClvRoot;
 
   return (
     <section aria-label="Resumen del día" className="space-y-3 pt-2.5 pb-1 sm:space-y-4 sm:pt-4 sm:pb-2">
@@ -119,7 +123,12 @@ export function HeroMetrics({
               className={`live-halo-dot shrink-0 ${!motionPaused ? 'live-halo-dot-active' : ''}`}
             />
 
-            {sampleCount === 0 && marketBadge ? (
+            {auditPending ? (
+              <span role="status" className="flex min-w-0 items-center gap-2 text-[#8B9BB8]">
+                <span className="visually-hidden">Cargando auditoría</span>
+                <span aria-hidden="true" className="skeleton-line inline-block h-3 w-48 max-w-full rounded-full" />
+              </span>
+            ) : sampleCount === 0 && marketBadge ? (
               <span className="flex min-w-0 items-center gap-1.5 truncate text-[#CBD5E1]">
                 <span className="shrink-0 rounded-full border border-sky-400/45 bg-sky-500/14 px-1.5 py-0.5 text-caption font-bold text-sky-300">
                   {marketBadge}
@@ -198,6 +207,7 @@ export function HeroMetrics({
         onUpdateTrackedUnits={onUpdateTrackedUnits}
         hasActiveFilters={hasActiveFilters}
         onResetFilters={onResetFilters}
+        loading={loading}
       />
     </section>
   );

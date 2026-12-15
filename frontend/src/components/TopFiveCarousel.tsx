@@ -39,6 +39,8 @@ interface TopFiveCarouselProps {
   onUpdateTrackedUnits?: (signal: ActiveSignal, units: number) => void;
   hasActiveFilters?: boolean;
   onResetFilters?: () => void;
+  /** True while the first signals export is still loading: show skeletons, never zeros or the empty state. */
+  loading?: boolean;
 }
 
 export function TopFiveCarousel({
@@ -59,6 +61,7 @@ export function TopFiveCarousel({
   onUpdateTrackedUnits,
   hasActiveFilters = false,
   onResetFilters,
+  loading = false,
 }: TopFiveCarouselProps) {
   const prefersReducedMotion = useReducedMotion();
   const trackRef = useRef<HTMLDivElement>(null);
@@ -303,12 +306,19 @@ export function TopFiveCarousel({
           <h2 className="font-display-condensed text-display font-extrabold text-[#F8FAFC]">
             {heading}
           </h2>
-          <p className="mono-nums mt-0.5 text-small text-[#8B9BB8]">
-            {totalGamesCount} {totalGamesCount === 1 ? 'partido' : 'partidos'} ·{' '}
-            <strong className={actionableCount > 0 ? 'text-[#C8F135]' : 'text-[#CBD5E1]'}>
-              {actionableCount} {actionableCount === 1 ? 'accionable' : 'accionables'}
-            </strong>
-          </p>
+          {loading ? (
+            <p className="mt-0.5 text-small text-[#8B9BB8]">
+              <span className="visually-hidden">Cargando partidos</span>
+              <span aria-hidden="true" className="skeleton-line inline-block h-3 w-40 rounded-full align-middle" />
+            </p>
+          ) : (
+            <p className="mono-nums mt-0.5 text-small text-[#8B9BB8]">
+              {totalGamesCount} {totalGamesCount === 1 ? 'partido' : 'partidos'} ·{' '}
+              <strong className={actionableCount > 0 ? 'text-[#C8F135]' : 'text-[#CBD5E1]'}>
+                {actionableCount} {actionableCount === 1 ? 'accionable' : 'accionables'}
+              </strong>
+            </p>
+          )}
         </div>
 
         {signals.length > 1 && (
@@ -317,7 +327,7 @@ export function TopFiveCarousel({
               type="button"
               onClick={handlePrev}
               aria-label="Jugada anterior del Top 5"
-              className="inline-flex h-10 w-10 items-center justify-center rounded-full border border-white/[0.14] bg-[#10192E] text-[#CBD5E1] transition-colors hover:border-white/30 hover:text-[#F8FAFC]"
+              className="inline-flex h-11 w-11 items-center justify-center rounded-full border border-white/[0.14] bg-[#10192E] text-[#CBD5E1] transition-colors hover:border-white/30 hover:text-[#F8FAFC]"
             >
               <ChevronLeft className="h-4 w-4" aria-hidden="true" />
             </button>
@@ -325,7 +335,7 @@ export function TopFiveCarousel({
               type="button"
               onClick={handleNext}
               aria-label="Siguiente jugada del Top 5"
-              className="inline-flex h-10 w-10 items-center justify-center rounded-full border border-white/[0.14] bg-[#10192E] text-[#CBD5E1] transition-colors hover:border-white/30 hover:text-[#F8FAFC]"
+              className="inline-flex h-11 w-11 items-center justify-center rounded-full border border-white/[0.14] bg-[#10192E] text-[#CBD5E1] transition-colors hover:border-white/30 hover:text-[#F8FAFC]"
             >
               <ChevronRight className="h-4 w-4" aria-hidden="true" />
             </button>
@@ -333,7 +343,13 @@ export function TopFiveCarousel({
         )}
       </div>
 
-      {signals.length === 0 ? (
+      {loading && signals.length === 0 ? (
+        <div
+          role="status"
+          aria-label="Cargando el Top 5"
+          className="elevated-card cc-1 h-[26rem] animate-pulse rounded-[var(--cc-r)] sm:h-[30rem]"
+        />
+      ) : signals.length === 0 ? (
         <DashedTeaserCard
           previewVariant="top5"
           eyebrow="Top 5 · Filtro actual"
