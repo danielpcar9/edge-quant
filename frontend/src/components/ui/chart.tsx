@@ -1,67 +1,86 @@
-import { useId, type ReactNode } from 'react';
+/**
+ * shadcn/ui Chart (MIT, https://ui.shadcn.com/docs/components/chart) sobre Recharts.
+ *
+ * Se trae solo la parte que usa ODDSLOCK: `ChartContainer` (Recharts `ResponsiveContainer`
+ * + variables `--color-<clave>` por gráfica) y `ChartStyle`. El tooltip y la leyenda de shadcn
+ * no se traen: en las tarjetas del Top 5 las cifras y la leyenda son HTML que se lee primero.
+ *
+ * Adaptado a nuestros tokens: Dark es el tema por defecto (`:root`) y Light va con
+ * `:root[data-theme="light"]` (no `.dark`), texto `text-caption` (no `text-xs`) y sin `dark:`.
+ */
+import { useId, type ComponentProps, type ReactNode } from 'react';
+import { ResponsiveContainer } from 'recharts';
 
-// Dark is the default ODDSLOCK theme (:root); Light overrides via :root[data-theme="light"].
-const THEMES = {
-  dark: '',
-  light: ':root[data-theme="light"]',
-} as const;
+const THEMES = { dark: '', light: ':root[data-theme="light"]' } as const;
 
-export type ChartConfig = Record<
-  string,
-  {
-    label: ReactNode;
+export type ChartConfig = {
+  [k in string]: {
+    label?: ReactNode;
   } & (
     | { color?: string; theme?: never }
     | { color?: never; theme: Record<keyof typeof THEMES, string> }
-  )
->;
+  );
+};
 
-export interface ChartContainerProps {
-  id?: string;
-  config: ChartConfig;
-  className?: string;
-  children: ReactNode;
+function cn(...classes: Array<string | false | null | undefined>) {
+  return classes.filter(Boolean).join(' ');
 }
 
-/**
- * Lightweight zero-dependency chart container modeled on shadcn Chart (MIT).
- * Injects per-chart CSS custom properties (`--color-<key>`) scoped by Dark/Light
- * `[data-theme]` without pulling Recharts into the frontend bundle.
- */
-export function ChartContainer({ id, config, className = '', children }: ChartContainerProps) {
-  const reactId = useId();
-  const chartId = `chart-${id ?? reactId.replace(/:/g, '')}`;
+export function ChartContainer({
+  id,
+  className,
+  children,
+  config,
+  ...props
+}: ComponentProps<'div'> & {
+  config: ChartConfig;
+  children: ComponentProps<typeof ResponsiveContainer>['children'];
+}) {
+  const uniqueId = useId();
+  const chartId = `chart-${id || uniqueId.replace(/:/g, '')}`;
 
   return (
-    <figure data-slot="chart" data-chart={chartId} className={`m-0 ${className}`.trim()}>
+    <div
+      data-slot="chart"
+      data-chart={chartId}
+      className={cn(
+        'flex justify-center text-caption [&_.recharts-layer]:outline-hidden [&_.recharts-surface]:outline-hidden',
+        className
+      )}
+      {...props}
+    >
       <ChartStyle id={chartId} config={config} />
-      {children}
-    </figure>
+      <ResponsiveContainer>{children}</ResponsiveContainer>
+    </div>
   );
 }
 
 export function ChartStyle({ id, config }: { id: string; config: ChartConfig }) {
-  const colorEntries = Object.entries(config).filter(
-    ([, item]) => Boolean(item.theme || item.color)
+  const colorConfig = Object.entries(config).filter(([, item]) => item.theme || item.color);
+
+  if (!colorConfig.length) {
+    return null;
+  }
+
+  return (
+    <style
+      dangerouslySetInnerHTML={{
+        __html: Object.entries(THEMES)
+          .map(
+            ([theme, prefix]) => `
+${prefix} [data-chart=${id}] {
+${colorConfig
+  .map(([key, itemConfig]) => {
+    const color = itemConfig.theme?.[theme as keyof typeof itemConfig.theme] || itemConfig.color;
+    return color ? `  --color-${key}: ${color};` : null;
+  })
+  .filter(Boolean)
+  .join('\n')}
+}
+`
+          )
+          .join('\n'),
+      }}
+    />
   );
-  if (colorEntries.length === 0) return null;
-
-  const css = (Object.entries(THEMES) as Array<[keyof typeof THEMES, string]>)
-    .map(([themeName, selectorPrefix]) => {
-      const scope = selectorPrefix
-        ? `${selectorPrefix} [data-chart="${id}"]`
-        : `[data-chart="${id}"]`;
-      const vars = colorEntries
-        .map(([key, item]) => {
-          const val = item.theme?.[themeName] ?? item.color;
-          return val ? `  --color-${key}: ${val};` : null;
-        })
-        .filter(Boolean)
-        .join('\n');
-      return vars ? `${scope} {\n${vars}\n}` : '';
-    })
-    .filter(Boolean)
-    .join('\n');
-
-  return <style dangerouslySetInnerHTML={{ __html: css }} />;
 }

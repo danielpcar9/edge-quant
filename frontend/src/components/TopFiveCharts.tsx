@@ -7,6 +7,56 @@ import {
 } from '../utils/topFiveCharts';
 import { displayBookName } from '../utils/signalSummary';
 import { ChartContainer, type ChartConfig } from './ui/chart';
+import {
+  Bar,
+  BarChart,
+  ReferenceArea,
+  ReferenceDot,
+  ReferenceLine,
+  Scatter,
+  ScatterChart,
+  XAxis,
+  YAxis,
+} from 'recharts';
+
+/**
+ * Rayado de los tramos negativos (no depender solo del color). Va en un SVG oculto de tamaño 0:
+ * los `url(#id)` del gráfico de Recharts lo encuentran en el mismo documento.
+ */
+function HatchDefs({ id }: { id: string }) {
+  return (
+    <svg aria-hidden="true" focusable="false" width="0" height="0" className="absolute">
+      <defs>
+        <pattern
+          id={id}
+          width="4"
+          height="4"
+          patternUnits="userSpaceOnUse"
+          patternTransform="rotate(45)"
+        >
+          <rect width="4" height="4" fill="var(--top5-chart-neg-soft)" />
+          <line x1="0" y1="0" x2="0" y2="4" stroke="var(--top5-chart-neg)" strokeWidth="1.5" />
+        </pattern>
+      </defs>
+    </svg>
+  );
+}
+
+/** Marcador de rombo (Modelo) para `ReferenceDot` y `Scatter`. */
+function diamondShape(fill: string, half: number) {
+  return function Diamond(props: { cx?: number; cy?: number }) {
+    const cx = props.cx ?? 0;
+    const cy = props.cy ?? 0;
+    return (
+      <polygon
+        points={`${cx},${cy - half} ${cx + half},${cy} ${cx},${cy + half} ${cx - half},${cy}`}
+        fill={fill}
+        stroke="var(--top5-chart-marker-stroke)"
+        strokeWidth={half > 4 ? 1.5 : 0.8}
+      />
+    );
+  };
+}
 
 export interface TopFiveProbChartProps {
   modelProbPct: number;
@@ -57,121 +107,61 @@ export function TopFiveProbChart({
     },
   };
 
-  // Scale 0..100% into viewBox width 120 (safe padding 2..118 for crisp markers)
-  const toX = (pct: number) => 2 + (pct / 100) * 116;
-  const baseW = Math.max(0, (geo.baseWidthPct / 100) * 116);
-  const gapX = toX(geo.gapLeftPct);
-  const gapW = (geo.gapWidthPct / 100) * 116;
-  const eqX = toX(geo.eqPct);
-  const modelX = toX(geo.modelPct);
+  const data = [{ row: 'p', base: geo.baseWidthPct, gap: geo.gapWidthPct }];
 
   return (
-    <ChartContainer config={config} className="mt-0.5 w-full sm:mt-1">
+    <figure className="m-0 mt-0.5 w-full sm:mt-1">
       <figcaption className="visually-hidden">{geo.srText}</figcaption>
-      <svg
-        aria-hidden="true"
-        focusable="false"
-        viewBox="0 0 120 12"
-        className="block h-3 w-full"
-      >
-        <defs>
-          <pattern
-            id={hatchId}
-            width="4"
-            height="4"
-            patternUnits="userSpaceOnUse"
-            patternTransform="rotate(45)"
-          >
-            <line
-              x1="0"
-              y1="0"
-              x2="0"
-              y2="4"
-              stroke="var(--top5-chart-marker-stroke)"
-              strokeWidth="1.5"
-              strokeOpacity="0.65"
-            />
-          </pattern>
-        </defs>
-
-        {/* Full 0..100% track */}
-        <rect
-          x="2"
-          y="3"
-          width="116"
-          height="6"
-          rx="3"
-          fill="var(--top5-chart-track)"
-        />
-
-        {/* 50% benchmark tick */}
-        <line
-          x1="60"
-          y1="1"
-          x2="60"
-          y2="11"
-          stroke="var(--top5-chart-grid)"
-          strokeWidth="1"
-          strokeDasharray="1.5 1.5"
-        />
-
-        {/* Shared base fill up to min(model, equilibrium) */}
-        {baseW > 0 && (
-          <rect
-            x="2"
-            y="3"
-            width={baseW}
-            height="6"
-            rx="2"
+      {geo.tone === 'negative' && <HatchDefs id={hatchId} />}
+      <ChartContainer config={config} aria-hidden="true" className="h-3 w-full">
+        <BarChart
+          data={data}
+          layout="vertical"
+          margin={{ top: 0, right: 3, bottom: 0, left: 3 }}
+          barCategoryGap={0}
+          accessibilityLayer={false}
+        >
+          <XAxis type="number" domain={[0, 100]} hide />
+          <YAxis type="category" dataKey="row" hide />
+          <Bar
+            dataKey="base"
+            stackId="p"
             fill="var(--top5-chart-base-fill)"
+            background={{ fill: 'var(--top5-chart-track)' }}
+            barSize={6}
+            isAnimationActive={false}
           />
-        )}
-
-        {/* Highlighted edge gap between equilibrium and model */}
-        {gapW > 0 && (
-          <>
-            <rect
-              x={gapX}
-              y="2.5"
-              width={gapW}
-              height="7"
-              rx="2"
-              fill="var(--color-prob)"
-            />
-            {geo.tone === 'negative' && (
-              <rect
-                x={gapX}
-                y="2.5"
-                width={gapW}
-                height="7"
-                rx="2"
-                fill={`url(#${hatchId})`}
-              />
-            )}
-          </>
-        )}
-
-        {/* Equilibrium tick marker (distinct vertical bar) */}
-        <rect
-          x={eqX - 0.9}
-          y="1"
-          width="1.8"
-          height="10"
-          rx="0.9"
-          fill="var(--top5-chart-marker-curr)"
-          stroke="var(--top5-chart-marker-stroke)"
-          strokeWidth="0.6"
-        />
-
-        {/* Model endpoint diamond marker */}
-        <polygon
-          points={`${modelX},1.5 ${modelX + 2.8},6 ${modelX},10.5 ${modelX - 2.8},6`}
-          fill="var(--color-prob)"
-          stroke="var(--top5-chart-marker-stroke)"
-          strokeWidth="0.8"
-        />
-      </svg>
-    </ChartContainer>
+          <Bar
+            dataKey="gap"
+            stackId="p"
+            fill={geo.tone === 'negative' ? `url(#${hatchId})` : 'var(--color-prob)'}
+            stroke="var(--color-prob)"
+            strokeWidth={geo.tone === 'negative' ? 1 : 0}
+            barSize={6}
+            isAnimationActive={false}
+          />
+          <ReferenceLine
+            x={50}
+            stroke="var(--top5-chart-grid)"
+            strokeDasharray="1.5 1.5"
+            ifOverflow="visible"
+          />
+          <ReferenceLine
+            x={geo.eqPct}
+            stroke="var(--top5-chart-marker-curr)"
+            strokeWidth={2}
+            ifOverflow="visible"
+          />
+          <ReferenceDot
+            x={geo.modelPct}
+            y="p"
+            r={4}
+            ifOverflow="visible"
+            shape={diamondShape('var(--color-prob)', 3)}
+          />
+        </BarChart>
+      </ChartContainer>
+    </figure>
   );
 }
 
@@ -214,116 +204,59 @@ export function TopFiveValueChart({
     },
   };
 
-  const toX = (pct: number) => 2 + (pct / 100) * 116;
-  const zeroX = toX(geo.zeroPct);
-  const barX = toX(geo.barLeftPct);
-  const barW = (geo.barWidthPct / 100) * 116;
-  const tipX = toX(geo.tipPct);
+  const data = [{ row: 'v', offset: geo.barLeftPct, bar: geo.barWidthPct }];
 
   return (
-    <ChartContainer config={config} className="mt-0.5 w-full sm:mt-1">
+    <figure className="m-0 mt-0.5 w-full sm:mt-1">
       <figcaption className="visually-hidden">{geo.srText}</figcaption>
-      <svg
-        aria-hidden="true"
-        focusable="false"
-        viewBox="0 0 120 12"
-        className="block h-3 w-full"
-      >
-        <defs>
-          <pattern
-            id={hatchId}
-            width="4"
-            height="4"
-            patternUnits="userSpaceOnUse"
-            patternTransform="rotate(45)"
-          >
-            <line
-              x1="0"
-              y1="0"
-              x2="0"
-              y2="4"
-              stroke="var(--top5-chart-marker-stroke)"
-              strokeWidth="1.5"
-              strokeOpacity="0.65"
+      {geo.direction === 'negative' && <HatchDefs id={hatchId} />}
+      <ChartContainer config={config} aria-hidden="true" className="h-3 w-full">
+        <BarChart
+          data={data}
+          layout="vertical"
+          margin={{ top: 0, right: 3, bottom: 0, left: 3 }}
+          barCategoryGap={0}
+          accessibilityLayer={false}
+        >
+          <XAxis type="number" domain={[0, 100]} hide />
+          <YAxis type="category" dataKey="row" hide />
+          <Bar
+            dataKey="offset"
+            stackId="v"
+            fill="transparent"
+            background={{ fill: 'var(--top5-chart-track)' }}
+            barSize={6}
+            isAnimationActive={false}
+          />
+          <Bar
+            dataKey="bar"
+            stackId="v"
+            fill={geo.direction === 'negative' ? `url(#${hatchId})` : 'var(--color-value)'}
+            stroke="var(--color-value)"
+            strokeWidth={geo.direction === 'negative' ? 1 : 0}
+            barSize={6}
+            isAnimationActive={false}
+          />
+          {[16.67, 83.33].map((x) => (
+            <ReferenceLine key={x} x={x} stroke="var(--top5-chart-grid)" ifOverflow="visible" />
+          ))}
+          {geo.barWidthPct > 0 && (
+            <ReferenceLine
+              x={geo.tipPct}
+              stroke="var(--color-value)"
+              strokeWidth={2.5}
+              ifOverflow="visible"
             />
-          </pattern>
-        </defs>
-
-        {/* Full -15%..+15% track */}
-        <rect
-          x="2"
-          y="3"
-          width="116"
-          height="6"
-          rx="3"
-          fill="var(--top5-chart-track)"
-        />
-
-        {/* -10% and +10% grid ticks */}
-        <line
-          x1={toX(16.67)}
-          y1="2"
-          x2={toX(16.67)}
-          y2="10"
-          stroke="var(--top5-chart-grid)"
-          strokeWidth="0.9"
-        />
-        <line
-          x1={toX(83.33)}
-          y1="2"
-          x2={toX(83.33)}
-          y2="10"
-          stroke="var(--top5-chart-grid)"
-          strokeWidth="0.9"
-        />
-
-        {/* Diverging EV bar from 0% */}
-        {barW > 0 && (
-          <>
-            <rect
-              x={barX}
-              y="2.5"
-              width={barW}
-              height="7"
-              rx="2"
-              fill="var(--color-value)"
-            />
-            {geo.direction === 'negative' && (
-              <rect
-                x={barX}
-                y="2.5"
-                width={barW}
-                height="7"
-                rx="2"
-                fill={`url(#${hatchId})`}
-              />
-            )}
-            <rect
-              x={tipX - 1.1}
-              y="1.5"
-              width="2.2"
-              height="9"
-              rx="1.1"
-              fill="var(--color-value)"
-              stroke="var(--top5-chart-marker-stroke)"
-              strokeWidth="0.6"
-            />
-          </>
-        )}
-
-        {/* Central 0% neutral zero-axis */}
-        <rect
-          x={zeroX - 0.9}
-          y="0.5"
-          width="1.8"
-          height="11"
-          rx="0.9"
-          fill="var(--top5-chart-marker-curr)"
-          stroke="var(--top5-chart-marker-stroke)"
-          strokeWidth="0.5"
-        />
-      </svg>
-    </ChartContainer>
+          )}
+          <ReferenceLine
+            x={geo.zeroPct}
+            stroke="var(--top5-chart-marker-curr)"
+            strokeWidth={2}
+            ifOverflow="visible"
+          />
+        </BarChart>
+      </ChartContainer>
+    </figure>
   );
 }
 
@@ -423,18 +356,10 @@ export function TopFiveLineChart({
     edge: { label: 'Brecha', color: edgeSoftToken },
   };
 
-  // Map 0..100% into SVG viewBox 280x26
-  const toX = (pct: number) => (pct / 100) * 280;
-  const openX = toX(geo.openPct);
-  const currX = toX(geo.currPct);
-  const modelX = toX(geo.modelPct);
-  const driftX = toX(geo.driftLeftPct);
-  const driftW = (geo.driftWidthPct / 100) * 280;
-  const edgeX = toX(geo.edgeLeftPct);
-  const edgeW = Math.max(4, (geo.edgeWidthPct / 100) * 280);
+  const edgeRight = Math.min(100, geo.edgeLeftPct + Math.max(1.5, geo.edgeWidthPct));
 
   return (
-    <ChartContainer config={config} className="space-y-1 sm:space-y-1.5">
+    <figure className="m-0 space-y-1 sm:space-y-1.5">
       <figcaption className="visually-hidden">{geo.srText}</figcaption>
 
       {/* Compact single-line axis title + directional edge pill */}
@@ -450,122 +375,76 @@ export function TopFiveLineChart({
         </span>
       </div>
 
-      {/* Trajectory dumbbell SVG (zero <text>, all text in crisp HTML below) */}
-      <svg
-        aria-hidden="true"
-        focusable="false"
-        viewBox="0 0 280 24"
-        className="block h-6 w-full"
-      >
-        <defs>
-          <pattern
-            id={hatchId}
-            width="5"
-            height="5"
-            patternUnits="userSpaceOnUse"
-            patternTransform="rotate(45)"
-          >
-            <line
-              x1="0"
-              y1="0"
-              x2="0"
-              y2="5"
-              stroke="var(--top5-chart-neg)"
-              strokeWidth="1.4"
-              strokeOpacity="0.65"
+      {geo.edgeTone === 'negative' && <HatchDefs id={hatchId} />}
+      {/* Trayectoria Apertura → Actual → Modelo (Recharts, sin texto: las cifras van en HTML) */}
+      <ChartContainer config={config} aria-hidden="true" className="h-6 w-full">
+        <ScatterChart margin={{ top: 0, right: 8, bottom: 0, left: 8 }} accessibilityLayer={false}>
+          <XAxis type="number" dataKey="x" domain={[0, 100]} hide />
+          <YAxis type="number" dataKey="y" domain={[-1, 1]} hide />
+          {[6, 28, 50, 72, 94].map((x) => (
+            <ReferenceLine
+              key={x}
+              x={x}
+              stroke="var(--top5-chart-grid)"
+              strokeDasharray="2 3"
+              ifOverflow="visible"
             />
-          </pattern>
-        </defs>
-
-        {/* Subtle Cartesian vertical gridlines */}
-        {[17, 78, 140, 202, 263].map((gx) => (
-          <line
-            key={gx}
-            x1={gx}
-            y1="2"
-            x2={gx}
-            y2="22"
-            stroke="var(--top5-chart-grid)"
-            strokeWidth="1"
-            strokeDasharray="2 3"
+          ))}
+          <ReferenceArea
+            x1={0}
+            x2={100}
+            y1={-0.17}
+            y2={0.17}
+            fill="var(--top5-chart-track)"
+            fillOpacity={1}
+            ifOverflow="visible"
           />
-        ))}
-
-        {/* Base rail */}
-        <rect
-          x="10"
-          y="10"
-          width="260"
-          height="4"
-          rx="2"
-          fill="var(--top5-chart-track)"
-        />
-
-        {/* Market movement dashed line: Apertura -> Momio actual */}
-        {driftW > 2 && (
-          <line
-            x1={driftX}
-            y1="12"
-            x2={driftX + driftW}
-            y2="12"
+          {geo.driftWidthPct > 0.7 && (
+            <ReferenceLine
+              segment={[
+                { x: geo.driftLeftPct, y: 0 },
+                { x: geo.driftLeftPct + geo.driftWidthPct, y: 0 },
+              ]}
+              stroke="var(--top5-chart-marker-open)"
+              strokeWidth={1.75}
+              strokeDasharray="3 2.5"
+              ifOverflow="visible"
+            />
+          )}
+          <ReferenceArea
+            x1={geo.edgeLeftPct}
+            x2={edgeRight}
+            y1={-0.34}
+            y2={0.34}
+            fill={geo.edgeTone === 'negative' ? `url(#${hatchId})` : 'var(--color-edge)'}
+            fillOpacity={1}
+            stroke="var(--color-model)"
+            strokeWidth={1.25}
+            ifOverflow="visible"
+          />
+          <Scatter
+            data={[{ x: geo.openPct, y: 0 }]}
+            shape="square"
+            fill="var(--card-inset)"
             stroke="var(--top5-chart-marker-open)"
-            strokeWidth="1.75"
-            strokeDasharray="3 2.5"
+            strokeWidth={2}
+            isAnimationActive={false}
           />
-        )}
-
-        {/* Shaded model edge band: Momio actual -> Modelo */}
-        <rect
-          x={edgeX}
-          y="8"
-          width={edgeW}
-          height="8"
-          rx="4"
-          fill="var(--color-edge)"
-          stroke="var(--color-model)"
-          strokeWidth="1.25"
-        />
-        {geo.edgeTone === 'negative' && (
-          <rect
-            x={edgeX}
-            y="8"
-            width={edgeW}
-            height="8"
-            rx="4"
-            fill={`url(#${hatchId})`}
+          <Scatter
+            data={[{ x: geo.currPct, y: 0 }]}
+            shape="circle"
+            fill="var(--top5-chart-marker-curr)"
+            stroke="var(--top5-chart-marker-stroke)"
+            strokeWidth={1.75}
+            isAnimationActive={false}
           />
-        )}
-
-        {/* Marker 1: Apertura (hollow square) */}
-        <rect
-          x={openX - 4}
-          y="8"
-          width="8"
-          height="8"
-          rx="1.5"
-          fill="var(--card-inset)"
-          stroke="var(--top5-chart-marker-open)"
-          strokeWidth="2"
-        />
-
-        {/* Marker 2: Momio actual (solid circle) */}
-        <circle
-          cx={currX}
-          cy="12"
-          r="4.5"
-          fill="var(--top5-chart-marker-curr)"
-          stroke="var(--top5-chart-marker-stroke)"
-          strokeWidth="1.75"
-        />
-
-        {/* Marker 3: Modelo (filled diamond) */}
-        <polygon
-          points={`${modelX},5.5 ${modelX + 6.5},12 ${modelX},18.5 ${modelX - 6.5},12`}
-          fill="var(--color-model)"
-          stroke="var(--top5-chart-marker-stroke)"
-          strokeWidth="1.5"
-        />
-      </svg>
+          <Scatter
+            data={[{ x: geo.modelPct, y: 0 }]}
+            shape={diamondShape('var(--color-model)', 6.5)}
+            isAnimationActive={false}
+          />
+        </ScatterChart>
+      </ChartContainer>
 
       {/* Non-overlapping 3-column HTML legend with matching shape swatches */}
       <dl className="mono-nums grid grid-cols-3 gap-1.5 text-caption sm:gap-2 sm:text-small">
@@ -625,6 +504,6 @@ export function TopFiveLineChart({
           </dd>
         </div>
       </dl>
-    </ChartContainer>
+    </figure>
   );
 }
