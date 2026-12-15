@@ -66,7 +66,7 @@ export function TopFiveProbChart({
   const modelX = toX(geo.modelPct);
 
   return (
-    <ChartContainer config={config} className="mt-1 w-full">
+    <ChartContainer config={config} className="mt-0.5 w-full sm:mt-1">
       <figcaption className="visually-hidden">{geo.srText}</figcaption>
       <svg
         aria-hidden="true"
@@ -221,7 +221,7 @@ export function TopFiveValueChart({
   const tipX = toX(geo.tipPct);
 
   return (
-    <ChartContainer config={config} className="mt-1 w-full">
+    <ChartContainer config={config} className="mt-0.5 w-full sm:mt-1">
       <figcaption className="visually-hidden">{geo.srText}</figcaption>
       <svg
         aria-hidden="true"
@@ -434,7 +434,7 @@ export function TopFiveLineChart({
   const edgeW = Math.max(4, (geo.edgeWidthPct / 100) * 280);
 
   return (
-    <ChartContainer config={config} className="space-y-1.5">
+    <ChartContainer config={config} className="space-y-1 sm:space-y-1.5">
       <figcaption className="visually-hidden">{geo.srText}</figcaption>
 
       {/* Compact single-line axis title + directional edge pill */}
@@ -577,7 +577,7 @@ export function TopFiveLineChart({
             />
             <span>Apertura</span>
           </dt>
-          <dd className="mt-0.5 font-semibold text-[var(--text-secondary)]">
+          <dd className="font-semibold sm:mt-0.5 text-[var(--text-secondary)]">
             <span className="num block whitespace-nowrap">{geo.openDisplay.primary}</span>
             {geo.openDisplay.secondary && (
               <span className="num block text-caption font-normal text-[var(--text-muted)]">
@@ -596,7 +596,7 @@ export function TopFiveLineChart({
             <span className="sm:hidden">Actual</span>
             <span className="hidden sm:inline">Momio actual</span>
           </dt>
-          <dd className="mt-0.5 font-semibold text-[var(--text-primary)]">
+          <dd className="font-semibold sm:mt-0.5 text-[var(--text-primary)]">
             <span className="num block whitespace-nowrap">{geo.currDisplay.primary}</span>
             {geo.currDisplay.secondary && (
               <span className="num block text-caption font-normal text-[var(--text-muted)]">
@@ -615,7 +615,7 @@ export function TopFiveLineChart({
             />
             <span>Modelo</span>
           </dt>
-          <dd className={`mt-0.5 font-semibold ${edgeTextClass}`}>
+          <dd className={`font-semibold sm:mt-0.5 ${edgeTextClass}`}>
             <span className="num block whitespace-nowrap">{geo.modelDisplay.primary}</span>
             {geo.modelDisplay.secondary && (
               <span className="num block text-caption font-normal text-[var(--text-muted)]">

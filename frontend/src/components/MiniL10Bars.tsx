@@ -133,7 +133,7 @@ export function MiniL10Bars({ signal, compact = false }: MiniL10BarsProps) {
         role="group"
         aria-label={ariaLabel}
         onMouseLeave={() => setActive((prev) => (prev?.pinned ? prev : null))}
-        className={`relative w-full select-none ${compact ? 'h-[46px]' : 'h-[54px]'}`}
+        className={`relative w-full select-none ${compact ? 'h-[38px] sm:h-[46px]' : 'h-[54px]'}`}
       >
         {/* Vertical 5+5 divider for Totals */}
         {splitIndex !== undefined && splitIndex > 0 && splitIndex < bars.length && (

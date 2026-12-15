@@ -1,8 +1,31 @@
 @import "tailwindcss";
 
+/* Respaldo con métricas de ancho ajustadas mientras cargan las fuentes web (display=swap):
+   los cortes de línea no cambian al llegar la fuente real, así el cambio no mueve el layout (CLS).
+   Factores medidos contra Arial / Liberation Sans (misma métrica): Barlow Condensed ≈ 0.67–0.71 (se usa el máximo para no cortar menos líneas que la fuente real),
+   Space Grotesk ≈ 0.98–1.05 (máximo). Solo se ve durante la carga; con la fuente web nunca se usa. */
+@font-face {
+  font-family: "Barlow Condensed Fallback";
+  src: local("Arial Bold"), local("Arial-BoldMT"), local("Helvetica Bold"), local("Liberation Sans Bold"), local("Roboto Bold");
+  font-weight: 600 900;
+  size-adjust: 71%;
+}
+@font-face {
+  font-family: "Space Grotesk Fallback";
+  src: local("Arial"), local("ArialMT"), local("Helvetica"), local("Liberation Sans"), local("Roboto");
+  font-weight: 300 500;
+  size-adjust: 105%;
+}
+@font-face {
+  font-family: "Space Grotesk Fallback";
+  src: local("Arial Bold"), local("Arial-BoldMT"), local("Helvetica Bold"), local("Liberation Sans Bold"), local("Roboto Bold");
+  font-weight: 600 900;
+  size-adjust: 105%;
+}
+
 @theme {
-  --font-display: "Space Grotesk", system-ui, -apple-system, sans-serif;
-  --font-condensed: "Barlow Condensed", "Space Grotesk", system-ui, -apple-system, sans-serif;
+  --font-display: "Space Grotesk", "Space Grotesk Fallback", system-ui, -apple-system, sans-serif;
+  --font-condensed: "Barlow Condensed", "Barlow Condensed Fallback", "Space Grotesk", system-ui, -apple-system, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
 
   /* 5-step type scale (11 / 13 / 15 / 20 / 28). Tailwind's default text-* sizes are

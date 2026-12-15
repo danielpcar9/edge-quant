@@ -239,6 +239,9 @@ export default function App() {
   const [ladderSignals, setLadderSignals] = useState<ActiveSignal[]>([]);
   const [ladderSignalsLoading, setLadderSignalsLoading] = useState(false);
   const ladderLoadedRef = useRef(false);
+  // El Top 5 se arma con todos los mercados: hasta que esa carga termine (bien o mal) se muestra
+  // el skeleton, nunca el aviso vacío intermedio (evita skeleton → aviso → tarjetas, CLS).
+  const [topPoolSettled, setTopPoolSettled] = useState(false);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const [toastsPaused, setToastsPaused] = useState(false);
   const toastIdRef = useRef(1);
@@ -1125,6 +1128,9 @@ export default function App() {
       })
       .catch(() => {
         // Fallback handled on demand
+      })
+      .finally(() => {
+        if (!cancelled) setTopPoolSettled(true);
       });
     return () => {
       cancelled = true;
@@ -1346,6 +1352,8 @@ export default function App() {
     () => sportDayFilteredPool.filter(isActionableSignal).length,
     [sportDayFilteredPool]
   );
+
+  const topFivePending = (loading && !activeData) || !topPoolSettled;
 
   const anyNonDefaultFilter =
     sportFilter !== 'ALL' || effectivePeriod !== 'full' || (activeDayKey !== null && dayOptions.length > 1);
@@ -1925,9 +1933,14 @@ export default function App() {
                 onResetFilters={handleResetFilters}
                 motionPaused={bgPaused}
                 loading={loading && !activeData}
+                topFiveLoading={topFivePending}
               />
 
-              {/* Unified Modelo vs Mercado Split Workspace */}
+              {/* Unified Modelo vs Mercado Split Workspace. Mientras el alto del Top 5 no se conoce
+                  (tarjetas o aviso vacío), debajo solo hay reserva: así nada visible se mueve (CLS). */}
+              {topFivePending ? (
+                <div aria-hidden="true" className="mt-4 min-h-[100svh] sm:mt-6" />
+              ) : (
               <section
                 aria-label="Tablero Modelo vs Mercado"
                 className="mt-4 space-y-3 sm:mt-6"
@@ -1967,6 +1980,7 @@ export default function App() {
                   />
                 )}
               </section>
+              )}
             </>
           )}
 

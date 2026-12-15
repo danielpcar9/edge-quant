@@ -296,7 +296,7 @@ export function TopFiveCarousel({
           {loading ? (
             <p className="text-small text-[#8B9BB8] sm:mt-0.5">
               <span className="visually-hidden">Cargando partidos</span>
-              <span aria-hidden="true" className="skeleton-line inline-block h-3 w-40 rounded-full align-middle" />
+              <span aria-hidden="true" className="skeleton-line inline-block h-3 w-24 rounded-full align-middle" />
             </p>
           ) : (
             <p className="mono-nums text-small text-[#8B9BB8] sm:mt-0.5">
@@ -331,11 +331,29 @@ export function TopFiveCarousel({
       </div>
 
       {loading && signals.length === 0 ? (
+        // Reserva el mismo alto que el carril real (tarjeta + py-0.5) más la fila de puntos, por
+        // ancho, para que al llegar los datos nada se mueva (CLS). Medido: carril 528 / 596 / 582 px,
+        // separaciones del section (2 × gap + 1 px de la región aria-live) y puntos 24 px.
         <div
           role="status"
           aria-label="Cargando el Top 5"
-          className="elevated-card cc-1 h-[26rem] animate-pulse rounded-[var(--cc-r)] sm:h-[30rem]"
-        />
+          className="h-[569px] py-0.5 sm:h-[645px] lg:h-[631px]"
+        >
+          <div
+            aria-hidden="true"
+            className="elevated-card cc-1 flex h-[524px] flex-col gap-3 rounded-[var(--cc-r)] p-4 sm:h-[592px] lg:h-[578px]"
+          >
+            <span className="skeleton-line h-4 w-2/5 rounded-full" />
+            <span className="skeleton-line h-7 w-3/4 rounded-lg" />
+            <div className="grid grid-cols-3 gap-1.5 sm:gap-2">
+              <span className="skeleton-line h-[74px] rounded-xl" />
+              <span className="skeleton-line h-[74px] rounded-xl" />
+              <span className="skeleton-line h-[74px] rounded-xl" />
+            </div>
+            <span className="skeleton-line flex-1 rounded-xl" />
+            <span className="skeleton-line h-12 rounded-xl" />
+          </div>
+        </div>
       ) : signals.length === 0 ? (
         <DashedTeaserCard
           previewVariant="top5"

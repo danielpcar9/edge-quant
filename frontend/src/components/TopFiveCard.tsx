@@ -299,7 +299,7 @@ export function TopFiveCard({
       </div>
 
       {/* Condensed bi-color sportsbook pick headline */}
-      <h3 className="font-display-condensed mt-1.5 text-display sm:mt-2 font-extrabold">
+      <h3 className="font-display-condensed mt-1 text-display sm:mt-2 font-extrabold">
         <span
           className={
             isPick
@@ -315,7 +315,7 @@ export function TopFiveCard({
       </h3>
 
       {/* Single non-redundant 3-cell Decision Strip (Prob. modelo · Valor · Señales) */}
-      <div className="mt-1.5 grid grid-cols-3 gap-1.5 sm:mt-2 sm:gap-2">
+      <div className="mt-1 grid grid-cols-3 gap-1.5 sm:mt-2 sm:gap-2">
         <div className="navy-inset flex min-w-0 flex-col justify-between rounded-xl px-2 py-1 sm:px-2.5 sm:py-2">
           <div>
             <p className="text-caption font-medium text-[#8B9BB8] whitespace-nowrap">
@@ -392,7 +392,7 @@ export function TopFiveCard({
       </div>
 
       {/* Top 5 shadcn-pattern Line trajectory chart + MiniL10 */}
-      <div className="navy-inset mt-1.5 space-y-2 rounded-xl p-2 sm:mt-2 sm:p-3">
+      <div className="navy-inset mt-1 space-y-1.5 rounded-xl p-2 sm:mt-2 sm:space-y-2 sm:p-3">
         <TopFiveLineChart
           isSkip={isSkip}
           accentTone={isPick ? 'lime' : 'teal'}
@@ -414,7 +414,7 @@ export function TopFiveCard({
         />
         {/* Empty L10 teaser is desktop-only so the Seguir CTA clears the 360px bottom nav */}
         <div
-          className={`border-t border-white/[0.08] pt-2 ${hasL10 ? '' : 'hidden sm:block'}`}
+          className={`border-t border-white/[0.08] pt-1.5 sm:pt-2 ${hasL10 ? '' : 'hidden sm:block'}`}
         >
           <MiniL10Bars signal={signal} compact />
         </div>
@@ -422,7 +422,7 @@ export function TopFiveCard({
 
       {/* Single non-redundant context/market insight (only when RLM/Sharp/Injury exists) */}
       {contextProof && (
-        <p className="mt-1.5 flex items-start gap-1.5 text-caption sm:mt-2 leading-snug text-[#CBD5E1]">
+        <p className="mt-1 flex items-start gap-1.5 text-caption sm:mt-2 leading-snug text-[#CBD5E1]">
           {contextProof.kind === 'market' ? (
             <TrendingUp
               className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#A78BFA]"
@@ -439,7 +439,7 @@ export function TopFiveCard({
       )}
 
       {/* Free-entry unit input (Kelly default) + Seguir CTA + Utility Actions */}
-      <div className="mt-1.5 space-y-1.5 sm:mt-2.5 sm:space-y-2">
+      <div className="mt-1 space-y-1.5 sm:mt-2.5 sm:space-y-2">
         {/* Units input shares the Seguir row so the CTA clears the 360px bottom nav */}
         <div className="flex items-stretch gap-1.5">
           <div className="relative w-[84px] shrink-0">
