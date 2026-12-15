@@ -963,10 +963,10 @@ export function QuinielaSection({
                     const verdict = marketVerdict(row);
                     return (
                     <tr key={row.question_key} className="text-[#D1D5DB]">
-                      <td className="py-2 pr-3 font-sans font-semibold text-[#F3F4F6]">
+                      <td className="py-2 pr-3 font-semibold text-[#F3F4F6]">
                         {row.label_es}
                       </td>
-                      <td className="px-2 py-2 font-sans text-[#9CA3AF]">
+                      <td className="px-2 py-2 text-[#9CA3AF]">
                         {FEATURE_SET_LABELS[row.winner_features] ?? row.winner_features}
                       </td>
                       <td className="px-2 py-2 text-right whitespace-nowrap">
@@ -978,7 +978,7 @@ export function QuinielaSection({
                       <td className="px-2 py-2 text-right whitespace-nowrap">
                         <strong className="text-teal-300">{row.hit_rate_v2_pct.toFixed(1)}%</strong>
                       </td>
-                      <td className="py-2 pl-2 text-right font-sans whitespace-nowrap">
+                      <td className="py-2 pl-2 text-right whitespace-nowrap">
                         {verdict ? (
                           <strong className={verdict.className}>{verdict.label}</strong>
                         ) : (

@@ -23,6 +23,8 @@ interface VisualStepNode {
   state: 'won' | 'pending' | 'current' | 'upcoming' | 'goal';
   badge: string;
   amountLabel: string;
+  /** Monto destino si el escalón se gana; va en su propia línea, nunca truncado. */
+  amountTo?: string;
   subLabel: string;
   isCapped?: boolean;
 }
@@ -77,7 +79,8 @@ export function LadderProgressTrack({
             : isLast
               ? `#${st.stepNumber} ★`
               : `#${st.stepNumber}`,
-          amountLabel: `${formatMxn(st.stakeMxn)} → ${formatMxn(st.totalAfterWinMxn)}`,
+          amountLabel: formatMxn(st.stakeMxn),
+          amountTo: `→ ${formatMxn(st.totalAfterWinMxn)}`,
           subLabel: isNextAction
             ? 'Jugar ahora'
             : st.isFinalStepCapped
@@ -103,7 +106,8 @@ export function LadderProgressTrack({
           : isLast
             ? `#${st.stepNumber} ★`
             : `#${st.stepNumber}`,
-        amountLabel: `${formatMxn(st.stakeMxn)} → ${formatMxn(st.totalAfterWinMxn)}`,
+        amountLabel: formatMxn(st.stakeMxn),
+          amountTo: `→ ${formatMxn(st.totalAfterWinMxn)}`,
         subLabel: isFirst
           ? 'Inicio'
           : st.isFinalStepCapped
@@ -208,10 +212,15 @@ export function LadderProgressTrack({
                   )}
                 </div>
 
-                <p className="mono-nums mt-1.5 truncate text-small font-bold text-[#F8FAFC]">
+                <p className="mono-nums mt-1.5 whitespace-nowrap text-small font-bold text-[#F8FAFC]">
                   {node.amountLabel}
                 </p>
-                <p className="mono-nums mt-0.5 truncate text-caption text-[#8B9BB8]">
+                {node.amountTo && (
+                  <p className="mono-nums whitespace-nowrap text-small font-semibold text-[#C8F135]">
+                    {node.amountTo}
+                  </p>
+                )}
+                <p className="mono-nums mt-0.5 text-caption break-words text-[#8B9BB8]">
                   {node.subLabel}
                 </p>
               </div>
