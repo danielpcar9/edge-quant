@@ -31,6 +31,12 @@ import { isActionableSignal } from './utils/signalSummary';
 import { LandingPage } from './components/LandingPage';
 import { MyPicksSection } from './components/MyPicksSection';
 import { ProjectionsTable } from './components/ProjectionsTable';
+import { SimpleView } from './components/SimpleView';
+import {
+  resolveInitialViewMode,
+  saveViewMode,
+  type ViewMode,
+} from './utils/viewMode';
 import { QuinielaSection } from './components/QuinielaSection';
 import { ThemeToggle } from './components/ThemeToggle';
 import { MorphIcon } from './components/MorphIcon';
@@ -40,6 +46,7 @@ import {
   stableAccountDigest,
   subscribeUserCloudState,
   writeUserCloudState,
+  writeUserViewMode,
   type CloudSyncStatus,
 } from './utils/cloudSync';
 import {
@@ -136,6 +143,14 @@ const BASE_MARKET_TABS: { id: BaseMarketFilter; label: string; shortLabel: strin
   { id: 'spreads', label: 'Spreads', shortLabel: 'Spreads' },
   { id: 'totals', label: 'Over / Under', shortLabel: 'O/U' },
 ];
+
+function getLocalStorage(): Storage | null {
+  try {
+    return typeof window === 'undefined' ? null : window.localStorage;
+  } catch {
+    return null;
+  }
+}
 
 function isLandingHash(): boolean {
   if (typeof window === 'undefined') return false;
@@ -261,6 +276,14 @@ export default function App() {
   const filterScrollerRef = useRef<HTMLDivElement | null>(null);
   // Ley de Hick / exceso de opciones: liga y periodo viven en un segundo paso.
   const [moreFiltersOpen, setMoreFiltersOpen] = useState(false);
+  // Modo de Partidos (Simple / PRO): localStorage y, con sesión, el perfil de Firebase.
+  const [viewMode, setViewMode] = useState<ViewMode>(() =>
+    resolveInitialViewMode(getLocalStorage())
+  );
+  const viewModeRef = useRef<ViewMode>(viewMode);
+  useEffect(() => {
+    viewModeRef.current = viewMode;
+  }, [viewMode]);
 
   const prefersReducedMotion = useReducedMotion();
   const nowMs = useMinuteClock();
@@ -408,8 +431,17 @@ export default function App() {
     });
 
     bootstrapUserCloudSync(authUser, latestLocalStateRef.current)
-      .then(({ merged, migratedCount, migratedFromLocalAt }) => {
+      .then(({ merged, migratedCount, migratedFromLocalAt, remoteViewMode }) => {
         if (cancelled) return;
+        // Simple/PRO: el perfil manda si ya lo tiene; si no, se sube el modo de este equipo.
+        if (remoteViewMode) {
+          setViewMode(remoteViewMode);
+          saveViewMode(getLocalStorage(), remoteViewMode);
+        } else {
+          writeUserViewMode(authUser.uid, viewModeRef.current).catch((err) => {
+            console.warn('[ODDSLOCK CloudSync] viewMode write skipped:', err);
+          });
+        }
         const { picks: reconciledMergedPicks } = reconcileTrackedPicksWithAudit(
           merged.trackedPicks,
           latestOutcomesRef.current.clv,
@@ -453,8 +485,12 @@ export default function App() {
         unsubscribeSnapshot = subscribeUserCloudState(
           authUser.uid,
           merged.bankroll,
-          (remoteState) => {
+          (remoteState, remoteViewMode) => {
             if (cancelled) return;
+            if (remoteViewMode && remoteViewMode !== viewModeRef.current) {
+              setViewMode(remoteViewMode);
+              saveViewMode(getLocalStorage(), remoteViewMode);
+            }
             const remoteDigest = stableAccountDigest(remoteState);
             if (remoteDigest === lastSyncedDigestRef.current) return;
             lastSyncedDigestRef.current = remoteDigest;
@@ -511,6 +547,21 @@ export default function App() {
 
     return () => window.clearTimeout(timer);
   }, [authUser, bankroll, trackedPicks, ladderState, quinielaBallot]);
+
+  // Cambio de modo hecho por la persona: se guarda local y, con sesión lista, en el perfil.
+  // (Los cambios que llegan de la nube no se reescriben, así no hay eco.)
+  const handleChangeViewMode = useCallback(
+    (mode: ViewMode) => {
+      setViewMode(mode);
+      saveViewMode(getLocalStorage(), mode);
+      if (authUser && cloudReadyUidRef.current === authUser.uid) {
+        writeUserViewMode(authUser.uid, mode).catch((err) => {
+          console.warn('[ODDSLOCK CloudSync] viewMode write skipped:', err);
+        });
+      }
+    },
+    [authUser]
+  );
 
   const openAuthModal = useCallback((mode: AuthModalMode) => {
     setAuthModalMode(mode);
@@ -1311,7 +1362,7 @@ export default function App() {
   const topFiveHeading = topFiveHeadingFor(activeDayKey);
 
   // Carril único de filtros: en móvil se desliza con bordes difuminados (Truco 5).
-  useEdgeFade(filterScrollerRef, [activeView, moreFiltersOpen]);
+  useEdgeFade(filterScrollerRef, [activeView, moreFiltersOpen, viewMode]);
 
   // Desde 1024 px Liga y Periodo están en línea: el Popover de «Más filtros» no aplica.
   useEffect(() => {
@@ -1453,7 +1504,8 @@ export default function App() {
           onValueChange={(v) => setSportFilter(v as SportFilter)}
         >
           {SPORT_TABS.map((tab) => {
-            const count = leagueCounts ? leagueCounts[tab.id] : null;
+            // Los conteos son por mercado: en Simple (sin mercado elegido) confundirían.
+            const count = leagueCounts && viewMode === 'pro' ? leagueCounts[tab.id] : null;
             return (
               <ToggleGroupItem
                 key={tab.id}
@@ -1501,6 +1553,26 @@ export default function App() {
         </div>
       )}
     </>
+  );
+
+  // Interruptor Simple/PRO (shadcn ToggleGroup, ya en el bundle). Desde 640 px vive al inicio de
+  // la barra de filtros; por debajo, en su propia fila, para que Mercado, «Más filtros» y la fecha
+  // sigan cabiendo en una fila a 360 px.
+  const viewModeToggle = (
+    <ToggleGroup
+      variant="plain"
+      aria-label="Modo de vista"
+      value={viewMode}
+      onValueChange={(v) => handleChangeViewMode(v as ViewMode)}
+      className="view-mode-toggle"
+    >
+      <ToggleGroupItem value="simple" aria-label="Vista Simple: solo qué apostar">
+        <span className="filter-option-label" data-label="Simple">Simple</span>
+      </ToggleGroupItem>
+      <ToggleGroupItem value="pro" aria-label="Vista PRO: análisis completo">
+        <span className="filter-option-label" data-label="PRO">PRO</span>
+      </ToggleGroupItem>
+    </ToggleGroup>
   );
 
   const navItems: { id: AppView; label: string; desktopLabel: string; badge?: number; desktopOnly?: boolean }[] = [
@@ -1821,8 +1893,14 @@ export default function App() {
         {activeView === 'senales' && (
           <div className="stage-dimmable-chrome filter-bar md:sticky md:top-14 md:z-30 lg:top-16">
             <div className="mx-auto flex max-w-7xl items-center gap-1.5 px-3.5 py-1.5 sm:gap-2 sm:px-8">
+              {/* Interruptor Simple/PRO desde 640 px: fuera del carril, nunca se desplaza fuera de vista. */}
+              <div className="hidden sm:flex">{viewModeToggle}</div>
               <div ref={filterScrollerRef} className="filter-rail edge-fade min-w-0 flex-1">
                 <div className="filter-rail-track">
+                  {viewMode === 'simple' ? (
+                    <div className="filter-secondary-inline filter-secondary-inline--lead flex">{secondaryFilters}</div>
+                  ) : (
+                  <>
                   <div className="filter-group">
                     <span className="filter-group-label" aria-hidden="true">Mercado</span>
                     <ToggleGroup
@@ -1881,6 +1959,8 @@ export default function App() {
                       <div className="flex flex-col gap-3">{secondaryFilters}</div>
                     </PopoverContent>
                   </Popover>
+                  </>
+                  )}
                 </div>
               </div>
 
@@ -1913,8 +1993,40 @@ export default function App() {
             </div>
           )}
 
-          {/* VIEW 1: SEÑALES */}
           {activeView === 'senales' && (
+            <div className="stage-dimmable mt-3 flex items-center justify-between gap-2 sm:hidden">
+              <span className="text-small simple-muted">
+                {viewMode === 'simple' ? 'Vista Simple: solo qué apostar' : 'Vista PRO: análisis completo'}
+              </span>
+              {viewModeToggle}
+            </div>
+          )}
+
+          {/* VIEW 1: SEÑALES · modo Simple (mismas jugadas del Top 5, en lenguaje llano) */}
+          {activeView === 'senales' && viewMode === 'simple' && (
+            <SimpleView
+              signals={topFiveSignals}
+              heading={
+                indexTopFive && !activeData ? topFiveHeadingFor(indexTopFive.activeDayKey) : topFiveHeading
+              }
+              loading={topFivePending}
+              nowMs={nowMs}
+              lastUpdatedAt={lastUpdatedAt}
+              apiBaseUrl={API_BASE}
+              staticMode={staticMode}
+              trackedIds={trackedIds}
+              trackedPicksById={trackedPicksById}
+              bankroll={bankroll}
+              currentBankrollMxn={liveBankrollSummary.currentBankrollMxn}
+              oneUnitMxn={liveBankrollSummary.oneUnitMxn}
+              onToggleTrack={handleToggleTrack}
+              hasActiveFilters={anyNonDefaultFilter}
+              onResetFilters={handleResetFilters}
+            />
+          )}
+
+          {/* VIEW 1: SEÑALES · modo PRO */}
+          {activeView === 'senales' && viewMode === 'pro' && (
             <>
               {/* Compact Trust Pill + Top 5 Horizontal Carousel */}
               <HeroMetrics

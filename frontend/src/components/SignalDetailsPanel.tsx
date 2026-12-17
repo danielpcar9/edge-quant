@@ -868,9 +868,13 @@ export function SignalDetailsPanel({
               <div className="border-t border-white/[0.08] pt-3 lg:border-t-0 lg:border-l lg:pt-0 lg:pl-4">
                 <div className="flex flex-wrap items-center justify-between gap-2 text-small">
                   <span className="font-medium text-[#9CA3AF]">
-                    {isFirstHalf
-                      ? 'Valor del moneyline 1H (informativo) · Simulado 10,000 veces'
-                      : 'Valor del moneyline (informativo) · Simulado 10,000 veces'}
+                    {isFirstHalf ? 'Valor del moneyline 1H (informativo)' : 'Valor del moneyline (informativo)'}
+                    {/* Conteo real del modelo: NHL usa la distribución exacta (0 simulaciones). */}
+                    {signal.simulations > 0
+                      ? ` · Simulado ${signal.simulations.toLocaleString('en-US')} veces`
+                      : signal.sport === 'NHL'
+                        ? ' · Cálculo exacto'
+                        : ''}
                   </span>
                   <span className="mono-nums text-[#9CA3AF]">
                     {isFirstHalf ? 'Marcador modelo 1H' : 'Marcador modelo'}{' '}

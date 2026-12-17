@@ -23,6 +23,7 @@ import {
   type TrackedPick,
 } from './trackedPicks';
 import { getFirebaseDb, type AuthUserSummary } from './firebase';
+import { normalizeViewMode, type ViewMode } from './viewMode';
 
 export const CLOUD_SCHEMA_VERSION = 1;
 const MAX_SYNCED_PICKS = 500;
@@ -343,13 +344,30 @@ export async function writeUserCloudState(
     updatedAtMs: Date.now(),
   });
 
+  // Reemplaza por completo cada campo de la cuenta (igual que `merge: false`), pero deja intacto
+  // `viewMode`, que se escribe aparte con `writeUserViewMode`.
+  const payload = { ...cleanData, updatedAt: serverTimestamp() };
+  await setDoc(doc(db, 'users', user.uid), payload, { mergeFields: Object.keys(payload) });
+}
+
+/** Lee el modo de vista guardado en el perfil (null si falta o no es válido). */
+export function readRemoteViewMode(data: Record<string, unknown> | undefined): ViewMode | null {
+  return normalizeViewMode(data?.viewMode);
+}
+
+/**
+ * Guarda solo la preferencia Simple/PRO en `users/{uid}` (merge). No toca picks, banca, escalera
+ * ni quiniela, y queda fuera de `stableAccountDigest`, así que no dispara la sincronización de la
+ * cuenta. Requiere que el documento ya exista (se llama después del arranque) y las reglas con
+ * `viewMode`; si se rechaza, la preferencia sigue en localStorage.
+ */
+export async function writeUserViewMode(uid: string, mode: ViewMode): Promise<void> {
+  const db = getFirebaseDb();
+  if (!db) return;
   await setDoc(
-    doc(db, 'users', user.uid),
-    {
-      ...cleanData,
-      updatedAt: serverTimestamp(),
-    },
-    { merge: false }
+    doc(db, 'users', uid),
+    { viewMode: mode, updatedAtMs: Date.now(), updatedAt: serverTimestamp() },
+    { merge: true }
   );
 }
 
@@ -360,10 +378,11 @@ export async function bootstrapUserCloudSync(
   merged: SyncedAccountPayload;
   migratedCount: number;
   migratedFromLocalAt: string | null;
+  remoteViewMode: ViewMode | null;
 }> {
   const db = getFirebaseDb();
   if (!db) {
-    return { merged: localState, migratedCount: 0, migratedFromLocalAt: null };
+    return { merged: localState, migratedCount: 0, migratedFromLocalAt: null, remoteViewMode: null };
   }
 
   const ref = doc(db, 'users', user.uid);
@@ -371,9 +390,11 @@ export async function bootstrapUserCloudSync(
 
   let remoteState: SyncedAccountPayload | null = null;
   let existingMigratedAt: string | null = null;
+  let remoteViewMode: ViewMode | null = null;
 
   if (snap.exists()) {
     const data = snap.data();
+    remoteViewMode = readRemoteViewMode(data);
     existingMigratedAt =
       typeof data.migratedFromLocalAt === 'string' ? data.migratedFromLocalAt : null;
     remoteState = {
@@ -396,13 +417,13 @@ export async function bootstrapUserCloudSync(
     await writeUserCloudState(user, merged, migratedAt);
   }
 
-  return { merged, migratedCount, migratedFromLocalAt: migratedAt };
+  return { merged, migratedCount, migratedFromLocalAt: migratedAt, remoteViewMode };
 }
 
 export function subscribeUserCloudState(
   uid: string,
   fallbackBankroll: BankrollConfig,
-  onRemoteState: (state: SyncedAccountPayload) => void,
+  onRemoteState: (state: SyncedAccountPayload, viewMode: ViewMode | null) => void,
   onError?: (err: Error) => void
 ): Unsubscribe {
   const db = getFirebaseDb();
@@ -418,7 +439,7 @@ export function subscribeUserCloudState(
         trackedPicks: normalizeTrackedPicks(data.trackedPicks),
         ladderState: normalizeLadderState(data.ladderState),
         quinielaBallot: normalizeQuinielaBallotState(data.quinielaBallot),
-      });
+      }, readRemoteViewMode(data));
     },
     (err) => {
       onError?.(err);

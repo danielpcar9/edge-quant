@@ -64,7 +64,7 @@ Definidos en `:root`, `:root[data-theme="light"]` y `@supports (color: light-dar
 
 ### 1.4 Invariantes de Tema y Persistencia
 - Anti-FOUC síncrono en `frontend/index.html` + `frontend/src/utils/theme.ts`.
-- **Nunca renombrar** las llaves `localStorage`: `edge_quant_theme`, `edge_quant_tracked_picks_v2`, `edge_quant_bankroll_v2`, `edge_quant_ladder_v1`, `edge_quant_welcome_dismissed_v2`.
+- **Nunca renombrar** las llaves `localStorage`: `edge_quant_theme`, `edge_quant_tracked_picks_v2`, `edge_quant_bankroll_v2`, `edge_quant_ladder_v1`, `edge_quant_welcome_dismissed_v2`, `edge_quant_view_mode_v1`.
 - Todo componente nuevo debe tener contraste WCAG AA en **Dark** y **Light** mode (usar `var(--*)` o utilidades cubiertas en `:root[data-theme="light"]` de `frontend/src/index.css`).
 
 ---
@@ -210,6 +210,17 @@ Figma: página *Partidos · Filtros* en `DzGyjvwTurShNV5cqfB9aT` (componentes *F
 | --- | --- |
 | Cierre | La siguiente tarjeta se asoma (88 % móvil, 64 % `sm`, 43.5 % `lg`). Con una jugada (`data-count="1"`) la tarjeta ocupa el 100 %; con dos en `lg`, `50 % − gap` (sin hueco). |
 | Figura-fondo (main actual; en la rama lo reemplaza §6.7) | Con un `.stage-focus` abierto se atenúan (opacidad `--stage-dim-opacity` + `saturate(.55)`) el encabezado, filtros, dock, las otras tarjetas del Top 5 (sus hijos, porque la tarjeta anima su opacidad con view-timeline) y las celdas de las filas de la tabla (framer fija la opacidad en línea). La tarjeta (`[data-details-toggle][aria-expanded="true"]`) o fila (`data-stage-source`) que abrió el detalle sigue nítida. Si el detalle abre por debajo del 60 % de la pantalla se desplaza a la vista. Al cerrar todo vuelve a opacidad 1 sin filtro (transición 220 ms, sin transición con reduced-motion). |
+
+## 6.5.2 Modo Simple / PRO (`App.tsx`, `SimpleView.tsx`, `utils/viewMode.ts`, `utils/cloudSync.ts`, bloque *Modo Simple / PRO* de `index.css`)
+
+| Regla | Detalle |
+| --- | --- |
+| Interruptor | shadcn **ToggleGroup** `variant="plain"` dentro de `.view-mode-toggle` (0 dependencias nuevas). Desde 640 px va al inicio de la barra de filtros, fuera del carril; por debajo, en su propia fila arriba del contenido, para que Mercado + «Más filtros» + fecha sigan en una fila a 360 px. |
+| Persistencia | `localStorage` `edge_quant_view_mode_v1` (`simple` / `pro`); con sesión, `users/{uid}.viewMode` (merge aparte, fuera de `stableAccountDigest`; las escrituras de la cuenta usan `mergeFields` para no borrarlo). Primera visita sin llaves `edge_quant_*` → Simple; con huella (tema, picks, banca, escalera, quiniela) → PRO. |
+| Contenido Simple | Exactamente `topFiveSignals` de PRO (PICK y VALOR, sin choque de lesiones, mismo orden y filtros de liga/periodo/día). PICK = franja lima «PICK · …»; MAYBE = franja ámbar «Valor justo, sin ventaja clara» y botón secundario. Mercado en lenguaje llano (Ganador, Hándicap, Más/Menos puntos/goles, «· 1ª mitad»), momio, % entero del modelo (lado + otro + empate = 100), unidades sugeridas (¼ Kelly como el Top 5) y Seguir. Sin CLV, EV, sin vig, implícito, confluencia ni simulaciones. Nota llana si el valor del modelo es negativo o el lado gana < 50 %. |
+| Aviso | Siempre visible: «Son estimaciones del modelo, no garantizan ganancias. Apuesta solo lo que puedas perder.» Estado vacío honesto: «Hoy no hay jugada. No apostar también es una decisión.» |
+| Detalle | «Ver análisis completo» abre la misma `DetailSheet` + `SignalDetailsPanel` de PRO; al cerrar, foco, filtros y scroll quedan igual. |
+| Peso | +2,731 B gz (573,479 → 576,210 B = 562.71 KiB), sobre el tope de 561 KiB: pendiente de decisión de Daniel. |
 
 ## 6.6 Menú principal del encabezado (`App.tsx`, bloque *Menú principal* de `index.css`)
 

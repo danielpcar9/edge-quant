@@ -37,6 +37,7 @@ rules_version = '2';
 //       - items: list (required, size <= 50; each item contains id, gameId, questionType,
 //           optional cutoffs, and optional selectedOptionKey)
 //   - migratedFromLocalAt: string (optional, nullable, <= 64 chars)
+//   - viewMode: string (optional; enum 'simple' | 'pro' — Partidos view preference)
 //   - updatedAtMs: number (required, > 0 and <= 8640000000000000)
 //   - updatedAt: timestamp (optional; must equal request.time via serverTimestamp()
 //       on create and whenever modified on update)
@@ -209,6 +210,7 @@ service cloud.firestore {
           'ladderState',
           'quinielaBallot',
           'migratedFromLocalAt',
+          'viewMode',
           'updatedAtMs',
           'updatedAt'
         ]) &&
@@ -228,6 +230,7 @@ service cloud.firestore {
         isValidLadderState(data.ladderState) &&
         (!('quinielaBallot' in data) || isValidQuinielaBallot(data.quinielaBallot)) &&
         isValidOptionalNullableString(data, 'migratedFromLocalAt', 64) &&
+        (!('viewMode' in data) || data.viewMode in ['simple', 'pro']) &&
         data.updatedAtMs is number &&
         data.updatedAtMs > 0 &&
         data.updatedAtMs <= 8640000000000000;

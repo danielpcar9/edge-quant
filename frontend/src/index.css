@@ -4322,3 +4322,217 @@ body:has(.stage-modal-open) .neon-dock > * {
     line-height: 1.15;
   }
 }
+
+/* ============================================================
+   Modo Simple / PRO (App.tsx, SimpleView.tsx, utils/viewMode.ts)
+   Interruptor «Simple | PRO» al inicio de la barra de filtros y tarjetas de partido en
+   lenguaje llano. Solo tokens var(--*) (Dark y Light), texto ≥ 11 px, controles ≥ 44 px.
+   ============================================================ */
+:root {
+  --simple-fair-bg: rgba(251, 191, 36, 0.1);
+  --simple-fair-border: rgba(252, 211, 77, 0.4);
+  --simple-fair-text: #FDE68A;
+}
+
+:root[data-theme="light"] {
+  --simple-fair-bg: rgba(217, 119, 6, 0.08);
+  --simple-fair-border: rgba(180, 83, 9, 0.35);
+  --simple-fair-text: #92400E;
+}
+
+/* En Simple, Liga y Periodo abren el carril: sin filete ni sangría a la izquierda. */
+.filter-secondary-inline--lead {
+  padding-left: 0;
+  border-left: 0;
+}
+
+@media (min-width: 640px) {
+  .filter-secondary-inline--lead {
+    padding-left: 12px;
+    border-left: 1px solid var(--divider-mid);
+  }
+}
+
+.view-mode-toggle {
+  flex: none;
+  padding: 2px;
+  border-radius: 12px;
+  background-color: var(--seg-tray-bg);
+  border: 1px solid var(--surface-border);
+}
+
+@media (max-width: 639px) {
+  .view-mode-toggle .filter-seg-option { padding-inline: 8px; }
+}
+
+.simple-text { color: var(--text-primary); }
+.simple-muted { color: var(--text-muted); }
+.simple-secondary { color: var(--text-secondary); }
+
+.simple-notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--surface-border-strong);
+  background-color: var(--card-inset);
+  color: var(--text-secondary);
+}
+
+.simple-notice svg { margin-top: 1px; color: var(--accent-ink); }
+
+.simple-grid {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+@media (min-width: 768px) {
+  .simple-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+@media (min-width: 1280px) {
+  .simple-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+
+.simple-card {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  padding: 14px;
+}
+
+@media (min-width: 640px) {
+  .simple-card { padding: 16px; }
+}
+
+.simple-chip {
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--surface-border-strong);
+  color: var(--text-secondary);
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.simple-side {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 56px;
+  padding: 6px 10px;
+  border-radius: 12px;
+  background-color: var(--card-inset);
+}
+
+.simple-side[data-rec="true"] {
+  box-shadow: inset 0 0 0 1px var(--surface-border-strong);
+}
+
+.simple-line { font-size: var(--text-body); color: var(--text-secondary); }
+
+.simple-pct {
+  font-size: var(--text-display);
+  line-height: 1;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-secondary);
+}
+
+.simple-pct[data-rec="true"] { color: var(--accent-ink); }
+
+.simple-bar {
+  display: flex;
+  gap: 2px;
+  height: 10px;
+  border-radius: 999px;
+  overflow: hidden;
+  background-color: var(--card-inset);
+}
+
+.simple-bar > span { display: block; height: 100%; }
+.simple-bar > span[data-rec="true"] { background-color: var(--read-pick); }
+.simple-bar > span[data-rec="false"] { background-color: var(--read-other); }
+.simple-bar > span[data-push] { background-color: var(--surface-border-strong); }
+
+.simple-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  font-weight: 600;
+}
+
+.simple-strip[data-tone="pick"] {
+  background-color: var(--color-accent-lime);
+  color: var(--color-bg-base);
+}
+
+:root[data-theme="light"] .simple-strip[data-tone="pick"] {
+  box-shadow: inset 0 0 0 1px #4D7C0F;
+}
+
+.simple-strip[data-tone="pick"] strong { font-weight: 800; letter-spacing: 0.04em; }
+
+.simple-strip[data-tone="fair"] {
+  background-color: var(--simple-fair-bg);
+  box-shadow: inset 0 0 0 1px var(--simple-fair-border);
+  color: var(--text-primary);
+}
+
+.simple-strip[data-tone="fair"] strong { color: var(--simple-fair-text); font-weight: 700; }
+
+.simple-stat {
+  padding: 8px 10px;
+  border-radius: 12px;
+  background-color: var(--card-inset);
+}
+
+.simple-follow {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 48px;
+  margin-top: 12px;
+  border-radius: 12px;
+  font-weight: 700;
+  background-color: var(--color-accent-lime);
+  color: var(--color-bg-base);
+}
+
+/* Momio, unidades y Seguir quedan al pie aunque las tarjetas de una fila midan distinto. */
+.simple-card > dl { margin-top: auto; padding-top: 12px; }
+
+:root[data-theme="light"] .simple-follow[data-tone="pick"]:not([data-tracked="true"]) {
+  box-shadow: inset 0 0 0 1px #4D7C0F;
+}
+
+/* Valor justo: botón secundario, para no presentarlo como un pick seguro. */
+.simple-follow[data-tone="fair"]:not([data-tracked="true"]) {
+  background-color: var(--card-inset);
+  color: var(--text-primary);
+  box-shadow: inset 0 0 0 1px var(--surface-border-strong);
+}
+
+.simple-follow[data-tracked="true"] {
+  background-color: transparent;
+  color: var(--accent-ink);
+  box-shadow: inset 0 0 0 1px var(--accent-ink);
+}
+
+.simple-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-height: 44px;
+  color: var(--accent-ink);
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
