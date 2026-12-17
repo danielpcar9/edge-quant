@@ -49,6 +49,7 @@ const base = {
   cover_prob_pct: 67.6,
   push_prob_pct: 0,
   ev_pct: 4.2,
+  confluence_pillars: { fair_line: true, rlm: false, sharp_money: true },
 };
 
 describe('resolveInitialViewMode', () => {
@@ -112,6 +113,29 @@ describe('buildSimplePick: same data as PRO, plain language, round numbers', () 
   it('MAYBE never becomes a PICK', () => {
     const p = vm.buildSimplePick({ ...base, verdict: 'MAYBE' });
     assert.equal(p.isPick, false);
+    assert.equal(p.tone, 'fair');
+    assert.equal(vm.SIMPLE_TONE_LABEL[p.tone], 'Valor justo, sin ventaja clara');
+  });
+
+  it('2/3 market-only (RLM + Sharp, fair off) is «Movimiento de mercado», never a model PICK', () => {
+    const marketOnly = { ...base, verdict: 'PICK', confluence_pillars: { fair_line: false, rlm: true, sharp_money: true } };
+    assert.equal(vm.isMarketOnlySignal(marketOnly), true);
+    const p = vm.buildSimplePick({ ...marketOnly, ev_pct: -3.1, cover_prob_pct: 44 });
+    assert.equal(p.isPick, false);
+    assert.equal(p.tone, 'market');
+    assert.equal(vm.SIMPLE_TONE_LABEL[p.tone], 'Movimiento de mercado');
+    assert.match(p.note, /dinero fuerte se movió a este lado, pero el modelo no lo confirma/);
+    // Model pillar on (3/3 or fair + one market pillar) stays a PICK; SKIP is never market-only
+    for (const pillars of [
+      { fair_line: true, rlm: true, sharp_money: true },
+      { fair_line: true, rlm: true, sharp_money: false },
+    ]) {
+      const q = vm.buildSimplePick({ ...base, confluence_pillars: pillars });
+      assert.equal(q.tone, 'pick');
+      assert.equal(q.isPick, true);
+    }
+    assert.equal(vm.isMarketOnlySignal({ ...marketOnly, verdict: 'SKIP' }), false);
+    assert.equal(vm.isMarketOnlySignal({ ...marketOnly, confluence_pillars: { fair_line: false, rlm: true, sharp_money: false } }), false);
   });
 
   it('spread → «Hándicap» with each side line and push share', () => {
@@ -172,7 +196,10 @@ describe('Simple view & Firestore contract', () => {
   it('SimpleView copy keeps the responsible notice and never claims fixed simulations', () => {
     const src = readFileSync(path.join(frontendRoot, 'src/components/SimpleView.tsx'), 'utf8');
     assert.match(src, /no garantizan ganancias/);
-    assert.match(src, /Valor justo, sin ventaja clara/);
+    assert.match(src, /SIMPLE_TONE_LABEL\[pick\.tone\]/);
+    const vmSrc = readFileSync(path.join(frontendRoot, 'src/utils/viewMode.ts'), 'utf8');
+    assert.match(vmSrc, /Valor justo, sin ventaja clara/);
+    assert.match(vmSrc, /Movimiento de mercado/);
     assert.doesNotMatch(src, /10,000|10\.000|simulaci/i);
     assert.doesNotMatch(src, /\bdark:|text-xs|text-sm\b/);
     const detail = readFileSync(path.join(frontendRoot, 'src/components/SignalDetailsPanel.tsx'), 'utf8');

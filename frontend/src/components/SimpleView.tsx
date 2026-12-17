@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Bookmark, BookmarkCheck, ChevronRight, Info } from 'lucide-react';
 import type { ActiveSignal } from '../types';
-import { buildSimplePick } from '../utils/viewMode';
+import { buildSimplePick, SIMPLE_TONE_LABEL } from '../utils/viewMode';
 import { formatGameSchedule } from '../utils/timeFormat';
 import {
   formatMxn,
@@ -40,7 +40,10 @@ export function SimpleView(props: SimpleViewProps) {
   const { signals, heading, loading, trackedIds, apiBaseUrl, staticMode, nowMs, lastUpdatedAt } = props;
   const [detailId, setDetailId] = useState<string | null>(null);
   const detailSignal = signals.find((s) => pickStorageId(s) === detailId) ?? null;
-  const pickCount = signals.filter((s) => s.verdict === 'PICK').length;
+  const tones = signals.map((s) => buildSimplePick(s).tone);
+  const count = (t: string) => tones.filter((x) => x === t).length;
+  const pickCount = count('pick');
+  const marketCount = count('market');
 
   return (
     <section aria-labelledby="simple-heading" className="mt-4 space-y-3 sm:mt-6">
@@ -59,7 +62,8 @@ export function SimpleView(props: SimpleViewProps) {
           <p className="mono-nums text-small simple-muted">
             {[
               pickCount > 0 ? `${pickCount} ${pickCount === 1 ? 'pick' : 'picks'}` : null,
-              signals.length > pickCount ? `${signals.length - pickCount} con valor justo` : null,
+              marketCount > 0 ? `${marketCount} por movimiento de mercado` : null,
+              count('fair') > 0 ? `${count('fair')} con valor justo` : null,
             ]
               .filter(Boolean)
               .join(' · ')}
@@ -142,7 +146,9 @@ function SimpleCard({
   const tracked = trackedPicksById.get(id);
   // Mismas unidades sugeridas que la tarjeta del Top 5 de PRO (¼ Kelly con el tope del veredicto).
   const kelly = getDefaultKellyUnitPreset(signal, bankroll, currentBankrollMxn, oneUnitMxn);
-  const suggested = roundUnits(kelly.kellyRawUnits > 0 ? kelly.kellyRawUnits : 0.5);
+  // Movimiento de mercado: el modelo no lo confirma, así que nunca más que el stake de la API (0.5u).
+  const raw = kelly.kellyRawUnits > 0 ? kelly.kellyRawUnits : 0.5;
+  const suggested = roundUnits(pick.tone === 'market' ? Math.min(raw, signal.stake_units || 0.5) : raw);
   const units = isTracked && tracked ? roundUnits(tracked.stake_units) : suggested;
   const mxn = oneUnitMxn > 0 ? roundMoney(oneUnitMxn * units) : 0;
   const isTotals = pick.sides[0].team === null;
@@ -150,7 +156,7 @@ function SimpleCard({
   const titleId = `simple-${id}`;
 
   return (
-    <article aria-labelledby={titleId} className="simple-card elevated-card rounded-2xl">
+    <article aria-labelledby={titleId} className="simple-card elevated-card rounded-2xl" data-tone={pick.tone}>
       <div className="flex items-center justify-between gap-2">
         <p className="simple-chip text-caption">
           {signal.sport} · {pick.marketLabel}
@@ -210,8 +216,8 @@ function SimpleCard({
         </p>
       )}
 
-      <p className="simple-strip mt-3 text-small" data-tone={pick.isPick ? 'pick' : 'fair'}>
-        <strong>{pick.isPick ? 'PICK' : 'Valor justo, sin ventaja clara'}</strong>
+      <p className="simple-strip mt-3 text-small" data-tone={pick.tone}>
+        <strong>{SIMPLE_TONE_LABEL[pick.tone]}</strong>
         <span>
           {pick.pickText} · <span className="num">{pick.pct}%</span>
         </span>

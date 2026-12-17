@@ -4332,12 +4332,18 @@ body:has(.stage-modal-open) .neon-dock > * {
   --simple-fair-bg: rgba(251, 191, 36, 0.1);
   --simple-fair-border: rgba(252, 211, 77, 0.4);
   --simple-fair-text: #FDE68A;
+  --simple-market-bg: rgba(56, 189, 248, 0.1);
+  --simple-market-border: rgba(56, 189, 248, 0.45);
+  --simple-market-text: #38BDF8;
 }
 
 :root[data-theme="light"] {
   --simple-fair-bg: rgba(217, 119, 6, 0.08);
   --simple-fair-border: rgba(180, 83, 9, 0.35);
   --simple-fair-text: #92400E;
+  --simple-market-bg: rgba(3, 105, 161, 0.08);
+  --simple-market-border: rgba(3, 105, 161, 0.4);
+  --simple-market-text: #0369A1;
 }
 
 /* En Simple, Liga y Periodo abren el carril: sin filete ni sangría a la izquierda. */
@@ -4484,6 +4490,17 @@ body:has(.stage-modal-open) .neon-dock > * {
 }
 
 .simple-strip[data-tone="fair"] strong { color: var(--simple-fair-text); font-weight: 700; }
+
+/* 2/3 solo mercado (RLM + Sharp, el modelo no lo confirma): Info/Sky, distinto del pick lima. */
+.simple-strip[data-tone="market"] {
+  background-color: var(--simple-market-bg);
+  box-shadow: inset 0 0 0 1px var(--simple-market-border);
+  color: var(--text-primary);
+}
+
+.simple-strip[data-tone="market"] strong { color: var(--simple-market-text); font-weight: 700; }
+.simple-card[data-tone="market"] .simple-pct[data-rec="true"] { color: var(--simple-market-text); }
+.simple-card[data-tone="market"] .simple-bar > span[data-rec="true"] { background-color: var(--simple-market-text); }
 
 .simple-stat {
   padding: 8px 10px;

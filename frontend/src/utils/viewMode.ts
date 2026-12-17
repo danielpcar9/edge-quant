@@ -61,12 +61,34 @@ export interface SimpleSide {
   recommended: boolean;
 }
 
+/**
+ * 2/3 «solo mercado»: RLM y Sharp Money a favor y el modelo sin ventaja. En PRO su veredicto es PICK
+ * (no se toca); en Simple no se presenta como pick del modelo sino como movimiento de mercado.
+ */
+export function isMarketOnlySignal(
+  signal: Pick<ActiveSignal, 'verdict' | 'confluence_pillars'>
+): boolean {
+  const p = signal.confluence_pillars;
+  return signal.verdict !== 'SKIP' && !!p && !p.fair_line && p.rlm && p.sharp_money;
+}
+
+/** Tono de la tarjeta Simple: pick del modelo, movimiento de mercado o valor justo (MAYBE). */
+export type SimpleTone = 'pick' | 'market' | 'fair';
+
+export const SIMPLE_TONE_LABEL: Record<SimpleTone, string> = {
+  pick: 'PICK',
+  market: 'Movimiento de mercado',
+  fair: 'Valor justo, sin ventaja clara',
+};
+
 export interface SimplePick {
   /** Mercado en lenguaje llano: «Ganador», «Hándicap», «Más/Menos puntos» (+ «· 1ª mitad»). */
   marketLabel: string;
   /** Lado recomendado: «Ganador: SUNS», «Hándicap: SUNS −4.5», «Más de 224.5 puntos». */
   pickText: string;
+  /** Solo un PICK del modelo; nunca un MAYBE ni un 2/3 solo-mercado. */
   isPick: boolean;
+  tone: SimpleTone;
   /** Probabilidad del lado recomendado (entero). */
   pct: number;
   /** Probabilidad de empate en la línea (se devuelve la apuesta), entero; 0 si no aplica. */
@@ -98,8 +120,10 @@ export function buildSimplePick(
     | 'cover_prob_pct'
     | 'push_prob_pct'
     | 'ev_pct'
+    | 'confluence_pillars'
   >
 ): SimplePick {
+  const tone: SimpleTone = isMarketOnlySignal(signal) ? 'market' : signal.verdict === 'PICK' ? 'pick' : 'fair';
   const isTotals = signal.market === 'totals' || signal.market === 'totals_1h';
   const isSpread = signal.market === 'spreads' || signal.market === 'spreads_1h';
   const is1H = signal.market === 'spreads_1h' || signal.market === 'totals_1h';
@@ -146,14 +170,17 @@ export function buildSimplePick(
   return {
     marketLabel,
     pickText,
-    isPick: signal.verdict === 'PICK',
+    isPick: tone === 'pick',
+    tone,
     pct,
     pushPct,
     odds: formatOdds(signal.side_odds).replace('-', '−'),
     sides,
     // Lo mismo que PRO muestra como «Valor» negativo, dicho sin jerga.
     note:
-      signal.ev_pct < 0
+      tone === 'market'
+        ? 'El dinero fuerte se movió a este lado, pero el modelo no lo confirma.'
+        : signal.ev_pct < 0
         ? 'Ojo: con el momio actual, el pago no compensa del todo el riesgo según el modelo.'
         : pct < 50
           ? 'Gana menos de la mitad de las veces, pero el momio paga de más.'
