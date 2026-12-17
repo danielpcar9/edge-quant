@@ -12680,3 +12680,46 @@ def test_m03_totals_ml_gate_population_sql(tmp_path: Path) -> None:
     assert res["markets"]["totals"]["n_population"] == 2 and res["markets"]["totals"]["n_pending"] == 1
     assert res["markets"]["moneyline"]["n_graded"] == 1
     assert all(m["status"] == "insufficient_sample" for m in res["markets"].values())
+
+
+def test_2of3_fair_plus_market_ev_nonpositive_copy_states_real_stake() -> None:
+    """
+    2/3 with the fair pillar and EV <= 0 is MAYBE with the tier-1 0.75u stake in /api/signals/active and signals_log.
+    Its copy used to say «Evalúa media unidad (0.5u)»; it must state the real 0.75u. Stake and verdict are unchanged.
+    """
+    from engine.evaluator import evaluate_total_matchup
+    from engine.probability import compute_moneyline_verdict, compute_signal_verdict, compute_total_verdict
+
+    def _check(prob) -> None:
+        assert prob.verdict == "MAYBE" and prob.ev_pct <= 0.0
+        assert prob.verdict_reason == "2 de 3 pilares a favor pero el momio actual reduce el EV · Evalúa mejor momio (0.75u)"
+        assert prob.confidence_label == "Hay valor · 0.75u" and "· 0.75u (" in prob.confluence_label
+        assert "0.5u" not in prob.verdict_reason + prob.confidence_label + prob.confluence_label
+
+    common = dict(injury_shock=False, rlm_detected=True, sharp_money_detected=False, tier=1, fair_edge_ok=True)
+    _check(
+        compute_signal_verdict(
+            sport="NBA", side_fair_line=1.0, side_market_line=3.5, side_odds=-400.0,
+            recommended_side_injured=False, opening_side_line=3.5, **common,
+        )
+    )
+    _check(
+        compute_total_verdict(
+            sport="NBA", fair_total=220.0, market_total=226.0, side="under", side_odds=-400.0,
+            any_team_injured=False, opening_total=226.0, **common,
+        )
+    )
+    _check(compute_moneyline_verdict(win_prob_pct=60.0, side_odds=-400.0, recommended_side_injured=False, **common))
+
+    # EV+ 2/3 keeps its wording and the same 0.75u
+    ev_pos = compute_signal_verdict(
+        sport="NBA", side_fair_line=-1.0, side_market_line=3.5, side_odds=110.0,
+        recommended_side_injured=False, opening_side_line=3.5, **common,
+    )
+    assert ev_pos.verdict == "PICK" and ev_pos.verdict_reason.endswith("Pick recomendado (0.75u)")
+
+    # The logged stake is the same 0.75u the copy now states (and the notes are the verdict reason)
+    game = {"game_id": "copy_075", "sport": "NBA", "home_team": "H", "away_team": "A", "commence_time": "2026-12-20T00:30:00+00:00"}
+    sig = evaluate_total_matchup(game, _m03_fair("NBA", -3.0), _m03_market(226.0, rlm_side="under", away_odds=-400.0))
+    assert sig is not None and sig.tier == 1 and sig.stake_units == 0.75
+    assert sig.notes == "2 de 3 pilares a favor pero el momio actual reduce el EV · Evalúa mejor momio (0.75u)"

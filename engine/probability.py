@@ -774,9 +774,11 @@ def _evaluate_confluence_and_verdict(
             verdict = "MAYBE"
             confidence_tier = "medium"
             confidence_score = 58
-            confidence_label = "Hay valor · 0.5u"
-            label = f"2/3 · Hay valor en línea · 0.5u ({confidence_score}%)"
-            reason = "2 de 3 pilares a favor pero el momio actual reduce el EV · Evalúa media unidad (0.5u) o mejor momio"
+            # Stake is the tier-1 0.75u that /api/signals/active and signals_log both carry for 2/3 with the fair
+            # pillar (only the copy said 0.5u); stake and verdict are unchanged.
+            confidence_label = "Hay valor · 0.75u"
+            label = f"2/3 · Hay valor en línea · 0.75u ({confidence_score}%)"
+            reason = "2 de 3 pilares a favor pero el momio actual reduce el EV · Evalúa mejor momio (0.75u)"
             kelly_u = min(kelly_u, 0.5) if kelly_u > 0 else 0.0
     elif tier == 0 or ev_pct <= 0.0 or opposing_signals_label:
         verdict = "SKIP"
