@@ -12563,3 +12563,120 @@ def test_m03_gate_decision_rule_is_mechanical() -> None:
     # Legacy v1 CLV or a points method on an NHL row -> fix the data, no decision
     assert evaluate_rows(_rows([0.1] * 30, edge=1.0, method="line_novig_v1"), b=200)["status"] == "FAIL_PRECONDITIONS"
     assert evaluate_rows(_rows([0.1] * 30, edge=1.0, sport="NHL"), b=200)["status"] == "FAIL_PRECONDITIONS"
+
+
+def _m03_tml_rows(
+    clvs: list[float],
+    edge: float,
+    market: str = "totals",
+    sport: str = "NBA",
+    method: str | None = None,
+    start_id: int = 0,
+    month: str = "2027-01",
+) -> list[dict]:
+    if method is None:
+        method = "ml_novig_prob_v1" if market == "moneyline" else "line_novig_sym_v2"
+    return [
+        {
+            "id": start_id + i,
+            "game_id": f"{market}{start_id + i}",
+            "market": market,
+            "stat_edge": edge,
+            "clv_points": c,
+            "clv_method": method,
+            "timestamp": f"{month}-{1 + i % 10:02d}T12:00:00+00:00",
+            "sport": sport,
+            "commence_time": f"{month}-{1 + i % 10:02d}T23:00:00+00:00",
+        }
+        for i, c in enumerate(clvs)
+    ]
+
+
+def test_m03_totals_ml_gate_decision_rule_is_mechanical() -> None:
+    """Totals / Moneyline M-03 gate: same rule as spreads, each market (and unit) evaluated on its own."""
+    from scripts.eval_m03_market_only_gate_totals_ml import evaluate_rows
+
+    # Moneyline clearly negative -> blocks only Moneyline; totals stay open with n < 30
+    ml_neg = _m03_tml_rows([-1.0 - 0.05 * (i % 7) for i in range(30)], edge=-2.0, market="moneyline")
+    tot_few = _m03_tml_rows([-3.0] * 29, edge=-1.0, market="totals", start_id=100)
+    res = evaluate_rows(ml_neg + tot_few, b=500)
+    ml = res["markets"]["moneyline"]
+    assert ml["status"] == "BLOCK" and ml["blocks"]["pp"]["fair_edge_lt_0"]["decision"] == "block"
+    assert ml["blocks"]["pp"]["fair_edge_ge_0"]["decision"] == "insufficient_sample"
+    assert res["markets"]["totals"]["status"] == "insufficient_sample"
+    assert res["markets"]["totals"]["blocks"]["points"]["all"]["n"] == 29
+
+    # NHL totals (goals) never pool with NBA/NFL totals (points)
+    nhl = _m03_tml_rows([0.2 + 0.01 * (i % 3) for i in range(30)], edge=0.3, sport="NHL", start_id=200)
+    nba = _m03_tml_rows([-2.0] * 10, edge=0.3, start_id=300)
+    tot = evaluate_rows(nhl + nba, b=500)["markets"]["totals"]
+    assert tot["blocks"]["nhl_goals"]["unit"] == "goals" and tot["blocks"]["nhl_goals"]["all"]["n"] == 30
+    assert tot["blocks"]["nhl_goals"]["fair_edge_ge_0"]["decision"] == "keep_positive"
+    assert tot["blocks"]["points"]["all"]["n"] == 10 and tot["status"] == "KEEP"
+
+    # totals_1h pools with full-game totals; mixed CLV -> keep, claim nothing
+    mixed = _m03_tml_rows([(-1.0 if i % 2 else 1.0) for i in range(30)], edge=0.5, market="totals_1h", start_id=400)
+    assert evaluate_rows(mixed, b=500)["markets"]["totals"]["blocks"]["points"]["all"]["decision"] == "keep_inconclusive"
+
+    # Fixed looks: 45 rows -> evaluated at the n = 30 look; rows before the seen-data cutoff are reported, not filtered
+    seen = _m03_tml_rows([0.1] * 10, edge=1.0, start_id=500, month="2026-12")
+    later = _m03_tml_rows([0.1] * 35, edge=1.0, start_id=600)
+    e = evaluate_rows(seen + later, b=200)["markets"]["totals"]["blocks"]["points"]["all"]
+    assert e["n_used"] == 30 and e["n_used_before_registration"] == 10 and e["n_before_registration"] == 10
+
+    # A single big loser / ROI never blocks: only the CI of the mean at a look does
+    one_bad = _m03_tml_rows([0.3] * 29 + [-15.44], edge=-1.0, market="moneyline", start_id=700)
+    assert evaluate_rows(one_bad, b=500)["markets"]["moneyline"]["status"] != "BLOCK"
+
+    # Preconditions per market: a points method on a Moneyline row (or legacy v1 on totals) -> fix the data, no decision
+    bad_ml = _m03_tml_rows([0.1] * 30, edge=1.0, market="moneyline", method="line_novig_sym_v2", start_id=800)
+    out = evaluate_rows(bad_ml + nhl, b=200)
+    assert out["markets"]["moneyline"]["status"] == "FAIL_PRECONDITIONS"
+    assert out["markets"]["totals"]["status"] == "KEEP"
+    legacy = _m03_tml_rows([0.1] * 30, edge=1.0, method="line_novig_v1", start_id=900)
+    assert evaluate_rows(legacy, b=200)["markets"]["totals"]["status"] == "FAIL_PRECONDITIONS"
+
+
+def test_m03_totals_ml_gate_population_sql(tmp_path: Path) -> None:
+    """The population is exactly the 2/3 market-only totals / ML rows, pre-game, never spreads or other tiers."""
+    import sqlite3
+
+    from db.database import init_db
+    from scripts.eval_m03_market_only_gate_totals_ml import evaluate_rows, load_population
+
+    tmp = tmp_path / "m03_tml.db"
+    init_db(db_path=tmp)
+    conn = sqlite3.connect(tmp)
+    try:
+        conn.execute(
+            "INSERT INTO games (game_id, sport, home_team, away_team, commence_time, status) "
+            "VALUES ('g1', 'NBA', 'H', 'A', '2027-01-05T23:00:00+00:00', 'final')"
+        )
+        base = (
+            "INSERT INTO signals_log (game_id, timestamp, fair_line, market_line_at_signal, stat_edge, rlm_detected, "
+            "sharp_money_detected, recommended_side, stake_units, closing_line, clv_points, tier, bookmaker, "
+            "injury_shock_blocked, notes, market, clv_method) VALUES (?, ?, 0, 0, ?, ?, ?, ?, ?, 0, ?, ?, 'x', ?, '', ?, ?)"
+        )
+        pre, post = "2027-01-05T20:00:00+00:00", "2027-01-05T23:30:00+00:00"
+        conn.executemany(
+            base,
+            [
+                ("g1", pre, -0.6, 1, 1, "UNDER 226.5", 0.5, 3.66, 2, 0, "totals", "line_novig_sym_v2"),  # in
+                ("g1", pre, 0.8, 1, 1, "X ML (+105)", 0.5, 0.19, 2, 0, "moneyline", "ml_novig_prob_v1"),  # in
+                ("g1", pre, -1.0, 1, 1, "UNDER 110.5", 0.5, None, 2, 0, "totals_1h", None),  # in, pending
+                ("g1", pre, 4.0, 0, 0, "OVER 230.5", 0.5, 1.0, 2, 0, "totals", "line_novig_sym_v2"),  # fair-only
+                ("g1", pre, 4.0, 1, 1, "OVER 230.5", 1.0, 1.0, 1, 0, "totals", "line_novig_sym_v2"),  # 3/3
+                ("g1", pre, -1.0, 1, 1, "A +1.5", 0.5, 0.5, 2, 0, "spreads", "line_novig_sym_v2"),  # spreads gate
+                ("g1", pre, -1.0, 1, 1, "UNDER 226.5", 0.0, 0.5, 2, 1, "totals", "line_novig_sym_v2"),  # shock
+                ("g1", post, -1.0, 1, 1, "UNDER 226.5", 0.5, 0.5, 2, 0, "totals", "line_novig_sym_v2"),  # post-tip
+            ],
+        )
+        conn.commit()
+        pop = load_population(conn)
+    finally:
+        conn.close()
+    assert sorted(r["market"] for r in pop) == ["moneyline", "totals", "totals_1h"]
+    res = evaluate_rows(pop, b=200)
+    assert res["markets"]["totals"]["n_population"] == 2 and res["markets"]["totals"]["n_pending"] == 1
+    assert res["markets"]["moneyline"]["n_graded"] == 1
+    assert all(m["status"] == "insufficient_sample" for m in res["markets"].values())
