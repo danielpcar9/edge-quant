@@ -103,10 +103,19 @@ def evaluate_matchup(
     opp_odds: float | None = None
     fair_edge_ok = False
 
+    if sport == "NHL" and is_1h:
+        return None
+
+    # 2/3 "solo mercado" (RLM + Sharp Money on one side, fair pillar off): same rule as /api/signals/active, so every
+    # spread the app shows as actionable is logged to signals_log and audited by CLV (M-03 gate sample).
+    is_market_only, market_only_sig = _evaluate_spread_market_only(
+        game, fair, market, market_type, current_home_ml_prob
+    )
+    if is_market_only:
+        return market_only_sig
+
     if sport == "NHL":
         # NHL Puck Line (±1.5): evaluate edge in no-vig probability % (model cover prob - no-vig market prob)
-        if is_1h:
-            return None
         threshold = settings.nhl_puckline_edge_prob_threshold
         home_m_line = market.current_home_line
         away_m_line = round(-home_m_line, 2)
@@ -336,6 +345,133 @@ def evaluate_matchup(
         bookmaker=market.bookmaker,
         injury_shock_blocked=False,
         notes="; ".join(notes_parts),
+        market=market_type,
+        side_odds=side_odds,
+        opp_odds=opp_odds,
+    )
+
+
+def _evaluate_spread_market_only(
+    game: dict[str, Any],
+    fair: FairLineResult,
+    market: MarketSignalResult,
+    market_type: str,
+    current_home_ml_prob: float | None,
+) -> tuple[bool, EvaluatedSignal | None]:
+    """
+    Spread / 1H spread / puck-line 2/3 "solo mercado" side, 1:1 with /api/signals/active (M-03 parity).
+
+    The API ranks the two sides by `_side_sort_key`, so a side where RLM AND Sharp Money both point always leads
+    (score 2 beats a lone fair-only side). When that side's fair pillar is off (edge below threshold, the model on the
+    other side, or no real price) and there is no Injury Shock, the API shows it as tier 2 / 0.5u with the verdict of
+    `compute_signal_verdict` (fair_edge_ok=False). This returns `(True, signal_or_None)` for exactly that case so it
+    is logged like the totals / Moneyline market-only signals, and `(False, None)` otherwise (the fair-based path
+    below then applies unchanged). No threshold, weight, prior, sigma or guard is changed: only logging.
+    """
+    if not (
+        market.rlm_detected
+        and market.sharp_money_detected
+        and market.rlm_side in ("home", "away")
+        and market.rlm_side == market.sharp_side
+    ):
+        return False, None
+    if market.injury_shock:
+        return False, None
+
+    sport = str(game["sport"]).upper()
+    is_1h = market_type == "spreads_1h"
+    side_key = str(market.rlm_side)
+    is_h = side_key == "home"
+    side_team = str(game["home_team"] if is_h else game["away_team"])
+    side_market_line = market.current_home_line if is_h else round(-market.current_home_line, 2)
+    side_fair_line = fair.fair_home_spread if is_h else round(-fair.fair_home_spread, 2)
+    h_odds = _valid_odds(market.current_home_odds)
+    a_odds = _valid_odds(market.current_away_odds)
+    side_odds = h_odds if is_h else a_odds
+    opp_odds = a_odds if is_h else h_odds
+    lam_h = fair.components.get("lambda_home") if sport == "NHL" else None
+    lam_a = fair.components.get("lambda_away") if sport == "NHL" else None
+    lam_side = (lam_h if is_h else lam_a) if sport == "NHL" else None
+    lam_opp = (lam_a if is_h else lam_h) if sport == "NHL" else None
+    open_side_ml_p: float | None = None
+    # Price the verdict is computed with: None -> odds_missing -> SKIP (never logged), exactly like the API
+    verdict_odds = side_odds
+
+    if sport == "NHL":
+        threshold = settings.nhl_puckline_edge_prob_threshold
+        if current_home_ml_prob is not None:
+            open_side_ml_p = current_home_ml_prob if is_h else (100.0 - current_home_ml_prob)
+        mkt_hp = no_vig_implied_probs(h_odds, a_odds)[0] if (h_odds is not None and a_odds is not None) else None
+        if side_odds is None or opp_odds is None or mkt_hp is None:
+            # Same as the API: a puck line needs BOTH real prices (no-vig market prob); otherwise the fair pillar is
+            # off and the verdict is SKIP (odds missing)
+            stat_edge = 0.0
+            fair_ok = False
+            verdict_odds = None
+        else:
+            cov, _, _, ev_p, _ = simulate_spread_probability(
+                "NHL", side_fair_line, side_market_line, side_odds,
+                fair_total=fair.fair_total, lambda_side=lam_side, lambda_opp=lam_opp,
+                opening_side_ml_prob=open_side_ml_p,
+            )
+            m_prob = round(mkt_hp if is_h else (100.0 - mkt_hp), 1)
+            stat_edge = round(cov - m_prob, 1)
+            fair_ok = (stat_edge >= threshold) and (ev_p > 0.0)
+    else:
+        if is_1h:
+            threshold = settings.nfl_1h_edge_threshold if sport == "NFL" else settings.nba_1h_edge_threshold
+        else:
+            threshold = settings.nfl_edge_threshold if sport == "NFL" else settings.nba_edge_threshold
+        stat_edge = round(side_market_line - side_fair_line, 2)
+        fair_ok = side_odds is not None and stat_edge >= threshold
+
+    if fair_ok:
+        # 3/3 confluence: handled by the fair-based path of evaluate_matchup
+        return False, None
+
+    rec_side_injured = bool(fair.home_injury_flag if is_h else fair.away_injury_flag)
+    prob = compute_signal_verdict(
+        sport=sport,
+        side_fair_line=side_fair_line,
+        side_market_line=side_market_line,
+        side_odds=verdict_odds,
+        tier=2,
+        injury_shock=False,
+        recommended_side_injured=rec_side_injured,
+        rlm_detected=True,
+        sharp_money_detected=True,
+        fair_edge_ok=False,
+        opening_side_line=side_market_line if sport != "NHL" else None,
+        period="1h" if is_1h else "full",
+        fair_total=fair.fair_total if sport == "NHL" else None,
+        lambda_side=lam_side,
+        lambda_opp=lam_opp,
+        opening_side_ml_prob=open_side_ml_p if sport == "NHL" else None,
+    )
+    if prob.verdict == "SKIP":
+        return True, None
+
+    return True, EvaluatedSignal(
+        game_id=str(game["game_id"]),
+        sport=sport,
+        home_team=str(game["home_team"]),
+        away_team=str(game["away_team"]),
+        commence_time=str(game["commence_time"]),
+        fair_line=side_fair_line,
+        market_line_at_signal=side_market_line,
+        fair_home_spread=fair.fair_home_spread,
+        market_home_line=market.current_home_line,
+        stat_edge=stat_edge,
+        rlm_detected=True,
+        sharp_money_detected=True,
+        recommended_side=f"{side_team} {side_market_line:+.1f}",
+        side_key=side_key,
+        # /api/signals/active: score 2 without the fair pillar -> tier 2 / 0.5u (same as totals / Moneyline)
+        stake_units=0.5,
+        tier=2,
+        bookmaker=market.bookmaker,
+        injury_shock_blocked=False,
+        notes=prob.verdict_reason,
         market=market_type,
         side_odds=side_odds,
         opp_odds=opp_odds,
@@ -695,7 +831,13 @@ def send_telegram_alert(signal: EvaluatedSignal) -> bool:
         logger.info("[Telegram disabled] Alert ready: Tier %d | %s | Edge %.2f pts", signal.tier, signal.recommended_side, signal.stat_edge)
         return False
 
-    tier_badge = "TIER 1 (EDGE + SHARP)" if signal.tier == 1 else "TIER 2 (STAT EDGE)"
+    market_only = signal.tier == 2 and signal.rlm_detected and signal.sharp_money_detected
+    if signal.tier == 1:
+        tier_badge = "TIER 1 (EDGE + SHARP)"
+    elif market_only:
+        tier_badge = "TIER 2 (MARKET ONLY: RLM + SHARP)"
+    else:
+        tier_badge = "TIER 2 (STAT EDGE)"
     flags = []
     if signal.rlm_detected:
         flags.append("RLM")
@@ -707,7 +849,7 @@ def send_telegram_alert(signal: EvaluatedSignal) -> bool:
         f"*{signal.sport} | {tier_badge}*\n"
         f"{signal.away_team} @ {signal.home_team}\n\n"
         f"*Pick:* `{signal.recommended_side}` ({signal.bookmaker.upper()})\n"
-        f"*Fair Line:* `{signal.fair_line:+.1f}` | *Edge:* `+{signal.stat_edge:.2f} pts`\n"
+        f"*Fair Line:* `{signal.fair_line:+.1f}` | *Edge:* `{signal.stat_edge:+.2f} pts`\n"
         f"*Signals:* {flags_str}\n"
         f"*Stake:* `{signal.stake_units:.1f}u`\n"
         f"_Notes: {signal.notes}_"

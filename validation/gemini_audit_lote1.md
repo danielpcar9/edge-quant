@@ -15,7 +15,7 @@ Los arreglos están en la rama `claude/affectionate-noether-370yw0` (`b95fd1e`, 
 | 6 | Confirmado | `validation/clv_tracker.py:258-291,452-475` y `validation/calibration.py:626-650`: línea tomada cruda contra cierre sin vig | Arreglado (E-01, sección 2) |
 | 7 | Confirmado | E-02 | Sección 3 |
 | 8 | Confirmado (solo reporte) | `validation/clv_tracker.py:561-628`: `compression_slope` mezcla orientaciones; el docstring decía que era invariante | Arreglado: se reorienta a local |
-| 9 | Confirmado | evaluador 2/3 con stake 1.0 vs 0.75 en la API; spreads del evaluador no revisaban señales contrarias; la API dejaba tier/stake en SKIP | Arreglado. "2/3 solo mercado" no se registra en el evaluador: confirmado, pendiente de la decisión M-03 |
+| 9 | Confirmado | evaluador 2/3 con stake 1.0 vs 0.75 en la API; spreads del evaluador no revisaban señales contrarias; la API dejaba tier/stake en SKIP | Arreglado. "2/3 solo mercado" en spreads: se registra desde el 2026-12-17 (M-03, salida a; gate pre-registrado en `validation/m03_market_only_gate.md`) |
 | 10 | Confirmado (modelado) | `scripts/eval_nfl_totals_ridge_oos.py:165-170` pasa solo floats → `inj_total_adj = 0`; producción suma `compute_nfl_injury_total_adjustment` (`engine/fair_line.py:133-158,437`) | Gate G1 |
 | 11 | Confirmado | sin dedup de splits (`ingestors/splits_scraper.py:419-438`), índice redundante, `meta.json` antes que la DB | Arreglado. Lo de la caché de `history.json` no aplica con Actions (cada corrida empuja todo) |
 | 12 | (a) confirmado, solo local; (b) por diseño; (c) confirmado | (c) perfiles 1H NBA nunca expiran | (c) arreglado; (a) diferido |

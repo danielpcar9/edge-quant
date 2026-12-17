@@ -12267,3 +12267,299 @@ def test_meta_signal_index_counts_pick_value_by_day_without_extra_kv_keys():
         ["g1", "2026-12-20T18:00:00Z", "NFL", "spreads_1h", "S"],
     ]
     assert index["pick_value_by_day"] == {"2026-12-20": {"pick": 1, "value": 1}}
+
+
+def _m03_market(
+    line: float,
+    *,
+    rlm_side: str | None = None,
+    sharp_side: str | None = None,
+    injury_shock: bool = False,
+    line_move: float = 0.0,
+    home_odds: float | None = -110.0,
+    away_odds: float | None = -110.0,
+):
+    from engine.market_signals import MarketSignalResult
+
+    return MarketSignalResult(
+        bookmaker="consensus",
+        opening_home_line=round(line - line_move, 2),
+        current_home_line=line,
+        line_move=line_move,
+        rlm_detected=rlm_side is not None,
+        rlm_side=rlm_side,
+        sharp_money_detected=sharp_side is not None,
+        sharp_side=sharp_side,
+        home_bets_pct=70.0,
+        away_bets_pct=30.0,
+        home_money_pct=35.0,
+        away_money_pct=65.0,
+        money_diff_pct=35.0 if sharp_side else 0.0,
+        injury_shock=injury_shock,
+        key_number_crossed=None,
+        current_home_odds=home_odds,
+        current_away_odds=away_odds,
+    )
+
+
+def _m03_fair(sport: str, fair_home_spread: float):
+    from engine.fair_line import FairLineResult
+
+    return FairLineResult(
+        sport=sport,
+        home_team="Home",
+        away_team="Away",
+        fair_home_spread=fair_home_spread,
+        expected_home_margin=-fair_home_spread,
+        fair_total=220.0 if sport == "NBA" else 45.0,
+        home_rest_days=2,
+        away_rest_days=2,
+        rest_adjustment=0.0,
+        home_injury_flag=False,
+        away_injury_flag=False,
+        components={},
+    )
+
+
+def test_m03_spread_market_only_2of3_is_logged_like_totals_and_moneyline() -> None:
+    """
+    M-03 parity: a spread side with RLM + Sharp Money and the fair pillar off (2/3 "solo mercado") is tier 2 / 0.5u in
+    /api/signals/active, so evaluate_matchup must return it (logged to signals_log) with the same verdict reason, for
+    fair_edge >= 0 below threshold AND for the model on the other side (fair_edge < 0). Nothing else changes.
+    """
+    from engine.evaluator import evaluate_matchup as _eval
+
+    game = {"game_id": "m03_u", "sport": "NBA", "home_team": "Detroit Pistons", "away_team": "Boston Celtics", "commence_time": "2026-12-20T00:30:00+00:00"}
+    reason = "Sharp Money + RLM coinciden en este lado (sin ventaja en Línea Real) · Apuesta media unidad (0.5u)"
+
+    # (a) fair_edge >= 0 below threshold: away edge = fair_home - current_home = +1.0 < 2.0
+    sig = _eval(game, _m03_fair("NBA", 1.5), _m03_market(0.5, rlm_side="away", sharp_side="away", line_move=1.5))
+    assert sig is not None
+    assert (sig.side_key, sig.tier, sig.stake_units, sig.market) == ("away", 2, 0.5, "spreads")
+    assert sig.recommended_side == "Boston Celtics -0.5"
+    assert sig.stat_edge == 1.0 and sig.rlm_detected and sig.sharp_money_detected
+    assert sig.notes == reason
+    assert (sig.side_odds, sig.opp_odds) == (-110.0, -110.0)
+
+    # (b) model on the other side (home edge 3.0 >= 2.0), RLM + Sharp on away: the API leads with away (score 2)
+    sig_b = _eval(game, _m03_fair("NBA", -2.5), _m03_market(0.5, rlm_side="away", sharp_side="away", line_move=1.5))
+    assert sig_b is not None
+    assert (sig_b.side_key, sig_b.tier, sig_b.stake_units) == ("away", 2, 0.5)
+    assert sig_b.stat_edge == -3.0  # fair_edge < 0 bucket of the M-03 gate
+
+    # (c) 3/3 (fair + RLM + Sharp on the same side) keeps the unchanged tier 1 / 1.0u path
+    sig_c = _eval(game, _m03_fair("NBA", 3.0), _m03_market(0.5, rlm_side="away", sharp_side="away", line_move=1.5))
+    assert sig_c is not None and (sig_c.side_key, sig_c.tier, sig_c.stake_units) == ("away", 1, 1.0)
+
+    # (d) RLM and Sharp on different sides, or only one market pillar: not market-only (unchanged)
+    assert _eval(game, _m03_fair("NBA", 1.5), _m03_market(0.5, rlm_side="away", sharp_side="home", line_move=1.5)) is None
+    assert _eval(game, _m03_fair("NBA", 1.5), _m03_market(0.5, rlm_side="away", line_move=1.5)) is None
+
+    # (e) no real side price -> the API verdict is SKIP (odds missing) -> never logged
+    assert _eval(game, _m03_fair("NBA", 1.5), _m03_market(0.5, rlm_side="away", sharp_side="away", line_move=1.5, away_odds=None)) is None
+
+    # (f) Injury Shock: the API shows tier 0 -> no market-only signal
+    assert _eval(game, _m03_fair("NBA", 1.5), _m03_market(0.5, rlm_side="away", sharp_side="away", line_move=1.5, injury_shock=True)) is None
+
+    # (g) NFL (fair-only blocked sport) and 1H spreads: 2/3 market-only is still MAYBE/PICK-eligible -> logged
+    nfl_game = {**game, "game_id": "m03_nfl", "sport": "NFL", "home_team": "Buffalo Bills", "away_team": "Miami Dolphins"}
+    sig_nfl = _eval(nfl_game, _m03_fair("NFL", -3.0), _m03_market(-3.0, rlm_side="home", sharp_side="home", line_move=-1.0))
+    assert sig_nfl is not None and (sig_nfl.side_key, sig_nfl.tier, sig_nfl.stake_units) == ("home", 2, 0.5)
+    sig_1h = _eval(game, _m03_fair("NBA", 0.5), _m03_market(0.0, rlm_side="away", sharp_side="away", line_move=0.5), market_type="spreads_1h")
+    assert sig_1h is not None and (sig_1h.market, sig_1h.tier, sig_1h.stake_units) == ("spreads_1h", 2, 0.5)
+
+    # (h) NHL puck line: edge in no-vig pp; needs BOTH real prices like the API (else odds_missing -> SKIP)
+    import dataclasses
+
+    nhl_game = {**game, "game_id": "m03_nhl", "sport": "NHL", "home_team": "Boston Bruins", "away_team": "Toronto Maple Leafs"}
+    nhl_fair = dataclasses.replace(
+        _m03_fair("NHL", -1.0), fair_total=6.2, components={"lambda_home": 3.6, "lambda_away": 2.6}
+    )
+    nhl_mkt = _m03_market(-1.5, rlm_side="away", sharp_side="away", home_odds=165.0, away_odds=-195.0)
+    sig_nhl = _eval(nhl_game, nhl_fair, nhl_mkt, current_home_ml_prob=52.0)
+    assert sig_nhl is not None
+    assert (sig_nhl.side_key, sig_nhl.tier, sig_nhl.stake_units) == ("away", 2, 0.5)
+    assert sig_nhl.stat_edge < 3.0 and (sig_nhl.side_odds, sig_nhl.opp_odds) == (-195.0, 165.0)
+    assert _eval(nhl_game, nhl_fair, dataclasses.replace(nhl_mkt, current_home_odds=None), current_home_ml_prob=52.0) is None
+
+
+def test_m03_every_actionable_api_signal_exists_in_signals_log(tmp_path: Path) -> None:
+    """
+    Regression guard (M-03): every signal /api/signals/active shows as actionable (verdict PICK/MAYBE, stake > 0, no
+    Injury Shock) must exist in signals_log after run_signal_evaluation, with the same side, tier and stake. Covers
+    2/3 market-only spreads with fair_edge >= 0 and < 0, then checks the logged rows get symmetric E-01 CLV and reach
+    /api/validation/clv like any other signal.
+    """
+    from engine.evaluator import run_signal_evaluation
+    from engine.fair_line import compute_fair_line_for_game
+    from validation.clv_tracker import CLV_METHOD_LINE, LEGACY_CLV_METHOD_LINE_V1
+
+    db_file = tmp_path / "m03_parity.db"
+    init_db(db_path=db_file)
+    now_u = datetime.now(timezone.utc)
+    now_iso = now_u.isoformat()
+    tip = now_u + timedelta(hours=6)
+    tip_iso = tip.isoformat()
+    open_iso = (now_u - timedelta(hours=6)).isoformat()
+    curr_iso = (now_u - timedelta(minutes=15)).isoformat()
+    games = [
+        ("m03_pos", "Detroit Pistons", "Boston Celtics"),
+        ("m03_neg", "New York Knicks", "Washington Wizards"),
+    ]
+    with db_session(db_path=db_file) as conn:
+        conn.executemany(
+            "INSERT INTO games (game_id, sport, home_team, away_team, commence_time, status) VALUES (?, 'NBA', ?, ?, ?, 'scheduled')",
+            [(g, h, a, tip_iso) for g, h, a in games],
+        )
+        conn.executemany(
+            "INSERT INTO team_stats (sport, team, updated_at, off_metric, def_metric, net_metric, pace_or_tempo, rest_days, injury_flag) VALUES ('NBA', ?, ?, ?, ?, ?, ?, 2, 0)",
+            [
+                ("Detroit Pistons", now_iso, 111.72, 108.07, 3.65, 99.24),
+                ("Boston Celtics", now_iso, 112.13, 106.87, 5.25, 98.19),
+                ("New York Knicks", now_iso, 117.5, 108.0, 9.5, 99.0),
+                ("Washington Wizards", now_iso, 108.0, 118.5, -10.5, 101.0),
+            ],
+        )
+
+    def _half(x: float) -> float:
+        return round(x * 2.0) / 2.0
+
+    lines: dict[str, float] = {}
+    for gid, home, away in games:
+        fair = compute_fair_line_for_game("NBA", home, away, db_path=db_file, game_id=gid, commence_time=tip_iso)
+        assert fair is not None
+        # m03_pos: away fair edge +1.0 (< 2.0) -> 2/3 solo mercado with fair_edge >= 0
+        # m03_neg: home fair edge +3.0 (model on home), RLM + Sharp on away -> 2/3 solo mercado with fair_edge < 0
+        lines[gid] = _half(fair.fair_home_spread - 1.0) if gid == "m03_pos" else _half(fair.fair_home_spread + 3.0)
+
+    with db_session(db_path=db_file) as conn:
+        for gid, _h, _a in games:
+            cur = lines[gid]
+            conn.executemany(
+                """
+                INSERT INTO odds_snapshots (game_id, timestamp, bookmaker, market, home_line, home_odds, away_line, away_odds, is_opening, is_closing)
+                VALUES (?, ?, 'consensus', 'spreads', ?, -110, ?, -110, ?, 0)
+                """,
+                [(gid, open_iso, cur - 1.5, -(cur - 1.5), 1), (gid, curr_iso, cur, -cur, 0)],
+            )
+            conn.execute(
+                """
+                INSERT INTO public_splits (game_id, timestamp, source, market, home_bets_pct, away_bets_pct, home_money_pct, away_money_pct)
+                VALUES (?, ?, 'action_network', 'spreads', 70.0, 30.0, 35.0, 65.0)
+                """,
+                (gid, curr_iso),
+            )
+
+    client = TestClient(create_app(db_path=db_file))
+    actionable: list[dict] = []
+    for market in ("spreads", "spreads_1h", "totals", "totals_1h", "moneyline"):
+        res = client.get(f"/api/signals/active?market={market}").json()
+        for s in res["signals"]:
+            if s["verdict"] in ("PICK", "MAYBE") and float(s["stake_units"]) > 0 and not s.get("injury_shock"):
+                actionable.append({**s, "_market": market})
+
+    market_only = [
+        s for s in actionable
+        if s["_market"] == "spreads" and s["confluence_score"] == 2 and not s["confluence_pillars"]["fair_line"]
+    ]
+    assert {s["game_id"] for s in market_only} == {"m03_pos", "m03_neg"}
+    for s in market_only:
+        assert (s["side_key"], s["tier"], s["stake_units"]) == ("away", 2, 0.5)
+    assert next(s for s in market_only if s["game_id"] == "m03_pos")["stat_edge"] >= 0.0
+    assert next(s for s in market_only if s["game_id"] == "m03_neg")["stat_edge"] < 0.0
+
+    run_signal_evaluation(db_path=db_file, send_alerts=False)
+    with db_session(db_path=db_file) as conn:
+        rows = conn.execute(
+            "SELECT game_id, COALESCE(market, 'spreads') AS market, recommended_side, tier, stake_units, notes "
+            "FROM signals_log WHERE injury_shock_blocked = 0 AND stake_units > 0"
+        ).fetchall()
+    logged = {(r["game_id"], r["market"]): dict(r) for r in rows}
+    for s in actionable:
+        key = (s["game_id"], s["_market"])
+        assert key in logged, f"API shows {key} {s['recommended_side']} ({s['verdict']}) but signals_log has no row"
+        row = logged[key]
+        assert row["recommended_side"] == s["recommended_side"]
+        assert (row["tier"], row["stake_units"]) == (s["tier"], s["stake_units"])
+        assert row["notes"] == s["verdict_reason"]
+
+    # Close at the same line, then grade: the market-only rows get symmetric E-01 CLV (no legacy v1 rows)
+    pre_kick = (tip - timedelta(minutes=5)).isoformat()
+    with db_session(db_path=db_file) as conn:
+        for gid, _h, _a in games:
+            cur = lines[gid]
+            conn.execute(
+                """
+                INSERT INTO odds_snapshots (game_id, timestamp, bookmaker, market, home_line, home_odds, away_line, away_odds, is_opening, is_closing)
+                VALUES (?, ?, 'consensus', 'spreads', ?, -110, ?, -110, 0, 0)
+                """,
+                (gid, pre_kick, cur, -cur),
+            )
+        conn.execute("UPDATE games SET status = 'final', home_score = 100, away_score = 110")
+    update_clv_records(db_path=db_file, now=tip + timedelta(hours=4))
+    with db_session(db_path=db_file) as conn:
+        graded = conn.execute(
+            "SELECT game_id, clv_method, clv_points FROM signals_log WHERE COALESCE(market, 'spreads') = 'spreads'"
+        ).fetchall()
+    assert {r["game_id"] for r in graded} == {"m03_pos", "m03_neg"}
+    for r in graded:
+        assert r["clv_method"] == CLV_METHOD_LINE and r["clv_method"] != LEGACY_CLV_METHOD_LINE_V1
+        assert r["clv_points"] == 0.0
+    clv = client.get("/api/validation/clv?market=spreads").json()
+    assert {r["game_id"] for r in clv["recent_signals"]} >= {"m03_pos", "m03_neg"}
+
+    # The pre-registered M-03 gate picks up exactly these rows (n = 2 < 30 -> no decision yet)
+    import sqlite3
+
+    from scripts.eval_m03_market_only_gate import evaluate_rows, load_population
+
+    conn = sqlite3.connect(db_file)
+    try:
+        pop = load_population(conn)
+    finally:
+        conn.close()
+    assert {r["game_id"] for r in pop} == {"m03_pos", "m03_neg"}
+    gate = evaluate_rows(pop, b=200)
+    assert gate["status"] == "insufficient_sample" and gate["n_graded"] == 2
+    assert gate["blocks"]["points"]["fair_edge_ge_0"]["n"] == 1 and gate["blocks"]["points"]["fair_edge_lt_0"]["n"] == 1
+
+
+def test_m03_gate_decision_rule_is_mechanical() -> None:
+    """The pre-registered M-03 rule: n >= 30, game-day bootstrap CI; block only if the CI upper bound < 0."""
+    from scripts.eval_m03_market_only_gate import evaluate_rows
+
+    def _rows(clvs: list[float], edge: float, sport: str = "NBA", method: str = "line_novig_sym_v2") -> list[dict]:
+        return [
+            {
+                "id": i,
+                "game_id": f"g{i}",
+                "market": "spreads",
+                "stat_edge": edge,
+                "clv_points": c,
+                "clv_method": method,
+                "timestamp": f"2026-12-{1 + i % 10:02d}T12:00:00+00:00",
+                "sport": sport,
+                "commence_time": f"2026-12-{1 + i % 10:02d}T23:00:00+00:00",
+            }
+            for i, c in enumerate(clvs)
+        ]
+
+    neg = _rows([-0.5 - 0.01 * (i % 7) for i in range(30)], edge=-1.0)
+    res = evaluate_rows(neg, b=500)
+    assert res["status"] == "BLOCK"
+    assert res["blocks"]["points"]["fair_edge_lt_0"]["decision"] == "block"
+    assert res["blocks"]["points"]["fair_edge_ge_0"]["decision"] == "insufficient_sample"
+    assert res["blocks"]["points"]["all"]["ci95"][1] < 0
+
+    pos = _rows([0.4 + 0.02 * (i % 5) for i in range(30)], edge=0.5)
+    assert evaluate_rows(pos, b=500)["blocks"]["points"]["fair_edge_ge_0"]["decision"] == "keep_positive"
+
+    mixed = _rows([(-1.0 if i % 2 else 1.0) for i in range(30)], edge=0.5)
+    assert evaluate_rows(mixed, b=500)["blocks"]["points"]["all"]["decision"] == "keep_inconclusive"
+
+    assert evaluate_rows(_rows([-0.5] * 29, edge=-1.0), b=500)["status"] == "insufficient_sample"
+    # Looks are fixed: 45 rows are evaluated at the n = 30 look (chronological first 30)
+    assert evaluate_rows(_rows([0.1] * 45, edge=1.0), b=200)["blocks"]["points"]["all"]["n_used"] == 30
+    # Legacy v1 CLV or a points method on an NHL row -> fix the data, no decision
+    assert evaluate_rows(_rows([0.1] * 30, edge=1.0, method="line_novig_v1"), b=200)["status"] == "FAIL_PRECONDITIONS"
+    assert evaluate_rows(_rows([0.1] * 30, edge=1.0, sport="NHL"), b=200)["status"] == "FAIL_PRECONDITIONS"
