@@ -200,7 +200,7 @@ Mismos filtros, estados, conteos y resultados que antes (paridad medida en 24 co
 | Superficies flotantes | Popover y Dropdown Menu usan `.ui-floating` (`--bg-surface` / `--surface-raised` en Dark, borde `--surface-border-strong`, sombra del sistema; entrada `popover-enter-95` solo sin reduced-motion). Opciones del menú `.ui-menu-item` ≥ 44 px, `text-small`, marcada en `--accent-ink` con ✓ y borde (no solo color). |
 | Tamaño | Controles ≥ 44 × 44 en todos los anchos; texto ≥ 11 px; solo Barlow Condensed, Space Grotesk y JetBrains Mono. |
 | Sin saltos | `.filter-option-label::after` reserva el ancho en negrita. |
-| Peso (decisión de Daniel) | Se usan los componentes oficiales aunque pasen el tope previo: ToggleGroup +8,015 B gz, Popover +20,046 B, Dropdown Menu +3,481 B (comparte popper con Popover); JS gz 539,740 → 571,326 B (527.09 → 557.94 KiB). Nuevo tope **≤ 560 KiB**, luego **≤ 561 KiB** (decisión de Daniel: arreglo de medición de `ChartContainer`, +178 B, sobre main en 559.86 KiB → 560.04 KiB). |
+| Peso (decisión de Daniel) | Se usan los componentes oficiales aunque pasen el tope previo: ToggleGroup +8,015 B gz, Popover +20,046 B, Dropdown Menu +3,481 B (comparte popper con Popover); JS gz 539,740 → 571,326 B (527.09 → 557.94 KiB). Nuevo tope **≤ 560 KiB**, luego **≤ 561 KiB** y **≤ 563 KiB** (modo Simple/PRO, §6.5.2) (decisión de Daniel: arreglo de medición de `ChartContainer`, +178 B, sobre main en 559.86 KiB → 560.04 KiB). |
 
 Figma: página *Partidos · Filtros* en `DzGyjvwTurShNV5cqfB9aT` (componentes *Filtro / Opción* y *Filtro / Fecha* con la variante *Tamaño* = Móvil / Escritorio, pantallas Dark/Light a 1440 y 360, y copias *antes (13 px)* de las de 1440).
 
@@ -220,7 +220,7 @@ Figma: página *Partidos · Filtros* en `DzGyjvwTurShNV5cqfB9aT` (componentes *F
 | Contenido Simple | Exactamente `topFiveSignals` de PRO (PICK y VALOR, sin choque de lesiones, mismo orden y filtros de liga/periodo/día). PICK = franja lima «PICK · …»; MAYBE = franja ámbar «Valor justo, sin ventaja clara» y botón secundario. Mercado en lenguaje llano (Ganador, Hándicap, Más/Menos puntos/goles, «· 1ª mitad»), momio, % entero del modelo (lado + otro + empate = 100), unidades sugeridas (¼ Kelly como el Top 5) y Seguir. Sin CLV, EV, sin vig, implícito, confluencia ni simulaciones. Nota llana si el valor del modelo es negativo o el lado gana < 50 %. |
 | Aviso | Siempre visible: «Son estimaciones del modelo, no garantizan ganancias. Apuesta solo lo que puedas perder.» Estado vacío honesto: «Hoy no hay jugada. No apostar también es una decisión.» |
 | Detalle | «Ver análisis completo» abre la misma `DetailSheet` + `SignalDetailsPanel` de PRO; al cerrar, foco, filtros y scroll quedan igual. |
-| Peso | +2,731 B gz (573,479 → 576,210 B = 562.71 KiB), sobre el tope de 561 KiB: pendiente de decisión de Daniel. |
+| Peso (decisión de Daniel) | +2,731 B gz (573,479 → 576,210 B = 562.71 KiB), 0 dependencias nuevas. Nuevo tope **≤ 563 KiB**. |
 
 ## 6.6 Menú principal del encabezado (`App.tsx`, bloque *Menú principal* de `index.css`)
 
