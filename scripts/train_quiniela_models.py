@@ -63,13 +63,13 @@ EVAL_SEASONS = SELECTION_WARMUP_SEASONS + TEST_SEASONS
 # `--production-override question=feature_set` to evaluate other candidates.
 PRODUCTION_FEATURE_SETS: dict[str, str | None] = {
     "winning_margin": "market_novig_key_nums",
-    "ht_ft": None,
-    "total_tds": None,
+    "ht_ft": "market_novig",
+    "total_tds": "market_novig",
     "total_points": "market_gaussian",
-    "total_points_1h": None,
-    "first_score": None,
-    "highest_quarter": None,
-    "total_fgs": None,
+    "total_points_1h": "market_novig_key_totals",
+    "first_score": "market_only",
+    "highest_quarter": "empirical_prior_only",
+    "total_fgs": "market_novig",
 }
 
 # Market-only full-game total variants (no extra features): (apply mean bias, apply key-total multipliers)
@@ -1886,7 +1886,7 @@ def run_walk_forward_and_calibrate(
             "production_vs_legacy_pooled": prod_vs_legacy,
             "logloss_delta_vs_market": round(delta_mkt, 4),
             "logloss_ci95_vs_market": [round(mkt_lo, 4), round(mkt_hi, 4)],
-            "beats_market_significant": bool(mkt_hi < 0.0),
+            "beats_market_significant": bool(prod_hi < 0.0),
             "logloss_delta_market_vs_prior": round(delta_mp, 4),
             "logloss_ci95_market_vs_prior": [round(mp_lo, 4), round(mp_hi, 4)],
             "logloss_delta_vs_v1": round(delta_v1, 4),

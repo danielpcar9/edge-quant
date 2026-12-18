@@ -79,7 +79,7 @@ export const QUINIELA_TEMPLATES: QuinielaQuestionTemplate[] = [
     questionEs: '¿Cuántos touchdowns se anotarán en total?',
     supportsCustomRanges: true,
     helperEs:
-      'Total del mercado + touchdowns por partido de ambos equipos (distribución CMP).',
+      'Total actual del mercado (distribución CMP).',
   },
   {
     type: 'total_fgs',
@@ -87,7 +87,7 @@ export const QUINIELA_TEMPLATES: QuinielaQuestionTemplate[] = [
     questionEs: '¿Cuántos goles de campo se anotarán en total?',
     supportsCustomRanges: true,
     helperEs:
-      'Calibrado en partidos NFL con el total del mercado, margen, techo, viento y proporción de touchdowns (distribución CMP).',
+      'Total y margen actual del mercado en los últimos 3 años NFL (distribución CMP).',
   },
   {
     type: 'total_points',
