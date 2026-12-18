@@ -63,13 +63,13 @@ EVAL_SEASONS = SELECTION_WARMUP_SEASONS + TEST_SEASONS
 # `--production-override question=feature_set` to evaluate other candidates.
 PRODUCTION_FEATURE_SETS: dict[str, str | None] = {
     "winning_margin": "market_novig_key_nums",
-    "ht_ft": None,
-    "total_tds": None,
+    "ht_ft": "market_novig",
+    "total_tds": "market_novig",
     "total_points": "market_gaussian",
-    "total_points_1h": None,
-    "first_score": None,
-    "highest_quarter": None,
-    "total_fgs": None,
+    "total_points_1h": "market_novig_key_totals",
+    "first_score": "market_only",
+    "highest_quarter": "empirical_prior_only",
+    "total_fgs": "market_novig",
 }
 
 # Market-only full-game total variants (no extra features): (apply mean bias, apply key-total multipliers)

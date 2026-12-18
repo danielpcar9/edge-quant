@@ -4310,7 +4310,9 @@ def test_quiniela_recalibration_cmp_1h_zerobias_margin_anchor_and_fallback_hygie
         weather_condition="Clear 4 mph",
     )
     assert mkt_windy["params"]["anchor_source"] == "market"
-    assert mkt_windy["params"]["expected_total_fgs"] < mkt_calm["params"]["expected_total_fgs"]
+    # Gate 2 promoted total_fgs = market_novig (no wind_high/td_drive_share), so expected FGs stay invariant to wind
+    assert mkt_windy["params"]["expected_total_fgs"] == mkt_calm["params"]["expected_total_fgs"]
+    assert mkt_windy["pmfs"]["fgs"] == mkt_calm["pmfs"]["fgs"]
 
 
 def test_calibration_metrics_brier_logloss_ece_and_push_conditioning() -> None:
@@ -12268,6 +12270,50 @@ def test_meta_signal_index_counts_pick_value_by_day_without_extra_kv_keys():
         ["g1", "2026-12-20T18:00:00Z", "NFL", "spreads_1h", "S"],
     ]
     assert index["pick_value_by_day"] == {"2026-12-20": {"pick": 1, "value": 1}}
+
+
+def test_quiniela_gates_oos_results_and_promotions() -> None:
+    """Locks Gate 1 (ht_ft REJECTED) and Gate 2 (total_fgs & total_tds -> market_novig, zero None in PRODUCTION_FEATURE_SETS)."""
+    import json
+    from pathlib import Path
+
+    from engine.quiniela import load_calibration_artifact
+    from scripts.train_quiniela_models import PRODUCTION_FEATURE_SETS
+
+    rep = json.loads(Path("validation/quiniela_gates_oos_results.json").read_text(encoding="utf-8"))
+    assert rep["n_test"] == 1633
+    assert rep["test_seasons"] == [2021, 2022, 2023, 2024, 2025, 2026]
+    assert rep["bootstrap"]["B"] == 4000
+    assert rep["parity"]["stats_nfl_shrinkage"]["pass"] is True
+    assert rep["parity"]["stats_nfl_shrinkage"]["max_abs_diff_td_pg"] == 0.0
+    assert rep["parity"]["stats_nfl_shrinkage"]["max_abs_diff_td_share"] == 0.0
+    assert rep["parity"]["wf_2021_2025_baseline"]["pass"] is True
+    assert rep["parity"]["engine_live"]["pass"] is True
+
+    # Gate 1 rejected (upper CI95 > +0.001 for both candidates)
+    assert rep["gate1_ht_ft"]["verdict"] == "REJECTED"
+    assert rep["gate1_ht_ft"]["winner"] is None
+
+    # Gate 2 promoted market_novig for both total_fgs and total_tds (simplest qualifying, zero team-feature skew)
+    assert rep["gate2_total_fgs"]["verdict"] == "PROMOTE"
+    assert rep["gate2_total_fgs"]["winner"] == "market_novig"
+    assert rep["gate2_total_tds"]["verdict"] == "PROMOTE"
+    assert rep["gate2_total_tds"]["winner"] == "market_novig"
+
+    # Zero None entries left in PRODUCTION_FEATURE_SETS
+    assert all(v is not None for v in PRODUCTION_FEATURE_SETS.values())
+    assert PRODUCTION_FEATURE_SETS["total_fgs"] == "market_novig"
+    assert PRODUCTION_FEATURE_SETS["total_tds"] == "market_novig"
+    assert PRODUCTION_FEATURE_SETS["ht_ft"] == "market_novig"
+
+    load_calibration_artifact.cache_clear()
+    art = load_calibration_artifact()
+    assert art["models"]["total_tds"]["residual_ridge"]["feature_names"] == []
+    assert art["models"]["total_fgs"]["residual_ridge"]["feature_names"] == ["mkt_total", "abs_mkt_margin"]
+    assert art["models"]["total_fgs"]["train_window"] == "recent_3y"
+    assert art["models"]["total_tds"]["cmp_nu"] > 1.0
+    assert art["models"]["total_fgs"]["cmp_nu"] > 1.0
+    assert "coherence_mode" not in art["models"]["ht_ft"]
 
 
 def _m03_market(
