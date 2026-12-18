@@ -682,6 +682,8 @@ def _run_engine_live_parity(dataset: list[dict[str, Any]]) -> dict[str, Any]:
             "wind_high": 0.0 if r["is_dome"] else (1.0 if r["wind"] >= 15.0 else 0.0),
         }
         p_htft = eq._predict_multinomial(art["models"]["ht_ft"], eng_feats)
+        if art["models"]["ht_ft"].get("coherence_mode") == "simple_proportional":
+            p_htft = apply_htft_coherence(p_htft, eng_ph, "simple_proportional")
         max_htft = max(max_htft, float(np.max(np.abs(np.array(eq._round_probs_to_100(p_htft)) - np.array(res["defaults"]["ht_ft"])))))
 
         mu_td = round(max(1.8, eq._predict_residual_ridge(art["models"]["total_tds"]["residual_ridge"], eng_feats)), 2)

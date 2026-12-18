@@ -12313,7 +12313,95 @@ def test_quiniela_gates_oos_results_and_promotions() -> None:
     assert art["models"]["total_fgs"]["train_window"] == "recent_3y"
     assert art["models"]["total_tds"]["cmp_nu"] > 1.0
     assert art["models"]["total_fgs"]["cmp_nu"] > 1.0
-    assert "coherence_mode" not in art["models"]["ht_ft"]
+    assert art["models"]["ht_ft"]["coherence_mode"] == "simple_proportional"
+
+
+def test_quiniela_htft_axiomatic_coherence_zero_violations() -> None:
+    """Product honesty decision (Gate 1 edge gate remains REJECTED):
+    simple_proportional + dev_1h removal guarantees 0 axiomatic violations and
+    exact invariance to 1H spread divergence across extreme synthetic and real Semana 15 slates,
+    while leaving all other 7 questions untouched.
+    """
+    from engine.quiniela import compute_nfl_quiniela_game, load_calibration_artifact
+
+    load_calibration_artifact.cache_clear()
+    art = load_calibration_artifact()
+    assert art["models"]["ht_ft"]["coherence_mode"] == "simple_proportional"
+
+    # 1. Synthetic extreme spreads, totals, and 1H spread divergences (±6.0 pts from 0.53 * full)
+    for sp in (-17.5, -13.5, -7.0, -3.0, 0.0, 1.5, 3.5, 11.5, 17.5):
+        for tot in (33.5, 44.5, 58.5):
+            base = compute_nfl_quiniela_game(
+                game_id=f"syn_{sp}_{tot}_base",
+                home_team="Philadelphia Eagles",
+                away_team="Seattle Seahawks",
+                commence_time="2026-12-20T18:00:00+00:00",
+                fair_home_spread=sp,
+                fair_total=tot,
+                fair_home_spread_1h=round(sp * 0.53, 2),
+                fair_total_1h=round(tot * 0.495, 2),
+                market_home_spread=sp,
+                market_total=tot,
+                market_home_spread_1h=round(sp * 0.53, 2),
+                market_total_1h=round(tot * 0.495, 2),
+            )
+            ph = base["params"]["home_win_prob_pct"]
+            h = base["defaults"]["ht_ft"]
+            assert round(sum(h), 1) == 100.0
+            assert (h[1] + h[3]) <= ph + 0.15, f"AH+HH>{ph} on sp={sp}, tot={tot}: {h}"
+            assert (h[1] + h[3] + h[4]) >= ph - 0.15, f"AH+HH+OT<{ph} on sp={sp}, tot={tot}: {h}"
+
+            # dev_1h invariance: shifting 1H spread by ±6.0 must NOT move ht_ft at all
+            for delta_1h in (-6.0, 6.0):
+                alt = compute_nfl_quiniela_game(
+                    game_id=f"syn_{sp}_{tot}_{delta_1h}",
+                    home_team="Philadelphia Eagles",
+                    away_team="Seattle Seahawks",
+                    commence_time="2026-12-20T18:00:00+00:00",
+                    fair_home_spread=sp,
+                    fair_total=tot,
+                    fair_home_spread_1h=round(sp * 0.53 + delta_1h, 2),
+                    fair_total_1h=round(tot * 0.495, 2),
+                    market_home_spread=sp,
+                    market_total=tot,
+                    market_home_spread_1h=round(sp * 0.53 + delta_1h, 2),
+                    market_total_1h=round(tot * 0.495, 2),
+                )
+                assert alt["defaults"]["ht_ft"] == h, f"dev_1h leaked into ht_ft on sp={sp}, delta_1h={delta_1h}"
+
+    # 2. Previously violating real Semana 15 matchups (including Seahawks @ Eagles)
+    slate = [
+        ("Philadelphia Eagles", "Seattle Seahawks", 11.5, 42.5, 4.0, 500.0, -700.0),
+        ("Buffalo Bills", "Chicago Bears", -3.0, 44.5, -3.5, -162.0, 136.0),
+        ("Carolina Panthers", "Cincinnati Bengals", 3.5, 47.5, 3.0, 160.0, -192.0),
+        ("Tennessee Titans", "Indianapolis Colts", 1.5, 40.5, 2.5, 108.0, -128.0),
+        ("Los Angeles Rams", "Dallas Cowboys", -3.5, 49.5, -3.5, -205.0, 170.0),
+    ]
+    for home, away, sp, tot, sp1h, hml, aml in slate:
+        res = compute_nfl_quiniela_game(
+            game_id=f"s15_{home}_{away}",
+            home_team=home,
+            away_team=away,
+            commence_time="2026-12-20T18:00:00+00:00",
+            fair_home_spread=sp,
+            fair_total=tot,
+            fair_home_spread_1h=sp1h,
+            fair_total_1h=round(tot * 0.495, 2),
+            market_home_spread=sp,
+            market_total=tot,
+            market_home_spread_1h=sp1h,
+            market_total_1h=round(tot * 0.495, 2),
+            home_ml_odds=hml,
+            away_ml_odds=aml,
+        )
+        ph = res["params"]["home_win_prob_pct"]
+        h = res["defaults"]["ht_ft"]
+        assert round(sum(h), 1) == 100.0
+        assert (h[1] + h[3]) <= ph + 0.15, f"{away} @ {home}: AH+HH={h[1]+h[3]:.1f} > {ph}"
+        assert (h[1] + h[3] + h[4]) >= ph - 0.15, f"{away} @ {home}: AH+HH+OT={h[1]+h[3]+h[4]:.1f} < {ph}"
+        # Other 7 questions remain intact and sum to 100
+        for qk in ("winning_margin", "total_tds", "total_points", "total_points_1h", "first_score", "highest_quarter", "total_fgs"):
+            assert round(sum(res["defaults"][qk]), 1) == 100.0
 
 
 def _m03_market(
