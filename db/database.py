@@ -334,7 +334,35 @@ CREATE TABLE IF NOT EXISTS nba_injury_team_log (
     UNIQUE(game_id, team, source, captured_at)
 );
 
+CREATE TABLE IF NOT EXISTS quiniela_snapshots (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    game_id TEXT NOT NULL,
+    commence_time TEXT NOT NULL,
+    snapshot_stage TEXT NOT NULL CHECK (snapshot_stage IN ('thu_open', 'pre_kickoff')),
+    captured_at TEXT NOT NULL,
+    model_version TEXT NOT NULL,
+    anchor_source TEXT NOT NULL,
+    market_home_spread REAL,
+    opening_home_spread REAL,
+    market_total REAL,
+    opening_total REAL,
+    market_home_spread_1h REAL,
+    market_total_1h REAL,
+    home_ml_odds REAL,
+    away_ml_odds REAL,
+    defaults_json TEXT NOT NULL,
+    params_json TEXT NOT NULL,
+    actual_outcomes_json TEXT,
+    graded_at TEXT,
+    UNIQUE(game_id, snapshot_stage),
+    FOREIGN KEY (game_id) REFERENCES games(game_id) ON DELETE CASCADE
+);
+
 -- Indexes for fast time-series and signal lookups
+CREATE INDEX IF NOT EXISTS idx_quiniela_snapshots_stage_commence
+    ON quiniela_snapshots (snapshot_stage, commence_time);
+CREATE INDEX IF NOT EXISTS idx_quiniela_snapshots_ungraded
+    ON quiniela_snapshots (graded_at, game_id);
 CREATE INDEX IF NOT EXISTS idx_nba_injury_snapshots_date_team
     ON nba_injury_snapshots (snapshot_date_et, team);
 CREATE INDEX IF NOT EXISTS idx_nba_injury_team_log_game

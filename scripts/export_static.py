@@ -226,8 +226,22 @@ def run_cloud_sync(db_path: Path | None = None) -> dict[str, Any]:
     except Exception as exc:
         logger.warning("CLV update failed: %s", exc)
 
+    try:
+        from validation.quiniela_snapshots import grade_quiniela_snapshots, log_quiniela_snapshots
+
+        summary["quiniela_snapshots"] = log_quiniela_snapshots(db_path=target_db)
+        summary["quiniela_graded"] = grade_quiniela_snapshots(db_path=target_db)
+    except Exception as exc:
+        logger.warning("Quiniela snapshot logging/grading failed (continuing): %s", exc)
+
     _checkpoint_sqlite(target_db)
     return summary
+
+
+def _quiniela_snapshots_status(db_path: Path) -> dict[str, Any]:
+    from validation.quiniela_snapshots import quiniela_snapshots_status
+
+    return quiniela_snapshots_status(db_path=db_path)
 
 
 def _nba_ot48_status(db_path: Path) -> dict[str, Any]:
@@ -340,6 +354,7 @@ def build_static_bundle(
             # T3: whether the OT/48 SOS ridge was active this sync (>= 99% of stored finals with n_ot)
             "nba_total_ot48": _nba_ot48_status(target_db),
         },
+        "quiniela_snapshots": _quiniela_snapshots_status(target_db),
     }
 
     files = {

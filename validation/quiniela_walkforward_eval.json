@@ -78,9 +78,11 @@
       "brier_v1": 0.7922,
       "brier_market": 0.7796,
       "brier_v2": 0.7769,
+      "brier_production": 0.7769,
       "hit_rate_v1_pct": 32.2,
       "hit_rate_market_pct": 33.4,
       "hit_rate_v2_pct": 33.4,
+      "hit_rate_production_pct": 33.4,
       "winner_features": "market_novig_key_nums",
       "by_season": {
         "2021": {
@@ -220,9 +222,11 @@
       "brier_v1": 0.6858,
       "brier_market": 0.6719,
       "brier_v2": 0.6723,
+      "brier_production": 0.6719,
       "hit_rate_v1_pct": 46.4,
       "hit_rate_market_pct": 48.3,
       "hit_rate_v2_pct": 48.3,
+      "hit_rate_production_pct": 48.3,
       "winner_features": "market_novig",
       "by_season": {
         "2021": {
@@ -341,9 +345,11 @@
       "brier_v1": 0.824,
       "brier_market": 0.8108,
       "brier_v2": 0.8084,
+      "brier_production": 0.8081,
       "hit_rate_v1_pct": 23.4,
       "hit_rate_market_pct": 24.8,
       "hit_rate_v2_pct": 25.3,
+      "hit_rate_production_pct": 25.3,
       "winner_features": "market_td_pg",
       "by_season": {
         "2021": {
@@ -462,9 +468,11 @@
       "brier_v1": 0.7872,
       "brier_market": 0.779,
       "brier_v2": 0.7807,
+      "brier_production": 0.779,
       "hit_rate_v1_pct": 28.7,
       "hit_rate_market_pct": 29.6,
       "hit_rate_v2_pct": 29.0,
+      "hit_rate_production_pct": 29.6,
       "winner_features": "market_gaussian",
       "by_season": {
         "2021": {
@@ -616,9 +624,11 @@
       "brier_v1": 0.7697,
       "brier_market": 0.7648,
       "brier_v2": 0.7633,
+      "brier_production": 0.7633,
       "hit_rate_v1_pct": 33.8,
       "hit_rate_market_pct": 35.1,
       "hit_rate_v2_pct": 35.0,
+      "hit_rate_production_pct": 35.0,
       "winner_features": "market_novig_key_totals",
       "by_season": {
         "2021": {
@@ -714,9 +724,11 @@
       "brier_v1": 0.7338,
       "brier_market": 0.7334,
       "brier_v2": 0.7341,
+      "brier_production": 0.7334,
       "hit_rate_v1_pct": 35.4,
       "hit_rate_market_pct": 35.8,
       "hit_rate_v2_pct": 36.2,
+      "hit_rate_production_pct": 35.8,
       "winner_features": "market_only",
       "by_season": {
         "2021": {
@@ -788,6 +800,43 @@
         }
       }
     },
+    "first_to_score": {
+      "question_key": "first_to_score",
+      "label_es": "Quién anota primero",
+      "n_oos": 1417,
+      "evaluation": "nested_walk_forward",
+      "logloss_prior": 0.692,
+      "logloss_v1": 0.6831,
+      "logloss_market": 0.6814,
+      "logloss_v2": 0.6821,
+      "logloss_production": 0.68142,
+      "production_feature_set": "market_only",
+      "production_delta_vs_market": 0.0,
+      "production_ci95_vs_market": [
+        0.0,
+        0.0
+      ],
+      "logloss_delta_vs_market": 0.0007,
+      "logloss_ci95_vs_market": [
+        -0.0006,
+        0.0021
+      ],
+      "beats_market_significant": false,
+      "logloss_delta_vs_v1": -0.0009,
+      "logloss_ci95_vs_v1": [
+        -0.007,
+        0.0047
+      ],
+      "brier_v1": 0.4898,
+      "brier_market": 0.4884,
+      "brier_v2": 0.4891,
+      "brier_production": 0.4884,
+      "hit_rate_v1_pct": 56.8,
+      "hit_rate_market_pct": 56.7,
+      "hit_rate_v2_pct": 56.4,
+      "hit_rate_production_pct": 56.7,
+      "winner_features": "market_only"
+    },
     "highest_quarter": {
       "question_key": "highest_quarter",
       "label_es": "Cuarto con más puntos",
@@ -835,9 +884,11 @@
       "brier_v1": 0.7398,
       "brier_market": 0.7307,
       "brier_v2": 0.7307,
+      "brier_production": 0.7307,
       "hit_rate_v1_pct": 35.5,
       "hit_rate_market_pct": 37.5,
       "hit_rate_v2_pct": 37.5,
+      "hit_rate_production_pct": 37.5,
       "winner_features": "empirical_prior_only",
       "by_season": {
         "2021": {
@@ -956,9 +1007,11 @@
       "brier_v1": 0.807,
       "brier_market": 0.7974,
       "brier_v2": 0.7954,
+      "brier_production": 0.7954,
       "hit_rate_v1_pct": 22.8,
       "hit_rate_market_pct": 24.7,
       "hit_rate_v2_pct": 25.1,
+      "hit_rate_production_pct": 25.1,
       "winner_features": "market_td_dome_wind",
       "by_season": {
         "2021": {

@@ -476,15 +476,14 @@ def compute_nfl_quiniela_game(
 
     m_grid, m_pmf_exact = _build_margin_pmf(mu_margin_cal, sigma_margin, abs_mult)
     m_pmf_exact = _anchor_margin_pmf_to_win_prob(m_grid, m_pmf_exact, mkt_home_win_prob)
-    m_pmf_mc = _run_1m_mc_counts(rng, m_pmf_exact, n_sims)
     wm_pcts = _round_probs_to_100(
         [
-            float(np.sum(m_pmf_mc[(m_grid <= -1) & (m_grid >= -4)])),
-            float(np.sum(m_pmf_mc[(m_grid <= -5) & (m_grid >= -9)])),
-            float(np.sum(m_pmf_mc[m_grid <= -10])),
-            float(np.sum(m_pmf_mc[(m_grid >= 1) & (m_grid <= 4)])),
-            float(np.sum(m_pmf_mc[(m_grid >= 5) & (m_grid <= 9)])),
-            float(np.sum(m_pmf_mc[m_grid >= 10])),
+            float(np.sum(m_pmf_exact[(m_grid <= -1) & (m_grid >= -4)])),
+            float(np.sum(m_pmf_exact[(m_grid <= -5) & (m_grid >= -9)])),
+            float(np.sum(m_pmf_exact[m_grid <= -10])),
+            float(np.sum(m_pmf_exact[(m_grid >= 1) & (m_grid <= 4)])),
+            float(np.sum(m_pmf_exact[(m_grid >= 5) & (m_grid <= 9)])),
+            float(np.sum(m_pmf_exact[m_grid >= 10])),
         ]
     )
     p_home_win = float(np.sum(m_pmf_exact[m_grid > 0]))
@@ -533,15 +532,14 @@ def compute_nfl_quiniela_game(
         td_grid, td_pmf_exact = _build_cmp_pmf(expected_total_tds, float(td_cmp_nu), max_k=15)
     else:
         td_grid, td_pmf_exact = _build_negbin_td_pmf(expected_total_tds, negbin_r, max_tds=15)
-    td_pmf_mc = _run_1m_mc_counts(rng, td_pmf_exact, n_sims)
     td_pcts = _round_probs_to_100(
         [
-            float(np.sum(td_pmf_mc[td_grid <= 2])),
-            float(td_pmf_mc[3]),
-            float(td_pmf_mc[4]),
-            float(td_pmf_mc[5]),
-            float(td_pmf_mc[6]),
-            float(np.sum(td_pmf_mc[td_grid >= 7])),
+            float(np.sum(td_pmf_exact[td_grid <= 2])),
+            float(td_pmf_exact[3]),
+            float(td_pmf_exact[4]),
+            float(td_pmf_exact[5]),
+            float(td_pmf_exact[6]),
+            float(np.sum(td_pmf_exact[td_grid >= 7])),
         ]
     )
 
@@ -559,14 +557,13 @@ def compute_nfl_quiniela_game(
         mult_tot = None
 
     t_grid, t_pmf_exact = _build_total_pmf(mu_tot_cal, sigma_tot, mult_tot, max_pts=90)
-    t_pmf_mc = _run_1m_mc_counts(rng, t_pmf_exact, n_sims)
     tp_pcts = _round_probs_to_100(
         [
-            float(np.sum(t_pmf_mc[t_grid <= 34])),
-            float(np.sum(t_pmf_mc[(t_grid >= 35) & (t_grid <= 41)])),
-            float(np.sum(t_pmf_mc[(t_grid >= 42) & (t_grid <= 48)])),
-            float(np.sum(t_pmf_mc[(t_grid >= 49) & (t_grid <= 55)])),
-            float(np.sum(t_pmf_mc[t_grid >= 56])),
+            float(np.sum(t_pmf_exact[t_grid <= 34])),
+            float(np.sum(t_pmf_exact[(t_grid >= 35) & (t_grid <= 41)])),
+            float(np.sum(t_pmf_exact[(t_grid >= 42) & (t_grid <= 48)])),
+            float(np.sum(t_pmf_exact[(t_grid >= 49) & (t_grid <= 55)])),
+            float(np.sum(t_pmf_exact[t_grid >= 56])),
         ]
     )
 
@@ -590,14 +587,13 @@ def compute_nfl_quiniela_game(
         mult_1h = None
 
     t1h_grid, t1h_pmf_exact = _build_total_pmf(mu_1h_cal, sigma_1h, mult_1h, max_pts=65)
-    t1h_pmf_mc = _run_1m_mc_counts(rng, t1h_pmf_exact, n_sims)
     tp1h_pcts = _round_probs_to_100(
         [
-            float(np.sum(t1h_pmf_mc[t1h_grid <= 17])),
-            float(np.sum(t1h_pmf_mc[(t1h_grid >= 18) & (t1h_grid <= 21)])),
-            float(np.sum(t1h_pmf_mc[(t1h_grid >= 22) & (t1h_grid <= 25)])),
-            float(np.sum(t1h_pmf_mc[(t1h_grid >= 26) & (t1h_grid <= 29)])),
-            float(np.sum(t1h_pmf_mc[t1h_grid >= 30])),
+            float(np.sum(t1h_pmf_exact[t1h_grid <= 17])),
+            float(np.sum(t1h_pmf_exact[(t1h_grid >= 18) & (t1h_grid <= 21)])),
+            float(np.sum(t1h_pmf_exact[(t1h_grid >= 22) & (t1h_grid <= 25)])),
+            float(np.sum(t1h_pmf_exact[(t1h_grid >= 26) & (t1h_grid <= 29)])),
+            float(np.sum(t1h_pmf_exact[t1h_grid >= 30])),
         ]
     )
 
@@ -639,15 +635,14 @@ def compute_nfl_quiniela_game(
         fg_grid, fg_pmf_exact = _build_cmp_pmf(expected_total_fgs, float(fg_cmp_nu), max_k=12)
     else:
         fg_grid, fg_pmf_exact = _build_negbin_td_pmf(expected_total_fgs, fg_negbin_r, max_tds=12)
-    fg_pmf_mc = _run_1m_mc_counts(rng, fg_pmf_exact, n_sims)
     fg_pcts = _round_probs_to_100(
         [
-            float(fg_pmf_mc[0]),
-            float(fg_pmf_mc[1]),
-            float(fg_pmf_mc[2]),
-            float(fg_pmf_mc[3]),
-            float(fg_pmf_mc[4]),
-            float(np.sum(fg_pmf_mc[fg_grid >= 5])),
+            float(fg_pmf_exact[0]),
+            float(fg_pmf_exact[1]),
+            float(fg_pmf_exact[2]),
+            float(fg_pmf_exact[3]),
+            float(fg_pmf_exact[4]),
+            float(np.sum(fg_pmf_exact[fg_grid >= 5])),
         ]
     )
 
@@ -668,7 +663,9 @@ def compute_nfl_quiniela_game(
             "eff_home_spread_1h": round(cur_spread_1h, 2),
             "eff_total_1h": round(mu_1h_cal, 1),
             "market_home_spread": round(cur_spread, 2),
+            "opening_home_spread": round(float(opening_home_spread), 2) if opening_home_spread is not None else None,
             "market_total": round(cur_total, 1),
+            "opening_total": round(float(opening_total), 1) if opening_total is not None else None,
             "anchor_source": anchor_source,
             "projected_home_pts": proj_home,
             "projected_away_pts": proj_away,

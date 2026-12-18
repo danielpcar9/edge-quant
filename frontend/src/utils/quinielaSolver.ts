@@ -63,7 +63,7 @@ export const QUINIELA_TEMPLATES: QuinielaQuestionTemplate[] = [
     questionEs: '¿Quién ganará y por cuántos puntos?',
     supportsCustomRanges: true,
     helperEs:
-      'Momios del mercado + eficiencia ofensiva y jugadas explosivas + márgenes más comunes en la NFL (3 y 7 puntos).',
+      'Momios del mercado sin vig y márgenes más comunes en la NFL (3, 7 y 14 puntos).',
   },
   {
     type: 'ht_ft',
@@ -71,7 +71,7 @@ export const QUINIELA_TEMPLATES: QuinielaQuestionTemplate[] = [
     questionEs: '¿Cuál será el resultado del medio tiempo y tiempo completo?',
     supportsCustomRanges: false,
     helperEs:
-      'Aprendido de 1,960 partidos NFL con los momios del mercado (ganador y spread de 1ª mitad y partido) y la frecuencia real de empates al medio tiempo (~10%).',
+      'Calibrado con 1,960 partidos NFL usando momios del mercado (ganador, spread y total) y la frecuencia real de empates al medio tiempo (~7.3%).',
   },
   {
     type: 'total_tds',
@@ -79,7 +79,7 @@ export const QUINIELA_TEMPLATES: QuinielaQuestionTemplate[] = [
     questionEs: '¿Cuántos touchdowns se anotarán en total?',
     supportsCustomRanges: true,
     helperEs:
-      'Momios del mercado + qué tanto anota cada equipo cerca de la zona de anotación + touchdowns por partido.',
+      'Total del mercado + touchdowns por partido de ambos equipos (distribución CMP).',
   },
   {
     type: 'total_fgs',
@@ -87,7 +87,7 @@ export const QUINIELA_TEMPLATES: QuinielaQuestionTemplate[] = [
     questionEs: '¿Cuántos goles de campo se anotarán en total?',
     supportsCustomRanges: true,
     helperEs:
-      'Probado en 1,960 partidos NFL con el total del mercado, el margen esperado, estadio techado, viento y anotaciones cerca de la zona de anotación.',
+      'Calibrado en partidos NFL con el total del mercado, margen, techo, viento y proporción de touchdowns (distribución CMP).',
   },
   {
     type: 'total_points',
@@ -95,7 +95,7 @@ export const QUINIELA_TEMPLATES: QuinielaQuestionTemplate[] = [
     questionEs: '¿Cuántos puntos se anotarán en total?',
     supportsCustomRanges: true,
     helperEs:
-      'Momios del mercado + los totales que más se repiten en la NFL.',
+      'Distribución gaussiana centrada en el total actual del mercado.',
   },
   {
     type: 'first_score',
@@ -103,7 +103,7 @@ export const QUINIELA_TEMPLATES: QuinielaQuestionTemplate[] = [
     questionEs: '¿Cuál será la primera anotación del partido?',
     supportsCustomRanges: false,
     helperEs:
-      'Aprendido de 1,960 partidos NFL con los momios de ganador, spread y total.',
+      'Calibrado con 1,960 partidos NFL con los momios de ganador, spread y total.',
   },
   {
     type: 'highest_quarter',
@@ -111,7 +111,7 @@ export const QUINIELA_TEMPLATES: QuinielaQuestionTemplate[] = [
     questionEs: '¿Cuál será el cuarto con más puntos?',
     supportsCustomRanges: false,
     helperEs:
-      'Aprendido de partidos NFL usando el total y el spread del mercado (el 2.° y 4.° cuarto suelen tener más puntos).',
+      'Calibrado con partidos NFL usando el total y el spread del mercado (el 2.° y 4.° cuarto suelen tener más puntos).',
   },
   {
     type: 'total_points_1h',
@@ -119,7 +119,7 @@ export const QUINIELA_TEMPLATES: QuinielaQuestionTemplate[] = [
     questionEs: '¿Cuántos puntos se anotarán en la primera mitad (1H)?',
     supportsCustomRanges: true,
     helperEs:
-      'Total del mercado de 1ª mitad y partido + eficiencia ofensiva, ritmo, estadio techado y viento.',
+      'Total del mercado de 1ª mitad y partido + los totales de primera mitad más comunes en la NFL.',
   },
   {
     type: 'first_to_score',
@@ -538,38 +538,6 @@ export function solveQuinielaQuestion(
  */
 export const WEEKLY_BALLOT_VERSION = '2026-novi-j15-dal-sea-8plus';
 
-const WEEKLY_SUGGESTED_SLOTS: {
-  awayKw: string;
-  homeKw: string;
-  questionType: QuinielaQuestionType;
-  cutoffs?: QuinielaCutoffs;
-}[] = [
-  {
-    awayKw: 'Cowboys',
-    homeKw: 'Seahawks',
-    questionType: 'winning_margin',
-    cutoffs: { marginCuts: [3, 7], includeTie: true },
-  },
-  { awayKw: 'Bills', homeKw: 'Patriots', questionType: 'ht_ft' },
-  { awayKw: 'Texans', homeKw: 'Steelers', questionType: 'total_points' },
-  { awayKw: 'Eagles', homeKw: 'Cardinals', questionType: 'total_tds' },
-  { awayKw: '49ers', homeKw: 'Giants', questionType: 'first_score' },
-  { awayKw: 'Bengals', homeKw: 'Browns', questionType: 'total_fgs' },
-];
-
-export function getSuggestedCutoffs(
-  game: QuinielaGame,
-  questionType: QuinielaQuestionType
-): QuinielaCutoffs | undefined {
-  const slot = WEEKLY_SUGGESTED_SLOTS.find(
-    (s) =>
-      s.questionType === questionType &&
-      game.away_team.toLowerCase().includes(s.awayKw.toLowerCase()) &&
-      game.home_team.toLowerCase().includes(s.homeKw.toLowerCase())
-  );
-  return slot?.cutoffs ? { ...slot.cutoffs } : undefined;
-}
-
 const ROTATING_FALLBACK_TYPES: QuinielaQuestionType[] = [
   'winning_margin',
   'ht_ft',
@@ -579,48 +547,39 @@ const ROTATING_FALLBACK_TYPES: QuinielaQuestionType[] = [
   'total_fgs',
 ];
 
+export function filterUpcomingQuinielaGames(
+  games: QuinielaGame[],
+  nowMs: number
+): QuinielaGame[] {
+  return games.filter((g) => {
+    const kickoff = Date.parse(g.commence_time);
+    return !Number.isFinite(kickoff) || kickoff > nowMs;
+  });
+}
+
+export function getQuinielaLineMoveNotice(
+  params: QuinielaGame['params']
+): string | null {
+  const open = params.opening_home_spread;
+  const curr = params.market_home_spread;
+  if (typeof open !== 'number' || typeof curr !== 'number' || !Number.isFinite(open) || !Number.isFinite(curr)) {
+    return null;
+  }
+  const delta = Math.round((curr - open) * 10) / 10;
+  const flipped = (open < 0 && curr > 0) || (open > 0 && curr < 0);
+  if (Math.abs(delta) < 3.0 && !flipped) {
+    return null;
+  }
+  const sign = delta > 0 ? '+' : '';
+  return `Línea movida ${sign}${delta.toFixed(1)} pts desde apertura${flipped ? ' · cambio de favorito' : ''}`;
+}
+
 export function buildDefaultBallot(games: QuinielaGame[]): QuinielaBallotItem[] {
-  if (games.length === 0) return [];
-
-  const matched: QuinielaBallotItem[] = [];
-  const usedGameIds = new Set<string>();
-
-  for (let i = 0; i < WEEKLY_SUGGESTED_SLOTS.length; i += 1) {
-    const slot = WEEKLY_SUGGESTED_SLOTS[i];
-    const g = games.find(
-      (cand) =>
-        cand.away_team.toLowerCase().includes(slot.awayKw.toLowerCase()) &&
-        cand.home_team.toLowerCase().includes(slot.homeKw.toLowerCase())
-    );
-    if (g) {
-      matched.push({
-        id: `q-${i + 1}-${g.game_id}`,
-        gameId: g.game_id,
-        questionType: slot.questionType,
-        ...(slot.cutoffs ? { cutoffs: slot.cutoffs } : {}),
-      });
-      usedGameIds.add(g.game_id);
-    }
-  }
-
-  if (matched.length >= 4) {
-    return matched;
-  }
-
-  // Generic future week: take up to 6 upcoming NFL matchups with the 6 core Noviquiniela question types
-  const fallback: QuinielaBallotItem[] = [...matched];
-  for (const g of games) {
-    if (fallback.length >= 6) break;
-    if (usedGameIds.has(g.game_id)) continue;
-    const idx = fallback.length;
-    fallback.push({
-      id: `q-${idx + 1}-${g.game_id}`,
-      gameId: g.game_id,
-      questionType: ROTATING_FALLBACK_TYPES[idx % ROTATING_FALLBACK_TYPES.length],
-    });
-    usedGameIds.add(g.game_id);
-  }
-  return fallback;
+  return games.slice(0, 6).map((g, idx) => ({
+    id: `q-${idx + 1}-${g.game_id}`,
+    gameId: g.game_id,
+    questionType: ROTATING_FALLBACK_TYPES[idx % ROTATING_FALLBACK_TYPES.length],
+  }));
 }
 
 export const QUINIELA_BALLOT_STORAGE_KEY = 'edge_quant_quiniela_ballot_v1';

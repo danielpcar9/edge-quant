@@ -360,3 +360,72 @@ describe('firestore.rules quinielaBallot schema contract', () => {
     assert.equal(reqBlock[1].includes('quinielaBallot'), false);
   });
 });
+
+describe('Quiniela hygiene helpers & line-move badge', () => {
+  it('filters out started games with commence_time <= nowMs', () => {
+    const nowMs = Date.parse('2026-12-18T20:00:00Z');
+    const games = [
+      { game_id: 'past', commence_time: '2026-12-18T19:59:59Z' },
+      { game_id: 'exact', commence_time: '2026-12-18T20:00:00Z' },
+      { game_id: 'future', commence_time: '2026-12-18T20:00:01Z' },
+    ];
+    const upcoming = quinielaSolver.filterUpcomingQuinielaGames(games, nowMs);
+    assert.deepEqual(
+      upcoming.map((g) => g.game_id),
+      ['future']
+    );
+  });
+
+  it('builds default ballot directly from live games (up to 6) with no hardcoded stale slots', () => {
+    const games = Array.from({ length: 8 }, (_, i) => ({
+      game_id: `live_${i + 1}`,
+      away_team: `Away ${i + 1}`,
+      home_team: `Home ${i + 1}`,
+      commence_time: '2026-12-20T18:00:00Z',
+    }));
+    const ballot = quinielaSolver.buildDefaultBallot(games);
+    assert.equal(ballot.length, 6);
+    assert.deepEqual(
+      ballot.map((b) => b.gameId),
+      ['live_1', 'live_2', 'live_3', 'live_4', 'live_5', 'live_6']
+    );
+    assert.deepEqual(
+      ballot.map((b) => b.questionType),
+      ['winning_margin', 'ht_ft', 'total_points', 'total_tds', 'first_score', 'total_fgs']
+    );
+    assert.equal(ballot.every((b) => b.cutoffs === undefined), true);
+  });
+
+  it('formats line-move notice for >= 3.0 pt moves and favorite flips only', () => {
+    assert.equal(
+      quinielaSolver.getQuinielaLineMoveNotice({ opening_home_spread: 1.5, market_home_spread: -4.5 }),
+      'Línea movida -6.0 pts desde apertura · cambio de favorito'
+    );
+    assert.equal(
+      quinielaSolver.getQuinielaLineMoveNotice({ opening_home_spread: -2.5, market_home_spread: -10.5 }),
+      'Línea movida -8.0 pts desde apertura'
+    );
+    assert.equal(
+      quinielaSolver.getQuinielaLineMoveNotice({ opening_home_spread: -0.5, market_home_spread: 0.5 }),
+      'Línea movida +1.0 pts desde apertura · cambio de favorito'
+    );
+    assert.equal(
+      quinielaSolver.getQuinielaLineMoveNotice({ opening_home_spread: -3.0, market_home_spread: -3.5 }),
+      null
+    );
+    assert.equal(
+      quinielaSolver.getQuinielaLineMoveNotice({ opening_home_spread: null, market_home_spread: -4.5 }),
+      null
+    );
+  });
+
+  it('keeps QUINIELA_TEMPLATES copy honest about active model features', () => {
+    const allHelper = quinielaSolver.QUINIELA_TEMPLATES.map((t) => t.helperEs.toLowerCase()).join(' ');
+    assert.equal(allHelper.includes('eficiencia ofensiva'), false);
+    assert.equal(allHelper.includes('jugadas explosivas'), false);
+    assert.equal(allHelper.includes('zona de anotación'), false);
+    const htft = quinielaSolver.QUINIELA_TEMPLATES.find((t) => t.type === 'ht_ft');
+    assert.equal(htft.helperEs.includes('~10%'), false);
+    assert.equal(htft.helperEs.includes('~7.3%'), true);
+  });
+});

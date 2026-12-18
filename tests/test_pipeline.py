@@ -51,6 +51,7 @@ def test_step1_sqlite_wal_schema(tmp_path: Path) -> None:
         "nhl_team_goalies",
         "odds_snapshots",
         "public_splits",
+        "quiniela_snapshots",
         "signals_log",
         "team_defensive_context",
         "team_half_profiles",
@@ -12723,3 +12724,272 @@ def test_2of3_fair_plus_market_ev_nonpositive_copy_states_real_stake() -> None:
     sig = evaluate_total_matchup(game, _m03_fair("NBA", -3.0), _m03_market(226.0, rlm_side="under", away_odds=-400.0))
     assert sig is not None and sig.tier == 1 and sig.stake_units == 0.75
     assert sig.notes == "2 de 3 pilares a favor pero el momio actual reduce el EV · Evalúa mejor momio (0.75u)"
+def test_quiniela_exact_pmf_defaults_and_opening_lines() -> None:
+    """Defaults must come directly from exact PMFs (zero MC jitter across n_sims) and expose opening lines."""
+    import numpy as np
+
+    from engine.quiniela import _round_probs_to_100, compute_nfl_quiniela_game
+
+    common = dict(
+        game_id="nfl_exact_pmf",
+        home_team="Minnesota Vikings",
+        away_team="Detroit Lions",
+        commence_time="2026-12-21T01:20:00+00:00",
+        fair_home_spread=-2.0,
+        fair_total=45.5,
+        fair_home_spread_1h=-1.0,
+        fair_total_1h=22.5,
+        opening_home_spread=1.5,
+        opening_total=46.5,
+        market_home_spread=-4.5,
+        market_total=45.0,
+        home_ml_odds=-210,
+        away_ml_odds=175,
+        is_indoor=True,
+    )
+    a = compute_nfl_quiniela_game(**common, n_sims=100)
+    b = compute_nfl_quiniela_game(**common, n_sims=1_000_000)
+    assert a["defaults"] == b["defaults"]
+    assert a["params"]["opening_home_spread"] == 1.5
+    assert a["params"]["opening_total"] == 46.5
+    assert a["params"]["market_home_spread"] == -4.5
+    assert a["params"]["market_total"] == 45.0
+
+    # Verify winning_margin defaults match exact margin PMF band sums
+    m_min = a["pmfs"]["margin_min"]
+    m_pmf = np.asarray(a["pmfs"]["margin"], dtype=np.float64)
+    m_grid = np.arange(m_min, m_min + len(m_pmf))
+    expected_wm = _round_probs_to_100(
+        [
+            float(np.sum(m_pmf[(m_grid <= -1) & (m_grid >= -4)])),
+            float(np.sum(m_pmf[(m_grid <= -5) & (m_grid >= -9)])),
+            float(np.sum(m_pmf[m_grid <= -10])),
+            float(np.sum(m_pmf[(m_grid >= 1) & (m_grid <= 4)])),
+            float(np.sum(m_pmf[(m_grid >= 5) & (m_grid <= 9)])),
+            float(np.sum(m_pmf[m_grid >= 10])),
+        ]
+    )
+    assert a["defaults"]["winning_margin"] == expected_wm
+
+
+def test_quiniela_api_aligns_moneyline_book_priority_and_ignores_nulls(tmp_path: Path) -> None:
+    """GET /api/quiniela/nfl must reuse _load_moneyline_snapshots_ro (book priority + NOT NULL + UTC)."""
+    from datetime import datetime, timedelta, timezone
+
+    from fastapi.testclient import TestClient
+
+    from api.server import create_app
+    from db.database import db_session, init_db
+    from engine.quiniela import devig_moneyline_home_prob
+
+    db_file = tmp_path / "q_ml.db"
+    init_db(db_path=db_file)
+    future = (datetime.now(timezone.utc) + timedelta(days=2)).isoformat()
+    t_old = (datetime.now(timezone.utc) - timedelta(hours=3)).isoformat()
+    t_new = (datetime.now(timezone.utc) - timedelta(hours=1)).isoformat()
+
+    with db_session(db_path=db_file, read_only=False) as conn:
+        conn.execute(
+            """
+            INSERT INTO games (game_id, sport, home_team, away_team, commence_time, status, is_indoor)
+            VALUES ('g_qml', 'NFL', 'Minnesota Vikings', 'Detroit Lions', ?, 'scheduled', 1)
+            """,
+            (future,),
+        )
+        for team, off_m, def_m in (("Minnesota Vikings", 0.05, -0.02), ("Detroit Lions", 0.04, 0.01)):
+            conn.execute(
+                """
+                INSERT INTO team_stats (sport, team, updated_at, off_metric, def_metric, pace_or_tempo)
+                VALUES ('NFL', ?, ?, ?, ?, 62.0)
+                """,
+                (team, t_new, off_m, def_m),
+            )
+        conn.execute(
+            """
+            INSERT INTO odds_snapshots (game_id, timestamp, bookmaker, market, home_line, home_odds, away_line, away_odds, is_opening)
+            VALUES ('g_qml', ?, 'pinnacle', 'spreads', 1.5, -110, -1.5, -110, 1),
+                   ('g_qml', ?, 'pinnacle', 'spreads', -4.5, -110, 4.5, -110, 0),
+                   ('g_qml', ?, 'pinnacle', 'totals', 46.5, -110, 46.5, -110, 1),
+                   ('g_qml', ?, 'pinnacle', 'totals', 45.0, -110, 45.0, -110, 0)
+            """,
+            (t_old, t_new, t_old, t_new),
+        )
+        # Pinnacle valid odds (-220 / +180), newer NULL consensus row, and valid older consensus row
+        conn.execute(
+            """
+            INSERT INTO moneyline_odds (game_id, timestamp, bookmaker, home_odds, away_odds)
+            VALUES ('g_qml', ?, 'pinnacle', -220, 180),
+                   ('g_qml', ?, 'consensus', -110, -110),
+                   ('g_qml', ?, 'consensus', NULL, NULL)
+            """,
+            (t_old, t_old, t_new),
+        )
+
+    client = TestClient(create_app(db_path=db_file))
+    resp = client.get("/api/quiniela/nfl")
+    assert resp.status_code == 200
+    payload = resp.json()
+    assert payload["count"] == 1
+    params = payload["games"][0]["params"]
+    assert params["opening_home_spread"] == 1.5
+    assert params["market_home_spread"] == -4.5
+    assert params["opening_total"] == 46.5
+    assert params["market_total"] == 45.0
+    expected_hp = round(devig_moneyline_home_prob(-220, 180, 4.5) * 100.0, 1)
+    assert params["home_win_prob_pct"] == expected_hp
+
+
+def test_quiniela_snapshots_anti_leakage_grading_and_meta_status(tmp_path: Path) -> None:
+    """quiniela_snapshots keeps thu_open immutable, freezes pre_kickoff at kickoff, grades finals, and reports status in meta.json."""
+    import json
+    from datetime import datetime, timedelta, timezone
+
+    from db.database import db_session, init_db
+    from scripts.export_static import build_static_bundle
+    from validation.quiniela_snapshots import (
+        grade_quiniela_snapshots,
+        log_quiniela_snapshots,
+        quiniela_snapshots_status,
+    )
+
+    db_file = tmp_path / "q_snap.db"
+    init_db(db_path=db_file)
+    kickoff = datetime(2026, 12, 20, 18, 0, tzinfo=timezone.utc)
+    t_thu = kickoff - timedelta(hours=72)
+    t_sun_pre = kickoff - timedelta(minutes=30)
+    t_post_kick = kickoff + timedelta(minutes=1)
+
+    with db_session(db_path=db_file, read_only=False) as conn:
+        conn.execute(
+            """
+            INSERT INTO games (game_id, sport, home_team, away_team, commence_time, status, is_indoor)
+            VALUES ('g_qs1', 'NFL', 'Minnesota Vikings', 'Detroit Lions', ?, 'scheduled', 1)
+            """,
+            (kickoff.isoformat(),),
+        )
+        for team in ("Minnesota Vikings", "Detroit Lions"):
+            conn.execute(
+                """
+                INSERT INTO team_stats (sport, team, updated_at, off_metric, def_metric, pace_or_tempo)
+                VALUES ('NFL', ?, ?, 0.02, -0.01, 62.0)
+                """,
+                (team, t_thu.isoformat()),
+            )
+        conn.execute(
+            """
+            INSERT INTO odds_snapshots (game_id, timestamp, bookmaker, market, home_line, home_odds, away_line, away_odds, is_opening)
+            VALUES ('g_qs1', ?, 'consensus', 'spreads', 1.5, -110, -1.5, -110, 1),
+                   ('g_qs1', ?, 'consensus', 'totals', 45.5, -110, 45.5, -110, 1)
+            """,
+            (t_thu.isoformat(), t_thu.isoformat()),
+        )
+
+    # 1. Thursday capture inserts both thu_open and pre_kickoff
+    s1 = log_quiniela_snapshots(db_path=db_file, now=t_thu)
+    assert s1 == {"thu_open_inserted": 1, "pre_kickoff_upserted": 1, "active_games": 1}
+
+    # 2. Line moves before kickoff -> pre_kickoff updates, thu_open stays immutable
+    with db_session(db_path=db_file, read_only=False) as conn:
+        conn.execute(
+            """
+            INSERT INTO odds_snapshots (game_id, timestamp, bookmaker, market, home_line, home_odds, away_line, away_odds, is_opening)
+            VALUES ('g_qs1', ?, 'consensus', 'spreads', -4.5, -110, 4.5, -110, 0)
+            """,
+            (t_sun_pre.isoformat(),),
+        )
+    s2 = log_quiniela_snapshots(db_path=db_file, now=t_sun_pre)
+    assert s2 == {"thu_open_inserted": 0, "pre_kickoff_upserted": 1, "active_games": 1}
+
+    with db_session(db_path=db_file, read_only=True) as conn:
+        rows = {
+            r["snapshot_stage"]: dict(r)
+            for r in conn.execute("SELECT * FROM quiniela_snapshots WHERE game_id = 'g_qs1'").fetchall()
+        }
+    assert rows["thu_open"]["market_home_spread"] == 1.5
+    assert rows["pre_kickoff"]["market_home_spread"] == -4.5
+    assert rows["pre_kickoff"]["opening_home_spread"] == 1.5
+    defaults = json.loads(rows["pre_kickoff"]["defaults_json"])
+    assert "first_to_score" in defaults and len(defaults["first_to_score"]) == 2
+
+    # 3. Anti-leakage: after kickoff, even a new line must NEVER overwrite pre_kickoff
+    with db_session(db_path=db_file, read_only=False) as conn:
+        conn.execute(
+            """
+            INSERT INTO odds_snapshots (game_id, timestamp, bookmaker, market, home_line, home_odds, away_line, away_odds, is_opening)
+            VALUES ('g_qs1', ?, 'consensus', 'spreads', -9.5, -110, 9.5, -110, 0)
+            """,
+            (t_post_kick.isoformat(),),
+        )
+    s3 = log_quiniela_snapshots(db_path=db_file, now=t_post_kick)
+    assert s3["pre_kickoff_upserted"] == 0
+    with db_session(db_path=db_file, read_only=True) as conn:
+        frozen = conn.execute(
+            "SELECT market_home_spread, captured_at FROM quiniela_snapshots WHERE game_id = 'g_qs1' AND snapshot_stage = 'pre_kickoff'"
+        ).fetchone()
+    assert frozen["market_home_spread"] == -4.5
+    assert frozen["captured_at"] == t_sun_pre.isoformat()
+
+    # 4. Meta status helper reports counts accurately (0 extra KV files in build_static_bundle)
+    st = quiniela_snapshots_status(db_path=db_file, now=t_sun_pre)
+    assert st["active_games"] == 1
+    assert st["active_thu_open"] == 1
+    assert st["active_pre_kickoff"] == 1
+    assert st["total_rows"] == 2
+    assert st["graded"] == 0
+
+    files, meta = build_static_bundle(db_path=db_file)
+    assert len(files) == 11
+    assert "quiniela_snapshots" in meta
+
+    # 5. Grading populates actual_outcomes_json and sets graded_at when all 8 outcomes exist
+    with db_session(db_path=db_file, read_only=False) as conn:
+        conn.execute(
+            """
+            UPDATE games SET status = 'final', home_score = 27, away_score = 20, home_score_1h = 14, away_score_1h = 10
+            WHERE game_id = 'g_qs1'
+            """
+        )
+    graded_n = grade_quiniela_snapshots(
+        db_path=db_file,
+        now=kickoff + timedelta(hours=4),
+        pbp_outcomes={
+            ("Minnesota Vikings", "Detroit Lions", "2026-12-20"): {
+                "margin_1h": 4,
+                "total_1h": 24,
+                "total_tds": 5,
+                "total_fgs": 4,
+                "first_score_cls": 2,
+                "hq_cls": 1,
+            }
+        },
+        fetch_pbp=False,
+    )
+    assert graded_n == 1
+    with db_session(db_path=db_file, read_only=True) as conn:
+        graded_row = conn.execute(
+            "SELECT actual_outcomes_json, graded_at FROM quiniela_snapshots WHERE game_id = 'g_qs1' AND snapshot_stage = 'pre_kickoff'"
+        ).fetchone()
+    assert graded_row["graded_at"] is not None
+    outcomes = json.loads(graded_row["actual_outcomes_json"])
+    assert outcomes["margin_ft"] == 7 and outcomes["total_ft"] == 47
+    assert outcomes["total_tds"] == 5 and outcomes["total_fgs"] == 4
+
+
+def test_quiniela_validation_report_has_production_metrics_and_first_to_score() -> None:
+    """Both calibration artifact and eval report carry production Brier/hit-rate and first_to_score."""
+    import json
+    from pathlib import Path
+
+    cal = json.loads(Path("config/quiniela_calibration.json").read_text(encoding="utf-8"))
+    wf = json.loads(Path("validation/quiniela_walkforward_eval.json").read_text(encoding="utf-8"))
+    for rep in (cal["validation_report"], wf["validation_report"]):
+        assert "first_to_score" in rep
+        f2s = rep["first_to_score"]
+        assert f2s["n_oos"] == 1417
+        assert f2s["production_feature_set"] == "market_only"
+        for q, row in rep.items():
+            assert "brier_production" in row, f"{q} missing brier_production"
+            assert "hit_rate_production_pct" in row, f"{q} missing hit_rate_production_pct"
+            assert "logloss_production" in row, f"{q} missing logloss_production"
+        assert rep["total_points"]["hit_rate_production_pct"] == 29.6
+        assert rep["total_points"]["brier_production"] == 0.779

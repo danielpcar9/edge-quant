@@ -1444,6 +1444,130 @@ def compute_active_signals_for_market(
 
 
 
+def build_active_nfl_quiniela_entries(
+    db_path: Path | None = None,
+    now: datetime | None = None,
+) -> tuple[list[dict[str, Any]], dict[str, dict[str, Any]]]:
+    """Compute active NFL Quiniela entries and their raw market inputs (single source of truth for API & snapshots)."""
+    target_db = Path(db_path or settings.db_path)
+    if not target_db.exists():
+        init_db(db_path=target_db)
+    now_iso = (now or datetime.now(timezone.utc)).astimezone(timezone.utc).isoformat()
+    entries: list[dict[str, Any]] = []
+    raw_inputs: dict[str, dict[str, Any]] = {}
+
+    with db_session(db_path=target_db, read_only=True) as conn:
+        games = conn.execute(
+            """
+            SELECT * FROM games
+            WHERE sport = 'NFL' AND status = 'scheduled' AND commence_time > ?
+            ORDER BY commence_time ASC
+            """,
+            (now_iso,),
+        ).fetchall()
+
+        for g_row in games:
+            game = dict(g_row)
+            gid = game["game_id"]
+            fair_full, _, _, _ = _compute_fair_ro(
+                conn,
+                "NFL",
+                game["home_team"],
+                game["away_team"],
+                is_neutral=bool(game.get("is_neutral", 0)),
+                is_indoor=bool(game.get("is_indoor", 0)),
+                weather_condition=game.get("weather_condition"),
+                period="full",
+            )
+            if not fair_full:
+                continue
+            h_prof = _get_team_half_profile_ro(conn, "NFL", game["home_team"])
+            a_prof = _get_team_half_profile_ro(conn, "NFL", game["away_team"])
+            fair_1h = calculate_first_half_fair_line(fair_full, h_prof, a_prof)
+
+            _, sp_snaps = _load_game_snapshots_ro(conn, gid, market="spreads")
+            _, tot_snaps = _load_game_snapshots_ro(conn, gid, market="totals")
+            _, sp1h_snaps = _load_game_snapshots_ro(conn, gid, market="spreads_1h")
+            _, tot1h_snaps = _load_game_snapshots_ro(conn, gid, market="totals_1h")
+
+            def _opening_val(snaps_list: list[dict[str, Any]]) -> float | None:
+                valid = [s for s in snaps_list if s.get("home_line") is not None]
+                if not valid:
+                    return None
+                op = next((s for s in valid if s.get("is_opening")), valid[0])
+                return float(op["home_line"])
+
+            def _current_val(snaps_list: list[dict[str, Any]]) -> float | None:
+                latest = _latest_valid_snapshot_ro(snaps_list, ("home_line",))
+                return float(latest["home_line"]) if latest is not None else None
+
+            # Align moneyline lookup with _load_moneyline_snapshots_ro (book priority + NOT NULL + parsed UTC)
+            _, ml_snaps = _load_moneyline_snapshots_ro(conn, gid)
+            ml_latest = _latest_valid_snapshot_ro(ml_snaps, ("home_odds", "away_odds"))
+            h_ml = float(ml_latest["home_odds"]) if ml_latest is not None else None
+            a_ml = float(ml_latest["away_odds"]) if ml_latest is not None else None
+
+            h_stats_row = conn.execute(
+                "SELECT * FROM team_stats WHERE sport = 'NFL' AND team = ? ORDER BY updated_at DESC, id DESC LIMIT 1",
+                (game["home_team"],),
+            ).fetchone()
+            a_stats_row = conn.execute(
+                "SELECT * FROM team_stats WHERE sport = 'NFL' AND team = ? ORDER BY updated_at DESC, id DESC LIMIT 1",
+                (game["away_team"],),
+            ).fetchone()
+
+            open_sp = _opening_val(sp_snaps)
+            open_tot = _opening_val(tot_snaps)
+            open_sp_1h = _opening_val(sp1h_snaps)
+            open_tot_1h = _opening_val(tot1h_snaps)
+            cur_sp = _current_val(sp_snaps)
+            cur_tot = _current_val(tot_snaps)
+            cur_sp_1h = _current_val(sp1h_snaps)
+            cur_tot_1h = _current_val(tot1h_snaps)
+
+            entries.append(
+                compute_nfl_quiniela_game(
+                    game_id=gid,
+                    home_team=game["home_team"],
+                    away_team=game["away_team"],
+                    commence_time=game["commence_time"],
+                    fair_home_spread=fair_full.fair_home_spread,
+                    fair_total=fair_full.fair_total if fair_full.fair_total is not None else 44.5,
+                    fair_home_spread_1h=fair_1h.fair_home_spread,
+                    fair_total_1h=fair_1h.fair_total if fair_1h.fair_total is not None else 22.0,
+                    opening_home_spread=open_sp,
+                    opening_total=open_tot,
+                    opening_home_spread_1h=open_sp_1h,
+                    opening_total_1h=open_tot_1h,
+                    market_home_spread=cur_sp,
+                    market_total=cur_tot,
+                    market_home_spread_1h=cur_sp_1h,
+                    market_total_1h=cur_tot_1h,
+                    home_ml_odds=h_ml,
+                    away_ml_odds=a_ml,
+                    is_indoor=bool(game.get("is_indoor", 0)),
+                    weather_condition=game.get("weather_condition"),
+                    home_team_stats=dict(h_stats_row) if h_stats_row else None,
+                    away_team_stats=dict(a_stats_row) if a_stats_row else None,
+                    home_profile=h_prof,
+                    away_profile=a_prof,
+                )
+            )
+            raw_inputs[gid] = {
+                "commence_time": game["commence_time"],
+                "market_home_spread": cur_sp,
+                "opening_home_spread": open_sp,
+                "market_total": cur_tot,
+                "opening_total": open_tot,
+                "market_home_spread_1h": cur_sp_1h,
+                "market_total_1h": cur_tot_1h,
+                "home_ml_odds": h_ml,
+                "away_ml_odds": a_ml,
+            }
+
+    return entries, raw_inputs
+
+
 def create_app(db_path: Path | None = None) -> FastAPI:
     target_db = Path(db_path or settings.db_path)
 
@@ -1839,106 +1963,7 @@ def create_app(db_path: Path | None = None) -> FastAPI:
     def get_nfl_quiniela() -> dict[str, Any]:
         """Return quantitative Noviquiniela probabilities & underlying model params for all upcoming NFL games."""
         _ensure_db_exists()
-        now_iso = datetime.now(timezone.utc).isoformat()
-        with db_session(db_path=target_db, read_only=True) as conn:
-            games = conn.execute(
-                """
-                SELECT * FROM games
-                WHERE sport = 'NFL' AND status = 'scheduled' AND commence_time > ?
-                ORDER BY commence_time ASC
-                """,
-                (now_iso,),
-            ).fetchall()
-
-            entries: list[dict[str, Any]] = []
-            for g_row in games:
-                game = dict(g_row)
-                gid = game["game_id"]
-                fair_full, _, _, _ = _compute_fair_ro(
-                    conn,
-                    "NFL",
-                    game["home_team"],
-                    game["away_team"],
-                    is_neutral=bool(game.get("is_neutral", 0)),
-                    is_indoor=bool(game.get("is_indoor", 0)),
-                    weather_condition=game.get("weather_condition"),
-                    period="full",
-                )
-                if not fair_full:
-                    continue
-                h_prof = _get_team_half_profile_ro(conn, "NFL", game["home_team"])
-                a_prof = _get_team_half_profile_ro(conn, "NFL", game["away_team"])
-                fair_1h = calculate_first_half_fair_line(fair_full, h_prof, a_prof)
-
-                _, sp_snaps = _load_game_snapshots_ro(conn, gid, market="spreads")
-                _, tot_snaps = _load_game_snapshots_ro(conn, gid, market="totals")
-                _, sp1h_snaps = _load_game_snapshots_ro(conn, gid, market="spreads_1h")
-                _, tot1h_snaps = _load_game_snapshots_ro(conn, gid, market="totals_1h")
-
-                def _opening_val(snaps_list: list[dict[str, Any]]) -> float | None:
-                    valid = [s for s in snaps_list if s.get("home_line") is not None]
-                    if not valid:
-                        return None
-                    op = next((s for s in valid if s.get("is_opening")), valid[0])
-                    return float(op["home_line"])
-
-                def _current_val(snaps_list: list[dict[str, Any]]) -> float | None:
-                    valid = [s for s in snaps_list if s.get("home_line") is not None]
-                    if not valid:
-                        return None
-                    return float(valid[-1]["home_line"])
-
-                # Fetch latest live moneyline odds & team_stats for calibrated no-vig Quiniela v2
-                ml_row = conn.execute(
-                    """
-                    SELECT home_odds, away_odds FROM moneyline_odds
-                    WHERE game_id = ?
-                    ORDER BY CASE WHEN bookmaker = 'consensus' THEN 0 ELSE 1 END, timestamp DESC, id DESC
-                    LIMIT 1
-                    """,
-                    (gid,),
-                ).fetchone()
-                h_ml = float(ml_row["home_odds"]) if (ml_row and ml_row["home_odds"] is not None) else None
-                a_ml = float(ml_row["away_odds"]) if (ml_row and ml_row["away_odds"] is not None) else None
-
-                h_stats_row = conn.execute(
-                    "SELECT * FROM team_stats WHERE sport = 'NFL' AND team = ? ORDER BY updated_at DESC, id DESC LIMIT 1",
-                    (game["home_team"],),
-                ).fetchone()
-                a_stats_row = conn.execute(
-                    "SELECT * FROM team_stats WHERE sport = 'NFL' AND team = ? ORDER BY updated_at DESC, id DESC LIMIT 1",
-                    (game["away_team"],),
-                ).fetchone()
-
-                entries.append(
-                    compute_nfl_quiniela_game(
-                        game_id=gid,
-                        home_team=game["home_team"],
-                        away_team=game["away_team"],
-                        commence_time=game["commence_time"],
-                        fair_home_spread=fair_full.fair_home_spread,
-                        fair_total=fair_full.fair_total if fair_full.fair_total is not None else 44.5,
-                        fair_home_spread_1h=fair_1h.fair_home_spread,
-                        fair_total_1h=fair_1h.fair_total if fair_1h.fair_total is not None else 22.0,
-                        opening_home_spread=_opening_val(sp_snaps),
-                        opening_total=_opening_val(tot_snaps),
-                        opening_home_spread_1h=_opening_val(sp1h_snaps),
-                        opening_total_1h=_opening_val(tot1h_snaps),
-                        market_home_spread=_current_val(sp_snaps),
-                        market_total=_current_val(tot_snaps),
-                        market_home_spread_1h=_current_val(sp1h_snaps),
-                        market_total_1h=_current_val(tot1h_snaps),
-                        home_ml_odds=h_ml,
-                        away_ml_odds=a_ml,
-                        is_indoor=bool(game.get("is_indoor", 0)),
-                        weather_condition=game.get("weather_condition"),
-                        home_team_stats=dict(h_stats_row) if h_stats_row else None,
-                        away_team_stats=dict(a_stats_row) if a_stats_row else None,
-                        home_profile=h_prof,
-                        away_profile=a_prof,
-                    )
-                )
-
+        entries, _ = build_active_nfl_quiniela_entries(db_path=target_db)
         return {
             "sport": "NFL",
             "count": len(entries),

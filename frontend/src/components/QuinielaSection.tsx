@@ -18,7 +18,8 @@ import {
   DEFAULT_TD_BOUNDS,
   DEFAULT_TOTAL_PTS_1H_CUTS,
   DEFAULT_TOTAL_PTS_CUTS,
-  getSuggestedCutoffs,
+  filterUpcomingQuinielaGames,
+  getQuinielaLineMoveNotice,
   QUINIELA_TEMPLATES,
   solveQuinielaQuestion,
   type QuinielaBallotItem,
@@ -84,7 +85,8 @@ function parseIntSafe(raw: string, fallback: number): number {
 }
 
 function formatSpreadSigned(val: number): string {
-  return val > 0 ? `+${val.toFixed(1)}` : val.toFixed(1);
+  const n = Math.abs(val) < 0.05 ? 0 : val;
+  return n > 0 ? `+${n.toFixed(1)}` : n.toFixed(1);
 }
 
 interface QuinielaCardProps {
@@ -148,6 +150,7 @@ function QuinielaCard({
   );
   const bestOption = options.find((o) => o.isBest) ?? options[0] ?? null;
   const selectedOption = options.find((o) => o.key === item.selectedOptionKey) ?? null;
+  const lineMoveNotice = getQuinielaLineMoveNotice(game.params);
   const sched = formatGameSchedule(game.commence_time, nowMs);
 
   const awayShort = game.away_team.split(' ').slice(-1)[0];
@@ -291,6 +294,12 @@ function QuinielaCard({
               ? `${game.params.expected_total_fgs.toFixed(1)} FGs est.`
               : `${game.params.expected_total_tds.toFixed(1)} TDs est.`}
           </p>
+          {lineMoveNotice && (
+            <p className="mono-nums mt-1.5 inline-flex max-w-full items-start gap-1.5 rounded-lg border border-amber-300/40 bg-amber-400/12 px-2.5 py-1 text-caption font-semibold text-amber-200">
+              <span className="mt-1 h-1.5 w-1.5 shrink-0 rounded-full bg-amber-300" aria-hidden="true" />
+              <span>{lineMoveNotice}</span>
+            </p>
+          )}
         </div>
 
         {/* Interactive Noviquiniela answer buttons with probability bars */}
@@ -666,7 +675,7 @@ function QuinielaCard({
 
 /** Honest comparison vs. using only market odds (paired bootstrap 95% CI from the nested walk-forward). */
 function marketVerdict(row: QuinielaQuestionValidation): { label: string; className: string } | null {
-  const ci = row.logloss_ci95_vs_market;
+  const ci = row.production_ci95_vs_market ?? row.logloss_ci95_vs_market;
   if (!ci || ci.length !== 2) return null;
   if (ci[1] < 0) return { label: 'Mejor', className: 'text-teal-300' };
   if (ci[0] > 0) return { label: 'Peor', className: 'text-rose-300' };
@@ -702,7 +711,10 @@ export function QuinielaSection({
   onNotify,
 }: QuinielaSectionProps) {
   const prefersReducedMotion = useReducedMotion();
-  const games = useMemo(() => data?.games ?? [], [data]);
+  const games = useMemo(
+    () => filterUpcomingQuinielaGames(data?.games ?? [], nowMs),
+    [data, nowMs]
+  );
   const modelMeta = data?.model_meta;
   const validationRows = useMemo(
     () => Object.values(modelMeta?.validation_report ?? {}),
@@ -733,14 +745,12 @@ export function QuinielaSection({
     const usedIds = new Set(ballot.map((b) => b.gameId));
     const nextGame = games.find((g) => !usedIds.has(g.game_id)) ?? games[0];
     const nextType = QUINIELA_TEMPLATES[ballot.length % QUINIELA_TEMPLATES.length].type;
-    const suggestedCutoffs = getSuggestedCutoffs(nextGame, nextType);
     updateBallot((prev) => [
       ...prev,
       {
         id: `q-${Date.now()}-${prev.length + 1}`,
         gameId: nextGame.game_id,
         questionType: nextType,
-        ...(suggestedCutoffs ? { cutoffs: suggestedCutoffs } : {}),
       },
     ]);
   };
@@ -820,8 +830,8 @@ export function QuinielaSection({
               <span>Quiniela NFL · Boleta semanal</span>
             </h2>
             <p className="mt-1.5 text-small leading-relaxed text-[#D1D5DB] sm:text-body">
-              Cada pregunta tiene su propio modelo, basado en los momios del mercado y en cómo juega cada equipo
-              (eficiencia ofensiva, anotación cerca de la zona y márgenes más comunes en la NFL). Puedes cambiar partidos, preguntas o rangos cada semana en segundos.
+              Probabilidades ancladas a los momios actuales del mercado y ajustadas con frecuencias reales de la NFL
+              (márgenes clave, totales de 1ª mitad y ritmo de anotación). Puedes cambiar partidos, preguntas o rangos en segundos.
             </p>
             {modelMeta && modelMeta.trained_games > 0 && (
               <div className="mono-nums mt-2.5 flex flex-wrap items-center gap-1.5 text-caption">
@@ -967,16 +977,16 @@ export function QuinielaSection({
                         {row.label_es}
                       </td>
                       <td className="px-2 py-2 text-[#9CA3AF]">
-                        {FEATURE_SET_LABELS[row.winner_features] ?? row.winner_features}
+                        {FEATURE_SET_LABELS[row.production_feature_set ?? row.winner_features] ?? row.production_feature_set ?? row.winner_features}
                       </td>
                       <td className="px-2 py-2 text-right whitespace-nowrap">
-                        <strong className="text-teal-300">{row.logloss_v2.toFixed(3)}</strong>
+                        <strong className="text-teal-300">{(row.logloss_production ?? row.logloss_v2).toFixed(3)}</strong>
                       </td>
                       <td className="px-2 py-2 text-right whitespace-nowrap">
-                        <strong className="text-[#F3F4F6]">{row.brier_v2.toFixed(3)}</strong>
+                        <strong className="text-[#F3F4F6]">{(row.brier_production ?? row.brier_v2).toFixed(3)}</strong>
                       </td>
                       <td className="px-2 py-2 text-right whitespace-nowrap">
-                        <strong className="text-teal-300">{row.hit_rate_v2_pct.toFixed(1)}%</strong>
+                        <strong className="text-teal-300">{(row.hit_rate_production_pct ?? row.hit_rate_v2_pct).toFixed(1)}%</strong>
                       </td>
                       <td className="py-2 pl-2 text-right whitespace-nowrap">
                         {verdict ? (
@@ -991,7 +1001,7 @@ export function QuinielaSection({
                 </tbody>
               </table>
               <p className="mt-2 text-caption leading-relaxed text-[#9CA3AF]">
-                Cada temporada se evaluó solo con lo aprendido en las temporadas anteriores, como si fuera en vivo, incluida la elección de qué datos usa el modelo. En las dos columnas de error, menos es mejor. «Frente a solo momios» compara con un modelo que usa únicamente los momios: «Mejor» solo cuando la ventaja es clara (95 % de confianza); «Igual» significa que la diferencia podría ser suerte. El modelo sabe que en la NFL los márgenes de 3, 7 y 14 puntos se repiten mucho más que los demás.
+                Métricas del modelo de producción evaluado fuera de muestra en cada temporada solo con temporadas anteriores. En las dos columnas de error, menos es mejor. «Frente a solo momios» compara contra usar únicamente momios del mercado: «Mejor» solo con 95 % de confianza; «Igual» significa que la diferencia podría ser azar. «Quién anota primero» excluye partidos cuya primera anotación fue safety.
               </p>
             </div>
           </details>
@@ -1033,24 +1043,19 @@ export function QuinielaSection({
               nowMs={nowMs}
               canDelete={resolvedRows.length > 1}
               onChangeGame={(gameId) => {
-                const targetGame = games.find((g) => g.game_id === gameId);
                 updateBallot((prev) =>
-                  prev.map((it) => {
-                    if (it.id !== row.item.id) return it;
-                    const suggested = targetGame
-                      ? getSuggestedCutoffs(targetGame, it.questionType)
-                      : undefined;
-                    return {
-                      id: it.id,
-                      gameId,
-                      questionType: it.questionType,
-                      ...(suggested ? { cutoffs: suggested } : {}),
-                    };
-                  })
+                  prev.map((it) =>
+                    it.id === row.item.id
+                      ? {
+                          id: it.id,
+                          gameId,
+                          questionType: it.questionType,
+                        }
+                      : it
+                  )
                 );
               }}
               onChangeType={(questionType) => {
-                const suggested = getSuggestedCutoffs(row.game, questionType);
                 updateBallot((prev) =>
                   prev.map((it) =>
                     it.id === row.item.id
@@ -1058,7 +1063,6 @@ export function QuinielaSection({
                           id: it.id,
                           gameId: it.gameId,
                           questionType,
-                          ...(suggested ? { cutoffs: suggested } : {}),
                         }
                       : it
                   )

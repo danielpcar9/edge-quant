@@ -347,7 +347,9 @@ export interface QuinielaGameParams {
   eff_home_spread_1h: number;
   eff_total_1h: number;
   market_home_spread?: number;
+  opening_home_spread?: number | null;
   market_total?: number;
+  opening_total?: number | null;
   projected_home_pts: number;
   projected_away_pts: number;
   projected_home_1h: number;
@@ -411,6 +413,14 @@ export interface QuinielaQuestionValidation {
   winner_features: string;
   /** Nested walk-forward fields (absent in older reports) */
   evaluation?: 'nested_walk_forward';
+  production_feature_set?: string;
+  logloss_production?: number;
+  brier_production?: number;
+  hit_rate_production_pct?: number;
+  brier_market?: number;
+  hit_rate_market_pct?: number;
+  production_delta_vs_market?: number;
+  production_ci95_vs_market?: [number, number];
   logloss_v2_pooled_selection?: number;
   logloss_delta_vs_market?: number;
   logloss_ci95_vs_market?: [number, number];

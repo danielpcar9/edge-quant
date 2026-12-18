@@ -1894,9 +1894,11 @@ def run_walk_forward_and_calibrate(
             "brier_v1": round(multiclass_brier(y, ev.v1), 4),
             "brier_market": round(multiclass_brier(y, ev.market), 4),
             "brier_v2": round(multiclass_brier(y, v2), 4),
+            "brier_production": round(multiclass_brier(y, ev.production), 4),
             "hit_rate_v1_pct": round(top1_accuracy(y, ev.v1) * 100.0, 1),
             "hit_rate_market_pct": round(top1_accuracy(y, ev.market) * 100.0, 1),
             "hit_rate_v2_pct": round(top1_accuracy(y, v2) * 100.0, 1),
+            "hit_rate_production_pct": round(top1_accuracy(y, ev.production) * 100.0, 1),
             "winner_features": production_feature_set,
             "by_season": by_season,
             "ablation_logloss": ablation_scores,
@@ -1904,6 +1906,62 @@ def run_walk_forward_and_calibrate(
         }
         out.update(ev.extra)
         return out
+
+    def summarize_first_to_score(ev_fs: QuestionEval) -> dict[str, Any]:
+        """Collapse 5-class first_score OOS predictions (excluding safeties/OTHER=4) into 2-class away/home."""
+        y_all = ev_fs.y_test
+        keep = y_all != 4
+        y_bin = np.where(y_all[keep] >= 2, 1, 0).astype(np.int64)
+
+        def _collapse(p5: np.ndarray) -> np.ndarray:
+            p_sub = p5[keep]
+            p2 = np.column_stack([p_sub[:, 0] + p_sub[:, 1], p_sub[:, 2] + p_sub[:, 3]])
+            denom = np.maximum(1e-12, p2.sum(axis=1, keepdims=True))
+            return p2 / denom
+
+        p_v1 = _collapse(ev_fs.v1)
+        p_mkt = _collapse(ev_fs.market)
+        p_v2 = _collapse(ev_fs.v2_nested)
+        p_prod = _collapse(ev_fs.production)
+        p_prior = _collapse(ev_fs.prior)
+
+        ll_prior = multiclass_log_loss(y_bin, p_prior)
+        ll_v1 = multiclass_log_loss(y_bin, p_v1)
+        ll_mkt = multiclass_log_loss(y_bin, p_mkt)
+        ll_v2 = multiclass_log_loss(y_bin, p_v2)
+        ll_prod = multiclass_log_loss(y_bin, p_prod)
+        delta_v1, v1_lo, v1_hi = bootstrap_logloss_diff_ci(y_bin, p_v2, p_v1)
+        delta_mkt, mkt_lo, mkt_hi = bootstrap_logloss_diff_ci(y_bin, p_v2, p_mkt)
+        delta_prod, prod_lo, prod_hi = bootstrap_logloss_diff_ci(y_bin, p_prod, p_mkt)
+
+        return {
+            "question_key": "first_to_score",
+            "label_es": "Quién anota primero",
+            "n_oos": int(len(y_bin)),
+            "evaluation": "nested_walk_forward",
+            "logloss_prior": round(ll_prior, 4),
+            "logloss_v1": round(ll_v1, 4),
+            "logloss_market": round(ll_mkt, 4),
+            "logloss_v2": round(ll_v2, 4),
+            "logloss_production": round(ll_prod, 5),
+            "production_feature_set": ev_fs.production_name,
+            "production_delta_vs_market": round(delta_prod, 4),
+            "production_ci95_vs_market": [round(prod_lo, 4), round(prod_hi, 4)],
+            "logloss_delta_vs_market": round(delta_mkt, 4),
+            "logloss_ci95_vs_market": [round(mkt_lo, 4), round(mkt_hi, 4)],
+            "beats_market_significant": bool(prod_hi < 0.0),
+            "logloss_delta_vs_v1": round(delta_v1, 4),
+            "logloss_ci95_vs_v1": [round(v1_lo, 4), round(v1_hi, 4)],
+            "brier_v1": round(multiclass_brier(y_bin, p_v1), 4),
+            "brier_market": round(multiclass_brier(y_bin, p_mkt), 4),
+            "brier_v2": round(multiclass_brier(y_bin, p_v2), 4),
+            "brier_production": round(multiclass_brier(y_bin, p_prod), 4),
+            "hit_rate_v1_pct": round(top1_accuracy(y_bin, p_v1) * 100.0, 1),
+            "hit_rate_market_pct": round(top1_accuracy(y_bin, p_mkt) * 100.0, 1),
+            "hit_rate_v2_pct": round(top1_accuracy(y_bin, p_v2) * 100.0, 1),
+            "hit_rate_production_pct": round(top1_accuracy(y_bin, p_prod) * 100.0, 1),
+            "winner_features": ev_fs.production_name,
+        }
 
     print(
         f"\n=== NESTED WALK-FORWARD OUT-OF-SAMPLE RESULTS (NFL {TEST_SEASONS[0]}-{TEST_SEASONS[-1]}, "
@@ -1917,6 +1975,7 @@ def run_walk_forward_and_calibrate(
         "total_points": summarize_q("total_points", "Total de puntos", tp_eval, tp_best_name),
         "total_points_1h": summarize_q("total_points_1h", "Puntos en 1H", tp1h_eval, tp1h_best_name),
         "first_score": summarize_q("first_score", "Primera anotación", fs_eval, fs_best_name),
+        "first_to_score": summarize_first_to_score(fs_eval),
         "highest_quarter": summarize_q("highest_quarter", "Cuarto con más puntos", hq_eval, hq_best_name),
         "total_fgs": summarize_q("total_fgs", "Total de goles de campo (FG)", fg_eval, fg_best_name),
     }
