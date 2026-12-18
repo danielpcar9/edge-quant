@@ -974,10 +974,15 @@ def main() -> None:
     ll_htft_2125 = tq.multiclass_log_loss(htft_y_arr[m2125], htft_base_arr[m2125])
     ll_td_2125 = tq.multiclass_log_loss(np.asarray(td_y, dtype=np.int64)[m2125], np.vstack(td_prod_ewma)[m2125])
     ll_fg_2125 = tq.multiclass_log_loss(np.asarray(fg_y, dtype=np.int64)[m2125], np.vstack(fg_prod_ewma)[m2125])
+    legacy_refs = {
+        "ht_ft": wf_ref["ht_ft"]["ablation_logloss"]["market_novig"],
+        "total_tds": wf_ref["total_tds"]["ablation_logloss"]["market_td_pg"],
+        "total_fgs": wf_ref["total_fgs"]["ablation_logloss"]["market_td_dome_wind"],
+    }
     parity_wf = {
-        "ht_ft": {"harness": round(ll_htft_2125, 5), "ref": wf_ref["ht_ft"]["logloss_production"], "abs_diff": round(abs(ll_htft_2125 - wf_ref["ht_ft"]["logloss_production"]), 6)},
-        "total_tds": {"harness": round(ll_td_2125, 5), "ref": wf_ref["total_tds"]["logloss_production"], "abs_diff": round(abs(ll_td_2125 - wf_ref["total_tds"]["logloss_production"]), 6)},
-        "total_fgs": {"harness": round(ll_fg_2125, 5), "ref": wf_ref["total_fgs"]["logloss_production"], "abs_diff": round(abs(ll_fg_2125 - wf_ref["total_fgs"]["logloss_production"]), 6)},
+        "ht_ft": {"harness": round(ll_htft_2125, 5), "ref": legacy_refs["ht_ft"], "abs_diff": round(abs(ll_htft_2125 - legacy_refs["ht_ft"]), 6)},
+        "total_tds": {"harness": round(ll_td_2125, 5), "ref": legacy_refs["total_tds"], "abs_diff": round(abs(ll_td_2125 - legacy_refs["total_tds"]), 6)},
+        "total_fgs": {"harness": round(ll_fg_2125, 5), "ref": legacy_refs["total_fgs"], "abs_diff": round(abs(ll_fg_2125 - legacy_refs["total_fgs"]), 6)},
     }
     parity_wf["pass"] = all(parity_wf[q]["abs_diff"] <= 1e-4 for q in ("ht_ft", "total_tds", "total_fgs"))
 

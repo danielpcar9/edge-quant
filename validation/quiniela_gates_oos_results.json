@@ -57,8 +57,8 @@
     "engine_live": {
       "n_games_checked": 10,
       "max_abs_diff_htft_pct": 0.0,
-      "max_abs_diff_td_pmf": 4.99318e-06,
-      "max_abs_diff_fg_pmf": 4.97903e-06,
+      "max_abs_diff_td_pmf": 4.833714e-06,
+      "max_abs_diff_fg_pmf": 4.991503e-06,
       "pass": true
     }
   },
@@ -1428,5 +1428,5 @@
     "winner": "market_novig",
     "verdict": "PROMOTE"
   },
-  "elapsed_sec": 3.61
+  "elapsed_sec": 3.45
 }

@@ -990,7 +990,7 @@
         -0.0167,
         -0.0013
       ],
-      "beats_market_significant": true,
+      "beats_market_significant": false,
       "logloss_delta_market_vs_prior": 0.0016,
       "logloss_ci95_market_vs_prior": [
         -0.0054,

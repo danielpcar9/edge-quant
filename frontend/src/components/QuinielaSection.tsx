@@ -701,6 +701,11 @@ const FEATURE_SET_LABELS: Record<string, string> = {
   empirical_prior_only: 'Momios del mercado (total y spread)',
 };
 
+const MARKET_NOVIG_BY_Q: Record<string, string> = {
+  total_tds: 'Total del mercado (CMP)',
+  total_fgs: 'Total y margen del mercado (CMP)',
+};
+
 export function QuinielaSection({
   data,
   nowMs,
@@ -977,7 +982,10 @@ export function QuinielaSection({
                         {row.label_es}
                       </td>
                       <td className="px-2 py-2 text-[#9CA3AF]">
-                        {FEATURE_SET_LABELS[row.production_feature_set ?? row.winner_features] ?? row.production_feature_set ?? row.winner_features}
+                        {(() => {
+                          const fs = row.production_feature_set ?? row.winner_features;
+                          return (fs === 'market_novig' && MARKET_NOVIG_BY_Q[row.question_key]) || FEATURE_SET_LABELS[fs] || fs;
+                        })()}
                       </td>
                       <td className="px-2 py-2 text-right whitespace-nowrap">
                         <strong className="text-teal-300">{(row.logloss_production ?? row.logloss_v2).toFixed(3)}</strong>
