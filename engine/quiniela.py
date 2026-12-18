@@ -287,6 +287,35 @@ def _has_high_wind(weather_condition: str | None) -> float:
     return 0.0
 
 
+def _enforce_htft_simple_proportional(raw_probs: np.ndarray, mkt_home_win_prob: float) -> np.ndarray:
+    """Project 5-class HT/FT probabilities [AA, AH, HA, HH, OT] onto the axiomatically coherent set.
+
+    Product honesty/coherence decision (Daniel, 2026-12-18; Gate 1 edge gate remained REJECTED):
+    0 extra parameters; preserves P(OT) and conditional splits while guaranteeing
+    P(AH) + P(HH) <= P(home win) <= P(AH) + P(HH) + P(OT).
+    """
+    q = np.maximum(1e-9, np.asarray(raw_probs, dtype=np.float64))
+    q = q / float(np.sum(q))
+    p_home = float(min(0.97, max(0.03, mkt_home_win_prob)))
+    p_ot = float(min(0.49, max(0.001, q[4])))
+    t_home = (1.0 - p_ot) * p_home
+    t_away = (1.0 - p_ot) - t_home
+    s_home = max(1e-12, float(q[1] + q[3]))
+    s_away = max(1e-12, float(q[0] + q[2]))
+    out = np.array(
+        [
+            t_away * (q[0] / s_away),
+            t_home * (q[1] / s_home),
+            t_away * (q[2] / s_away),
+            t_home * (q[3] / s_home),
+            p_ot,
+        ],
+        dtype=np.float64,
+    )
+    out /= float(np.sum(out))
+    return out
+
+
 def compute_nfl_quiniela_game(
     *,
     game_id: str,
@@ -490,27 +519,14 @@ def compute_nfl_quiniela_game(
     p_away_win = 1.0 - p_home_win
 
     # -------------------------------------------------------------------------
-    # 2. HT / FT DOUBLE RESULT (Calibrated 5-class Multinomial No-Vig + Real ~10.5% HT ties)
+    # 2. HT / FT DOUBLE RESULT (5-class Multinomial No-Vig + simple_proportional coherence;
+    #    unvalidated dev_1h shift removed per Daniel's 2026-12-18 honesty decision)
     # -------------------------------------------------------------------------
     htft_cfg = models.get("ht_ft")
     if htft_cfg:
         htft_probs = _predict_multinomial(htft_cfg, features)
-        # Gentle live 1H spread divergence nudge when live 1H market differs from 0.53*full
-        if market_home_spread_1h is not None and market_home_spread is not None:
-            dev_1h = mkt_home_margin_1h - (0.53 * mkt_home_margin)
-            if abs(dev_1h) >= 0.5:
-                shift = max(-0.04, min(0.04, dev_1h * 0.012))
-                htft_probs = np.array(
-                    [
-                        max(0.005, htft_probs[0] - shift),
-                        max(0.005, htft_probs[1] - 0.5 * shift),
-                        max(0.005, htft_probs[2] + 0.5 * shift),
-                        max(0.005, htft_probs[3] + shift),
-                        htft_probs[4],
-                    ],
-                    dtype=np.float64,
-                )
-                htft_probs /= np.sum(htft_probs)
+        if htft_cfg.get("coherence_mode", "simple_proportional") == "simple_proportional":
+            htft_probs = _enforce_htft_simple_proportional(htft_probs, mkt_home_win_prob)
     else:
         htft_probs = np.array([0.33, 0.11, 0.11, 0.35, 0.10], dtype=np.float64)
     htft_pcts = _round_probs_to_100(htft_probs)

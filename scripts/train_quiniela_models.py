@@ -678,6 +678,7 @@ class QuestionEval:
         preds_by_set: dict[str, list[np.ndarray]],
         test_seasons: list[int] = TEST_SEASONS,
         production_name: str | None = None,
+        production_preds: list[np.ndarray] | None = None,
     ) -> None:
         self.y_all = np.asarray(y, dtype=np.int64)
         self.seasons = np.asarray(seasons, dtype=np.int64)
@@ -694,7 +695,11 @@ class QuestionEval:
         if production_name is not None and production_name not in self.preds_by_set:
             raise ValueError(f"Unknown production feature set {production_name!r}; options: {list(self.preds_by_set)}")
         self.production_name = production_name or self.pooled_best
-        self.production = self.preds_by_set[self.production_name][self.mask]
+        self.production = (
+            np.vstack(production_preds)[self.mask]
+            if production_preds is not None
+            else self.preds_by_set[self.production_name][self.mask]
+        )
         self.nested_choice = nested_feature_selection(self.y_all, self.seasons, self.preds_by_set, self.test_seasons)
         self.v2_nested = apply_selection(self.seasons, self.preds_by_set, self.nested_choice)
         self.extra: dict[str, Any] = {}
@@ -1328,6 +1333,7 @@ def run_walk_forward_and_calibrate(
 
     htft_oos_y: list[int] = []
     htft_seasons: list[int] = []
+    htft_win_probs: list[float] = []
     htft_preds_v1: list[np.ndarray] = []
     htft_preds_prior: list[np.ndarray] = []
     htft_preds_by_set: dict[str, list[np.ndarray]] = {k: [] for k in htft_feature_sets}
@@ -1345,6 +1351,7 @@ def run_walk_forward_and_calibrate(
         for r in te:
             htft_oos_y.append(bin_ht_ft(r["margin_1h"], r["margin_ft"]))
             htft_seasons.append(s)
+            htft_win_probs.append(float(r["features"]["mkt_home_win_prob"]))
             htft_preds_prior.append(prior_tr)
             mu_full = 0.85 * r["features"]["fair_home_margin"] + 0.15 * r["mkt_home_margin"]
             mu_1h = mu_full * 0.53
@@ -1361,10 +1368,20 @@ def run_walk_forward_and_calibrate(
             for fname, fcols in htft_feature_sets.items():
                 htft_preds_by_set[fname].append(models[fname].predict_proba(_extract_X([r], fcols))[0])
 
-    # Market baseline = fixed market-only multinomial (never selected, so it stays an independent yardstick)
+    # Market baseline = fixed market-only multinomial (unconstrained yardstick).
+    # Production = simple_proportional coherence projection (Daniel's 2026-12-18 product honesty decision;
+    # Gate 1 edge gate remained REJECTED).
+    from engine.quiniela import _enforce_htft_simple_proportional
+
+    htft_prod_name = prod_sets["ht_ft"]
+    htft_preds_prod = [
+        _enforce_htft_simple_proportional(p, ph)
+        for p, ph in zip(htft_preds_by_set[htft_prod_name], htft_win_probs)
+    ]
     htft_eval = QuestionEval(
         htft_oos_y, htft_seasons, htft_preds_v1, htft_preds_by_set["market_novig"], htft_preds_prior, htft_preds_by_set,
-        production_name=prod_sets["ht_ft"],
+        production_name=htft_prod_name,
+        production_preds=htft_preds_prod,
     )
     htft_best_name = htft_eval.production_name
 
@@ -2037,7 +2054,10 @@ def run_walk_forward_and_calibrate(
                 "win_prob_anchored": True,
                 **final_margin_keys,
             },
-            "ht_ft": final_htft_model.to_dict(htft_feature_sets[htft_best_name]),
+            "ht_ft": {
+                **final_htft_model.to_dict(htft_feature_sets[htft_best_name]),
+                "coherence_mode": "simple_proportional",
+            },
             "total_tds": {
                 "residual_ridge": final_td_ridge.to_dict("mkt_total", td_best_cols),
                 "cmp_nu": round(final_td_nu, 3),
