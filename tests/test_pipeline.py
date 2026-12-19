@@ -43,6 +43,7 @@ def test_step1_sqlite_wal_schema(tmp_path: Path) -> None:
         "games",
         "model_predictions_log",
         "moneyline_odds",
+        "moneyline_quote_rejections",
         "nba_game_results",
         "nba_injury_snapshots",
         "nba_injury_team_log",
@@ -13127,3 +13128,263 @@ def test_quiniela_validation_report_has_production_metrics_and_first_to_score() 
             assert "logloss_production" in row, f"{q} missing logloss_production"
         assert rep["total_points"]["hit_rate_production_pct"] == 29.6
         assert rep["total_points"]["brier_production"] == 0.779
+
+
+# ---------------------------------------------------------------------------
+# Moneyline flip guard (BetMGM NHL pre-tip mirror of consensus, Caesars NHL post-tip, Dec 2026)
+# ---------------------------------------------------------------------------
+
+
+def test_ml_flip_guard_thresholds_on_real_production_cases() -> None:
+    from ingestors.moneyline_guard import (
+        ML_FLIP_GROSS_DELTA_PP,
+        ML_FLIP_MIN_DELTA_PP,
+        ML_FLIP_MIRROR_TOL_PP,
+        classify_moneyline_flip,
+        home_novig_prob_pct as p,
+    )
+
+    assert (ML_FLIP_MIN_DELTA_PP, ML_FLIP_MIRROR_TOL_PP, ML_FLIP_GROSS_DELTA_PP) == (4.0, 2.0, 10.0)
+
+    # Real flipped BetMGM rows vs the consensus of the same sync (history.json, 2026-12-18/19).
+    flipped = [
+        # MTL @ MIN (nhl_an_293871): delta 14.2–15.9 pp, mirror 0.12–0.73 pp
+        ((125, -150), (-144, 124)),
+        ((125, -150), (-141, 124)),
+        ((125, -155), (-153, 125)),
+        ((125, -155), (-152, 130)),
+        # UTA @ EDM (nhl_an_293867): delta 4.6–5.0 pp -> a 10 pp rule alone would miss it
+        ((100, -120), (-120, 102)),
+        ((100, -120), (-120, 105)),
+    ]
+    for book, cons in flipped:
+        reason, delta, mirror = classify_moneyline_flip(p(*book), p(*cons))
+        assert reason in ("mirror_of_reference", "opposite_favorite_gross"), (book, cons, delta, mirror)
+        assert mirror is not None and mirror < 1.0
+    assert classify_moneyline_flip(p(125, -155), p(-152, 130))[0] == "opposite_favorite_gross"
+    assert classify_moneyline_flip(p(100, -120), p(-120, 105))[0] == "mirror_of_reference"
+
+    # Legitimate quotes must pass: near pick'em with opposite favourite (LA @ CBJ 2026-12-19, BetMGM
+    # -110/-110 vs consensus -114/-106), largest NHL same-sync gap (3.28 pp) and an 8.6 pp same-side gap.
+    assert classify_moneyline_flip(p(-110, -110), p(-114, -106))[0] is None
+    assert classify_moneyline_flip(p(100, -118), p(-114, -106))[0] is None  # opposite, delta 3.9 < 4.0
+    assert classify_moneyline_flip(p(-139, 117), p(-155, 125))[0] is None
+    p_cons = p(-200, 170)
+    assert classify_moneyline_flip(p_cons - 8.6, p_cons)[0] is None
+    assert classify_moneyline_flip(None, p_cons)[0] is None
+
+
+def test_an_moneyline_side_vs_team_id_validation() -> None:
+    from ingestors.odds_api import _an_moneyline_side_conflict, _parse_an_moneyline
+
+    good = {"event": {"moneyline": [
+        {"side": "away", "team_id": 236, "odds": 125},
+        {"side": "home", "team_id": 226, "odds": -155},
+    ]}}
+    swapped = {"event": {"moneyline": [
+        {"side": "away", "team_id": 226, "odds": -155},
+        {"side": "home", "team_id": 236, "odds": 125},
+    ]}}
+    no_ids = {"event": {"moneyline": [{"side": "home", "odds": -155}, {"side": "away", "odds": 125}]}}
+
+    assert _parse_an_moneyline(good, 226, 236)[:2] == (-155.0, 125.0)
+    assert _an_moneyline_side_conflict(swapped, 226, 236) is True
+    assert _parse_an_moneyline(swapped, 226, 236) == (None,) * 6
+    # Without ids (or unknown ids) the parser cannot validate: falls through to the cross-book guard.
+    assert _parse_an_moneyline(no_ids, 226, 236)[:2] == (-155.0, 125.0)
+    assert _parse_an_moneyline(swapped)[:2] == (125.0, -155.0)
+
+
+def _ml_guard_payload(game_id: int, status: str, start_time: str, books: dict) -> dict:
+    markets = {}
+    for bid, (h, a, conflict) in books.items():
+        h_tid, a_tid = (20, 10) if conflict else (10, 20)
+        markets[bid] = {"event": {"moneyline": [
+            {"side": "home", "team_id": h_tid, "odds": h},
+            {"side": "away", "team_id": a_tid, "odds": a},
+        ]}}
+    return {"games": [{
+        "id": game_id,
+        "status": status,
+        "start_time": start_time,
+        "home_team_id": 10,
+        "away_team_id": 20,
+        "teams": [
+            {"id": 10, "full_name": "Minnesota Wild", "abbr": "MIN"},
+            {"id": 20, "full_name": "Montreal Canadiens", "abbr": "MTL"},
+        ],
+        "markets": markets,
+    }]}
+
+
+class _MlFakeResp:
+    def __init__(self, payload: dict) -> None:
+        self._payload = payload
+        self.status_code = 200
+
+    def raise_for_status(self) -> None:
+        return None
+
+    def json(self) -> dict:
+        return self._payload
+
+
+def test_ml_ingest_discards_flipped_quotes_and_logs_them(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from ingestors import odds_api
+
+    db_file = tmp_path / "ml_flip.db"
+    init_db(db_path=db_file)
+    start = (datetime.now(timezone.utc) + timedelta(hours=6)).isoformat()
+
+    def _sync(books: dict) -> None:
+        payload = _ml_guard_payload(293871, "scheduled", start, books)
+        monkeypatch.setattr(odds_api.cffi_requests, "get", lambda *a, **kw: _MlFakeResp(payload))
+        odds_api.fetch_action_network_live_schedule_and_odds("NHL", date_str="20261219", db_path=db_file)
+
+    flipped_books = {
+        "30": (-152, 125, False),
+        "15": (-152, 130, False),   # consensus
+        "68": (-155, 130, False),   # draftkings, clean
+        "75": (125, -155, False),   # betmgm: exact mirror, team ids swapped together with side (price guard)
+        "49": (127, -150, True),    # caesars: side contradicts team_id (team_id guard)
+    }
+    _sync(flipped_books)
+    _sync(flipped_books)  # the same flip on the next sync is logged once (n_seen bumps)
+
+    with db_session(db_path=db_file) as conn:
+        books = {r["bookmaker"] for r in conn.execute("SELECT bookmaker FROM moneyline_odds WHERE game_id='nhl_an_293871'")}
+        rej = [dict(r) for r in conn.execute("SELECT * FROM moneyline_quote_rejections ORDER BY bookmaker")]
+        sources = {r["source"] for r in conn.execute("SELECT source FROM moneyline_odds")}
+    assert books == {"consensus", "draftkings"}
+    assert [(r["bookmaker"], r["reason"], r["n_seen"]) for r in rej] == [
+        ("betmgm", "opposite_favorite_gross", 2),
+        ("caesars", "side_team_id_conflict", 2),
+    ]
+    assert rej[0]["ref_source"] == "consensus" and rej[0]["mirror_pp"] < 1.0
+    assert sources <= {"an_pregame", "an_opening_book30"}
+
+    # Next sync BetMGM is correct again -> stored normally.
+    _sync({**flipped_books, "75": (-155, 125, False), "49": (-150, 127, False)})
+    with db_session(db_path=db_file) as conn:
+        mgm = conn.execute(
+            "SELECT home_odds, away_odds, source FROM moneyline_odds WHERE game_id='nhl_an_293871' AND bookmaker='betmgm' AND is_opening = 0"
+        ).fetchall()
+    assert [(r["home_odds"], r["away_odds"], r["source"]) for r in mgm] == [(-155.0, 125.0, "an_pregame")]
+
+
+def test_ml_ingest_never_stores_post_start_quotes_and_marks_final_backfill(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from ingestors import odds_api
+
+    db_file = tmp_path / "ml_posttip.db"
+    init_db(db_path=db_file)
+    books = {"15": (-152, 130, False), "49": (125, -155, False), "68": (-150, 128, False)}
+
+    def _sync(gid: int, status: str, start: str) -> None:
+        payload = _ml_guard_payload(gid, status, start, books)
+        monkeypatch.setattr(odds_api.cffi_requests, "get", lambda *a, **kw: _MlFakeResp(payload))
+        odds_api.fetch_action_network_live_schedule_and_odds("NHL", date_str="20261219", db_path=db_file)
+
+    past = (datetime.now(timezone.utc) - timedelta(minutes=40)).isoformat()
+    _sync(1, "inprogress", past)          # live game
+    _sync(2, "scheduled", past)           # AN still says scheduled after the start
+    with db_session(db_path=db_file) as conn:
+        assert conn.execute("SELECT COUNT(*) FROM moneyline_odds").fetchone()[0] == 0
+
+    # Final with no pre-tip rows: origin-marked backfill only, the flipped Caesars quote still discarded.
+    _sync(3, "complete", past)
+    with db_session(db_path=db_file) as conn:
+        rows = [dict(r) for r in conn.execute(
+            "SELECT bookmaker, source, is_closing, timestamp FROM moneyline_odds WHERE game_id='nhl_an_3' ORDER BY bookmaker"
+        )]
+    assert [(r["bookmaker"], r["source"], r["is_closing"]) for r in rows] == [
+        ("consensus", "an_final_backfill", 1),
+        ("draftkings", "an_final_backfill", 1),
+    ]
+
+    # Final with a clean pre-tip row for consensus: nothing new for consensus.
+    pre = (datetime.now(timezone.utc) - timedelta(minutes=50)).isoformat()
+    with db_session(db_path=db_file) as conn:
+        conn.execute(
+            "INSERT INTO games (game_id, sport, home_team, away_team, commence_time, status) VALUES ('nhl_an_4', 'NHL', 'Minnesota Wild', 'Montreal Canadiens', ?, 'scheduled')",
+            (past,),
+        )
+        conn.execute(
+            "INSERT INTO moneyline_odds (game_id, timestamp, bookmaker, home_odds, away_odds, is_opening, is_closing, source) VALUES ('nhl_an_4', ?, 'consensus', -140, 120, 0, 1, 'an_pregame')",
+            (pre,),
+        )
+    _sync(4, "complete", past)
+    with db_session(db_path=db_file) as conn:
+        cons = conn.execute("SELECT home_odds, source FROM moneyline_odds WHERE game_id='nhl_an_4' AND bookmaker='consensus'").fetchall()
+    assert [(r["home_odds"], r["source"]) for r in cons] == [(-140.0, "an_pregame")]
+
+
+def test_legacy_moneyline_rows_are_flagged_not_deleted(tmp_path: Path) -> None:
+    from api.server import _load_moneyline_snapshots_ro
+    from db.database import flag_legacy_moneyline_rows
+    from ingestors.odds_api import finalize_closing_lines
+
+    db_file = tmp_path / "ml_legacy.db"
+    init_db(db_path=db_file)
+    commence = datetime(2026, 12, 19, 0, 0, tzinfo=timezone.utc)
+    t1 = "2026-12-18T22:31:09.342852+00:00"
+    t2 = "2026-12-18T23:31:23.793943+00:00"
+    with db_session(db_path=db_file) as conn:
+        conn.execute(
+            "INSERT INTO games (game_id, sport, home_team, away_team, commence_time, status) VALUES ('g1', 'NHL', 'Minnesota Wild', 'Montreal Canadiens', ?, 'final')",
+            (commence.isoformat(),),
+        )
+        ins = "INSERT INTO moneyline_odds (game_id, timestamp, bookmaker, home_odds, away_odds, is_opening, is_closing) VALUES ('g1', ?, ?, ?, ?, 0, ?)"
+        conn.execute(ins, (t1, "consensus", -144, 124, 0))
+        conn.execute(ins, (t1, "betmgm", -150, 125, 0))
+        conn.execute(ins, (t2, "betmgm", 125, -150, 1))  # flipped; consensus unchanged since t1 (as-of)
+        conn.execute(ins, ("2026-12-19T00:40:00+00:00", "caesars", 125, -150, 0))  # post-tip
+        conn.execute(ins, ((commence - timedelta(minutes=3)).isoformat(), "fanduel", -145, 123, 1))  # old backfill
+        conn.execute(ins, (t1, "draftkings", -148, 124, 0))
+
+    init_db(db_path=db_file)  # runs the one-time marker
+    with db_session(db_path=db_file) as conn:
+        rows = {(r["timestamp"], r["bookmaker"]): dict(r) for r in conn.execute("SELECT * FROM moneyline_odds")}
+        assert len(rows) == 6  # nothing deleted
+        assert rows[(t2, "betmgm")]["quality_flag"] == "flip_vs_reference"
+        assert rows[("2026-12-19T00:40:00+00:00", "caesars")]["quality_flag"] == "post_tip"
+        fd = rows[((commence - timedelta(minutes=3)).isoformat(), "fanduel")]
+        assert fd["source"] == "legacy_an_final_backfill" and fd["quality_flag"] is None
+        assert rows[(t1, "betmgm")]["quality_flag"] is None and rows[(t1, "betmgm")]["source"] == "legacy"
+        assert flag_legacy_moneyline_rows(conn)["checked"] == 0  # idempotent
+
+        # Readers never see flagged rows.
+        conn.execute("DELETE FROM moneyline_odds WHERE bookmaker IN ('consensus', 'fanduel', 'draftkings')")
+        conn.execute("INSERT INTO moneyline_odds (game_id, timestamp, bookmaker, home_odds, away_odds, is_opening, is_closing, source) VALUES ('g1', ?, 'consensus', -144, 124, 0, 0, 'legacy')", (t1,))
+    with db_session(db_path=db_file) as conn:
+        all_rows = conn.execute("SELECT COUNT(*) FROM moneyline_odds WHERE bookmaker = 'betmgm'").fetchone()[0]
+        _book, snaps = _load_moneyline_snapshots_ro(conn, "g1")
+    assert all_rows == 2
+    assert all(s["bookmaker"] == "consensus" for s in snaps)
+
+    # The flipped row was the BetMGM closing: finalize re-assigns closing to the last clean pre-tip row.
+    finalize_closing_lines(db_path=db_file, now=commence + timedelta(hours=3))
+    with db_session(db_path=db_file) as conn:
+        closing = conn.execute(
+            "SELECT home_odds FROM moneyline_odds WHERE game_id='g1' AND bookmaker='betmgm' AND is_closing=1 AND quality_flag IS NULL"
+        ).fetchall()
+    assert [r["home_odds"] for r in closing] == [-150.0]
+
+
+def test_audit_moneyline_flips_finds_real_betmgm_rows_and_ignores_clean_books() -> None:
+    from scripts.audit_moneyline_flips import audit_rows
+
+    base = {"game_id": "nhl_an_293867", "sport": "NHL", "commence_time": "2026-12-19T20:30:00+00:00"}
+    rows = [
+        {**base, "timestamp": "2026-12-19T04:51:00+00:00", "bookmaker": "consensus", "home_odds": -120, "away_odds": -100},
+        {**base, "timestamp": "2026-12-19T05:31:11+00:00", "bookmaker": "consensus", "home_odds": -120, "away_odds": 105},
+        {**base, "timestamp": "2026-12-19T04:51:00+00:00", "bookmaker": "betmgm", "home_odds": -120, "away_odds": 100},
+        {**base, "timestamp": "2026-12-19T05:31:11+00:00", "bookmaker": "betmgm", "home_odds": 100, "away_odds": -120},
+        {**base, "timestamp": "2026-12-19T05:51:00+00:00", "bookmaker": "betmgm", "home_odds": -120, "away_odds": 100},
+        {**base, "timestamp": "2026-12-18T17:51:00+00:00", "bookmaker": "draftkings", "home_odds": -125, "away_odds": 105},
+    ]
+    flips = audit_rows(rows)
+    assert [(f["bookmaker"], f["timestamp"], f["reason"]) for f in flips] == [
+        ("betmgm", "2026-12-19T05:31:11+00:00", "mirror_of_reference")
+    ]

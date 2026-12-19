@@ -603,7 +603,7 @@ def grade_model_predictions(
                             """
                             SELECT home_odds, away_odds FROM moneyline_odds
                             WHERE game_id = ? AND bookmaker = ? AND is_closing = 1
-                              AND home_odds IS NOT NULL AND away_odds IS NOT NULL
+                              AND home_odds IS NOT NULL AND away_odds IS NOT NULL AND quality_flag IS NULL
                             ORDER BY timestamp DESC, id DESC LIMIT 1
                             """,
                             (row["game_id"], book),

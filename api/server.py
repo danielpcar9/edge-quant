@@ -445,7 +445,7 @@ def _load_moneyline_snapshots_ro(conn: Any, game_id: str) -> tuple[str, list[dic
         rows = conn.execute(
             """
             SELECT * FROM moneyline_odds
-            WHERE game_id = ? AND bookmaker = ? AND home_odds IS NOT NULL AND away_odds IS NOT NULL
+            WHERE game_id = ? AND bookmaker = ? AND home_odds IS NOT NULL AND away_odds IS NOT NULL AND quality_flag IS NULL
             ORDER BY timestamp ASC, id ASC
             """,
             (game_id, book),
@@ -455,7 +455,7 @@ def _load_moneyline_snapshots_ro(conn: Any, game_id: str) -> tuple[str, list[dic
     rows = conn.execute(
         """
         SELECT * FROM moneyline_odds
-        WHERE game_id = ? AND home_odds IS NOT NULL AND away_odds IS NOT NULL
+        WHERE game_id = ? AND home_odds IS NOT NULL AND away_odds IS NOT NULL AND quality_flag IS NULL
         ORDER BY timestamp ASC, id ASC
         """,
         (game_id,),
@@ -1857,7 +1857,7 @@ def create_app(db_path: Path | None = None) -> FastAPI:
                     """
                     SELECT id, timestamp, bookmaker, home_odds, away_odds, is_opening, is_closing
                     FROM moneyline_odds
-                    WHERE game_id = ? AND home_odds IS NOT NULL AND away_odds IS NOT NULL
+                    WHERE game_id = ? AND home_odds IS NOT NULL AND away_odds IS NOT NULL AND quality_flag IS NULL
                     ORDER BY timestamp ASC, id ASC
                     """,
                     (game_id,),

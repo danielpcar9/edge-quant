@@ -115,7 +115,7 @@ def find_signal_time_odds(
         rows = conn.execute(
             """
             SELECT bookmaker, timestamp, home_odds, away_odds FROM moneyline_odds
-            WHERE game_id = ? AND home_odds IS NOT NULL AND away_odds IS NOT NULL
+            WHERE game_id = ? AND home_odds IS NOT NULL AND away_odds IS NOT NULL AND quality_flag IS NULL
             ORDER BY timestamp ASC, id ASC
             """,
             (game_id,),
@@ -209,7 +209,7 @@ def compute_nhl_puckline_clv(
             """
             SELECT home_odds, away_odds FROM moneyline_odds
             WHERE game_id = ? AND bookmaker = ? AND is_closing = 1
-              AND home_odds IS NOT NULL AND away_odds IS NOT NULL
+              AND home_odds IS NOT NULL AND away_odds IS NOT NULL AND quality_flag IS NULL
             ORDER BY timestamp DESC, id DESC LIMIT 1
             """,
             (game_id, book),
@@ -446,7 +446,7 @@ def update_clv_records(db_path: Path | None = None, now: datetime | None = None)
                         SELECT home_odds, away_odds
                         FROM moneyline_odds
                         WHERE game_id = ? AND bookmaker = ? AND is_closing = 1
-                          AND home_odds IS NOT NULL AND away_odds IS NOT NULL
+                          AND home_odds IS NOT NULL AND away_odds IS NOT NULL AND quality_flag IS NULL
                         ORDER BY timestamp DESC, id DESC
                         LIMIT 1
                         """,

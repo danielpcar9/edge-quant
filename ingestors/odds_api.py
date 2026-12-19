@@ -14,6 +14,13 @@ from curl_cffi import requests as cffi_requests
 
 from config.settings import settings
 from db.database import db_session
+from ingestors.moneyline_guard import (
+    ML_SOURCE_AN_FINAL_BACKFILL,
+    ML_SOURCE_AN_OPENING,
+    ML_SOURCE_AN_PREGAME,
+    detect_flipped_books,
+    home_novig_prob_pct,
+)
 from ingestors.team_names import normalize_team_name
 
 logger = logging.getLogger(__name__)
@@ -352,10 +359,44 @@ def _sanitize_split_pair(a: float | None, b: float | None) -> tuple[float | None
     return fa, fb
 
 
+def _an_moneyline_side_conflict(
+    market_obj: dict[str, Any] | None,
+    home_team_id: Any = None,
+    away_team_id: Any = None,
+) -> bool:
+    """
+    True when any pre-game main moneyline outcome carries the *other* team's ``team_id`` for its ``side``
+    (home labelled with the away team id or vice versa). Missing/zero/unknown ids cannot be checked (False).
+    """
+    if home_team_id in (None, 0, "") or away_team_id in (None, 0, "") or home_team_id == away_team_id:
+        return False
+    mls = ((market_obj or {}).get("event") or {}).get("moneyline") or []
+    for m in mls:
+        if not isinstance(m, dict) or not _is_pregame_main_an_outcome(m):
+            continue
+        tid = m.get("team_id")
+        if tid in (None, 0, ""):
+            continue
+        side = str(m.get("side", "")).lower()
+        if side == "home" and tid == away_team_id:
+            return True
+        if side == "away" and tid == home_team_id:
+            return True
+    return False
+
+
 def _parse_an_moneyline(
     market_obj: dict[str, Any],
+    home_team_id: Any = None,
+    away_team_id: Any = None,
 ) -> tuple[float | None, float | None, float | None, float | None, float | None, float | None]:
-    """Return (home_odds, away_odds, home_bets_pct, away_bets_pct, home_money_pct, away_money_pct)."""
+    """
+    Return (home_odds, away_odds, home_bets_pct, away_bets_pct, home_money_pct, away_money_pct).
+    With ``home_team_id``/``away_team_id`` given, a book whose ``side`` contradicts its ``team_id`` is discarded
+    whole (all None): its prices and splits are labelled with the wrong team.
+    """
+    if _an_moneyline_side_conflict(market_obj, home_team_id, away_team_id):
+        return None, None, None, None, None, None
     mls = ((market_obj or {}).get("event") or {}).get("moneyline") or []
     h_odds = a_odds = h_bets = a_bets = h_money = a_money = None
     for m in mls:
@@ -383,6 +424,99 @@ def _parse_an_moneyline(
     h_bets, a_bets = _sanitize_split_pair(h_bets, a_bets)
     h_money, a_money = _sanitize_split_pair(h_money, a_money)
     return h_odds, a_odds, h_bets, a_bets, h_money, a_money
+
+
+def _validated_an_moneyline_quotes(
+    markets: dict[str, Any],
+    home_team_id: Any,
+    away_team_id: Any,
+) -> tuple[dict[str, tuple[Any, ...]], dict[str, tuple[tuple[Any, ...], dict[str, Any]]]]:
+    """
+    Parse every mapped book's moneyline of one AN payload and drop flipped quotes.
+    Returns ``(accepted {book: parsed_tuple}, rejected {book: (raw_tuple, details)})``.
+    1) ``side`` contradicting ``team_id`` -> rejected (``side_team_id_conflict``).
+    2) Same-payload cross-book guard (``ingestors.moneyline_guard.detect_flipped_books``) vs consensus
+       (or the median of the other books) -> rejected (``mirror_of_reference`` / ``opposite_favorite_gross``).
+    """
+    accepted: dict[str, tuple[Any, ...]] = {}
+    rejected: dict[str, tuple[tuple[Any, ...], dict[str, Any]]] = {}
+    for bid, book_name in AN_BOOK_ID_MAP.items():
+        bm = markets.get(bid)
+        if not bm:
+            continue
+        if _an_moneyline_side_conflict(bm, home_team_id, away_team_id):
+            rejected[book_name] = (_parse_an_moneyline(bm), {"reason": "side_team_id_conflict"})
+            continue
+        accepted[book_name] = _parse_an_moneyline(bm, home_team_id, away_team_id)
+    probs: dict[str, float] = {}
+    for book_name, q in accepted.items():
+        p = home_novig_prob_pct(q[0], q[1])
+        if p is not None:
+            probs[book_name] = p
+    for book_name, details in detect_flipped_books(probs).items():
+        rejected[book_name] = (accepted.pop(book_name), details)
+    return accepted, rejected
+
+
+def _record_ml_rejection(
+    conn: Any,
+    game_id: str,
+    captured_at: str,
+    bookmaker: str,
+    raw_quote: tuple[Any, ...],
+    details: dict[str, Any],
+) -> None:
+    """Log a discarded moneyline quote (never written to moneyline_odds) to moneyline_quote_rejections."""
+    home_odds = raw_quote[0] if raw_quote else None
+    away_odds = raw_quote[1] if raw_quote else None
+    logger.info(
+        "Discarded flipped moneyline quote %s %s (%s / %s): %s (ref=%s, delta=%s pp, mirror=%s pp)",
+        game_id,
+        bookmaker,
+        home_odds,
+        away_odds,
+        details.get("reason"),
+        details.get("ref_source"),
+        None if details.get("delta_pp") is None else round(float(details["delta_pp"]), 2),
+        None if details.get("mirror_pp") is None else round(float(details["mirror_pp"]), 2),
+    )
+    seen = conn.execute(
+        """
+        SELECT id FROM moneyline_quote_rejections
+        WHERE game_id = ? AND bookmaker = ? AND reason = ?
+          AND home_odds IS ? AND away_odds IS ?
+        ORDER BY id DESC LIMIT 1
+        """,
+        (game_id, bookmaker, details.get("reason"), home_odds, away_odds),
+    ).fetchone()
+    if seen:
+        conn.execute(
+            "UPDATE moneyline_quote_rejections SET last_seen_at = ?, n_seen = n_seen + 1 WHERE id = ?",
+            (captured_at, seen["id"]),
+        )
+        return
+    conn.execute(
+        """
+        INSERT INTO moneyline_quote_rejections (
+            game_id, captured_at, bookmaker, home_odds, away_odds, reason,
+            ref_source, ref_home_prob, book_home_prob, delta_pp, mirror_pp, last_seen_at, n_seen
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
+        """,
+        (
+            game_id,
+            captured_at,
+            bookmaker,
+            home_odds,
+            away_odds,
+            details.get("reason"),
+            details.get("ref_source"),
+            details.get("ref_home_prob"),
+            details.get("book_home_prob"),
+            details.get("delta_pp"),
+            details.get("mirror_pp"),
+            captured_at,
+        ),
+    )
 
 
 def _has_valid_pretip_closing(
@@ -437,6 +571,7 @@ def _has_valid_pretip_ml_closing(
         WHERE game_id = ? AND bookmaker = ?
           AND is_closing = 1 AND timestamp <= ?
           AND home_odds IS NOT NULL AND away_odds IS NOT NULL
+          AND quality_flag IS NULL
         LIMIT 1
         """,
         (game_id, book_name, commence_iso),
@@ -588,6 +723,31 @@ def fetch_action_network_live_schedule_and_odds(
             snap_ts = (commence_dt - timedelta(minutes=3)).isoformat() if status == "final" else now_iso
             minutes_to_start = (commence_dt - now).total_seconds() / 60.0
             is_close_flag = 1 if (status == "final" or 0.0 <= minutes_to_start <= float(settings.closing_window_minutes)) else 0
+
+            # Moneyline write mode: never store a quote fetched after the start as a pre-game row.
+            #   pregame        -> scheduled and start still in the future (normal snapshots)
+            #   final_backfill -> final game, only for books with no clean pre-tip row, origin-marked
+            #   skip           -> live / start passed but AN still says scheduled
+            if status == "scheduled" and commence_dt > now:
+                ml_write_mode = "pregame"
+            elif status == "final":
+                ml_write_mode = "final_backfill"
+            else:
+                ml_write_mode = "skip"
+            open_ml_ho = open_ml_ao = None
+            ml_quotes: dict[str, tuple[Any, ...]] = {}
+            if ml_write_mode != "skip":
+                if open_mkt:
+                    if _an_moneyline_side_conflict(open_mkt, home_id, away_id):
+                        _record_ml_rejection(
+                            conn, game_id, now_iso, "an_open_book30", _parse_an_moneyline(open_mkt),
+                            {"reason": "side_team_id_conflict"},
+                        )
+                    else:
+                        open_ml_ho, open_ml_ao, _, _, _, _ = _parse_an_moneyline(open_mkt, home_id, away_id)
+                ml_quotes, ml_rejects = _validated_an_moneyline_quotes(markets, home_id, away_id)
+                for rej_book, (raw_q, details) in ml_rejects.items():
+                    _record_ml_rejection(conn, game_id, now_iso, rej_book, raw_q, details)
 
             def _upsert_market_pair(
                 period_key: str,
@@ -768,17 +928,15 @@ def fetch_action_network_live_schedule_and_odds(
                                 )
                                 inserted += 1
 
-                    # Full-game moneyline snapshot (Book 30 opening + current retail/consensus books)
-                    if period_key == "event":
-                        open_ml_ho, open_ml_ao, _, _, _, _ = (
-                            _parse_an_moneyline(open_mkt) if open_mkt else (None, None, None, None, None, None)
-                        )
-                        ml_ho, ml_ao, ml_hb, ml_ab, ml_hm, ml_am = _parse_an_moneyline(bm_mkt)
+                    # Full-game moneyline snapshot (Book 30 opening + current retail/consensus books).
+                    # Quotes were validated once per game (team_id vs side + same-sync cross-book flip guard).
+                    if period_key == "event" and ml_write_mode != "skip" and book_name in ml_quotes:
+                        ml_ho, ml_ao, ml_hb, ml_ab, ml_hm, ml_am = ml_quotes[book_name]
                         if ml_ho is not None or ml_ao is not None:
                             ml_open_row = conn.execute(
                                 """
                                 SELECT id, timestamp FROM moneyline_odds
-                                WHERE game_id = ? AND bookmaker = ? AND is_opening = 1
+                                WHERE game_id = ? AND bookmaker = ? AND is_opening = 1 AND quality_flag IS NULL
                                 ORDER BY timestamp ASC, id ASC
                                 LIMIT 1
                                 """,
@@ -795,7 +953,7 @@ def fetch_action_network_live_schedule_and_odds(
                             ).fetchone()
                             has_ml_open = ml_open_row is not None
                             needs_ml_open_backfill = (
-                                status != "final"
+                                ml_write_mode == "pregame"
                                 and ml_open_row is not None
                                 and sp_open_row is not None
                                 and (parse_utc(str(ml_open_row["timestamp"])) - parse_utc(str(sp_open_row["timestamp"]))).total_seconds() >= 3600.0
@@ -814,61 +972,100 @@ def fetch_action_network_live_schedule_and_odds(
                                     """
                                     INSERT INTO moneyline_odds (
                                         game_id, timestamp, bookmaker, home_odds, away_odds,
-                                        is_opening, is_closing, home_bets_pct, away_bets_pct, home_money_pct, away_money_pct
-                                    ) VALUES (?, ?, ?, ?, ?, 1, 0, NULL, NULL, NULL, NULL)
+                                        is_opening, is_closing, home_bets_pct, away_bets_pct, home_money_pct, away_money_pct,
+                                        source
+                                    ) VALUES (?, ?, ?, ?, ?, 1, 0, NULL, NULL, NULL, NULL, ?)
                                     """,
-                                    (game_id, ml_open_ts, book_name, open_ml_ho, open_ml_ao),
+                                    (game_id, ml_open_ts, book_name, open_ml_ho, open_ml_ao, ML_SOURCE_AN_OPENING),
                                 )
                                 has_ml_open = True
 
-                            if status == "final" and _has_valid_pretip_ml_closing(
-                                conn, game_id, book_name, commence_iso
-                            ):
-                                pass
-                            else:
-                                last_ml = conn.execute(
+                            if ml_write_mode == "final_backfill":
+                                # Post-game backfill: only when this book has NO clean pre-tip row at all, stamped
+                                # at commence − 3 min with an explicit origin mark (never an unmarked pre-game row).
+                                has_pretip = conn.execute(
                                     """
-                                    SELECT home_odds, away_odds, is_closing FROM moneyline_odds
-                                    WHERE game_id = ? AND bookmaker = ?
-                                    ORDER BY timestamp DESC, id DESC LIMIT 1
+                                    SELECT 1 FROM moneyline_odds
+                                    WHERE game_id = ? AND bookmaker = ? AND timestamp <= ? AND quality_flag IS NULL
+                                      AND home_odds IS NOT NULL AND away_odds IS NOT NULL
+                                      AND is_opening = 0
+                                    LIMIT 1
                                     """,
-                                    (game_id, book_name),
+                                    (game_id, book_name, commence_iso),
                                 ).fetchone()
-                                if not (
-                                    last_ml
-                                    and last_ml["home_odds"] == ml_ho
-                                    and last_ml["away_odds"] == ml_ao
-                                    and int(last_ml["is_closing"] or 0) == is_close_flag
-                                ):
-                                    if is_close_flag:
-                                        conn.execute(
-                                            """
-                                            UPDATE moneyline_odds SET is_closing = 0
-                                            WHERE game_id = ? AND bookmaker = ? AND is_closing = 1
-                                            """,
-                                            (game_id, book_name),
-                                        )
+                                if has_pretip or _has_valid_pretip_ml_closing(conn, game_id, book_name, commence_iso):
+                                    continue
+                                if ml_ho is None or ml_ao is None:
+                                    continue
+                                conn.execute(
+                                    "UPDATE moneyline_odds SET is_closing = 0 WHERE game_id = ? AND bookmaker = ? AND is_closing = 1",
+                                    (game_id, book_name),
+                                )
+                                conn.execute(
+                                    """
+                                    INSERT INTO moneyline_odds (
+                                        game_id, timestamp, bookmaker, home_odds, away_odds,
+                                        is_opening, is_closing, home_bets_pct, away_bets_pct, home_money_pct, away_money_pct,
+                                        source
+                                    ) VALUES (?, ?, ?, ?, ?, ?, 1, NULL, NULL, NULL, NULL, ?)
+                                    """,
+                                    (
+                                        game_id,
+                                        snap_ts,
+                                        book_name,
+                                        ml_ho,
+                                        ml_ao,
+                                        0 if has_ml_open else 1,
+                                        ML_SOURCE_AN_FINAL_BACKFILL,
+                                    ),
+                                )
+                                continue
+
+                            last_ml = conn.execute(
+                                """
+                                SELECT home_odds, away_odds, is_closing FROM moneyline_odds
+                                WHERE game_id = ? AND bookmaker = ? AND quality_flag IS NULL
+                                ORDER BY timestamp DESC, id DESC LIMIT 1
+                                """,
+                                (game_id, book_name),
+                            ).fetchone()
+                            if not (
+                                last_ml
+                                and last_ml["home_odds"] == ml_ho
+                                and last_ml["away_odds"] == ml_ao
+                                and int(last_ml["is_closing"] or 0) == is_close_flag
+                            ):
+                                if is_close_flag:
                                     conn.execute(
                                         """
-                                        INSERT INTO moneyline_odds (
-                                            game_id, timestamp, bookmaker, home_odds, away_odds,
-                                            is_opening, is_closing, home_bets_pct, away_bets_pct, home_money_pct, away_money_pct
-                                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                                        UPDATE moneyline_odds SET is_closing = 0
+                                        WHERE game_id = ? AND bookmaker = ? AND is_closing = 1
                                         """,
-                                        (
-                                            game_id,
-                                            snap_ts,
-                                            book_name,
-                                            ml_ho,
-                                            ml_ao,
-                                            0 if has_ml_open else 1,
-                                            is_close_flag,
-                                            ml_hb,
-                                            ml_ab,
-                                            ml_hm,
-                                            ml_am,
-                                        ),
+                                        (game_id, book_name),
                                     )
+                                conn.execute(
+                                    """
+                                    INSERT INTO moneyline_odds (
+                                        game_id, timestamp, bookmaker, home_odds, away_odds,
+                                        is_opening, is_closing, home_bets_pct, away_bets_pct, home_money_pct, away_money_pct,
+                                        source
+                                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                                    """,
+                                    (
+                                        game_id,
+                                        snap_ts,
+                                        book_name,
+                                        ml_ho,
+                                        ml_ao,
+                                        0 if has_ml_open else 1,
+                                        is_close_flag,
+                                        ml_hb,
+                                        ml_ab,
+                                        ml_hm,
+                                        ml_am,
+                                        ML_SOURCE_AN_PREGAME,
+                                    ),
+                                )
 
             _upsert_market_pair("event", "spreads", "totals")
             if sport_upper != "NHL":
@@ -984,7 +1181,7 @@ def finalize_closing_lines(db_path: Path | None = None, now: datetime | None = N
                 already_ml = conn.execute(
                     """
                     SELECT 1 FROM moneyline_odds
-                    WHERE game_id = ? AND bookmaker = ? AND is_closing = 1
+                    WHERE game_id = ? AND bookmaker = ? AND is_closing = 1 AND quality_flag IS NULL
                     LIMIT 1
                     """,
                     (gid, bm),
@@ -995,7 +1192,7 @@ def finalize_closing_lines(db_path: Path | None = None, now: datetime | None = N
                     """
                     SELECT id FROM moneyline_odds
                     WHERE game_id = ? AND bookmaker = ? AND timestamp <= ?
-                      AND home_odds IS NOT NULL AND away_odds IS NOT NULL
+                      AND home_odds IS NOT NULL AND away_odds IS NOT NULL AND quality_flag IS NULL
                     ORDER BY timestamp DESC, id DESC
                     LIMIT 1
                     """,

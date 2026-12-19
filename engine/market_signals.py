@@ -419,7 +419,7 @@ def analyze_moneyline_market(
             rows = conn.execute(
                 """
                 SELECT * FROM moneyline_odds
-                WHERE game_id = ? AND bookmaker = ? AND home_odds IS NOT NULL AND away_odds IS NOT NULL
+                WHERE game_id = ? AND bookmaker = ? AND home_odds IS NOT NULL AND away_odds IS NOT NULL AND quality_flag IS NULL
                 ORDER BY timestamp ASC, id ASC
                 """,
                 (game_id, candidate),
@@ -433,7 +433,7 @@ def analyze_moneyline_market(
             rows = conn.execute(
                 """
                 SELECT * FROM moneyline_odds
-                WHERE game_id = ? AND home_odds IS NOT NULL AND away_odds IS NOT NULL
+                WHERE game_id = ? AND home_odds IS NOT NULL AND away_odds IS NOT NULL AND quality_flag IS NULL
                 ORDER BY timestamp ASC, id ASC
                 """,
                 (game_id,),

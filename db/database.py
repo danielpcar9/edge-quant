@@ -155,7 +155,30 @@ CREATE TABLE IF NOT EXISTS moneyline_odds (
     away_bets_pct REAL,
     home_money_pct REAL,
     away_money_pct REAL,
+    -- origin mark (ingestors/moneyline_guard.py ML_SOURCE_*); NULL only until init_db labels legacy rows
+    source TEXT,
+    -- NULL = clean; any value (flip_vs_reference, post_tip) excludes the row from every reader. Never deleted.
+    quality_flag TEXT,
     FOREIGN KEY (game_id) REFERENCES games(game_id) ON DELETE CASCADE
+);
+
+-- Moneyline quotes discarded at ingest (never written to moneyline_odds): team_id/side conflicts and
+-- same-sync flips vs consensus. One row per distinct (game, book, prices, reason); repeats bump n_seen.
+CREATE TABLE IF NOT EXISTS moneyline_quote_rejections (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    game_id TEXT NOT NULL,
+    captured_at TEXT NOT NULL,
+    last_seen_at TEXT,
+    n_seen INTEGER NOT NULL DEFAULT 1,
+    bookmaker TEXT NOT NULL,
+    home_odds REAL,
+    away_odds REAL,
+    reason TEXT NOT NULL,
+    ref_source TEXT,
+    ref_home_prob REAL,
+    book_home_prob REAL,
+    delta_pp REAL,
+    mirror_pp REAL
 );
 
 CREATE TABLE IF NOT EXISTS team_defensive_context (
@@ -753,6 +776,116 @@ def _migrate_nba_injury_snapshots_unique_source(conn: sqlite3.Connection) -> boo
     return True
 
 
+def flag_legacy_moneyline_rows(conn: sqlite3.Connection, max_ref_age_hours: float = 6.0) -> dict[str, int]:
+    """
+    One-time, idempotent quality marking of moneyline_odds rows written before the flip guard
+    (``source IS NULL``). Nothing is deleted; every row gets an origin mark and, when bad, a ``quality_flag``
+    that every moneyline reader excludes (``quality_flag IS NULL``):
+
+    * ``post_tip``: timestamp after the game's commence_time (in-play quote stored as a snapshot).
+    * ``flip_vs_reference``: the same rule as the ingest guard (``ingestors.moneyline_guard``) against the
+      consensus as of that timestamp (latest consensus row at or before it, at most ``max_ref_age_hours``
+      old; rows are only written when a price changes, so as-of = the value of that same sync), or the
+      median of the other books as of then when consensus is missing. Consensus rows are checked against
+      the median of the individual books.
+    * ``source = legacy_an_final_backfill`` for rows stamped exactly commence − 3 min (the old final-game
+      backfill wrote post-game data there with no origin mark); other rows get ``source = legacy``.
+
+    Re-runs are no-ops once every row has a source. Returns counts by outcome.
+    """
+    from bisect import bisect_right
+    from datetime import datetime, timedelta, timezone
+
+    from ingestors.moneyline_guard import (
+        ML_FLAG_FLIP_REFERENCE,
+        ML_FLAG_POST_TIP,
+        ML_SOURCE_LEGACY,
+        ML_SOURCE_LEGACY_FINAL_BACKFILL,
+        classify_moneyline_flip,
+        home_novig_prob_pct,
+        reference_home_prob,
+    )
+
+    def _p(ts: str) -> datetime | None:
+        try:
+            dt = datetime.fromisoformat(str(ts).replace("Z", "+00:00"))
+        except ValueError:
+            return None
+        return dt.replace(tzinfo=timezone.utc) if dt.tzinfo is None else dt.astimezone(timezone.utc)
+
+    counts = {"checked": 0, "post_tip": 0, "flip_vs_reference": 0, "legacy_final_backfill": 0}
+    game_ids = [
+        r[0]
+        for r in conn.execute("SELECT DISTINCT game_id FROM moneyline_odds WHERE source IS NULL").fetchall()
+    ]
+    if not game_ids:
+        return counts
+    max_age = timedelta(hours=max_ref_age_hours)
+    for gid in game_ids:
+        g = conn.execute("SELECT commence_time FROM games WHERE game_id = ?", (gid,)).fetchone()
+        commence = _p(g[0]) if g and g[0] else None
+        rows = conn.execute(
+            """
+            SELECT id, timestamp, bookmaker, home_odds, away_odds, source, quality_flag
+            FROM moneyline_odds WHERE game_id = ?
+            ORDER BY timestamp ASC, id ASC
+            """,
+            (gid,),
+        ).fetchall()
+        parsed = [(r, _p(r[1])) for r in rows]
+        # per-book chronological series of clean, priced, non-opening-only rows for as-of lookups
+        series: dict[str, list[tuple[datetime, float]]] = {}
+        for r, dt in parsed:
+            if dt is None or r[6] is not None:
+                continue
+            p = home_novig_prob_pct(r[3], r[4])
+            if p is None:
+                continue
+            series.setdefault(str(r[2]), []).append((dt, p))
+
+        keys = {b: [dt for dt, _ in pts] for b, pts in series.items()}
+
+        def _asof(book: str, at: datetime) -> float | None:
+            i = bisect_right(keys.get(book, []), at) - 1
+            if i < 0:
+                return None
+            dt, p = series[book][i]
+            return None if (at - dt) > max_age else p
+
+        for r, dt in parsed:
+            if r[5] is not None:
+                continue
+            counts["checked"] += 1
+            row_id, ts, book = r[0], r[1], str(r[2])
+            flag = None
+            source = ML_SOURCE_LEGACY
+            if commence is not None and dt is not None:
+                if dt > commence:
+                    flag = ML_FLAG_POST_TIP
+                elif dt == commence - timedelta(minutes=3):
+                    source = ML_SOURCE_LEGACY_FINAL_BACKFILL
+            if flag is None and dt is not None:
+                p_book = home_novig_prob_pct(r[3], r[4])
+                if p_book is not None:
+                    snapshot = {b: v for b in series if b != book and (v := _asof(b, dt)) is not None}
+                    snapshot[book] = p_book
+                    p_ref, _src = reference_home_prob(book, snapshot)
+                    reason, _d, _m = classify_moneyline_flip(p_book, p_ref)
+                    if reason is not None:
+                        flag = ML_FLAG_FLIP_REFERENCE
+            if flag == ML_FLAG_POST_TIP:
+                counts["post_tip"] += 1
+            elif flag == ML_FLAG_FLIP_REFERENCE:
+                counts["flip_vs_reference"] += 1
+            if source == ML_SOURCE_LEGACY_FINAL_BACKFILL:
+                counts["legacy_final_backfill"] += 1
+            conn.execute(
+                "UPDATE moneyline_odds SET source = ?, quality_flag = COALESCE(quality_flag, ?) WHERE id = ?",
+                (source, flag, row_id),
+            )
+    return counts
+
+
 def init_db(db_path: Path | None = None) -> dict[str, object]:
     """Initialize database file in WAL mode and create all tables and indexes."""
     target = Path(db_path or settings.db_path)
@@ -775,6 +908,11 @@ def init_db(db_path: Path | None = None) -> dict[str, object]:
         ml_cols = {row[1] for row in conn.execute("PRAGMA table_info(moneyline_odds);").fetchall()}
         if "is_closing" not in ml_cols:
             conn.execute("ALTER TABLE moneyline_odds ADD COLUMN is_closing INTEGER NOT NULL DEFAULT 0 CHECK (is_closing IN (0, 1));")
+        if "source" not in ml_cols:
+            conn.execute("ALTER TABLE moneyline_odds ADD COLUMN source TEXT;")
+        if "quality_flag" not in ml_cols:
+            conn.execute("ALTER TABLE moneyline_odds ADD COLUMN quality_flag TEXT;")
+        flag_legacy_moneyline_rows(conn)
         sig_cols = {row[1] for row in conn.execute("PRAGMA table_info(signals_log);").fetchall()}
         if "market" not in sig_cols:
             conn.execute("ALTER TABLE signals_log ADD COLUMN market TEXT NOT NULL DEFAULT 'spreads';")

@@ -1,4 +1,4 @@
-import type { ActiveSignal, EdgeUnit, OddsHistoryResponse, RecentGameItem } from '../types';
+import type { ActiveSignal, EdgeUnit, OddsHistoryResponse, OddsSnapshotPoint, RecentGameItem } from '../types';
 import { getTeamBranding } from './teamLogos';
 
 export interface BookQuote {
@@ -318,6 +318,21 @@ export function formatCondensedPickHeadline(
   };
 }
 
+/**
+ * Moneyline quote tolerance vs the consensus no-vig side probability (pp), mirroring the backend flip
+ * guard (`ingestors/moneyline_guard.py`): legit same-sync gaps are <= 3.3 pp NHL and <= 8.6 pp NBA, so
+ * anything farther than 10 pp is dropped; a quote on the other side of 50% that is >= 4 pp away and
+ * within 2 pp of the exact mirror of consensus (|p + ref − 100| <= 2) is a home/away flip and is dropped too.
+ */
+export const ML_QUOTE_MAX_DEVIATION_PP = 10;
+
+export function isSuspectMoneylineQuote(sideProb: number, refSideProb: number): boolean {
+  const delta = Math.abs(sideProb - refSideProb);
+  // NaN fails every comparison, so a non-finite probability is treated as suspect.
+  if (!(delta <= ML_QUOTE_MAX_DEVIATION_PP)) return true;
+  return (sideProb - 50) * (refSideProb - 50) < 0 && delta >= 4 && Math.abs(sideProb + refSideProb - 100) <= 2;
+}
+
 export function extractBookQuotes(
   historyData: OddsHistoryResponse | null,
   signal: ActiveSignal
@@ -326,8 +341,12 @@ export function extractBookQuotes(
   const isMoneyline = signal.market === 'moneyline';
   const isTotals = signal.market === 'totals' || signal.market === 'totals_1h';
   const isFirstHalf = signal.market === 'spreads_1h' || signal.market === 'totals_1h';
+  const consensusLatest = historyData.by_bookmaker.consensus?.at(-1);
+  const sideProb = (snap: OddsSnapshotPoint) =>
+    signal.side_key === 'home' ? snap.home_line : (snap.away_line ?? 100 - snap.home_line);
+  const mlReference = consensusLatest ? sideProb(consensusLatest) : signal.side_market_line;
   const maxLineDeviation = isMoneyline
-    ? 40
+    ? ML_QUOTE_MAX_DEVIATION_PP
     : isTotals
       ? signal.sport === 'NHL'
         ? 1.0
@@ -345,10 +364,7 @@ export function extractBookQuotes(
     let line: number;
     let odds: number;
     if (isMoneyline) {
-      line =
-        signal.side_key === 'home'
-          ? latest.home_line
-          : (latest.away_line ?? 100 - latest.home_line);
+      line = sideProb(latest);
       odds =
         signal.side_key === 'home'
           ? (latest.home_odds ?? -110)
@@ -367,7 +383,10 @@ export function extractBookQuotes(
       odds = latest.away_odds ?? -110;
     }
     // Guard against corrupt/alt-prop feed quotes (e.g. a quarter or player line leaked into full-game totals)
-    if (!Number.isFinite(line) || Math.abs(line - signal.side_market_line) > maxLineDeviation) {
+    // and, for Moneyline, against home/away-flipped book quotes (compared with the consensus, not the signal).
+    if (isMoneyline) {
+      if (isSuspectMoneylineQuote(line, mlReference)) continue;
+    } else if (!Number.isFinite(line) || Math.abs(line - signal.side_market_line) > maxLineDeviation) {
       continue;
     }
     quotes.push({ book, line, odds });
