@@ -1,0 +1,139 @@
+{
+  "source": "https://github.com/sportsdataverse/sportsdataverse-data/releases/download/espn_nba_player_boxscores/player_box_{S}.parquet",
+  "assumptions": {
+    "prev_end_estimate": "prev scheduled tip + 140 min + 15 min per OT (unknown OT counted as 1)",
+    "preopen_cutoff_hours_before_tip": 18.0,
+    "b2b_definition": "previous game tip < 36 h before this tip",
+    "tip_time": "game_date_time is the scheduled tip, not the real start"
+  },
+  "seasons": {
+    "2024-25": {
+      "games": 1234,
+      "team_games": 2468,
+      "first_tip_utc": "2024-10-22 23:30:00+00:00",
+      "last_tip_utc": "2025-04-13 19:30:00+00:00",
+      "pct_minutes_complete": 97.49,
+      "pct_exactly_5_starters": 100.0,
+      "pct_n_ot_known": 99.35,
+      "pct_n_ot_own_vs_opp_agree": 100.0,
+      "n_ot_distribution": {
+        "None": 16,
+        "0": 2332,
+        "1": 112,
+        "2": 8
+      },
+      "b2b_team_games": 452,
+      "b2b_prev_was_ot": 25,
+      "b2b_prev_starter_min_known_pct": 97.57,
+      "b2b_prev_known_at_tip_pct": 99.56,
+      "b2b_prev_known_at_tip_minus_18h_pct": 99.56,
+      "b2b_hours_known_before_tip_min_median": [
+        -1.75,
+        21.67
+      ],
+      "starter_min_p01_p50_p99": [
+        104.0,
+        153.0,
+        199.0
+      ],
+      "b2b_prev_starter_min_p10_p50_p90": [
+        126.0,
+        152.0,
+        177.0
+      ],
+      "three_in_four_team_games": 661,
+      "games_in_7d_distribution": {
+        "1": 62,
+        "2": 151,
+        "3": 645,
+        "4": 1552,
+        "5": 58
+      }
+    },
+    "2025-26": {
+      "games": 1235,
+      "team_games": 2470,
+      "first_tip_utc": "2025-10-21 23:30:00+00:00",
+      "last_tip_utc": "2026-04-13 00:30:00+00:00",
+      "pct_minutes_complete": 98.58,
+      "pct_exactly_5_starters": 100.0,
+      "pct_n_ot_known": 99.68,
+      "pct_n_ot_own_vs_opp_agree": 100.0,
+      "n_ot_distribution": {
+        "None": 8,
+        "0": 2354,
+        "1": 92,
+        "2": 16
+      },
+      "b2b_team_games": 446,
+      "b2b_prev_was_ot": 21,
+      "b2b_prev_starter_min_known_pct": 99.55,
+      "b2b_prev_known_at_tip_pct": 98.88,
+      "b2b_prev_known_at_tip_minus_18h_pct": 98.88,
+      "b2b_hours_known_before_tip_min_median": [
+        -2.08,
+        21.67
+      ],
+      "starter_min_p01_p50_p99": [
+        101.0,
+        149.0,
+        191.0
+      ],
+      "b2b_prev_starter_min_p10_p50_p90": [
+        124.0,
+        149.0,
+        169.0
+      ],
+      "three_in_four_team_games": 668,
+      "games_in_7d_distribution": {
+        "1": 60,
+        "2": 127,
+        "3": 669,
+        "4": 1558,
+        "5": 56
+      }
+    },
+    "2026-27": {
+      "games": 411,
+      "team_games": 822,
+      "first_tip_utc": "2026-10-20 19:00:00+00:00",
+      "last_tip_utc": "2026-12-19 01:00:00+00:00",
+      "pct_minutes_complete": 99.64,
+      "pct_exactly_5_starters": 100.0,
+      "pct_n_ot_known": 100.0,
+      "pct_n_ot_own_vs_opp_agree": 100.0,
+      "n_ot_distribution": {
+        "0": 790,
+        "1": 30,
+        "2": 2
+      },
+      "b2b_team_games": 123,
+      "b2b_prev_was_ot": 4,
+      "b2b_prev_starter_min_known_pct": 100.0,
+      "b2b_prev_known_at_tip_pct": 100.0,
+      "b2b_prev_known_at_tip_minus_18h_pct": 100.0,
+      "b2b_hours_known_before_tip_min_median": [
+        19.67,
+        21.67
+      ],
+      "starter_min_p01_p50_p99": [
+        108.0,
+        151.0,
+        188.0
+      ],
+      "b2b_prev_starter_min_p10_p50_p90": [
+        123.0,
+        147.0,
+        168.0
+      ],
+      "three_in_four_team_games": 176,
+      "games_in_7d_distribution": {
+        "1": 30,
+        "2": 80,
+        "3": 292,
+        "4": 412,
+        "5": 8
+      }
+    }
+  }
+}

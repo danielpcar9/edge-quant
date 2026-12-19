@@ -1,0 +1,72 @@
+# NBA — fatiga fina sobre B2B y viaje (gate pre-registrado)
+
+Estado: **pre-registrado el 2026-12-19, antes de abrir ninguna línea de mercado.** Un solo intento. Si no pasa, queda rechazado y documentado aquí, sin reintento ni variantes.
+
+Pregunta: ¿la carga reciente agrega algo **sobre** el B2B (`settings.nba_b2b_penalty = 1.5` en el spread) y el viaje (`NBA_B2B_TRAVEL_PENALTY = 0.0`) que ya están en producción?
+
+## 1. Datos (paso 1, ya corrido)
+
+Fuente: box scores de jugador de ESPN publicados por sportsdataverse (parquet por temporada en GitHub). Auditoría: `scripts/audit_nba_fatigue_data.py` → `validation/nba_fatigue_data_audit.json`.
+
+| Temporada | Juegos (regular) | Minutos completos | 5 titulares | Prórroga conocida | B2B (equipo-juego) | B2B tras prórroga | Juego previo conocido a tip − 18 h |
+|---|---|---|---|---|---|---|---|
+| 2024-25 | 1,234 | 97.5% | 100% | 99.4% | 452 | 25 | 99.6% |
+| 2025-26 | 1,235 | 98.6% | 100% | 99.7% | 446 | 21 | 98.9% |
+| 2026-27 (al 18 dic) | 411 | 99.6% | 100% | 100% | 123 | 4 | 100% |
+
+- La prórroga sale de los minutos: `n_ot = (suma de minutos − 240) / 25`, solo con todos los minutos presentes y residuo ≤ 0.2; si falta, se toma del rival (mismo partido). Ambos lados coinciden en el 100% de los casos con los dos datos.
+- El fin del partido anterior se estima como tip programado + 140 min + 15 min por prórroga. El tip es el programado, no el real.
+- Los partidos en 4 y 7 días salen del calendario, que es público antes de la temporada.
+- La temporada 2026-27 trae solo 4 B2B tras prórroga: el coeficiente de prórroga se estima casi entero con 2024-26.
+
+**Veredicto de datos:** hay datos sin fuga, con una condición de disponibilidad explícita (abajo). El paso 2 necesita además las líneas de apertura y cierre con precios de los dos lados (Action Network) y las entradas del replay de producción (basketball-data.billmill.org), que esta sesión no alcanza.
+
+## 2. Variables declaradas (antes de ver resultados)
+
+Por equipo y partido, calculadas solo con lo conocido en el corte `T`:
+
+1. `x_min` = si el partido anterior fue B2B (tip < 36 h antes) **y** su fin estimado es ≤ `T`: (minutos de los 5 titulares en ese partido − 150) / 10. Si no, 0. Si faltan minutos de algún jugador, 0.
+2. `x_ot` = 1 si el partido anterior fue B2B, terminó ≤ `T` y tuvo prórroga (`n_ot ≥ 1`). Si no, 0 (prórroga desconocida = 0).
+3. `x_34` = 1 si el equipo juega su 3.er partido en 4 días ET (contando el de hoy). Si no, 0.
+
+Nada más. No se prueban otras combinaciones, umbrales ni transformaciones. Partidos en 7 días se reportan como dato, no entran al modelo.
+
+Cortes: `T = tip` para métricas al cierre; `T = tip − 18 h` (convención `preopen` del proyecto) para el CLV con entrada al opener.
+
+## 3. Modelo candidato
+
+- **Spread:** `fair_home_spread' = fair_home_spread_prod + b_min·(x_min_h − x_min_a) + b_ot·(x_ot_h − x_ot_a) + b_34·(x_34_h − x_34_a)`. Fatiga del local sube su spread (menos favorito).
+- **Total:** `fair_total' = fair_total_prod + t_min·(x_min_h + x_min_a) + t_ot·(x_ot_h + x_ot_a) + t_34·(x_34_h + x_34_a)`.
+- Coeficientes por OLS en las temporadas de entrenamiento del fold: objetivo `cierre − fair_prod`, sin intercepto, sin selección de variables. Spreads y totales por separado.
+- **Baseline por nombre:** `PROD_NBA_SPREAD` = `calculate_nba_fair_line` de producción (B2B ±1.5, viaje 0.0, ridge de nube, lesiones PDF oficial) y `PROD_NBA_TOTAL_v3_sos_ot48_noshrink_inj040` (B2B de totales 0.0). Nunca un baseline sin fatiga. Paridad del replay contra `calculate_nba_fair_line` = 0.0 o el gate no corre.
+
+## 4. Walk-forward anidado
+
+- Fold 1: ajusta en 2024-25, prueba en 2025-26.
+- Fold 2: ajusta en 2024-26, prueba en 2026-27.
+
+## 5. Métricas (por mercado y por fold)
+
+- **Principal: MAE del fair contra el cierre** (Action Network, lesiones `preclose`).
+- CLV E-01 del lado de valor: `line_clv_symmetric` (`validation/clv_tracker.py`, `line_novig_sym_v2`), entrada al opener AN con lesiones y fatiga `preopen` (≤ tip − 18 h), regla de producción para elegir lado (spread `edge ≥ 2.0`, total `≥ 3.0`).
+- MAE contra el resultado final (guarda).
+- IC95 por bootstrap pareado por día de juego ET, `B = 4,000`, semilla 7.
+
+## 6. Regla de promoción
+
+Por mercado, por separado. Pasa solo si:
+
+1. El Δ de MAE contra cierre agrupado (candidato − producción) tiene IC95 entero bajo cero, **y**
+2. ningún fold empeora significativamente (IC95 entero sobre cero) en MAE contra cierre, MAE contra final o CLV E-01, **y**
+3. el CLV E-01 agrupado no empeora significativamente.
+
+Si pasa solo por (1) con CLV no significativo, se reporta como lo que es: el fair se acerca al cierre, sin ventaja probada.
+
+## 7. Fuga y paridad
+
+- Minutos y prórroga solo del partido anterior y solo si su fin estimado es ≤ `T`. El calendario no fuga.
+- Si se promueve, producción debe calcular `x_min`, `x_ot`, `x_34` con la misma función que el harness, desde los box scores de ESPN del partido anterior, con una prueba de paridad 1:1 contra el harness.
+
+## 8. Resultado
+
+Pendiente: el paso 2 no corrió (ver sección 1).
