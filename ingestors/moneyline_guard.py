@@ -90,38 +90,72 @@ def classify_moneyline_flip(p_book: float | None, p_ref: float | None) -> tuple[
     return None, delta, mirror
 
 
-def reference_home_prob(
-    book: str,
+def detect_flipped_books(
     probs_by_book: dict[str, float],
     consensus_book: str = "consensus",
-) -> tuple[float | None, str | None]:
+) -> dict[str, dict[str, Any]]:
     """
-    Reference no-vig home prob for ``book`` within the same sync: the consensus quote for any individual
-    book; for the consensus itself (or when consensus is missing) the median of the *other* books
-    (needs >= 2 of them so one flipped book can never be its own reference).
+    Flipped books of one snapshot (``{book: no-vig home prob}``), returns ``{book: details}``.
+
+    Rule v2 (2026-12-19; v1 used the median of the other books as the consensus' reference, and with only
+    consensus + a flipped BetMGM + one stale honest book that median was half-flipped, so 19 honest NHL
+    consensus rows were flagged):
+
+    * With consensus: ``D`` = real books whose quote is a flip vs consensus (``classify_moneyline_flip``),
+      ``A`` = real books that agree with it. Consensus is flagged only when at least 2 independent real
+      books disagree (``len(D) >= 2``) and they outnumber the agreeing ones; then *only* the consensus is
+      flagged (no trustworthy reference is left for the others). Otherwise every book in ``D`` is flagged.
+      With a single real book the consensus is never flagged.
+    * Without consensus: a real book is flagged only when at least 2 other real books each see it as a
+      flip and they outnumber those that agree with it.
     """
-    if book != consensus_book and consensus_book in probs_by_book:
-        return probs_by_book[consensus_book], consensus_book
-    others = [p for b, p in probs_by_book.items() if b not in (book, consensus_book)]
-    if len(others) >= 2:
-        return float(median(others)), "median_other_books"
-    return None, None
-
-
-def detect_flipped_books(probs_by_book: dict[str, float]) -> dict[str, dict[str, Any]]:
-    """Run ``classify_moneyline_flip`` for every book of one sync; returns ``{book: details}`` for rejects."""
     out: dict[str, dict[str, Any]] = {}
-    for book, p_book in probs_by_book.items():
-        p_ref, ref_source = reference_home_prob(book, probs_by_book)
-        reason, delta, mirror = classify_moneyline_flip(p_book, p_ref)
-        if reason is not None:
-            out[book] = {
-                "reason": reason,
-                "ref_source": ref_source,
-                "ref_home_prob": p_ref,
-                "book_home_prob": p_book,
-                "delta_pp": delta,
-                "mirror_pp": mirror,
-            }
-    return out
+    real = {b: p for b, p in probs_by_book.items() if b != consensus_book}
 
+    def _details(p_book: float, p_ref: float, ref_source: str, reason: str) -> dict[str, Any]:
+        _r, delta, mirror = classify_moneyline_flip(p_book, p_ref)
+        return {
+            "reason": reason,
+            "ref_source": ref_source,
+            "ref_home_prob": p_ref,
+            "book_home_prob": p_book,
+            "delta_pp": delta,
+            "mirror_pp": mirror,
+        }
+
+    p_cons = probs_by_book.get(consensus_book)
+    if p_cons is not None:
+        disagree: dict[str, str] = {}
+        agree = 0
+        for b, p in real.items():
+            reason, _d, _m = classify_moneyline_flip(p, p_cons)
+            if reason is None:
+                agree += 1
+            else:
+                disagree[b] = reason
+        if len(disagree) >= 2 and len(disagree) > agree:
+            p_ref = float(median(real[b] for b in disagree))
+            reason, _d, _m = classify_moneyline_flip(p_cons, p_ref)
+            out[consensus_book] = _details(
+                p_cons, p_ref, f"median_of_{len(disagree)}_disagreeing_books", reason or "consensus_outvoted"
+            )
+            return out
+        for b, reason in disagree.items():
+            out[b] = _details(real[b], p_cons, consensus_book, reason)
+        return out
+
+    for b, p in real.items():
+        votes_flip: list[float] = []
+        votes_ok = 0
+        for other, q in real.items():
+            if other == b:
+                continue
+            if classify_moneyline_flip(p, q)[0] is None:
+                votes_ok += 1
+            else:
+                votes_flip.append(q)
+        if len(votes_flip) >= 2 and len(votes_flip) > votes_ok:
+            p_ref = float(median(votes_flip))
+            reason, _d, _m = classify_moneyline_flip(p, p_ref)
+            out[b] = _details(p, p_ref, f"median_of_{len(votes_flip)}_other_books", reason or "outvoted")
+    return out

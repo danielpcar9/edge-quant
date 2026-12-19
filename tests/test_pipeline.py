@@ -13357,7 +13357,7 @@ def test_legacy_moneyline_rows_are_flagged_not_deleted(tmp_path: Path) -> None:
         rep = json.loads(conn.execute("SELECT report_json FROM data_quality_reports WHERE kind = 'moneyline_legacy_flags'").fetchone()[0])
         assert rep["closings_hidden_by_flag_sport_book"] == {"flip_vs_reference|NHL|betmgm": 1}
         assert rep["by_flag_sport_book_timing"]["post_tip|NHL|caesars|post_tip"] == 1
-        assert conn.execute("SELECT COUNT(*) FROM data_quality_reports").fetchone()[0] == 1
+        assert conn.execute("SELECT COUNT(*) FROM data_quality_reports WHERE kind = 'moneyline_legacy_flags'").fetchone()[0] == 1
 
         # Readers never see flagged rows.
         conn.execute("DELETE FROM moneyline_odds WHERE bookmaker IN ('consensus', 'fanduel', 'draftkings')")
@@ -13393,3 +13393,53 @@ def test_audit_moneyline_flips_finds_real_betmgm_rows_and_ignores_clean_books() 
     assert [(f["bookmaker"], f["timestamp"], f["reason"]) for f in flips] == [
         ("betmgm", "2026-12-19T05:31:11+00:00", "mirror_of_reference")
     ]
+
+
+def test_ml_flip_guard_v2_never_flags_consensus_on_a_single_real_book() -> None:
+    from ingestors.moneyline_guard import detect_flipped_books, home_novig_prob_pct as p
+
+    # nhl_an_293823 2026-12-12T15:51Z (Muse): consensus -265/+217, BetMGM flipped +240/-300 and BetRivers
+    # -265/+215 from 20 min earlier. v1 used median(BetMGM, BetRivers) as the consensus reference and flagged it.
+    snap = {"consensus": p(-265, 217), "betmgm": p(240, -300), "betrivers": p(-265, 215)}
+    assert set(detect_flipped_books(snap)) == {"betmgm"}
+    # nhl_an_293857 2026-12-18T09:11Z: only consensus + flipped BetMGM -> BetMGM flagged, consensus never.
+    assert set(detect_flipped_books({"consensus": p(-265, 217), "betmgm": p(240, -300)})) == {"betmgm"}
+    # Consensus only flagged when >= 2 independent real books disagree and outnumber those agreeing.
+    two_vs_one = {"consensus": p(240, -300), "betrivers": p(-265, 215), "draftkings": p(-260, 210), "betmgm": p(250, -310)}
+    assert set(detect_flipped_books(two_vs_one)) == {"consensus"}
+    tie = {"consensus": p(240, -300), "betrivers": p(-265, 215), "draftkings": p(-260, 210), "betmgm": p(250, -310), "fanduel": p(245, -305)}
+    assert set(detect_flipped_books(tie)) == {"betrivers", "draftkings"}
+    # Without consensus: 2 books can never out-vote each other.
+    assert detect_flipped_books({"betmgm": p(240, -300), "betrivers": p(-265, 215)}) == {}
+    three = {"betmgm": p(240, -300), "betrivers": p(-265, 215), "draftkings": p(-260, 210)}
+    assert set(detect_flipped_books(three)) == {"betmgm"}
+
+
+def test_repair_v2_unflags_false_consensus_marks_and_restores_closing(tmp_path: Path) -> None:
+    from db.database import repair_moneyline_flip_flags_v2
+
+    db_file = tmp_path / "ml_repair.db"
+    init_db(db_path=db_file)
+    with db_session(db_path=db_file) as conn:
+        conn.execute("DELETE FROM data_quality_reports")  # simulate a DB marked by rule v1 before the repair
+        conn.execute(
+            "INSERT INTO games (game_id, sport, home_team, away_team, commence_time, status) VALUES ('nhl_an_293823', 'NHL', 'H', 'A', '2026-12-12T18:00:00+00:00', 'final')"
+        )
+        ins = (
+            "INSERT INTO moneyline_odds (game_id, timestamp, bookmaker, home_odds, away_odds, is_opening, is_closing, source, quality_flag) "
+            "VALUES ('nhl_an_293823', ?, ?, ?, ?, 0, ?, 'legacy', ?)"
+        )
+        conn.execute(ins, ("2026-12-12T15:31:00+00:00", "consensus", -256, 210, 1, None))  # re-assigned closing
+        conn.execute(ins, ("2026-12-12T15:31:00+00:00", "betrivers", -265, 215, 0, None))
+        conn.execute(ins, ("2026-12-12T15:51:00+00:00", "consensus", -265, 217, 1, "flip_vs_reference"))  # false mark
+        conn.execute(ins, ("2026-12-12T15:51:00+00:00", "betmgm", 240, -300, 1, "flip_vs_reference"))  # real flip
+        rep = repair_moneyline_flip_flags_v2(conn)
+        assert rep is not None and (rep["reviewed"], rep["kept"], rep["unflagged"]) == (2, 1, 1)
+        assert rep["unflagged_by_sport_book"] == {"NHL|consensus": 1}
+        assert rep["closings_restored_by_sport_book"] == {"NHL|consensus": 1}
+        rows = {(r["timestamp"][11:16], r["bookmaker"]): (r["quality_flag"], r["is_closing"]) for r in conn.execute("SELECT * FROM moneyline_odds")}
+        assert rows[("15:51", "consensus")] == (None, 1)
+        assert rows[("15:31", "consensus")] == (None, 0)
+        assert rows[("15:51", "betmgm")] == ("flip_vs_reference", 1)
+        assert conn.execute("SELECT COUNT(*) FROM moneyline_odds").fetchone()[0] == 4
+        assert repair_moneyline_flip_flags_v2(conn) is None  # runs once

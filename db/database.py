@@ -814,9 +814,8 @@ def flag_legacy_moneyline_rows(conn: sqlite3.Connection, max_ref_age_hours: floa
         ML_FLAG_POST_TIP,
         ML_SOURCE_LEGACY,
         ML_SOURCE_LEGACY_FINAL_BACKFILL,
-        classify_moneyline_flip,
+        detect_flipped_books,
         home_novig_prob_pct,
-        reference_home_prob,
     )
 
     def _p(ts: str) -> datetime | None:
@@ -885,9 +884,7 @@ def flag_legacy_moneyline_rows(conn: sqlite3.Connection, max_ref_age_hours: floa
                 if p_book is not None:
                     snapshot = {b: v for b in series if b != book and (v := _asof(b, dt)) is not None}
                     snapshot[book] = p_book
-                    p_ref, _src = reference_home_prob(book, snapshot)
-                    reason, _d, _m = classify_moneyline_flip(p_book, p_ref)
-                    if reason is not None:
+                    if book in detect_flipped_books(snapshot):
                         flag = ML_FLAG_FLIP_REFERENCE
             if flag == ML_FLAG_POST_TIP:
                 counts["post_tip"] += 1  # type: ignore[operator]
@@ -915,6 +912,127 @@ def flag_legacy_moneyline_rows(conn: sqlite3.Connection, max_ref_age_hours: floa
     )
     logger.info("Moneyline legacy quality marking: %s", json.dumps(counts, sort_keys=True))
     return counts
+
+
+def repair_moneyline_flip_flags_v2(conn: sqlite3.Connection, max_ref_age_hours: float = 6.0) -> dict[str, object] | None:
+    """
+    One-time repair (2026-12-19) of ``flip_vs_reference`` marks written with rule v1, whose consensus
+    reference was the median of the other books: with only consensus + a flipped BetMGM + one stale honest
+    book that median was half-flipped, and 19 honest NHL consensus rows were marked (e.g. nhl_an_293823
+    2026-12-12T15:51Z consensus −265/+217). Every flagged row is re-evaluated with rule v2
+    (``ingestors.moneyline_guard.detect_flipped_books``) on the as-of snapshot of all books at that time
+    (post-tip rows excluded); rows v2 does not flag get ``quality_flag = NULL`` back. Nothing is added or
+    deleted. If an un-flagged row was a closing, the closing ``finalize_closing_lines`` re-assigned for that
+    game/book (an earlier clean row) goes back to ``is_closing = 0``, restoring the original closing.
+    Runs once (marker: a ``data_quality_reports`` row of kind ``moneyline_flags_v2_repair``).
+    """
+    from bisect import bisect_right
+    from datetime import timedelta
+
+    from ingestors.moneyline_guard import ML_FLAG_FLIP_REFERENCE, detect_flipped_books, home_novig_prob_pct
+
+    if conn.execute(
+        "SELECT 1 FROM data_quality_reports WHERE kind = 'moneyline_flags_v2_repair' LIMIT 1"
+    ).fetchone():
+        return None
+
+    def _p(ts: str) -> datetime | None:
+        try:
+            dt = datetime.fromisoformat(str(ts).replace("Z", "+00:00"))
+        except ValueError:
+            return None
+        return dt.replace(tzinfo=timezone.utc) if dt.tzinfo is None else dt.astimezone(timezone.utc)
+
+    max_age = timedelta(hours=max_ref_age_hours)
+    report: dict[str, object] = {"reviewed": 0, "kept": 0, "unflagged": 0}
+    kept_by: dict[str, int] = {}
+    unflagged_by: dict[str, int] = {}
+    closings_restored: dict[str, int] = {}
+    details: list[dict[str, object]] = []
+    gids = [
+        r[0]
+        for r in conn.execute(
+            "SELECT DISTINCT game_id FROM moneyline_odds WHERE quality_flag = ?", (ML_FLAG_FLIP_REFERENCE,)
+        ).fetchall()
+    ]
+    for gid in gids:
+        g = conn.execute("SELECT commence_time, sport FROM games WHERE game_id = ?", (gid,)).fetchone()
+        commence = _p(g[0]) if g and g[0] else None
+        sport = str(g[1]) if g and g[1] else "?"
+        rows = conn.execute(
+            """
+            SELECT id, timestamp, bookmaker, home_odds, away_odds, quality_flag, is_closing
+            FROM moneyline_odds WHERE game_id = ? AND (quality_flag IS NULL OR quality_flag = ?)
+            ORDER BY timestamp ASC, id ASC
+            """,
+            (gid, ML_FLAG_FLIP_REFERENCE),
+        ).fetchall()
+        series: dict[str, list[tuple[datetime, float, str]]] = {}
+        for r in rows:
+            dt = _p(r[1])
+            p = home_novig_prob_pct(r[3], r[4])
+            if dt is None or p is None or (commence is not None and dt > commence):
+                continue
+            series.setdefault(str(r[2]), []).append((dt, p, f"{r[3]:+.0f}/{r[4]:+.0f}"))
+        keys = {b: [x[0] for x in pts] for b, pts in series.items()}
+
+        def _asof(book: str, at: datetime) -> tuple[float, str, str] | None:
+            i = bisect_right(keys.get(book, []), at) - 1
+            if i < 0:
+                return None
+            dt, p, txt = series[book][i]
+            return None if (at - dt) > max_age else (p, txt, dt.isoformat())
+
+        for r in rows:
+            if r[5] != ML_FLAG_FLIP_REFERENCE:
+                continue
+            dt = _p(r[1])
+            p_book = home_novig_prob_pct(r[3], r[4])
+            book = str(r[2])
+            if dt is None or p_book is None:
+                continue
+            report["reviewed"] += 1  # type: ignore[operator]
+            ctx = {b: v for b in series if b != book and (v := _asof(b, dt)) is not None}
+            snapshot = {b: v[0] for b, v in ctx.items()}
+            snapshot[book] = p_book
+            key = f"{sport}|{book}"
+            if book in detect_flipped_books(snapshot):
+                report["kept"] += 1  # type: ignore[operator]
+                kept_by[key] = kept_by.get(key, 0) + 1
+                if book != "betmgm":
+                    details.append({"decision": "kept", "game_id": gid, "timestamp": r[1], "book": book,
+                                    "odds": f"{r[3]:+.0f}/{r[4]:+.0f}",
+                                    "asof": {b: [v[1], v[2]] for b, v in sorted(ctx.items())}})
+                continue
+            report["unflagged"] += 1  # type: ignore[operator]
+            unflagged_by[key] = unflagged_by.get(key, 0) + 1
+            conn.execute("UPDATE moneyline_odds SET quality_flag = NULL WHERE id = ?", (r[0],))
+            if int(r[6] or 0) == 1:
+                cur = conn.execute(
+                    """
+                    UPDATE moneyline_odds SET is_closing = 0
+                    WHERE game_id = ? AND bookmaker = ? AND is_closing = 1 AND quality_flag IS NULL
+                      AND id <> ? AND timestamp < ?
+                    """,
+                    (gid, book, r[0], r[1]),
+                )
+                if cur.rowcount:
+                    closings_restored[key] = closings_restored.get(key, 0) + int(cur.rowcount)
+            if book != "betmgm" or len(details) < 60:
+                details.append({"decision": "unflagged", "game_id": gid, "timestamp": r[1], "book": book,
+                                "odds": f"{r[3]:+.0f}/{r[4]:+.0f}", "was_closing": int(r[6] or 0),
+                                "asof": {b: [v[1], v[2]] for b, v in sorted(ctx.items())}})
+    report["kept_by_sport_book"] = dict(sorted(kept_by.items()))
+    report["unflagged_by_sport_book"] = dict(sorted(unflagged_by.items()))
+    report["closings_restored_by_sport_book"] = dict(sorted(closings_restored.items()))
+    report["clv_impact_after"] = moneyline_closing_clv_impact(conn)
+    report["details"] = details
+    conn.execute(
+        "INSERT INTO data_quality_reports (created_at, kind, report_json) VALUES (?, 'moneyline_flags_v2_repair', ?)",
+        (datetime.now(timezone.utc).isoformat(), json.dumps(report, sort_keys=True)),
+    )
+    logger.info("Moneyline flip flags v2 repair: %s", json.dumps(report, sort_keys=True))
+    return report
 
 
 def moneyline_closing_clv_impact(conn: sqlite3.Connection) -> dict[str, object]:
@@ -1003,6 +1121,7 @@ def init_db(db_path: Path | None = None) -> dict[str, object]:
         if "quality_flag" not in ml_cols:
             conn.execute("ALTER TABLE moneyline_odds ADD COLUMN quality_flag TEXT;")
         flag_legacy_moneyline_rows(conn)
+        repair_moneyline_flip_flags_v2(conn)
         sig_cols = {row[1] for row in conn.execute("PRAGMA table_info(signals_log);").fetchall()}
         if "market" not in sig_cols:
             conn.execute("ALTER TABLE signals_log ADD COLUMN market TEXT NOT NULL DEFAULT 'spreads';")

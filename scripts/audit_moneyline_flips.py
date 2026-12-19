@@ -29,7 +29,7 @@ from collections import Counter
 from datetime import datetime, timezone
 from typing import Any, Iterable
 
-from ingestors.moneyline_guard import classify_moneyline_flip, home_novig_prob_pct, reference_home_prob
+from ingestors.moneyline_guard import detect_flipped_books, home_novig_prob_pct
 
 DEFAULT_HISTORY_URL = "https://edge-quant.eldanypalomo.workers.dev/data/history.json"
 
@@ -70,10 +70,9 @@ def audit_rows(rows: Iterable[dict[str, Any]], max_ref_age_hours: float = 6.0) -
             at = _p(r["timestamp"])
             snap = {b: v for b in series if b != book and (v := _asof(b, at)) is not None}
             snap[book] = p_book
-            p_ref, src = reference_home_prob(book, snap)
-            reason, delta, mirror = classify_moneyline_flip(p_book, p_ref)
-            if reason:
-                out.append({**r, "reason": reason, "ref_source": src, "delta_pp": delta, "mirror_pp": mirror})
+            det = detect_flipped_books(snap).get(book)
+            if det:
+                out.append({**r, **det})
     return out
 
 
