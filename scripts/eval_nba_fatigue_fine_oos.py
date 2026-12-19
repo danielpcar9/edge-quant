@@ -225,7 +225,7 @@ def replay_season(season_yr: int, season_lbl: str) -> tuple[list[dict[str, Any]]
     gm_df = _fetch_parquet(f"games_{season_yr}", f"{BILLMILL}/stats/games/season={season_yr}/data.parquet")
     tsea = _fetch_parquet(f"team_seasons_{season_yr}", f"{BILLMILL}/stats/team_seasons/season={season_yr}/data.parquet")
     psea = _fetch_parquet(f"player_seasons_{season_yr}", f"{BILLMILL}/stats/player_seasons/season={season_yr}/data.parquet")
-    inj_df = _fetch_parquet(f"injury_report_{season_yr}", f"{BILLMILL}/injury_report/season={season_yr}/data.parquet")
+    inj_df = _fetch_parquet(f"injury_report_{season_yr}", f"{BILLMILL}/stats/injury_report/season={season_yr}/data.parquet")
     bet_df = _fetch_parquet(f"betting_lines_{season_yr}", f"{BILLMILL}/espn/betting_lines/season={season_yr}/data.parquet")
 
     tid2team = {str(r["team_id"]): normalize_team_name("NBA", str(r["full_name"])) for r in tsea.to_dicts() if r.get("full_name")}
