@@ -1,6 +1,6 @@
 # NBA — fatiga fina sobre B2B y viaje (gate pre-registrado)
 
-Estado: **pre-registrado el 2026-12-19, antes de abrir ninguna línea de mercado.** Un solo intento. Si no pasa, queda rechazado y documentado aquí, sin reintento ni variantes.
+Estado: **RECHAZADO el 2026-12-19 en spread y en totales (sección 9).** Pre-registrado el mismo día antes de abrir ninguna línea de mercado. Un solo intento: no se reintenta ni se prueban variantes. Producción no cambia.
 
 Pregunta: ¿la carga reciente agrega algo **sobre** el B2B (`settings.nba_b2b_penalty = 1.5` en el spread) y el viaje (`NBA_B2B_TRAVEL_PENALTY = 0.0`) que ya están en producción?
 
@@ -82,6 +82,27 @@ Veredictos posibles por mercado: `PASS`, `PASS_CLOSE_ONLY` (pasa la regla 6 pero
 
 **Advertencia sobre el opener (no cambia la regla):** la hora real del opener AN no está en los datos. El corte `tip − 18 h` es la convención `preopen` del proyecto. En un B2B el partido anterior termina unas 21.5 h antes del tip, así que si el opener se publicó antes de que terminara, el CLV con fatiga a `tip − 18 h` estaría inflado. El reporte trae como sensibilidad, fuera del gate, el CLV con fatiga a `tip − 24 h`.
 
-## 9. Resultado
+## 9. Resultado (corrida única, 2026-12-19)
 
-Pendiente: lo llena la corrida.
+Corrido por Daniel en su Mac (commit `143f195`): `validation/nba_fatigue_fine_report.md` y `validation/nba_fatigue_fine_oos_results.json`. Precondiciones: ninguna fallida (0 fugas de fatiga, OT/48 activo, ≥ 150 partidos con cierre AN por fold, ≥ 100 apuestas de CLV por brazo).
+
+**Único cambio al script antes de correr:** la ruta del archivo de lesiones de billmill pasó de `/nba/injury_report/` a `/nba/stats/injury_report/` (la primera no existe). No toca variables, modelo, métricas ni regla.
+
+Δ = candidato − producción, IC95 por día ET (B = 4,000), `*` = significativo.
+
+| Mercado | Fold | n | Δ MAE vs cierre (principal) | Δ MAE vs final | Δ CLV E-01 (apuestas prod → cand) |
+|---|---|---|---|---|---|
+| Spread | 2025-26 | 1,033 | +0.009 [−0.011, +0.027] | **+0.021 [+0.004, +0.041]*** | +0.022 [−0.013, +0.062] (513 → 504) |
+| Spread | 2026-27 | 254 | +0.008 [−0.011, +0.026] | −0.005 [−0.024, +0.020] | +0.013 [−0.035, +0.061] (120 → 119) |
+| Spread | Agrupado | 1,287 | +0.008 [−0.007, +0.024] | **+0.016 [+0.001, +0.033]*** | +0.021 [−0.009, +0.053] (633 → 623) |
+| Totales | 2025-26 | 1,029 | +0.017 [−0.008, +0.042] | −0.003 [−0.028, +0.023] | −0.010 [−0.104, +0.090] (393 → 401) |
+| Totales | 2026-27 | 254 | **+0.041 [+0.002, +0.087]*** | −0.021 [−0.059, +0.013] | −0.014 [−0.049, +0.000] (112 → 114) |
+| Totales | Agrupado | 1,283 | **+0.022 [+0.000, +0.045]*** | −0.006 [−0.028, +0.015] | −0.011 [−0.086, +0.062] (505 → 515) |
+
+**Veredicto: REJECTED en los dos mercados.**
+- Spread: el MAE contra cierre no mejora (IC agrupado cruza cero) y el MAE contra el final empeora significativamente en 2025-26 y agrupado.
+- Totales: el MAE contra cierre empeora significativamente en 2026-27 y agrupado.
+- El CLV E-01 no se mueve de forma significativa en ningún mercado ni fold. La sensibilidad a tip − 24 h (fuera del gate) tampoco: spread +0.002, totales +0.021, ambos n.s.
+- Los coeficientes no son estables entre folds en spread (`x_34` cambia de signo) y el de prórroga descansa en ~50 casos.
+
+**Lectura:** con el B2B ±1.5, el viaje en 0.0 y el resto de producción, los minutos de titulares de anoche, la prórroga de anoche y el 3 en 4 días no agregan información medible sobre el cierre ni sobre el resultado. Se mantiene producción tal cual. No reintentar con otras variables, cortes, umbrales o formas funcionales sin un pre-registro nuevo con una hipótesis distinta.
