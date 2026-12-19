@@ -40,6 +40,7 @@ def test_step1_sqlite_wal_schema(tmp_path: Path) -> None:
     info = init_db(db_path=db_file)
     assert info["journal_mode"].lower() == "wal"
     assert set(info["tables"]) == {
+        "data_quality_reports",
         "games",
         "model_predictions_log",
         "moneyline_odds",
@@ -13353,6 +13354,10 @@ def test_legacy_moneyline_rows_are_flagged_not_deleted(tmp_path: Path) -> None:
         assert fd["source"] == "legacy_an_final_backfill" and fd["quality_flag"] is None
         assert rows[(t1, "betmgm")]["quality_flag"] is None and rows[(t1, "betmgm")]["source"] == "legacy"
         assert flag_legacy_moneyline_rows(conn)["checked"] == 0  # idempotent
+        rep = json.loads(conn.execute("SELECT report_json FROM data_quality_reports WHERE kind = 'moneyline_legacy_flags'").fetchone()[0])
+        assert rep["closings_hidden_by_flag_sport_book"] == {"flip_vs_reference|NHL|betmgm": 1}
+        assert rep["by_flag_sport_book_timing"]["post_tip|NHL|caesars|post_tip"] == 1
+        assert conn.execute("SELECT COUNT(*) FROM data_quality_reports").fetchone()[0] == 1
 
         # Readers never see flagged rows.
         conn.execute("DELETE FROM moneyline_odds WHERE bookmaker IN ('consensus', 'fanduel', 'draftkings')")

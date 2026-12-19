@@ -1124,6 +1124,7 @@ def finalize_closing_lines(db_path: Path | None = None, now: datetime | None = N
     """Ensure every started game has its last pre-commence snapshot marked is_closing=1."""
     ref_iso = (now or datetime.now(timezone.utc)).isoformat()
     updated = 0
+    ml_reassigned: dict[str, int] = {}
     with db_session(db_path=db_path) as conn:
         started_games = conn.execute(
             """
@@ -1201,6 +1202,19 @@ def finalize_closing_lines(db_path: Path | None = None, now: datetime | None = N
                 if last_pre_ml:
                     conn.execute("UPDATE moneyline_odds SET is_closing = 1 WHERE id = ?", (last_pre_ml["id"],))
                     updated += 1
+                    hidden = conn.execute(
+                        """
+                        SELECT 1 FROM moneyline_odds
+                        WHERE game_id = ? AND bookmaker = ? AND is_closing = 1 AND quality_flag IS NOT NULL
+                        LIMIT 1
+                        """,
+                        (gid, bm),
+                    ).fetchone()
+                    if hidden:
+                        key = f"{g['game_id'].split('_')[0].upper()}|{bm}"
+                        ml_reassigned[key] = ml_reassigned.get(key, 0) + 1
+    if ml_reassigned:
+        logger.info("Moneyline closings re-assigned from flagged rows: %s", dict(sorted(ml_reassigned.items())))
     return updated
 
 

@@ -2,13 +2,18 @@
 
 from __future__ import annotations
 
+import json
+import logging
 import re
 import sqlite3
 from contextlib import contextmanager
 from pathlib import Path
+from datetime import datetime, timezone
 from typing import Iterator
 
 from config.settings import settings
+
+logger = logging.getLogger(__name__)
 
 SCHEMA_SQL = """
 PRAGMA foreign_keys = ON;
@@ -179,6 +184,14 @@ CREATE TABLE IF NOT EXISTS moneyline_quote_rejections (
     book_home_prob REAL,
     delta_pp REAL,
     mirror_pp REAL
+);
+
+-- One-off data-quality reports (e.g. the first legacy moneyline marking), kept for audit.
+CREATE TABLE IF NOT EXISTS data_quality_reports (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    created_at TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    report_json TEXT NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS team_defensive_context (
@@ -794,7 +807,7 @@ def flag_legacy_moneyline_rows(conn: sqlite3.Connection, max_ref_age_hours: floa
     Re-runs are no-ops once every row has a source. Returns counts by outcome.
     """
     from bisect import bisect_right
-    from datetime import datetime, timedelta, timezone
+    from datetime import timedelta
 
     from ingestors.moneyline_guard import (
         ML_FLAG_FLIP_REFERENCE,
@@ -813,7 +826,9 @@ def flag_legacy_moneyline_rows(conn: sqlite3.Connection, max_ref_age_hours: floa
             return None
         return dt.replace(tzinfo=timezone.utc) if dt.tzinfo is None else dt.astimezone(timezone.utc)
 
-    counts = {"checked": 0, "post_tip": 0, "flip_vs_reference": 0, "legacy_final_backfill": 0}
+    counts: dict[str, object] = {"checked": 0, "post_tip": 0, "flip_vs_reference": 0, "legacy_final_backfill": 0}
+    by_group: dict[str, int] = {}
+    closings_hidden: dict[str, int] = {}
     game_ids = [
         r[0]
         for r in conn.execute("SELECT DISTINCT game_id FROM moneyline_odds WHERE source IS NULL").fetchall()
@@ -822,11 +837,12 @@ def flag_legacy_moneyline_rows(conn: sqlite3.Connection, max_ref_age_hours: floa
         return counts
     max_age = timedelta(hours=max_ref_age_hours)
     for gid in game_ids:
-        g = conn.execute("SELECT commence_time FROM games WHERE game_id = ?", (gid,)).fetchone()
+        g = conn.execute("SELECT commence_time, sport FROM games WHERE game_id = ?", (gid,)).fetchone()
         commence = _p(g[0]) if g and g[0] else None
+        sport = str(g[1]) if g and g[1] else "?"
         rows = conn.execute(
             """
-            SELECT id, timestamp, bookmaker, home_odds, away_odds, source, quality_flag
+            SELECT id, timestamp, bookmaker, home_odds, away_odds, source, quality_flag, is_closing
             FROM moneyline_odds WHERE game_id = ?
             ORDER BY timestamp ASC, id ASC
             """,
@@ -855,7 +871,7 @@ def flag_legacy_moneyline_rows(conn: sqlite3.Connection, max_ref_age_hours: floa
         for r, dt in parsed:
             if r[5] is not None:
                 continue
-            counts["checked"] += 1
+            counts["checked"] += 1  # type: ignore[operator]
             row_id, ts, book = r[0], r[1], str(r[2])
             flag = None
             source = ML_SOURCE_LEGACY
@@ -874,16 +890,90 @@ def flag_legacy_moneyline_rows(conn: sqlite3.Connection, max_ref_age_hours: floa
                     if reason is not None:
                         flag = ML_FLAG_FLIP_REFERENCE
             if flag == ML_FLAG_POST_TIP:
-                counts["post_tip"] += 1
+                counts["post_tip"] += 1  # type: ignore[operator]
             elif flag == ML_FLAG_FLIP_REFERENCE:
-                counts["flip_vs_reference"] += 1
+                counts["flip_vs_reference"] += 1  # type: ignore[operator]
             if source == ML_SOURCE_LEGACY_FINAL_BACKFILL:
-                counts["legacy_final_backfill"] += 1
+                counts["legacy_final_backfill"] += 1  # type: ignore[operator]
+            if flag is not None:
+                key = f"{flag}|{sport}|{book}|{'pre_tip' if commence is None or (dt is not None and dt <= commence) else 'post_tip'}"
+                by_group[key] = by_group.get(key, 0) + 1
+                if int(r[7] or 0) == 1:
+                    ck = f"{flag}|{sport}|{book}"
+                    closings_hidden[ck] = closings_hidden.get(ck, 0) + 1
             conn.execute(
                 "UPDATE moneyline_odds SET source = ?, quality_flag = COALESCE(quality_flag, ?) WHERE id = ?",
                 (source, flag, row_id),
             )
+    counts["by_flag_sport_book_timing"] = dict(sorted(by_group.items()))
+    counts["closings_hidden_by_flag_sport_book"] = dict(sorted(closings_hidden.items()))
+    counts["clv_impact"] = moneyline_closing_clv_impact(conn)
+    created = datetime.now(timezone.utc).isoformat()
+    conn.execute(
+        "INSERT INTO data_quality_reports (created_at, kind, report_json) VALUES (?, 'moneyline_legacy_flags', ?)",
+        (created, json.dumps(counts, sort_keys=True)),
+    )
+    logger.info("Moneyline legacy quality marking: %s", json.dumps(counts, sort_keys=True))
     return counts
+
+
+def moneyline_closing_clv_impact(conn: sqlite3.Connection) -> dict[str, object]:
+    """
+    For every graded Moneyline row (signals_log with clv_points, model_predictions_log with closing_line),
+    compare the closing no-vig home prob the CLV readers pick (first book of the CLV priority with an
+    ``is_closing = 1`` row) with and without excluding flagged rows. Stored CLV is never rewritten by the
+    marking (only pending rows are graded); this measures what would differ if those rows were recomputed.
+    """
+    from ingestors.moneyline_guard import home_novig_prob_pct
+
+    priority = ("pinnacle", "circa", "consensus", "draftkings", "fanduel")
+
+    def _closing(gid: str, clean: bool) -> float | None:
+        extra = " AND quality_flag IS NULL" if clean else ""
+        for book in priority:
+            row = conn.execute(
+                f"""
+                SELECT home_odds, away_odds FROM moneyline_odds
+                WHERE game_id = ? AND bookmaker = ? AND is_closing = 1
+                  AND home_odds IS NOT NULL AND away_odds IS NOT NULL{extra}
+                ORDER BY timestamp DESC, id DESC LIMIT 1
+                """,
+                (gid, book),
+            ).fetchone()
+            if row:
+                return home_novig_prob_pct(row[0], row[1])
+        return None
+
+    out: dict[str, object] = {}
+    for table, cond in (
+        ("signals_log", "market = 'moneyline' AND clv_points IS NOT NULL"),
+        ("model_predictions_log", "market = 'moneyline' AND closing_line IS NOT NULL"),
+    ):
+        try:
+            gids = [r[0] for r in conn.execute(f"SELECT game_id FROM {table} WHERE {cond}").fetchall()]
+        except sqlite3.OperationalError:
+            continue
+        cache: dict[str, tuple[float | None, float | None]] = {}
+        diffs: list[float] = []
+        lost = 0
+        for gid in gids:
+            if gid not in cache:
+                cache[gid] = (_closing(gid, False), _closing(gid, True))
+            old, new = cache[gid]
+            if old is None:
+                continue
+            if new is None:
+                lost += 1
+            elif abs(new - old) > 1e-9:
+                diffs.append(abs(new - old))
+        out[table] = {
+            "n_graded": len(gids),
+            "n_closing_changed": len(diffs),
+            "n_closing_lost": lost,
+            "max_abs_pp": round(max(diffs), 3) if diffs else 0.0,
+            "mean_abs_pp": round(sum(diffs) / len(diffs), 3) if diffs else 0.0,
+        }
+    return out
 
 
 def init_db(db_path: Path | None = None) -> dict[str, object]:
