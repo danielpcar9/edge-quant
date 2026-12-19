@@ -39,6 +39,12 @@ from typing import Any
 ML_FLIP_MIN_DELTA_PP = 4.0
 ML_FLIP_MIRROR_TOL_PP = 2.0
 ML_FLIP_GROSS_DELTA_PP = 10.0
+# Rule v3 (2026-12-19): in a close game (consensus favourite no-vig prob < 50 + 10 pp) a book quote older
+# than 2 h is not an independent vote to flag the consensus: the line may have crossed pick'em since.
+# Real case nhl_an_293728 2026-11-29T13:10Z: consensus +105/−125 vs 5 books at −120/−100 that were
+# 3.5–5.6 h old; 4 h later every book was at +110/+116, so the consensus had moved, not flipped.
+ML_CONSENSUS_FLAG_MAX_REF_AGE_H = 2.0
+ML_CONSENSUS_FLAG_CLOSE_GAME_PP = 10.0
 
 # quality_flag values stored on moneyline_odds rows (NULL = clean); readers exclude every non-NULL flag.
 ML_FLAG_FLIP_REFERENCE = "flip_vs_reference"
@@ -93,6 +99,7 @@ def classify_moneyline_flip(p_book: float | None, p_ref: float | None) -> tuple[
 def detect_flipped_books(
     probs_by_book: dict[str, float],
     consensus_book: str = "consensus",
+    ref_age_hours: dict[str, float] | None = None,
 ) -> dict[str, dict[str, Any]]:
     """
     Flipped books of one snapshot (``{book: no-vig home prob}``), returns ``{book: details}``.
@@ -108,6 +115,11 @@ def detect_flipped_books(
       With a single real book the consensus is never flagged.
     * Without consensus: a real book is flagged only when at least 2 other real books each see it as a
       flip and they outnumber those that agree with it.
+
+    Rule v3 (``ref_age_hours``: age of each book's quote at the evaluated moment, as-of snapshots only;
+    the ingest guard compares one payload, age 0): when the consensus favourite is below
+    ``50 + ML_CONSENSUS_FLAG_CLOSE_GAME_PP`` a disagreeing book older than
+    ``ML_CONSENSUS_FLAG_MAX_REF_AGE_H`` does not count towards flagging the consensus.
     """
     out: dict[str, dict[str, Any]] = {}
     real = {b: p for b, p in probs_by_book.items() if b != consensus_book}
@@ -133,11 +145,16 @@ def detect_flipped_books(
                 agree += 1
             else:
                 disagree[b] = reason
-        if len(disagree) >= 2 and len(disagree) > agree:
-            p_ref = float(median(real[b] for b in disagree))
+        votes = disagree
+        if ref_age_hours and abs(p_cons - 50.0) < ML_CONSENSUS_FLAG_CLOSE_GAME_PP:
+            votes = {
+                b: r for b, r in disagree.items() if ref_age_hours.get(b, 0.0) <= ML_CONSENSUS_FLAG_MAX_REF_AGE_H
+            }
+        if len(votes) >= 2 and len(votes) > agree:
+            p_ref = float(median(real[b] for b in votes))
             reason, _d, _m = classify_moneyline_flip(p_cons, p_ref)
             out[consensus_book] = _details(
-                p_cons, p_ref, f"median_of_{len(disagree)}_disagreeing_books", reason or "consensus_outvoted"
+                p_cons, p_ref, f"median_of_{len(votes)}_disagreeing_books", reason or "consensus_outvoted"
             )
             return out
         for b, reason in disagree.items():

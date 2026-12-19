@@ -860,12 +860,12 @@ def flag_legacy_moneyline_rows(conn: sqlite3.Connection, max_ref_age_hours: floa
 
         keys = {b: [dt for dt, _ in pts] for b, pts in series.items()}
 
-        def _asof(book: str, at: datetime) -> float | None:
+        def _asof(book: str, at: datetime) -> tuple[float, float] | None:
             i = bisect_right(keys.get(book, []), at) - 1
             if i < 0:
                 return None
             dt, p = series[book][i]
-            return None if (at - dt) > max_age else p
+            return None if (at - dt) > max_age else (p, (at - dt).total_seconds() / 3600.0)
 
         for r, dt in parsed:
             if r[5] is not None:
@@ -882,9 +882,10 @@ def flag_legacy_moneyline_rows(conn: sqlite3.Connection, max_ref_age_hours: floa
             if flag is None and dt is not None:
                 p_book = home_novig_prob_pct(r[3], r[4])
                 if p_book is not None:
-                    snapshot = {b: v for b in series if b != book and (v := _asof(b, dt)) is not None}
+                    ctx = {b: v for b in series if b != book and (v := _asof(b, dt)) is not None}
+                    snapshot = {b: v[0] for b, v in ctx.items()}
                     snapshot[book] = p_book
-                    if book in detect_flipped_books(snapshot):
+                    if book in detect_flipped_books(snapshot, ref_age_hours={b: v[1] for b, v in ctx.items()}):
                         flag = ML_FLAG_FLIP_REFERENCE
             if flag == ML_FLAG_POST_TIP:
                 counts["post_tip"] += 1  # type: ignore[operator]
@@ -1035,6 +1036,68 @@ def repair_moneyline_flip_flags_v2(conn: sqlite3.Connection, max_ref_age_hours: 
     return report
 
 
+# Rows confirmed as false positives by manual review (game_id, bookmaker, timestamp prefix, home, away).
+MONEYLINE_FLAG_REVIEW_UNFLAG_2026_12_19: tuple[tuple[str, str, str, float, float], ...] = (
+    # Consensus moved across pick'em (+105/−125) while the other books' last quotes were 3.5–5.6 h old;
+    # 4 h later every book was at +110/+116 (Muse, 2026-12-19). BetRivers nhl_an_293706, Caesars
+    # nhl_an_293709 and FanDuel nhl_an_293831 (stale +105 opener seeded at −122) stay flagged.
+    ("nhl_an_293728", "consensus", "2026-11-29T13:10", 105.0, -125.0),
+)
+
+
+def apply_moneyline_flag_review_2026_12_19(conn: sqlite3.Connection) -> dict[str, object] | None:
+    """
+    One-time manual-review un-flag of the ``flip_vs_reference`` rows listed in
+    ``MONEYLINE_FLAG_REVIEW_UNFLAG_2026_12_19`` (only those; nothing else is touched or deleted). If the row
+    was a closing, the closing ``finalize_closing_lines`` re-assigned for that game/book goes back to
+    ``is_closing = 0``. Runs once (marker: report kind ``moneyline_flag_review_2026_12_19``).
+    """
+    from ingestors.moneyline_guard import ML_FLAG_FLIP_REFERENCE
+
+    if conn.execute(
+        "SELECT 1 FROM data_quality_reports WHERE kind = 'moneyline_flag_review_2026_12_19' LIMIT 1"
+    ).fetchone():
+        return None
+    unflagged: list[dict[str, object]] = []
+    for gid, book, ts_prefix, home, away in MONEYLINE_FLAG_REVIEW_UNFLAG_2026_12_19:
+        rows = conn.execute(
+            """
+            SELECT id, timestamp, is_closing FROM moneyline_odds
+            WHERE game_id = ? AND bookmaker = ? AND quality_flag = ? AND substr(timestamp, 1, 16) = ?
+              AND home_odds = ? AND away_odds = ?
+            """,
+            (gid, book, ML_FLAG_FLIP_REFERENCE, ts_prefix, home, away),
+        ).fetchall()
+        for row_id, ts, is_closing in rows:
+            conn.execute("UPDATE moneyline_odds SET quality_flag = NULL WHERE id = ?", (row_id,))
+            restored = 0
+            if int(is_closing or 0) == 1:
+                restored = int(
+                    conn.execute(
+                        """
+                        UPDATE moneyline_odds SET is_closing = 0
+                        WHERE game_id = ? AND bookmaker = ? AND is_closing = 1 AND quality_flag IS NULL
+                          AND id <> ? AND timestamp < ?
+                        """,
+                        (gid, book, row_id, ts),
+                    ).rowcount
+                )
+            unflagged.append({"id": row_id, "game_id": gid, "book": book, "timestamp": ts,
+                              "was_closing": int(is_closing or 0), "closings_restored": restored})
+    report: dict[str, object] = {
+        "targets": len(MONEYLINE_FLAG_REVIEW_UNFLAG_2026_12_19),
+        "unflagged": unflagged,
+        "clv_impact_after": moneyline_closing_clv_impact(conn),
+    }
+    conn.execute(
+        "INSERT INTO data_quality_reports (created_at, kind, report_json) "
+        "VALUES (?, 'moneyline_flag_review_2026_12_19', ?)",
+        (datetime.now(timezone.utc).isoformat(), json.dumps(report, sort_keys=True)),
+    )
+    logger.info("Moneyline flag manual review 2026-12-19: %s", json.dumps(report, sort_keys=True))
+    return report
+
+
 def moneyline_closing_clv_impact(conn: sqlite3.Connection) -> dict[str, object]:
     """
     For every graded Moneyline row (signals_log with clv_points, model_predictions_log with closing_line),
@@ -1122,6 +1185,7 @@ def init_db(db_path: Path | None = None) -> dict[str, object]:
             conn.execute("ALTER TABLE moneyline_odds ADD COLUMN quality_flag TEXT;")
         flag_legacy_moneyline_rows(conn)
         repair_moneyline_flip_flags_v2(conn)
+        apply_moneyline_flag_review_2026_12_19(conn)
         sig_cols = {row[1] for row in conn.execute("PRAGMA table_info(signals_log);").fetchall()}
         if "market" not in sig_cols:
             conn.execute("ALTER TABLE signals_log ADD COLUMN market TEXT NOT NULL DEFAULT 'spreads';")

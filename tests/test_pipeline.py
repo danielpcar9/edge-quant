@@ -13443,3 +13443,50 @@ def test_repair_v2_unflags_false_consensus_marks_and_restores_closing(tmp_path: 
         assert rows[("15:51", "betmgm")] == ("flip_vs_reference", 1)
         assert conn.execute("SELECT COUNT(*) FROM moneyline_odds").fetchone()[0] == 4
         assert repair_moneyline_flip_flags_v2(conn) is None  # runs once
+
+
+def test_ml_flip_guard_v3_stale_refs_never_flag_consensus_in_close_game() -> None:
+    from ingestors.moneyline_guard import detect_flipped_books, home_novig_prob_pct as p
+
+    # nhl_an_293728 2026-11-29T13:10Z (Muse): consensus moved to +105/-125 while the 5 real books' last quotes
+    # (-120/-100) were 3.5-5.6 h old; 4 h later every book was at +110/+116 -> line movement, not a flip.
+    snap = {"consensus": p(105, -125), "betmgm": p(-120, -100), "draftkings": p(-120, -100),
+            "fanduel": p(-120, -100), "betrivers": p(-120, -100), "caesars": p(-120, -100)}
+    ages = {"betmgm": 3.5, "draftkings": 4.0, "fanduel": 4.5, "betrivers": 5.0, "caesars": 5.6}
+    assert "consensus" in detect_flipped_books(snap)  # rule v2 alone (no ages) flags it
+    assert "consensus" not in detect_flipped_books(snap, ref_age_hours=ages)
+    # Fresh refs (<= 2 h) still flag a close-game consensus mirror.
+    assert "consensus" in detect_flipped_books(snap, ref_age_hours={b: 0.5 for b in ages})
+    # Lopsided game: a mirror is never line movement, so stale refs keep voting.
+    lop = {"consensus": p(240, -300), "betrivers": p(-265, 215), "draftkings": p(-260, 210)}
+    assert set(detect_flipped_books(lop, ref_age_hours={"betrivers": 5.0, "draftkings": 5.0})) == {"consensus"}
+
+
+def test_manual_review_unflags_only_the_listed_consensus_row(tmp_path: Path) -> None:
+    from db.database import apply_moneyline_flag_review_2026_12_19
+
+    db_file = tmp_path / "ml_review.db"
+    init_db(db_path=db_file)
+    with db_session(db_path=db_file) as conn:
+        conn.execute("DELETE FROM data_quality_reports WHERE kind = 'moneyline_flag_review_2026_12_19'")
+        for gid in ("nhl_an_293728", "nhl_an_293706"):
+            conn.execute(
+                "INSERT INTO games (game_id, sport, home_team, away_team, commence_time, status) VALUES (?, 'NHL', 'H', 'A', '2026-11-30T00:00:00+00:00', 'final')",
+                (gid,),
+            )
+        ins = (
+            "INSERT INTO moneyline_odds (game_id, timestamp, bookmaker, home_odds, away_odds, is_opening, is_closing, source, quality_flag) "
+            "VALUES (?, ?, ?, ?, ?, 0, ?, 'legacy', ?)"
+        )
+        conn.execute(ins, ("nhl_an_293728", "2026-11-29T09:30:00.100000+00:00", "consensus", -122, 102, 1, None))  # re-assigned
+        conn.execute(ins, ("nhl_an_293728", "2026-11-29T13:10:42.500000+00:00", "consensus", 105, -125, 1, "flip_vs_reference"))
+        conn.execute(ins, ("nhl_an_293706", "2026-11-27T20:57:00+00:00", "betrivers", -120, -103, 0, "flip_vs_reference"))
+        rep = apply_moneyline_flag_review_2026_12_19(conn)
+        assert rep is not None and len(rep["unflagged"]) == 1
+        assert rep["unflagged"][0]["closings_restored"] == 1
+        rows = {(r["game_id"], r["timestamp"][11:16]): (r["quality_flag"], r["is_closing"]) for r in conn.execute("SELECT * FROM moneyline_odds")}
+        assert rows[("nhl_an_293728", "13:10")] == (None, 1)
+        assert rows[("nhl_an_293728", "09:30")] == (None, 0)
+        assert rows[("nhl_an_293706", "20:57")] == ("flip_vs_reference", 0)  # untouched
+        assert conn.execute("SELECT COUNT(*) FROM moneyline_odds").fetchone()[0] == 3
+        assert apply_moneyline_flag_review_2026_12_19(conn) is None  # runs once

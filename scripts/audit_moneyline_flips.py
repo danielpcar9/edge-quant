@@ -55,12 +55,13 @@ def audit_rows(rows: Iterable[dict[str, Any]], max_ref_age_hours: float = 6.0) -
 
         keys = {b: [dt for dt, _ in pts] for b, pts in series.items()}
 
-        def _asof(book: str, at: datetime) -> float | None:
+        def _asof(book: str, at: datetime) -> tuple[float, float] | None:
             i = bisect_right(keys.get(book, []), at) - 1
             if i < 0:
                 return None
             dt, p = series[book][i]
-            return None if (at - dt).total_seconds() > max_ref_age_hours * 3600.0 else p
+            age_h = (at - dt).total_seconds() / 3600.0
+            return None if age_h > max_ref_age_hours else (p, age_h)
 
         for r in grows:
             book = str(r["bookmaker"])
@@ -68,9 +69,10 @@ def audit_rows(rows: Iterable[dict[str, Any]], max_ref_age_hours: float = 6.0) -
             if p_book is None:
                 continue
             at = _p(r["timestamp"])
-            snap = {b: v for b in series if b != book and (v := _asof(b, at)) is not None}
+            ctx = {b: v for b in series if b != book and (v := _asof(b, at)) is not None}
+            snap = {b: v[0] for b, v in ctx.items()}
             snap[book] = p_book
-            det = detect_flipped_books(snap).get(book)
+            det = detect_flipped_books(snap, ref_age_hours={b: v[1] for b, v in ctx.items()}).get(book)
             if det:
                 out.append({**r, **det})
     return out
