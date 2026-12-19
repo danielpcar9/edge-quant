@@ -38,6 +38,7 @@ Cortes: `T = tip` para métricas al cierre; `T = tip − 18 h` (convención `pre
 - **Spread:** `fair_home_spread' = fair_home_spread_prod + b_min·(x_min_h − x_min_a) + b_ot·(x_ot_h − x_ot_a) + b_34·(x_34_h − x_34_a)`. Fatiga del local sube su spread (menos favorito).
 - **Total:** `fair_total' = fair_total_prod + t_min·(x_min_h + x_min_a) + t_ot·(x_ot_h + x_ot_a) + t_34·(x_34_h + x_34_a)`.
 - Coeficientes por OLS en las temporadas de entrenamiento del fold: objetivo `cierre − fair_prod`, sin intercepto, sin selección de variables. Spreads y totales por separado.
+- **Replay del baseline:** copia recortada de `scripts/eval_nba_official_pdf_oos.py` (ratings causales ESPN, `apply_nba_cloud_ridge` con OT/48 usando `n_ot` de los linescores del calendario ESPN, lesiones del PDF oficial pasadas por el `estimate_nba_injury_impact(..., is_official_pdf=True)` de producción, `rest_days` para el B2B) y luego `calculate_nba_fair_line` de producción con las constantes de hoy.
 - **Baseline por nombre:** `PROD_NBA_SPREAD` = `calculate_nba_fair_line` de producción (B2B ±1.5, viaje 0.0, ridge de nube, lesiones PDF oficial) y `PROD_NBA_TOTAL_v3_sos_ot48_noshrink_inj040` (B2B de totales 0.0). Nunca un baseline sin fatiga. Paridad del replay contra `calculate_nba_fair_line` = 0.0 o el gate no corre.
 
 ## 4. Walk-forward anidado
@@ -67,6 +68,20 @@ Si pasa solo por (1) con CLV no significativo, se reporta como lo que es: el fai
 - Minutos y prórroga solo del partido anterior y solo si su fin estimado es ≤ `T`. El calendario no fuga.
 - Si se promueve, producción debe calcular `x_min`, `x_ot`, `x_34` con la misma función que el harness, desde los box scores de ESPN del partido anterior, con una prueba de paridad 1:1 contra el harness.
 
-## 8. Resultado
+## 8. Cómo correrlo
 
-Pendiente: el paso 2 no corrió (ver sección 1).
+Necesita red a GitHub, basketball-data.billmill.org y api.actionnetwork.com (por eso corre en la Mac de Daniel):
+
+```
+uv run python -m scripts.eval_nba_fatigue_fine_oos
+```
+
+Escribe `validation/nba_fatigue_fine_oos_results.json` y el reporte único `validation/nba_fatigue_fine_report.md` (tabla por mercado y fold, veredicto y, si pasa, qué falta para producción). Las descargas quedan en `/tmp/oddslock_audit_cache`; si alguna fecha de Action Network falla, volver a correrlo reintenta solo esas.
+
+Veredictos posibles por mercado: `PASS`, `PASS_CLOSE_ONLY` (pasa la regla 6 pero el CLV E-01 no es significativo), `REJECTED`, `FAIL_PRECONDITIONS` (fuga detectada, menos de 150 partidos con cierre AN por fold, menos de 800 agrupados, menos de 100 apuestas de CLV por brazo, u OT/48 apagado).
+
+**Advertencia sobre el opener (no cambia la regla):** la hora real del opener AN no está en los datos. El corte `tip − 18 h` es la convención `preopen` del proyecto. En un B2B el partido anterior termina unas 21.5 h antes del tip, así que si el opener se publicó antes de que terminara, el CLV con fatiga a `tip − 18 h` estaría inflado. El reporte trae como sensibilidad, fuera del gate, el CLV con fatiga a `tip − 24 h`.
+
+## 9. Resultado
+
+Pendiente: lo llena la corrida.

@@ -60,6 +60,8 @@ def team_games(pb: pl.DataFrame) -> pl.DataFrame:
         pl.col("season_type").first(),
         pl.col("tip").first(),
         pl.col("team_abbreviation").first().alias("team"),
+        pl.col("team_display_name").first().alias("team_display_name"),
+        pl.col("game_date").first().alias("game_date"),
         pl.col("minutes").filter(played).sum().alias("min_sum"),
         pl.col("minutes").filter(played).is_null().sum().alias("n_null_min"),
         pl.col("starter").sum().alias("n_starters"),
