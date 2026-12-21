@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import csv
 import io
+import json
 import logging
 import unicodedata
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
+from urllib.parse import quote
 from zoneinfo import ZoneInfo
 
 from curl_cffi import requests as cffi_requests
@@ -30,10 +32,7 @@ NHL_SOS_RIDGE_WEIGHT = 0.0
 
 MONEYPUCK_TEAMS_URL = "https://moneypuck.com/moneypuck/playerData/seasonSummary/{season}/regular/teams.csv"
 MONEYPUCK_GOALIES_URL = "https://moneypuck.com/moneypuck/playerData/seasonSummary/{season}/regular/goalies.csv"
-NHL_TEAM_SUMMARY_URL = (
-    "https://api.nhle.com/stats/rest/en/team/summary"
-    "?cayenneExp=seasonId={season_id}%20and%20gameTypeId=2&limit=50"
-)
+NHL_STATS_REST_SUMMARY_URL = "https://api.nhle.com/stats/rest/en/{entity}/summary"
 NHL_SCORE_BY_DATE_URL = "https://api-web.nhle.com/v1/score/{date_str}"
 NHL_GAMECENTER_LANDING_URL = "https://api-web.nhle.com/v1/gamecenter/{nhl_game_id}/landing"
 NHL_GAMECENTER_BOXSCORE_URL = "https://api-web.nhle.com/v1/gamecenter/{nhl_game_id}/boxscore"
@@ -48,6 +47,32 @@ def current_nhl_season_year(now: datetime | None = None) -> int:
 def current_nhl_season_id(now: datetime | None = None) -> str:
     yr = current_nhl_season_year(now)
     return f"{yr}{yr + 1}"
+
+
+def fetch_nhl_stats_rest_summary(
+    entity: str, season_id: str, *, sort_property: str = "points", start: int = 0, limit: int = 100
+) -> dict[str, Any]:
+    """
+    One page of the official NHL stats REST `{entity}/summary` report (regular season).
+
+    Since 2026-12-17 the API answers 400 "Unsupported request (<RULE>)" to any other query shape: season as a range
+    (never `seasonId=X`), filters and params in this exact order, a sort that ends in the entity id, and limit <= 100.
+    It serves this shape to any client, so no browser impersonation is used.
+    """
+    sort = [
+        {"property": sort_property, "direction": "DESC"},
+        {"property": "teamId" if entity == "team" else "playerId", "direction": "ASC"},
+    ]
+    cayenne = f"gameTypeId=2 and seasonId<={season_id} and seasonId>={season_id}"
+    url = (
+        f"{NHL_STATS_REST_SUMMARY_URL.format(entity=entity)}?isAggregate=false&isGame=false"
+        f"&sort={quote(json.dumps(sort, separators=(',', ':')))}&start={start}&limit={limit}&cayenneExp={quote(cayenne)}"
+    )
+    resp = cffi_requests.get(url, timeout=15)
+    if int(getattr(resp, "status_code", 200)) >= 400:
+        # Keep the body: it names the rule the API rejected (raise_for_status alone logged an empty reason)
+        raise RuntimeError(f"HTTP {resp.status_code} {str(resp.text)[:200]}")
+    return resp.json()
 
 
 def _safe_float(val: Any, default: float = 0.0) -> float:
@@ -326,13 +351,7 @@ def _fetch_moneypuck_goalies(season_year: int) -> list[dict[str, Any]]:
 def _fetch_nhl_api_team_summary(season_id: str) -> dict[str, dict[str, float]]:
     """Cloud-safe official NHL REST API team summary (GF/G, GA/G, Shots, PP%, PK%)."""
     try:
-        resp = cffi_requests.get(
-            NHL_TEAM_SUMMARY_URL.format(season_id=season_id),
-            impersonate="chrome",
-            timeout=15,
-        )
-        resp.raise_for_status()
-        data = resp.json().get("data") or []
+        data = fetch_nhl_stats_rest_summary("team", season_id).get("data") or []
         out: dict[str, dict[str, float]] = {}
         for row in data:
             raw_team = str(row.get("teamFullName") or "").strip()

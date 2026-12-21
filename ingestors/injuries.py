@@ -892,11 +892,10 @@ def estimate_nba_injury_impact(
 
 def _fetch_nhl_player_usage() -> dict[str, dict[str, float]]:
     """Fetch full current-season NHL skater points/TOI/GP via deterministic pagination (cloud-safe)."""
-    from ingestors.stats_nhl import current_nhl_season_id
+    from ingestors.stats_nhl import current_nhl_season_id, fetch_nhl_stats_rest_summary
 
     season_id = current_nhl_season_id()
     # NHL REST API caps single requests at 100 rows; include playerId tie-breaker so ties never drop/duplicate across pages
-    sort_param = "%5B%7B%22property%22:%22points%22,%22direction%22:%22DESC%22%7D,%7B%22property%22:%22playerId%22,%22direction%22:%22ASC%22%7D%5D"
     page_size = 100
     max_pages = 15
     lookup: dict[str, dict[str, float]] = {}
@@ -905,14 +904,7 @@ def _fetch_nhl_player_usage() -> dict[str, dict[str, float]]:
     try:
         for page in range(max_pages):
             start = page * page_size
-            url = (
-                "https://api.nhle.com/stats/rest/en/skater/summary"
-                f"?isAggregate=false&isGame=false&sort={sort_param}"
-                f"&start={start}&limit={page_size}&cayenneExp=seasonId={season_id}%20and%20gameTypeId=2"
-            )
-            resp = cffi_requests.get(url, impersonate="chrome", timeout=15)
-            resp.raise_for_status()
-            payload = resp.json()
+            payload = fetch_nhl_stats_rest_summary("skater", season_id, start=start, limit=page_size)
             data = payload.get("data") or []
             total = int(payload.get("total") or 0)
             if not data:

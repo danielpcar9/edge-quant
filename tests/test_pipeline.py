@@ -11521,6 +11521,125 @@ def test_ingest_injuries_resets_stale_injury_flag_for_healthy_teams(tmp_path: Pa
     assert flags["Boston Bruins"] == 0  # healthy team: stale flag cleared
 
 
+def test_nhl_stats_rest_queries_match_required_shape_and_usage_reaches_model(monkeypatch, tmp_path: Path, caplog) -> None:
+    """Since 2026-12-17 api.nhle.com/stats/rest answers 400 unless the season is a range, params/filters come in one
+    fixed order, the sort ends in the entity id and limit <= 100. The old `seasonId=X` query silently dropped every NHL
+    skater to the flat positional fallback. A strict fake server enforces those rules for skaters and teams."""
+    import logging
+    import re
+    from urllib.parse import parse_qsl, urlsplit
+
+    import pytest
+
+    import ingestors.injuries as inj_mod
+    import ingestors.stats_nhl as nhl_mod
+
+    now = datetime(2026, 12, 21, 21, 0, tzinfo=timezone.utc)
+    espn_payload = {
+        "injuries": [
+            {
+                "displayName": "Edmonton Oilers",
+                "injuries": [
+                    {
+                        "status": "Out",
+                        "date": "2026-12-20T15:00Z",
+                        "shortComment": "McDavid (lower body) is out.",
+                        "details": {"type": "Lower Body"},
+                        "athlete": {"displayName": "Connor McDavid", "position": {"abbreviation": "C"}},
+                    }
+                ],
+            }
+        ]
+    }
+
+    class _Resp:
+        def __init__(self, status: int, body: dict) -> None:
+            self.status_code, self._body, self.text = status, body, json.dumps(body)
+
+        def raise_for_status(self) -> None:
+            if self.status_code >= 400:
+                raise RuntimeError(f"HTTP Error {self.status_code}: ")
+
+        def json(self) -> dict:
+            return self._body
+
+    skaters = [
+        {"skaterFullName": "Connor McDavid", "positionCode": "C", "gamesPlayed": 39, "points": 82, "timeOnIcePerGame": 1430.7}
+    ] + [
+        {"skaterFullName": f"Skater {i}", "positionCode": "L", "gamesPlayed": 38, "points": 10, "timeOnIcePerGame": 900.0}
+        for i in range(149)
+    ]
+    teams = [
+        {
+            "teamFullName": "Edmonton Oilers", "gamesPlayed": 39, "goalsForPerGame": 3.56, "goalsAgainstPerGame": 2.62,
+            "shotsForPerGame": 25.4, "shotsAgainstPerGame": 26.6, "powerPlayPct": 0.2857, "penaltyKillPct": 0.8065,
+        }
+    ]
+    served: list[str] = []
+    refuse_all = {"on": False}
+
+    def _strict_get(url: str, **kwargs):
+        parts = urlsplit(url)
+        if parts.netloc != "api.nhle.com":
+            return _Resp(200, espn_payload)
+        # The accepted query needs no browser disguise: never send one to this API.
+        assert "impersonate" not in kwargs
+
+        def _no(rule: str) -> _Resp:
+            return _Resp(400, {"message": f"Unsupported request ({rule})"})
+
+        q = parse_qsl(parts.query)
+        d = dict(q)
+        season = re.fullmatch(r"gameTypeId=2 and seasonId<=(\d{8}) and seasonId>=(\d{8})", d.get("cayenneExp", ""))
+        if refuse_all["on"] or not season or season.group(1) != season.group(2):
+            return _no("SEASON")
+        if [k for k, _ in q] != ["isAggregate", "isGame", "sort", "start", "limit", "cayenneExp"]:
+            return _no("CANONICAL_ORDER")
+        entity = parts.path.split("/")[-2]
+        if json.loads(d["sort"])[-1] != {"property": {"skater": "playerId", "team": "teamId"}[entity], "direction": "ASC"}:
+            return _no("SORT")
+        if not 0 < int(d["limit"]) <= 100:
+            return _no("PAGINATION")
+        served.append(entity)
+        rows = {"skater": skaters, "team": teams}[entity]
+        start = int(d["start"])
+        return _Resp(200, {"data": rows[start : start + int(d["limit"])], "total": len(rows)})
+
+    monkeypatch.setattr(inj_mod.cffi_requests, "get", _strict_get)
+    monkeypatch.setattr(nhl_mod.cffi_requests, "get", _strict_get)
+    monkeypatch.setattr(inj_mod, "_load_nhl_team_goalies_lookup", lambda db_path=None: {})
+
+    usage = inj_mod._fetch_nhl_player_usage()
+    assert served == ["skater", "skater"]  # both pages, none refused
+    assert usage["connormcdavid|F"]["ppg"] == pytest.approx(82 / 39)
+    assert usage["connormcdavid|F"]["toi_min"] == pytest.approx(1430.7 / 60.0)
+
+    summary = nhl_mod._fetch_nhl_api_team_summary("20262027")
+    assert summary["Edmonton Oilers"]["pp_pct"] == pytest.approx(28.57)
+
+    # End to end: the usage-based impact (0.30 g cap for a 2.1 PPG centre) is what the fair line reads, not the flat 0.04
+    db_file = tmp_path / "usage.db"
+    init_db(db_path=db_file)
+
+    def _stored_impact() -> float:
+        inj_mod.ingest_injuries(sport="NHL", db_path=db_file, now=now)
+        with db_session(db_path=db_file, read_only=True) as conn:
+            row = conn.execute(
+                "SELECT impact_points FROM team_injuries WHERE sport = 'NHL' AND player_name = 'Connor McDavid'"
+            ).fetchone()
+        return float(row["impact_points"])
+
+    assert _stored_impact() == pytest.approx(0.30)
+
+    # A refusal keeps the fallback, and the log names the rule the API rejected
+    refuse_all["on"] = True
+    with caplog.at_level(logging.WARNING):
+        assert _stored_impact() == pytest.approx(0.04)
+        assert nhl_mod._fetch_nhl_api_team_summary("20262027") == {}
+    refused = [r.getMessage() for r in caplog.records if "Unsupported request (SEASON)" in r.getMessage()]
+    assert len(refused) == 2
+
+
 def test_stats_gameday_rolls_over_at_6am_et_and_finals_backfill_dates(tmp_path: Path) -> None:
     """Daily NBA/NHL stats refresh waits for West Coast finals (06:00 ET rollover) and re-pulls dates missing a final."""
     from scripts.export_static import finals_refresh_dates, stats_gameday
