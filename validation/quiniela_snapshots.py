@@ -172,117 +172,114 @@ def _extract_pbp_outcomes_for_seasons(seasons: set[int]) -> dict[tuple[str, str,
     """Fetch per-game PBP outcomes keyed by (home_abbr, away_abbr, gameday_iso). Best-effort."""
     import io
 
-    import httpx
     import polars as pl
 
     from scripts.train_quiniela_models import DEFAULT_CACHE_DIR, PBP_COLS, PBP_URL_TEMPLATE, _download_cached
 
     out: dict[tuple[str, str, str], dict[str, Any]] = {}
-    with httpx.Client(timeout=45.0) as client:
-        for season in sorted(seasons):
-            raw = _download_cached(
-                client,
-                PBP_URL_TEMPLATE.format(season=season),
-                DEFAULT_CACHE_DIR / f"play_by_play_{season}.parquet",
-            )
-            pbp = pl.read_parquet(io.BytesIO(raw))
-            keep_cols = [c for c in PBP_COLS if c in pbp.columns] + (["game_date"] if "game_date" in pbp.columns else [])
-            keep_cols = list(dict.fromkeys(keep_cols))
-            pbp = pbp.select(keep_cols)
-            for (gid,), gdf in pbp.group_by(["game_id"]):
-                if not gid:
-                    continue
-                home = str(gdf["home_team"][0] or "")
-                away = str(gdf["away_team"][0] or "")
-                gdate = str(gdf["game_date"][0] or "") if "game_date" in gdf.columns else ""
-                if not home or not away or not gdate:
-                    continue
-                q_home = [0, 0, 0, 0]
-                q_away = [0, 0, 0, 0]
-                total_tds = 0
-                total_fgs = 0
-                first_score_cls: int | None = None
+    for season in sorted(seasons):
+        raw = _download_cached(
+            PBP_URL_TEMPLATE.format(season=season),
+            DEFAULT_CACHE_DIR / f"play_by_play_{season}.parquet",
+        )
+        pbp = pl.read_parquet(io.BytesIO(raw))
+        keep_cols = [c for c in PBP_COLS if c in pbp.columns] + (["game_date"] if "game_date" in pbp.columns else [])
+        keep_cols = list(dict.fromkeys(keep_cols))
+        pbp = pbp.select(keep_cols)
+        for (gid,), gdf in pbp.group_by(["game_id"]):
+            if not gid:
+                continue
+            home = str(gdf["home_team"][0] or "")
+            away = str(gdf["away_team"][0] or "")
+            gdate = str(gdf["game_date"][0] or "") if "game_date" in gdf.columns else ""
+            if not home or not away or not gdate:
+                continue
+            q_home = [0, 0, 0, 0]
+            q_away = [0, 0, 0, 0]
+            total_tds = 0
+            total_fgs = 0
+            first_score_cls: int | None = None
 
-                q12 = gdf.filter(pl.col("qtr").is_not_null() & (pl.col("qtr").cast(pl.Int64) <= 2))
-                if q12.height > 0 and "total_home_score" in gdf.columns:
-                    h1_home = int(q12["total_home_score"].drop_nulls().max() or 0)
-                    h1_away = int(q12["total_away_score"].drop_nulls().max() or 0)
-                    margin_1h: int | None = h1_home - h1_away
-                    total_1h: int | None = h1_home + h1_away
-                else:
-                    margin_1h, total_1h = None, None
+            q12 = gdf.filter(pl.col("qtr").is_not_null() & (pl.col("qtr").cast(pl.Int64) <= 2))
+            if q12.height > 0 and "total_home_score" in gdf.columns:
+                h1_home = int(q12["total_home_score"].drop_nulls().max() or 0)
+                h1_away = int(q12["total_away_score"].drop_nulls().max() or 0)
+                margin_1h: int | None = h1_home - h1_away
+                total_1h: int | None = h1_home + h1_away
+            else:
+                margin_1h, total_1h = None, None
 
-                sp_rows = gdf.filter(pl.col("sp").is_not_null() & (pl.col("sp").cast(pl.Int64) == 1)).to_dicts()
-                for r in sp_rows:
-                    qtr = int(r.get("qtr") or 0)
-                    scorer = str(r.get("td_team") or r.get("posteam") or "")
-                    pos = str(r.get("posteam") or "")
-                    is_td = bool(r.get("touchdown") == 1)
-                    is_fg = str(r.get("field_goal_result") or "").lower() == "made"
-                    is_safety = bool(r.get("safety") == 1)
-                    pts = int(r.get("sp") or 0)
+            sp_rows = gdf.filter(pl.col("sp").is_not_null() & (pl.col("sp").cast(pl.Int64) == 1)).to_dicts()
+            for r in sp_rows:
+                qtr = int(r.get("qtr") or 0)
+                scorer = str(r.get("td_team") or r.get("posteam") or "")
+                pos = str(r.get("posteam") or "")
+                is_td = bool(r.get("touchdown") == 1)
+                is_fg = str(r.get("field_goal_result") or "").lower() == "made"
+                is_safety = bool(r.get("safety") == 1)
+                pts = int(r.get("sp") or 0)
+                if is_td:
+                    total_tds += 1
+                elif is_fg:
+                    total_fgs += 1
+                if first_score_cls is None and pts > 0 and scorer:
+                    if is_safety or (not is_td and not is_fg):
+                        first_score_cls = 4
+                    elif scorer == away and is_td:
+                        first_score_cls = 0
+                    elif scorer == away and is_fg:
+                        first_score_cls = 1
+                    elif scorer == home and is_td:
+                        first_score_cls = 2
+                    elif scorer == home and is_fg:
+                        first_score_cls = 3
+                if 1 <= qtr <= 4:
+                    q_idx = qtr - 1
                     if is_td:
-                        total_tds += 1
+                        if scorer == home:
+                            q_home[q_idx] += 6
+                        elif scorer == away:
+                            q_away[q_idx] += 6
                     elif is_fg:
-                        total_fgs += 1
-                    if first_score_cls is None and pts > 0 and scorer:
-                        if is_safety or (not is_td and not is_fg):
-                            first_score_cls = 4
-                        elif scorer == away and is_td:
-                            first_score_cls = 0
-                        elif scorer == away and is_fg:
-                            first_score_cls = 1
-                        elif scorer == home and is_td:
-                            first_score_cls = 2
-                        elif scorer == home and is_fg:
-                            first_score_cls = 3
-                    if 1 <= qtr <= 4:
-                        q_idx = qtr - 1
-                        if is_td:
-                            if scorer == home:
-                                q_home[q_idx] += 6
-                            elif scorer == away:
-                                q_away[q_idx] += 6
-                        elif is_fg:
-                            if pos == home:
-                                q_home[q_idx] += 3
-                            elif pos == away:
-                                q_away[q_idx] += 3
-                        elif is_safety:
-                            if pos == away:
-                                q_home[q_idx] += 2
-                            elif pos == home:
-                                q_away[q_idx] += 2
+                        if pos == home:
+                            q_home[q_idx] += 3
+                        elif pos == away:
+                            q_away[q_idx] += 3
+                    elif is_safety:
+                        if pos == away:
+                            q_home[q_idx] += 2
+                        elif pos == home:
+                            q_away[q_idx] += 2
 
-                # Use exact scoreboard quarter differentials when total_home_score/total_away_score exist
-                if "total_home_score" in gdf.columns and "total_away_score" in gdf.columns:
-                    prev_h, prev_a = 0, 0
-                    q_tot = [0, 0, 0, 0]
-                    for qi in range(1, 5):
-                        qdf = gdf.filter(pl.col("qtr").is_not_null() & (pl.col("qtr").cast(pl.Int64) == qi))
-                        if qdf.height == 0:
-                            continue
-                        mh = int(qdf["total_home_score"].drop_nulls().max() or prev_h)
-                        ma = int(qdf["total_away_score"].drop_nulls().max() or prev_a)
-                        q_tot[qi - 1] = max(0, (mh - prev_h) + (ma - prev_a))
-                        prev_h, prev_a = mh, ma
-                else:
-                    q_tot = [q_home[i] + q_away[i] for i in range(4)]
+            # Use exact scoreboard quarter differentials when total_home_score/total_away_score exist
+            if "total_home_score" in gdf.columns and "total_away_score" in gdf.columns:
+                prev_h, prev_a = 0, 0
+                q_tot = [0, 0, 0, 0]
+                for qi in range(1, 5):
+                    qdf = gdf.filter(pl.col("qtr").is_not_null() & (pl.col("qtr").cast(pl.Int64) == qi))
+                    if qdf.height == 0:
+                        continue
+                    mh = int(qdf["total_home_score"].drop_nulls().max() or prev_h)
+                    ma = int(qdf["total_away_score"].drop_nulls().max() or prev_a)
+                    q_tot[qi - 1] = max(0, (mh - prev_h) + (ma - prev_a))
+                    prev_h, prev_a = mh, ma
+            else:
+                q_tot = [q_home[i] + q_away[i] for i in range(4)]
 
-                max_q = max(q_tot)
-                winners = [i for i, v in enumerate(q_tot) if v == max_q]
-                hq_cls = winners[0] if len(winners) == 1 else 4
-                if first_score_cls is None:
-                    first_score_cls = 4
+            max_q = max(q_tot)
+            winners = [i for i, v in enumerate(q_tot) if v == max_q]
+            hq_cls = winners[0] if len(winners) == 1 else 4
+            if first_score_cls is None:
+                first_score_cls = 4
 
-                out[(_canonical_nfl_team(home), _canonical_nfl_team(away), gdate)] = {
-                    "margin_1h": margin_1h,
-                    "total_1h": total_1h,
-                    "total_tds": total_tds,
-                    "total_fgs": total_fgs,
-                    "first_score_cls": first_score_cls,
-                    "hq_cls": hq_cls,
-                }
+            out[(_canonical_nfl_team(home), _canonical_nfl_team(away), gdate)] = {
+                "margin_1h": margin_1h,
+                "total_1h": total_1h,
+                "total_tds": total_tds,
+                "total_fgs": total_fgs,
+                "first_score_cls": first_score_cls,
+                "hq_cls": hq_cls,
+            }
     return out
 
 

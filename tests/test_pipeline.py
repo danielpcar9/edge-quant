@@ -13094,6 +13094,79 @@ def test_quiniela_api_aligns_moneyline_book_priority_and_ignores_nulls(tmp_path:
     assert params["home_win_prob_pct"] == expected_hp
 
 
+def test_quiniela_grading_downloads_pbp_through_the_real_helper(monkeypatch, tmp_path: Path, caplog) -> None:
+    """The PBP download was called with an extra argument, so every sync logged a warning and graded 0 snapshots.
+    Only the HTTP response is faked here: the call into scripts.train_quiniela_models._download_cached is the real one."""
+    import io
+    import logging
+
+    import polars as pl
+
+    import scripts.train_quiniela_models as tq
+    from validation.quiniela_snapshots import grade_quiniela_snapshots
+
+    def _play(qtr: int, home: int, away: int, **scoring) -> dict:
+        return {
+            "game_id": "2026_15_DET_MIN", "game_date": "2026-12-20", "home_team": "MIN", "away_team": "DET",
+            "qtr": qtr, "sp": 1 if scoring else 0, "touchdown": 0, "field_goal_result": None, "safety": 0,
+            "td_team": None, "posteam": "MIN", "total_home_score": home, "total_away_score": away, **scoring,
+        }
+
+    buf = io.BytesIO()
+    pl.DataFrame(
+        [
+            _play(1, 0, 3, field_goal_result="made", posteam="DET"),
+            _play(2, 7, 3, touchdown=1, td_team="MIN"),
+            _play(3, 7, 3),
+            _play(4, 7, 17, touchdown=1, td_team="DET", posteam="DET"),
+        ]
+        + [_play(4, 7, 17) for _ in range(40)],
+        infer_schema_length=None,
+    ).write_parquet(buf)
+    urls: list[str] = []
+
+    class _Resp:
+        content = buf.getvalue()
+
+        def raise_for_status(self) -> None:
+            return None
+
+    monkeypatch.setattr(tq.httpx, "get", lambda url, **kw: (urls.append(url), _Resp())[1])
+    monkeypatch.setattr(tq, "DEFAULT_CACHE_DIR", tmp_path / "pbp_cache")
+
+    db_file = tmp_path / "q_pbp.db"
+    init_db(db_path=db_file)
+    with db_session(db_path=db_file, read_only=False) as conn:
+        conn.execute(
+            """
+            INSERT INTO games (game_id, sport, home_team, away_team, commence_time, status,
+                               home_score, away_score, home_score_1h, away_score_1h)
+            VALUES ('g_pbp', 'NFL', 'Minnesota Vikings', 'Detroit Lions', '2026-12-21T01:20:00+00:00', 'final', 7, 17, 7, 3)
+            """
+        )
+        cols = {r["name"]: r for r in conn.execute("PRAGMA table_info(quiniela_snapshots)").fetchall()}
+        values = {"game_id": "g_pbp", "snapshot_stage": "pre_kickoff", "commence_time": "2026-12-21T01:20:00+00:00"}
+        for name, col in cols.items():
+            if name not in values and col["notnull"] and col["dflt_value"] is None and not col["pk"]:
+                values[name] = "x" if "TEXT" in col["type"].upper() else 0
+        conn.execute(
+            f"INSERT INTO quiniela_snapshots ({', '.join(values)}) VALUES ({', '.join('?' for _ in values)})",
+            tuple(values.values()),
+        )
+
+    with caplog.at_level(logging.WARNING):
+        assert grade_quiniela_snapshots(db_path=db_file) == 1
+    assert urls == [tq.PBP_URL_TEMPLATE.format(season=2026)]
+    assert "PBP grading fetch skipped" not in caplog.text
+    with db_session(db_path=db_file, read_only=True) as conn:
+        row = conn.execute("SELECT actual_outcomes_json, graded_at FROM quiniela_snapshots").fetchone()
+    assert row["graded_at"] is not None
+    assert json.loads(row["actual_outcomes_json"]) == {
+        "margin_ft": -10, "total_ft": 24, "margin_1h": 4, "total_1h": 10,
+        "total_tds": 2, "total_fgs": 1, "first_score_cls": 1, "hq_cls": 3,
+    }
+
+
 def test_quiniela_snapshots_anti_leakage_grading_and_meta_status(tmp_path: Path) -> None:
     """quiniela_snapshots keeps thu_open immutable, freezes pre_kickoff at kickoff, grades finals, and reports status in meta.json."""
     import json
