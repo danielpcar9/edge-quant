@@ -13490,3 +13490,284 @@ def test_manual_review_unflags_only_the_listed_consensus_row(tmp_path: Path) -> 
         assert rows[("nhl_an_293706", "20:57")] == ("flip_vs_reference", 0)  # untouched
         assert conn.execute("SELECT COUNT(*) FROM moneyline_odds").fetchone()[0] == 3
         assert apply_moneyline_flag_review_2026_12_19(conn) is None  # runs once
+
+
+def test_signals_log_model_version_is_stored_at_emission_and_old_rows_stay_null(tmp_path: Path) -> None:
+    """
+    signals_log.model_version: a DB created before the column gets it by migration with every old row NULL (the version
+    is never inferred from dates), init_db is idempotent, and run_signal_evaluation stores the version of the signal's
+    own market at emission (spreads and totals differ), exported as-is in /api/validation/clv.
+    """
+    from engine.evaluator import run_signal_evaluation
+    from engine.fair_line import NBA_TOTAL_MODEL_VERSION, compute_fair_line_for_game
+    from engine.model_versions import NBA_SIDE_MODEL_VERSION, signal_model_version
+
+    db_file = tmp_path / "model_version.db"
+    init_db(db_path=db_file)
+    now_u = datetime.now(timezone.utc)
+    tip = now_u + timedelta(hours=6)
+    open_iso = (now_u - timedelta(hours=6)).isoformat()
+    curr_iso = (now_u - timedelta(minutes=15)).isoformat()
+    with db_session(db_path=db_file) as conn:
+        conn.executemany(
+            "INSERT INTO games (game_id, sport, home_team, away_team, commence_time, status) VALUES (?, 'NBA', ?, ?, ?, 'scheduled')",
+            [
+                ("mv_new", "Detroit Pistons", "Boston Celtics", tip.isoformat()),
+                ("mv_old", "New York Knicks", "Washington Wizards", (now_u + timedelta(hours=7)).isoformat()),
+            ],
+        )
+        conn.executemany(
+            "INSERT INTO team_stats (sport, team, updated_at, off_metric, def_metric, net_metric, pace_or_tempo, rest_days, injury_flag) VALUES ('NBA', ?, ?, ?, ?, ?, ?, 2, 0)",
+            [
+                ("Detroit Pistons", now_u.isoformat(), 111.72, 108.07, 3.65, 99.24),
+                ("Boston Celtics", now_u.isoformat(), 112.13, 106.87, 5.25, 98.19),
+            ],
+        )
+        # Rebuild the pre-column schema with one legacy signal in it
+        conn.execute("ALTER TABLE signals_log DROP COLUMN model_version")
+        conn.execute(
+            "INSERT INTO signals_log (game_id, timestamp, fair_line, market_line_at_signal, stat_edge, recommended_side, stake_units, tier, market) "
+            "VALUES ('mv_old', ?, 220.0, 224.5, 4.5, 'UNDER 224.5', 0.5, 2, 'totals')",
+            (open_iso,),
+        )
+
+    init_db(db_path=db_file)
+    init_db(db_path=db_file)
+    with db_session(db_path=db_file) as conn:
+        old = conn.execute("SELECT model_version FROM signals_log WHERE game_id = 'mv_old'").fetchall()
+    assert [r["model_version"] for r in old] == [None]
+
+    fair = compute_fair_line_for_game(
+        "NBA", "Detroit Pistons", "Boston Celtics", db_path=db_file, game_id="mv_new", commence_time=tip.isoformat()
+    )
+    assert fair is not None and fair.fair_total is not None
+    spread = round((fair.fair_home_spread + 6.0) * 2.0) / 2.0  # value on home, confirmed by RLM
+    total = round((fair.fair_total + 6.0) * 2.0) / 2.0  # value on UNDER, confirmed by RLM
+    with db_session(db_path=db_file) as conn:
+        for ts, d, is_open in ((open_iso, -2.0, 1), (curr_iso, 0.0, 0)):
+            conn.execute(
+                "INSERT INTO odds_snapshots (game_id, timestamp, bookmaker, market, home_line, home_odds, away_line, away_odds, is_opening) "
+                "VALUES ('mv_new', ?, 'consensus', 'spreads', ?, -110, ?, -110, ?)",
+                (ts, spread - d, -(spread - d), is_open),
+            )
+            conn.execute(
+                "INSERT INTO odds_snapshots (game_id, timestamp, bookmaker, market, home_line, home_odds, away_line, away_odds, is_opening) "
+                "VALUES ('mv_new', ?, 'consensus', 'totals', ?, -110, ?, -110, ?)",
+                (ts, total - d, total - d, is_open),
+            )
+        conn.executemany(
+            "INSERT INTO public_splits (game_id, timestamp, source, market, home_bets_pct, away_bets_pct, home_money_pct, away_money_pct) "
+            "VALUES ('mv_new', ?, 'action_network', ?, ?, ?, ?, ?)",
+            [(curr_iso, "spreads", 30.0, 70.0, 65.0, 35.0), (curr_iso, "totals", 70.0, 30.0, 35.0, 65.0)],
+        )
+
+    generated = run_signal_evaluation(db_path=db_file, send_alerts=False)
+    with db_session(db_path=db_file) as conn:
+        rows = {
+            r["market"]: r["model_version"]
+            for r in conn.execute("SELECT market, model_version FROM signals_log WHERE game_id = 'mv_new'").fetchall()
+        }
+    assert {"spreads", "totals"} <= set(rows)
+    for market, version in rows.items():
+        assert version == signal_model_version("NBA", market, fair.components)
+    assert rows["spreads"].startswith(NBA_SIDE_MODEL_VERSION)
+    assert rows["totals"].startswith(NBA_TOTAL_MODEL_VERSION)
+    assert {s.model_version for s in generated} == set(rows.values())
+
+    with db_session(db_path=db_file) as conn:
+        conn.execute("UPDATE signals_log SET closing_line = 224.5, clv_points = 0.0, clv_method = 'line_novig_sym_v2'")
+    init_db(db_path=db_file)  # a later migration never fills the legacy row
+    clv = TestClient(create_app(db_path=db_file)).get("/api/validation/clv?market=spreads").json()
+    exported = {r["game_id"]: r["model_version"] for r in clv["by_market"]["totals"]["recent_signals"]}
+    assert exported == {"mv_old": None, "mv_new": rows["totals"]}
+
+
+def test_signal_model_version_by_market_and_bump_guard() -> None:
+    """
+    Every (sport, market) has its own version, 1H versions follow the full-game one, the NBA ones carry the injury
+    version and the NFL EPA fallback is tagged. The pinned fingerprint fails when a model constant or an edge threshold
+    changes without touching the versions: bump the matching *_MODEL_VERSION and update the pinned values together.
+    """
+    import engine.fair_line as fl
+    import engine.model_versions as mv
+    import engine.probability as pr
+    import engine.ridge_ratings as rr
+    import ingestors.stats_nba as nba
+    import ingestors.stats_nhl as nhl
+    from config.settings import Settings
+    from ingestors.injuries import NBA_INJURY_MODEL_VERSION
+
+    v = mv.signal_model_version
+    assert v("NFL", "totals") == mv.NFL_TOTAL_MODEL_VERSION
+    assert v("NFL", "spreads") == v("NFL", "moneyline") == mv.NFL_SIDE_MODEL_VERSION
+    assert v("NHL", "spreads") == v("NHL", "totals") == v("NHL", "moneyline") == mv.NHL_MODEL_VERSION
+    assert v("NBA", "totals") == f"{fl.NBA_TOTAL_MODEL_VERSION}|inj:{NBA_INJURY_MODEL_VERSION}"
+    for sport in ("NFL", "NBA"):
+        assert v(sport, "spreads_1h").startswith(v(sport, "spreads") + "|1h:")
+        assert v(sport, "totals_1h").startswith(v(sport, "totals") + "|1h:")
+    assert v("NFL", "totals", {"totals_ridge": 0.0, "points_ridge": 1.0}).endswith("|fallback_epa")
+    assert v("NFL", "spreads", {"totals_ridge": 0.0, "points_ridge": 1.0}) == mv.NFL_SIDE_MODEL_VERSION
+    assert v("NFL", "totals_1h", {"totals_ridge": 0.0}).endswith("|fallback_epa")
+    assert v("MLB", "spreads") is None and v("NHL", "totals_1h") is None
+
+    s = Settings()
+    fingerprint = {
+        mv.NFL_SIDE_MODEL_VERSION: (
+            rr.NFL_POINTS_RIDGE_ALPHA, rr.NFL_POINTS_RIDGE_HALF_LIFE_WEEKS, rr.NFL_POINTS_MARGIN_WEIGHT, rr.NFL_POINTS_EPA_SCALE,
+            rr.NFL_POINTS_HFA, rr.NFL_PRESEASON_CARRYOVER, rr.NFL_PRESEASON_MARKET_WEIGHT, fl.NFL_INJURY_SPREAD_WEIGHT,
+            fl.MAX_NFL_INJURY_CAP, tuple(v for k, v in sorted(fl.NFL_REST_COEFS.items()) if k.startswith("margin")),
+            s.nfl_edge_threshold, s.ml_edge_prob_threshold,
+        ),
+        mv.NFL_TOTAL_MODEL_VERSION: (
+            rr.NFL_TOTAL_RIDGE_ALPHA, rr.NFL_TOTAL_RIDGE_HALF_LIFE_WEEKS, rr.NFL_TOTAL_RIDGE_CARRYOVER,
+            rr.NFL_TOTAL_RIDGE_MU_H_PENALTY, tuple(sorted(rr.NFL_TOTAL_RIDGE_MAPPING.items())), fl.NFL_TOTAL_PACE_BASE,
+            fl.NFL_TOTAL_PACE_WEIGHT, fl.NFL_TOTAL_RZ_LEAGUE_AVG, fl.NFL_TOTAL_RZ_OFF_WEIGHT, fl.NFL_TOTAL_RZ_DEF_WEIGHT,
+            tuple(v for k, v in sorted(fl.NFL_REST_COEFS.items()) if k.startswith("total")), s.nfl_total_edge_threshold,
+        ),
+        mv.NBA_SIDE_MODEL_VERSION: (
+            nba.NBA_CLOUD_RIDGE_ALPHA, nba.NBA_CLOUD_RIDGE_HALF_LIFE_DAYS, nba.NBA_CLOUD_RIDGE_BASE_WEIGHT,
+            nba.NBA_CLOUD_RIDGE_WEIGHT, nba.NBA_CLOUD_RIDGE_RAMP_GAMES, fl.NBA_NET_RATING_SHRINKAGE, fl.NBA_PACE_SHRINKAGE,
+            s.nba_b2b_penalty, s.nba_edge_threshold, s.nba_tier2_edge_threshold, s.ml_edge_prob_threshold,
+        ),
+        fl.NBA_TOTAL_MODEL_VERSION: (
+            nba.NBA_CLOUD_TOTAL_RIDGE_ALPHA, nba.NBA_CLOUD_TOTAL_RIDGE_HALF_LIFE_DAYS, nba.NBA_CLOUD_TOTAL_RIDGE_WEIGHT,
+            nba.NBA_CLOUD_TOTAL_RIDGE_RAMP_GAMES, nba.NBA_OT48_MIN_COVERAGE, fl.NBA_TOTAL_OFF_SHRINKAGE,
+            fl.NBA_TOTAL_DEF_SHRINKAGE, fl.NBA_TOTAL_PACE_SHRINKAGE, fl.NBA_INJURY_TOTAL_WEIGHT,
+            fl.NBA_INJURY_TOTAL_OFF_WEIGHT, fl.NBA_INJURY_TOTAL_DEF_WEIGHT, fl.NBA_INJURY_CENTER_MAX, s.nba_total_edge_threshold,
+        ),
+        mv.NHL_MODEL_VERSION: (
+            nhl.NHL_PRESEASON_PRIOR_RAMP_GAMES, nhl.NHL_PRESEASON_PRIOR_CARRYOVER, nhl.NHL_SOS_RIDGE_WEIGHT, nhl.NHL_SIT_W_5V5,
+            nhl.NHL_SIT_W_ST, nhl.NHL_SIT_K_PP, nhl.NHL_SIT_K_PK, fl.NHL_OFF_SHRINKAGE, fl.NHL_DEF_SHRINKAGE, fl.NHL_REG_SCALE,
+            fl.NHL_MARGIN_SKILL_SCALE, fl.NHL_GOALIE_GSAX_WEIGHT, pr.NHL_TIE_BOOST, pr.NHL_EMPTY_NET_RATE,
+            s.nhl_b2b_penalty, s.nhl_b2b_skater_only_penalty, s.nhl_puckline_edge_prob_threshold,
+            s.nhl_total_edge_threshold, s.ml_edge_prob_threshold,
+        ),
+        mv.FIRST_HALF_MODEL_VERSION: (
+            fl.NFL_1H_SPREAD_SCALE, fl.NFL_1H_TOTAL_SCALE, fl.NBA_1H_SPREAD_SCALE, fl.NBA_1H_TOTAL_SCALE,
+            fl.FIRST_HALF_PROFILE_WEIGHT, s.nfl_1h_edge_threshold, s.nba_1h_edge_threshold,
+            s.nfl_1h_total_edge_threshold, s.nba_1h_total_edge_threshold,
+        ),
+    }
+    mapping = (("indoor", 0.9425), ("intercept", 30.2762), ("pass", 0.2846), ("pts", 0.3099), ("rush", 0.1165))
+    assert fingerprint == {
+        "v1_points_ridge_rest_inj050": (8.0, 16.0, 0.5, 1.2, 1.5, 0.9, 0.5, 0.5, 4.5, (0.977, 0.364, -1.084), 1.5, 3.0),
+        "v2_ridge_passrush_rest_posinj": (4.0, 16.0, 0.9, 1.0, mapping, 62.0, 0.22, 0.56, 12.0, 2.5, (0.12, 0.162, -0.025), 2.0),
+        "v1_cloud_ridge_live_anchor": (20.0, 60.0, 0.5, 1.2, 20.0, 0.78, 0.75, 1.5, 2.0, 4.0, 3.0),
+        "v3_sos_ot48_noshrink_inj040": (5.0, None, 1.0, 10.0, 0.99, 1.0, 1.0, 1.0, 0.4, 0.4, 0.4, 2.4, 3.0),
+        "v1_sit5v5_s1prior_skill20_exactpmf": (40.0, 0.9, 0.0, 0.8, 0.5, 0.5, 0.5, 0.85, 0.8, 0.953, 2.0, 0.45, 0.42, 0.35, 0.24, 0.12, 3.0, 0.35, 3.0),
+        "v1": (0.53, 0.49, 0.54, 0.5, 0.3, 1.0, 1.5, 1.5, 2.0),
+    }
+
+
+def test_nfl_totals_entry_timing_gate_population_and_pairing(tmp_path: Path) -> None:
+    """
+    Pre-registered NFL totals entry-timing test: only signals emitted after registration with the registered model
+    version count, each > 72 h signal is paired with the same side at the line standing 72 h before kickoff (same book),
+    and the paired gain equals CLV(72 h) - CLV(emission) with the E-01 formula.
+    """
+    import sqlite3
+
+    from engine.model_versions import NFL_TOTAL_MODEL_VERSION
+    from scripts.eval_nfl_totals_entry_timing import MODEL_VERSION, REGISTERED_AT, evaluate_rows, load_population
+    from validation.clv_tracker import line_clv_symmetric
+
+    assert MODEL_VERSION == NFL_TOTAL_MODEL_VERSION, (
+        "The NFL totals model changed: the registered test collects no more rows. Register a new one for the new version "
+        "(validation/nfl_totals_entry_timing_gate.md, section 3) instead of editing MODEL_VERSION in place"
+    )
+    db_file = tmp_path / "timing.db"
+    init_db(db_path=db_file)
+    reg = datetime.fromisoformat(REGISTERED_AT)
+    kick = reg + timedelta(days=20)
+
+    def _add(gid: str, lead_h: float, side: str, version: str | None, *, emitted: datetime | None = None, snap72: bool = True) -> None:
+        ts = emitted or (kick - timedelta(hours=lead_h))
+        over = side.startswith("OVER")
+        close_nv, clv, method = line_clv_symmetric(44.5, -110, -110, 47.0, -110, -110, "NFL", is_total=True, is_over=over)
+        with db_session(db_path=db_file) as conn:
+            conn.execute(
+                "INSERT INTO games (game_id, sport, home_team, away_team, commence_time, status) VALUES (?, 'NFL', 'H', 'A', ?, 'final')",
+                (gid, kick.isoformat()),
+            )
+            conn.execute(
+                "INSERT INTO signals_log (game_id, timestamp, fair_line, market_line_at_signal, stat_edge, recommended_side, stake_units, tier, "
+                "market, bookmaker, side_odds, opp_odds, closing_line, clv_points, clv_method, model_version) "
+                "VALUES (?, ?, 41.0, 44.5, 3.5, ?, 0.5, 2, 'totals', 'consensus', -110, -110, ?, ?, ?, ?)",
+                (gid, ts.isoformat(), side, close_nv, clv, method, version),
+            )
+            snaps = [(kick - timedelta(hours=60), "consensus", 48.0), (kick - timedelta(hours=74), "draftkings", 40.0)]
+            if snap72:
+                snaps += [(kick - timedelta(hours=170), "consensus", 44.5), (kick - timedelta(hours=80), "consensus", 46.0)]
+            conn.executemany(
+                "INSERT INTO odds_snapshots (game_id, timestamp, bookmaker, market, home_line, home_odds, away_line, away_odds) "
+                "VALUES (?, ?, ?, 'totals', ?, -110, ?, -110)",
+                [(gid, t.isoformat(), b, ln, ln) for t, b, ln in snaps],
+            )
+
+    _add("early_under", 160, "UNDER 44.5", MODEL_VERSION)
+    _add("early_over", 150, "OVER 44.5", MODEL_VERSION)
+    _add("late", 72, "UNDER 44.5", MODEL_VERSION)
+    _add("no_quote", 160, "UNDER 44.5", MODEL_VERSION, snap72=False)
+    _add("legacy", 160, "UNDER 44.5", None)
+    _add("other_version", 160, "UNDER 44.5", "v9")
+    _add("seen", 160, "UNDER 44.5", MODEL_VERSION, emitted=reg - timedelta(minutes=1))
+
+    conn = sqlite3.connect(db_file)
+    try:
+        rows = {r["game_id"]: r for r in load_population(conn)}
+    finally:
+        conn.close()
+    assert set(rows) == {"early_under", "early_over", "late", "no_quote"}
+    assert rows["late"]["arm"] == "le72h" and rows["early_under"]["arm"] == "gt72h"
+    # The 46.0 consensus quote stands at T-72h (the 48.0 one is later, DraftKings is another book)
+    assert rows["early_under"]["line_72h"] == rows["early_over"]["line_72h"] == 46.0
+    assert rows["early_under"]["clv_points"] == -2.5 and rows["early_under"]["clv_72h"] == -1.0
+    assert rows["early_under"]["gain_72h"] == 1.5 and rows["early_over"]["gain_72h"] == -1.5
+    assert rows["no_quote"]["gain_72h"] is None
+
+    res = evaluate_rows(list(rows.values()), b=200)
+    assert res["n_pairs"] == 2 and res["n_unpaired"] == 1
+    assert res["status"] == "insufficient_sample"
+
+
+def test_nfl_totals_entry_timing_gate_decision_rule_is_mechanical() -> None:
+    """Looks 30/60/120 pairs, >= 8 season-weeks, Bonferroni CI over the 3 looks; the first terminal decision stands."""
+    from scripts.eval_nfl_totals_entry_timing import evaluate_rows
+
+    def _rows(gains: list[float], clv_early: float, weeks: int = 10) -> list[dict]:
+        out = []
+        for i, g in enumerate(gains):
+            kick = datetime(2027, 9, 12, 17, tzinfo=timezone.utc) + timedelta(weeks=i * weeks // len(gains))
+            out.append(
+                {
+                    "id": i, "game_id": f"g{i}", "arm": "gt72h", "recommended_side": "UNDER 44.5", "commence_time": kick.isoformat(),
+                    "timestamp": (kick - timedelta(hours=150)).isoformat(), "clv_points": clv_early, "clv_method": "line_novig_sym_v2",
+                    "clv_72h": clv_early + g, "gain_72h": g, "edge_72h": 3.0,
+                }
+            )
+        return out
+
+    good = [1.0 + 0.1 * (i % 5) for i in range(30)]
+    assert evaluate_rows(_rows(good, -0.5), b=500)["status"] == "DELAY_JUSTIFIED"
+    assert evaluate_rows(_rows(good, -5.0), b=500)["status"] == "TIMING_CONFIRMED_NOT_SUFFICIENT"
+    assert evaluate_rows(_rows([-g for g in good], 0.5), b=500)["status"] == "EARLY_IS_BETTER"
+    noise = [(3.0 if i % 2 else -3.0) for i in range(120)]
+    assert evaluate_rows(_rows(noise[:30], 0.0), b=500)["status"] == "CONTINUE"
+    assert evaluate_rows(_rows(noise, 0.0, weeks=20), b=500)["status"] == "CLOSED_NO_CHANGE"
+    assert evaluate_rows(_rows(good[:29], -0.5), b=500)["status"] == "insufficient_sample"
+    # 30 pairs in fewer than 8 weeks: the look waits
+    assert evaluate_rows(_rows(good, -0.5, weeks=4), b=500)["status"] == "insufficient_sample"
+    # ... and is taken at the shortest prefix that reaches both minimums (5 pairs per week: the 8th week opens at pair 36)
+    slow = evaluate_rows(_rows([1.0 + 0.1 * (i % 5) for i in range(50)], -0.5), b=500)
+    assert (slow["looks"][0]["n_used"], slow["looks"][0]["n_weeks"]) == (36, 8)
+    # A decision taken at the first look is not re-opened by later rows
+    later = _rows(good + [-20.0] * 30, -0.5, weeks=20)
+    assert evaluate_rows(later, b=500)["status"] == "DELAY_JUSTIFIED"
+    # Too many early signals without a T-72h quote, or a legacy CLV method -> fix the data, do not decide
+    broken = _rows(good, -0.5)
+    for r in broken[:5]:
+        r["gain_72h"] = r["clv_72h"] = None
+    assert evaluate_rows(broken, b=200)["status"] == "FAIL_PRECONDITIONS"
+    legacy = _rows(good, -0.5)
+    legacy[0]["clv_method"] = "line_novig_v1"
+    assert evaluate_rows(legacy, b=200)["status"] == "FAIL_PRECONDITIONS"

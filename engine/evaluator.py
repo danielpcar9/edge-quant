@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -23,6 +23,7 @@ from engine.market_signals import (
     analyze_game_market,
     analyze_moneyline_market,
 )
+from engine.model_versions import signal_model_version
 from engine.probability import (
     compute_moneyline_ev,
     compute_moneyline_verdict,
@@ -61,6 +62,7 @@ class EvaluatedSignal:
     market: str = "spreads"
     side_odds: float | None = None  # Real American odds of the recommended side at signal time (graded ROI)
     opp_odds: float | None = None  # Real American odds of the opposite side at signal time (no-vig CLV)
+    model_version: str | None = None  # Version of the signal's market model, set by run_signal_evaluation
 
 
 def _valid_odds(odds: float | None) -> float | None:
@@ -913,8 +915,8 @@ def persist_signal(signal: EvaluatedSignal, db_path: Path | None = None) -> int 
                 game_id, timestamp, fair_line, market_line_at_signal,
                 stat_edge, rlm_detected, sharp_money_detected,
                 recommended_side, stake_units, tier, bookmaker,
-                injury_shock_blocked, notes, market, side_odds, opp_odds
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                injury_shock_blocked, notes, market, side_odds, opp_odds, model_version
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 signal.game_id,
@@ -933,9 +935,15 @@ def persist_signal(signal: EvaluatedSignal, db_path: Path | None = None) -> int 
                 mkt,
                 signal.side_odds,
                 signal.opp_odds,
+                signal.model_version,
             ),
         )
         return int(cur.lastrowid)
+
+
+def _with_model_version(signal: EvaluatedSignal, full_fair: FairLineResult) -> EvaluatedSignal:
+    """Tag a signal with the version of its own market's model (full-game components, also for 1H signals)."""
+    return replace(signal, model_version=signal_model_version(signal.sport, signal.market, full_fair.components))
 
 
 def run_signal_evaluation(
@@ -1005,6 +1013,7 @@ def run_signal_evaluation(
                 current_home_ml_prob=nhl_curr_ml_hp,
             )
             if sig:
+                sig = _with_model_version(sig, fair)
                 row_id = persist_signal(sig, db_path=db_path)
                 if row_id is not None:
                     generated.append(sig)
@@ -1016,6 +1025,7 @@ def run_signal_evaluation(
         if tot_market:
             sig_tot = evaluate_total_matchup(game, fair, tot_market, market_type="totals")
             if sig_tot:
+                sig_tot = _with_model_version(sig_tot, fair)
                 row_id_tot = persist_signal(sig_tot, db_path=db_path)
                 if row_id_tot is not None:
                     generated.append(sig_tot)
@@ -1032,6 +1042,7 @@ def run_signal_evaluation(
                 total_market=tot_market,
             )
             if sig_ml:
+                sig_ml = _with_model_version(sig_ml, fair)
                 row_id_ml = persist_signal(sig_ml, db_path=db_path)
                 if row_id_ml is not None:
                     generated.append(sig_ml)
@@ -1046,6 +1057,7 @@ def run_signal_evaluation(
             if market_1h:
                 sig_1h = evaluate_matchup(game, fair_1h, market_1h, market_type="spreads_1h")
                 if sig_1h:
+                    sig_1h = _with_model_version(sig_1h, fair)
                     row_id_1h = persist_signal(sig_1h, db_path=db_path)
                     if row_id_1h is not None:
                         generated.append(sig_1h)
@@ -1054,6 +1066,7 @@ def run_signal_evaluation(
             if tot_market_1h:
                 sig_tot_1h = evaluate_total_matchup(game, fair_1h, tot_market_1h, market_type="totals_1h")
                 if sig_tot_1h:
+                    sig_tot_1h = _with_model_version(sig_tot_1h, fair)
                     row_id_tot_1h = persist_signal(sig_tot_1h, db_path=db_path)
                     if row_id_tot_1h is not None:
                         generated.append(sig_tot_1h)

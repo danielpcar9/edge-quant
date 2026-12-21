@@ -99,3 +99,20 @@ Subgrupos en cada bloque:
 ```
 
 La DB es la restaurada desde KV (`db:sports_mvp.db.gz`).
+
+## 9. Verificación en producción (paso 6): CERRADA el 2026-12-21
+
+Lo que faltaba comprobar: que las señales spreads 2/3 solo-mercado se guardan de verdad en `signals_log` y reciben CLV E-01.
+Fuente: `clv.json` público (export del 2026-12-21 19:31Z), que `/api/validation/clv` arma con filas de `signals_log`.
+
+| id | Emisión | Partido | Lado | CLV | `clv_method` | Resultado |
+|---|---|---|---|---|---|---|
+| 391 | 2026-12-18T04:51Z | Lakers @ Timberwolves (NBA) | Timberwolves −2.5 | −1.03 pts | `line_novig_sym_v2` | perdida |
+| 393 | 2026-12-18T13:11Z | Ducks @ Wild (NHL) | Ducks +1.5 | +0.38 pp | `pl_novig_prob_same_line_v1` | ganada |
+| 399 | 2026-12-19T09:11Z | Stars @ Jets (NHL) | Stars −1.5 | 0.00 pp | `pl_novig_prob_same_line_v1` | perdida |
+
+- Las tres son posteriores a `396d624` (2026-12-17 22:08Z), tier 2, 0.5u, con RLM y Sharp.
+- Las tres tienen el método válido de su bloque (§5). Ninguna es legacy ni nula, así que la precondición de §7 pasa.
+- El export solo trae filas calificadas. Las pendientes no se ven ahí, y la DB de KV no se abrió para esta verificación.
+
+**Se cierra el registro, no el gate.** Van n = 1 en `points` y n = 2 en `nhl_pp`; la primera mirada es a n = 30. El estado sigue en `insufficient_sample` y la regla no cambia.

@@ -2149,6 +2149,7 @@ def create_app(db_path: Path | None = None) -> FastAPI:
                         "taken_novig_prob": r.get("taken_novig_prob"),
                         "closing_novig_prob": r.get("closing_novig_prob"),
                         "clv_method": r.get("clv_method"),
+                        "model_version": r.get("model_version"),
                         "id": r["id"],
                         "sport": r["sport"],
                         "market": target_market,

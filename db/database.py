@@ -128,6 +128,7 @@ CREATE TABLE IF NOT EXISTS signals_log (
     taken_novig_prob REAL,
     closing_novig_prob REAL,
     clv_method TEXT,
+    model_version TEXT,
     FOREIGN KEY (game_id) REFERENCES games(game_id) ON DELETE CASCADE
 );
 
@@ -1195,6 +1196,8 @@ def init_db(db_path: Path | None = None) -> dict[str, object]:
             ("taken_novig_prob", "REAL"),
             ("closing_novig_prob", "REAL"),
             ("clv_method", "TEXT"),
+            # Set at emission (engine/model_versions.py). Rows logged before the column stay NULL: never backfilled
+            ("model_version", "TEXT"),
         ):
             if col_name not in sig_cols:
                 conn.execute(f"ALTER TABLE signals_log ADD COLUMN {col_name} {col_def};")
