@@ -13963,3 +13963,127 @@ def test_nfl_totals_entry_timing_gate_decision_rule_is_mechanical() -> None:
     legacy = _rows(good, -0.5)
     legacy[0]["clv_method"] = "line_novig_v1"
     assert evaluate_rows(legacy, b=200)["status"] == "FAIL_PRECONDITIONS"
+
+
+def _seed_stale_consensus_game(db_file: Path, sport: str = "NBA", gid: str = "stale_1") -> str:
+    """DAL @ GS 2026-12-22 14:25 CST: Curry ruled out, 5 books at 223.5/222.5, consensus still 227.5 from 34 min before."""
+    init_db(db_path=db_file)
+    now_u = datetime.now(timezone.utc)
+    t_open, t_old, t_new = ((now_u - timedelta(minutes=m)).isoformat() for m in (1500, 36, 2))
+    with db_session(db_path=db_file) as conn:
+        conn.execute(
+            "INSERT INTO games (game_id, sport, home_team, away_team, commence_time, status) "
+            "VALUES (?, ?, 'Golden State Warriors', 'Dallas Mavericks', ?, 'scheduled')",
+            (gid, sport, (now_u + timedelta(hours=7)).isoformat()),
+        )
+        conn.executemany(
+            "INSERT INTO team_stats (sport, team, updated_at, off_metric, def_metric, net_metric, pace_or_tempo, rest_days, injury_flag) "
+            "VALUES (?, ?, ?, ?, ?, ?, 100.0, 2, 0)",
+            [
+                (sport, "Golden State Warriors", now_u.isoformat(), 112.0, 112.8, -0.8),
+                (sport, "Dallas Mavericks", now_u.isoformat(), 113.8, 110.0, 3.8),
+            ],
+        )
+        ins = (
+            "INSERT INTO odds_snapshots (game_id, timestamp, bookmaker, market, home_line, home_odds, away_line, away_odds, is_opening) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)"
+        )
+        conn.execute(ins, (gid, t_open, "consensus", "totals", 225.5, -111, 225.5, -116, 1))
+        conn.execute(ins, (gid, t_old, "consensus", "totals", 227.5, -105, 227.5, -112, 0))
+        for book, line, ov, un in (
+            ("draftkings", 223.5, -110, -110),
+            ("fanduel", 222.5, -110, -110),
+            ("betrivers", 223.5, -115, -109),
+            ("caesars", 223.5, -107, -113),
+        ):
+            conn.execute(ins, (gid, t_new, book, "totals", line, ov, line, un, 0))
+        ml = (
+            "INSERT INTO moneyline_odds (game_id, timestamp, bookmaker, home_odds, away_odds, is_opening, source) "
+            "VALUES (?, ?, ?, ?, ?, ?, 'an_pregame')"
+        )
+        conn.execute(ml, (gid, t_open, "consensus", -150, 124, 1))
+        # Moneyline consensus was refreshed in the same sync, but only half-way (-127/+107 vs books at pick'em)
+        for book, h, a in (("consensus", -127, 107), ("draftkings", -110, -115), ("betrivers", -105, -120), ("caesars", -102, -117)):
+            conn.execute(ml, (gid, t_new, book, h, a, 0))
+    return gid
+
+
+def test_stale_consensus_api_shows_live_book_line_and_skips(tmp_path: Path) -> None:
+    db_file = tmp_path / "stale_api.db"
+    gid = _seed_stale_consensus_game(db_file)
+    client = TestClient(create_app(db_path=db_file))
+
+    tot = next(s for s in client.get("/api/signals/active?market=totals").json()["signals"] if s["game_id"] == gid)
+    assert tot["current_line"] == 223.5  # was 227.5
+    assert tot["side_market_line"] == 223.5
+    assert tot["stale_consensus"] is True
+    assert (tot["verdict"], tot["tier"], tot["stake_units"], tot["kelly_units"]) == ("SKIP", 0, 0.0, 0.0)
+    assert "consenso atrasado" in tot["verdict_reason"]
+    assert tot["injury_shock"] is False
+
+    ml = next(s for s in client.get("/api/signals/active?market=moneyline").json()["signals"] if s["game_id"] == gid)
+    assert abs(ml["current_line"] - 48.43) <= 0.05  # BetRivers -105/-120, the median quote; was 53.66
+    assert ml["stale_consensus"] is True
+    assert ml["verdict"] == "SKIP" and ml["stake_units"] == 0.0
+
+    hist = client.get(f"/api/odds/history/{gid}?market=totals").json()
+    assert hist["current_home_line"] == 223.5
+    assert [r["home_line"] for r in hist["by_bookmaker"]["consensus"]] == [225.5, 227.5]  # stored rows untouched
+
+
+def test_stale_consensus_never_reaches_signals_log(tmp_path: Path) -> None:
+    from engine.evaluator import run_signal_evaluation
+
+    def _logged(stale: bool) -> list[tuple]:
+        db_file = tmp_path / f"stale_log_{stale}.db"
+        gid = _seed_stale_consensus_game(db_file)
+        with db_session(db_path=db_file) as conn:
+            # RLM + Sharp Money on the UNDER: a 2/3 signal that would be logged without the guard
+            conn.execute("UPDATE odds_snapshots SET home_line = 231.5, away_line = 231.5 WHERE is_opening = 1")
+            conn.execute(
+                "INSERT INTO public_splits (game_id, timestamp, source, market, home_bets_pct, away_bets_pct, home_money_pct, away_money_pct) "
+                "VALUES (?, ?, 'action_network', 'totals', 70.0, 30.0, 35.0, 65.0)",
+                (gid, datetime.now(timezone.utc).isoformat()),
+            )
+            if not stale:
+                conn.execute("DELETE FROM odds_snapshots WHERE bookmaker != 'consensus'")
+        run_signal_evaluation(db_path=db_file, send_alerts=False)
+        with db_session(db_path=db_file, read_only=True) as conn:
+            return [tuple(r) for r in conn.execute("SELECT market, recommended_side FROM signals_log WHERE market = 'totals'")]
+
+    assert _logged(stale=False) == [("totals", "UNDER 227.5")]
+    assert _logged(stale=True) == []
+
+
+def test_stale_consensus_rule_boundaries() -> None:
+    from engine.market_signals import live_quote_if_consensus_stale
+
+    def row(book: str, line: float, ts: str = "2026-12-22T20:25:00+00:00", h: float | None = -110, a: float | None = -110) -> dict:
+        return {"bookmaker": book, "timestamp": ts, "home_line": line, "away_line": line, "home_odds": h, "away_odds": a, "id": 1}
+
+    old, new = "2026-12-22T19:51:00+00:00", "2026-12-22T20:25:00+00:00"
+    cons = row("consensus", 227.5, old)
+
+    def quote(books: list[dict], sport: str = "NBA", market: str = "totals", c: dict = cons) -> dict | None:
+        return live_quote_if_consensus_stale(sport, market, c, books)
+
+    three = [row("draftkings", 223.5), row("fanduel", 222.5), row("caesars", 223.5)]
+    assert quote(three)["bookmaker"] == "draftkings"  # closest to the median, then configured book order
+    # Only the latest quote of each book counts
+    assert quote([*three, row("draftkings", 227.5, "2026-12-22T14:11:00+00:00")])["home_line"] == 223.5
+    assert quote([row("draftkings", 223.5), row("fanduel", 222.5)]) is None  # two books are not enough
+    assert quote([row(b, 223.5, "2026-12-22T19:31:00+00:00") for b in ("draftkings", "fanduel", "caesars")]) is None  # older than consensus
+    assert quote([row(b, 227.0) for b in ("draftkings", "fanduel", "caesars")]) is None  # half a point is normal
+    assert quote([row(b, 226.5) for b in ("draftkings", "fanduel", "caesars")])["home_line"] == 226.5  # one full point
+    split = [row("draftkings", 223.5), row("fanduel", 222.5), row("caesars", 227.5), row("betmgm", 231.5)]
+    assert quote(split) is None  # books disagree among themselves: not a stale consensus
+    assert quote([row("draftkings", 223.5), row("fanduel", 222.5), row("caesars", 223.5, h=None)]) is None  # no real price
+    # NHL puck lines flip between -1.5 and +1.5 at normal prices
+    pl = [row(b, 1.5) for b in ("draftkings", "fanduel", "caesars")]
+    assert quote(pl, sport="NHL", market="spreads", c=row("consensus", -1.5, old)) is None
+    assert quote(pl, sport="NBA", market="spreads", c=row("consensus", -1.5, old)) is not None
+    # Moneyline: 3 pp of no-vig probability, same-sync quotes count
+    ml_cons = row("consensus", 0.0, new, -127, 107)
+    ml = [row("draftkings", 0.0, new, -110, -115), row("betrivers", 0.0, new, -105, -120), row("caesars", 0.0, new, -102, -117)]
+    assert quote(ml, market="moneyline", c=ml_cons)["bookmaker"] == "betrivers"
+    assert quote([row(b, 0.0, new, -120, 100) for b in ("draftkings", "betrivers", "caesars")], market="moneyline", c=ml_cons) is None

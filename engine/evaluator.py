@@ -105,7 +105,7 @@ def evaluate_matchup(
     opp_odds: float | None = None
     fair_edge_ok = False
 
-    if sport == "NHL" and is_1h:
+    if (sport == "NHL" and is_1h) or market.stale_consensus:
         return None
 
     # 2/3 "solo mercado" (RLM + Sharp Money on one side, fair pillar off): same rule as /api/signals/active, so every
@@ -591,7 +591,7 @@ def evaluate_total_matchup(
         side_key == "under" and market.line_move >= tot_adverse
     )
 
-    if market.injury_shock or opp_has_market:
+    if market.injury_shock or market.stale_consensus or opp_has_market:
         return None
     if lead["score"] == 3:
         tier, stake = 1, settings.tier1_stake_units
@@ -768,7 +768,7 @@ def evaluate_moneyline_matchup(
         or (side_key == "away" and (pm >= settings.rlm_ml_prob_min_move or intraday_rise_home >= 3.0 or sp_move <= -sp_adverse_limit))
     )
 
-    if ml_injury_shock or opp_has_market or (market_against and not lead["rlm_ok"]):
+    if ml_injury_shock or ml_market.stale_consensus or opp_has_market or (market_against and not lead["rlm_ok"]):
         return None
     if lead["score"] == 3:
         tier, stake = 1, settings.tier1_stake_units

@@ -1701,6 +1701,7 @@ export function SignalDetailsPanel({
                     evPct: custom.evPct,
                     rawQuarterKelly,
                     injuryShock: Boolean(signal.injury_shock || (isMoneyline && activeCalcSide?.injury_shock)),
+                    staleConsensus: signal.stale_consensus,
                     oppHasMarketSignal,
                     lineMove: signal.line_move,
                     marketAgainst,

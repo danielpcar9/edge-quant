@@ -55,6 +55,8 @@ export interface CalcVerdictInput {
   evPct: number;
   rawQuarterKelly: number;
   injuryShock: boolean;
+  /** The API replaced a lagging consensus line with a live book quote: no bet until it catches up. */
+  staleConsensus?: boolean;
   oppHasMarketSignal: boolean;
   /** Signal's home line move (spreads / totals, pts or goals). */
   lineMove: number;
@@ -90,7 +92,11 @@ export function calcMxVerdict(p: CalcVerdictInput): CalcVerdictResult {
   let verdict: CalcVerdict;
   let stake: number;
   let blockReason: string | null = null;
-  if (p.injuryShock) {
+  if (p.staleConsensus) {
+    verdict = 'Skip';
+    stake = 0;
+    blockReason = 'Sin apuesta: línea en movimiento.';
+  } else if (p.injuryShock) {
     verdict = 'Skip';
     stake = 0;
     blockReason = 'Sin apuesta: bloqueado por una noticia de lesión de último minuto (la línea se movió brusco en <15 min).';

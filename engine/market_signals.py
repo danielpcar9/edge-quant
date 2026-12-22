@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from statistics import median
 from typing import Any
 
 from config.settings import settings
@@ -37,6 +38,99 @@ class MarketSignalResult:
     opening_away_odds: float | None = None
     current_home_odds: float | None = None
     current_away_odds: float | None = None
+    # True when the consensus lagged the books and the current line is a real book quote instead: never a signal
+    stale_consensus: bool = False
+
+
+# Stale consensus guard: Action Network's consensus can lag the books for a sync or more after late news (DAL @ GS
+# 2026-12-22: Curry out, five books at 223.5/222.5, consensus still 227.5). It is stale when at least
+# STALE_CONSENSUS_MIN_BOOKS books, and most of those quoted at or after the consensus' own last row, sit this far
+# from it on the same side.
+STALE_CONSENSUS_MIN_BOOKS = 3
+STALE_CONSENSUS_LINE_PTS = 1.0
+STALE_CONSENSUS_ML_PP = 3.0  # Moneyline: percentage points of no-vig probability (about one NBA point)
+STALE_CONSENSUS_REASON = "Línea en movimiento: consenso atrasado frente a las casas · Pasar"
+
+
+def live_quote_if_consensus_stale(
+    sport: str,
+    market: str,
+    consensus_row: dict[str, Any],
+    book_rows: list[dict[str, Any]],
+) -> dict[str, Any] | None:
+    """Return the real book quote closest to the books' median when the consensus is stale, else None."""
+    if sport.upper() == "NHL" and market == "spreads":
+        return None  # puck lines flip between -1.5 and +1.5 at normal prices
+    is_ml = market == "moneyline"
+
+    def _value(row: dict[str, Any]) -> float | None:
+        prob = no_vig_implied_probs(row.get("home_odds"), row.get("away_odds"))[0]
+        if is_ml or prob is None:
+            return prob
+        return float(row["home_line"]) if row.get("home_line") is not None else None
+
+    base = _value(consensus_row) if is_ml else consensus_row.get("home_line")
+    if base is None:
+        return None
+    since = parse_utc(str(consensus_row["timestamp"]))
+    latest: dict[str, dict[str, Any]] = {}
+    for row in sorted(book_rows, key=lambda r: parse_utc(str(r["timestamp"]))):
+        if row["bookmaker"] != "consensus" and _value(row) is not None:
+            latest[str(row["bookmaker"])] = row
+    fresh = [r for r in latest.values() if parse_utc(str(r["timestamp"])) >= since]
+    limit = STALE_CONSENSUS_ML_PP if is_ml else STALE_CONSENSUS_LINE_PTS
+    above = [r for r in fresh if _value(r) - base >= limit]
+    below = [r for r in fresh if base - _value(r) >= limit]
+    moved = max(above, below, key=len)
+    if len(moved) < STALE_CONSENSUS_MIN_BOOKS or 2 * len(moved) <= len(fresh):
+        return None
+    mid = median(_value(r) for r in moved)
+    order = {b: i for i, b in enumerate(settings.odds_bookmakers)}
+    return min(moved, key=lambda r: (abs(_value(r) - mid), order.get(r["bookmaker"], len(order)), r["bookmaker"]))
+
+
+def with_live_quote(
+    conn: Any,
+    game_id: str,
+    market: str,
+    book: str | None,
+    snapshots: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    """
+    Append the live book quote to a stale consensus series (in memory only: stored rows are never changed).
+
+    Shared by engine/evaluator.py and api/server.py loaders so both price the same line; the appended row carries
+    `stale_consensus`, which every evaluator turns into SKIP.
+    """
+    if book != "consensus" or not snapshots:
+        return snapshots
+    game = conn.execute("SELECT sport FROM games WHERE game_id = ? AND status = 'scheduled'", (game_id,)).fetchone()
+    if not game:
+        return snapshots
+    if market == "moneyline":
+        rows = conn.execute(
+            "SELECT * FROM moneyline_odds WHERE game_id = ? AND bookmaker != 'consensus' AND quality_flag IS NULL ORDER BY id",
+            (game_id,),
+        ).fetchall()
+    else:
+        rows = conn.execute(
+            "SELECT * FROM odds_snapshots WHERE game_id = ? AND bookmaker != 'consensus' AND market = ? ORDER BY id",
+            (game_id, market),
+        ).fetchall()
+    last = max(snapshots, key=lambda s: (parse_utc(str(s["timestamp"])), int(s["id"])))
+    quote = live_quote_if_consensus_stale(str(game["sport"]), market, last, [dict(r) for r in rows])
+    if quote is None:
+        return snapshots
+    fields = ("timestamp", "bookmaker", "home_line", "home_odds", "away_line", "away_odds")
+    live = {
+        **last,
+        **{k: quote[k] for k in fields if k in quote},
+        "id": max(int(last["id"]), int(quote["id"])) + 1,  # sorts after a consensus row of the same sync
+        "is_opening": 0,
+        "is_closing": 0,
+        "stale_consensus": True,
+    }
+    return [*snapshots, live]
 
 
 def crossed_nfl_key_number(opening_line: float, current_line: float) -> float | None:
@@ -333,6 +427,7 @@ def evaluate_market_signals(
         opening_away_odds=float(opening_row["away_odds"]) if opening_row.get("away_odds") is not None else None,
         current_home_odds=float(current_row["home_odds"]) if current_row.get("home_odds") is not None else None,
         current_away_odds=float(current_row["away_odds"]) if current_row.get("away_odds") is not None else None,
+        stale_consensus=bool(current_row.get("stale_consensus")),
     )
 
 
@@ -376,6 +471,7 @@ def analyze_game_market(
 
         if not snapshots:
             return None
+        snapshots = with_live_quote(conn, game_id, market, chosen_book, snapshots)
 
         split_row = conn.execute(
             """
@@ -444,6 +540,7 @@ def analyze_moneyline_market(
 
         if not snapshots:
             return None
+        snapshots = with_live_quote(conn, game_id, "moneyline", chosen_book, snapshots)
 
         split_row = conn.execute(
             """
@@ -648,6 +745,7 @@ def evaluate_total_market_signals(
         opening_away_odds=float(opening_row["away_odds"]) if opening_row.get("away_odds") is not None else None,
         current_home_odds=float(current_row["home_odds"]) if current_row.get("home_odds") is not None else None,
         current_away_odds=float(current_row["away_odds"]) if current_row.get("away_odds") is not None else None,
+        stale_consensus=bool(current_row.get("stale_consensus")),
     )
 
 
@@ -803,4 +901,5 @@ def evaluate_moneyline_market_signals(
         opening_away_odds=float(opening_row["away_odds"]),
         current_home_odds=float(current_row["home_odds"]),
         current_away_odds=float(current_row["away_odds"]),
+        stale_consensus=bool(current_row.get("stale_consensus")),
     )

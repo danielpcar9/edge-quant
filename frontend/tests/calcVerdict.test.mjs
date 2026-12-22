@@ -111,6 +111,14 @@ describe('Calc. MX verdict rules match the API guards', () => {
     assert.equal(cv.calcMxVerdict({ ...ml, mlMarketAgainst: false }).verdict, 'Pick');
   });
 
+  it('a stale consensus line forces SKIP with its own reason, never the injury text', () => {
+    const r = cv.calcMxVerdict({ ...base, sharp: true, rlm: true, staleConsensus: true });
+    assert.equal(r.verdict, 'Skip');
+    assert.equal(r.stake, 0);
+    assert.match(r.skipReason, /línea en movimiento/i);
+    assert.doesNotMatch(r.skipReason, /lesión/);
+  });
+
   it('injury shock and opposing market signals force SKIP', () => {
     assert.equal(cv.calcMxVerdict({ ...base, sharp: true, rlm: true, injuryShock: true }).verdict, 'Skip');
     assert.equal(cv.calcMxVerdict({ ...base, sharp: true, oppHasMarketSignal: true }).verdict, 'Skip');

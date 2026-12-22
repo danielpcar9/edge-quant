@@ -38,9 +38,11 @@ from engine.fair_line import (
     get_game_rest_days,
 )
 from engine.market_signals import (
+    STALE_CONSENSUS_REASON,
     evaluate_market_signals,
     evaluate_moneyline_market_signals,
     evaluate_total_market_signals,
+    with_live_quote,
 )
 from engine.probability import (
     american_to_decimal_profit,
@@ -451,7 +453,7 @@ def _load_moneyline_snapshots_ro(conn: Any, game_id: str) -> tuple[str, list[dic
             (game_id, book),
         ).fetchall()
         if rows:
-            return book, [dict(r) for r in rows]
+            return book, with_live_quote(conn, game_id, "moneyline", book, [dict(r) for r in rows])
     rows = conn.execute(
         """
         SELECT * FROM moneyline_odds
@@ -476,7 +478,7 @@ def _load_game_snapshots_ro(conn: Any, game_id: str, market: str = "spreads") ->
             (game_id, book, market),
         ).fetchall()
         if rows:
-            return book, [dict(r) for r in rows]
+            return book, with_live_quote(conn, game_id, market, book, [dict(r) for r in rows])
     rows = conn.execute(
         """
         SELECT * FROM odds_snapshots
@@ -1296,6 +1298,19 @@ def compute_active_signals_for_market(
                 else (mkt.opening_home_odds if is_primary_side else mkt.opening_away_odds)
             )
 
+            if mkt.stale_consensus:
+                # The line shown is a live book quote; no signal until the consensus catches up (1:1 with evaluator.py)
+                prob = dataclasses.replace(
+                    prob,
+                    verdict="SKIP",
+                    verdict_reason=STALE_CONSENSUS_REASON,
+                    confluence_label=f"{prob.confluence_score}/3 · Línea en movimiento",
+                    confidence_score=0,
+                    confidence_tier="low",
+                    confidence_label="Bloqueada",
+                    kelly_units=0.0,
+                )
+
             if prob.odds_missing or prob.fair_missing or prob.verdict == "SKIP":
                 # No real side price, no model fair, or a SKIP verdict (e.g. EV <= 0) -> never staked: the exported
                 # tier/stake must agree with the verdict (no tier 2 / 0.5u on a SKIP), as in evaluate_matchup
@@ -1352,6 +1367,7 @@ def compute_active_signals_for_market(
                 "sharp_side": mkt.sharp_side,
                 "money_diff_pct": mkt.money_diff_pct,
                 "injury_shock": bool(mkt.injury_shock),
+                "stale_consensus": bool(mkt.stale_consensus),
                 "key_number_crossed": mkt.key_number_crossed,
                 "home_bets_pct": mkt.home_bets_pct,
                 "away_bets_pct": mkt.away_bets_pct,

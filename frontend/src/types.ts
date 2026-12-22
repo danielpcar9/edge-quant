@@ -166,6 +166,8 @@ export interface ActiveSignal {
   sharp_side: 'home' | 'away' | 'over' | 'under' | null;
   money_diff_pct: number | null;
   injury_shock: boolean;
+  /** The consensus lagged the books, so current_line is a live book quote (always SKIP). */
+  stale_consensus?: boolean;
   key_number_crossed: number | null;
   home_bets_pct: number | null;
   away_bets_pct: number | null;
