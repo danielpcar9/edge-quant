@@ -9,7 +9,7 @@ Population (signals_log JOIN games):
   sharp_money_detected = 1, signal timestamp < commence_time, clv_points NOT NULL (graded).
   Tier 2 with both market pillars is exactly the 2/3 market-only case (a fair-only tier 2 has neither pillar and
   3/3 is tier 1).
-  Rows with signals_log.quality_flag set (known-degraded model input at emission, e.g. the 8 NHL signals priced with the
+  Rows with signals_log.quality_flag set (known-degraded model input at emission, e.g. the 10 NHL signals priced with the
   flat injury fallback) stay in signals_log and are listed under excluded_quality_flag, but never count towards n, a look
   or a decision (amendment of 2026-12-22, section 10 of the .md, made at n = 1 / 2 with no look reached).
 Blocks (never averaged together, units differ):

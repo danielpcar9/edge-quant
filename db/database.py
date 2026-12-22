@@ -1104,7 +1104,7 @@ def apply_moneyline_flag_review_2026_12_19(conn: sqlite3.Connection) -> dict[str
 # NHL signals emitted while api.nhle.com rejected our skater-usage query (AGENTS.md, NHL Stats REST Query Shape): skater
 # injuries used the flat positional fallback. The window ends when the first sync with the fix started.
 NHL_INJURY_FALLBACK_FLAG = "nhl_injury_usage_fallback"
-NHL_INJURY_FALLBACK_SIGNAL_IDS: tuple[int, ...] = (381, 382, 392, 393, 399, 401, 405, 422)
+NHL_INJURY_FALLBACK_SIGNAL_IDS: tuple[int, ...] = (381, 382, 392, 393, 399, 401, 405, 420, 421, 422)
 NHL_INJURY_FALLBACK_WINDOW = ("2026-12-17T10:10:00", "2026-12-21T21:50:49")
 
 

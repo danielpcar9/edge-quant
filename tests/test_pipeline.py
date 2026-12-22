@@ -14352,7 +14352,7 @@ def test_legacy_null_clv_method_predictions_are_recomputed_once(tmp_path: Path) 
 
 
 def test_nhl_injury_fallback_window_signals_are_flagged_and_out_of_the_m03_clean_sample(tmp_path: Path) -> None:
-    """The 8 NHL signals priced with the flat injury fallback stay in signals_log, visible, but not in M-03 counts."""
+    """The 10 NHL signals priced with the flat injury fallback stay in signals_log, visible, but not in M-03 counts."""
     import sqlite3
 
     from fastapi.testclient import TestClient
@@ -14362,7 +14362,7 @@ def test_nhl_injury_fallback_window_signals_are_flagged_and_out_of_the_m03_clean
     from scripts.eval_m03_market_only_gate import evaluate_rows, load_population
     from validation.clv_tracker import compute_clv_summary
 
-    assert NHL_INJURY_FALLBACK_SIGNAL_IDS == (381, 382, 392, 393, 399, 401, 405, 422)
+    assert NHL_INJURY_FALLBACK_SIGNAL_IDS == (381, 382, 392, 393, 399, 401, 405, 420, 421, 422)
     db_file = tmp_path / "nhl_window.db"
     init_db(db_path=db_file)
     in_window, after = "2026-12-18T13:11:20+00:00", "2026-12-21T21:51:10+00:00"
@@ -14410,3 +14410,26 @@ def test_nhl_injury_fallback_window_signals_are_flagged_and_out_of_the_m03_clean
     assert gate["n_population"] == gate["n_graded"] == 4
     assert gate["excluded_quality_flag"] == {"n": 2, "ids": [393, 399]}
     assert gate["blocks"]["nhl_pp"]["all"]["n"] == 2 and gate["blocks"]["points"]["all"]["n"] == 2
+
+    # 420 and 421 (ungraded totals) joined the list after the first eight were flagged: the next init_db flags only them
+    with db_session(db_path=db_file) as conn:
+        for sid in (420, 421):
+            conn.execute(
+                "INSERT INTO games (game_id, sport, home_team, away_team, commence_time, status) "
+                "VALUES (?, 'NHL', 'Home Team', 'Away Team', '2026-12-23T01:00:00+00:00', 'scheduled')",
+                (f"g{sid}",),
+            )
+            conn.execute(
+                "INSERT INTO signals_log (id, game_id, timestamp, fair_line, market_line_at_signal, stat_edge, recommended_side, "
+                "stake_units, tier, market) VALUES (?, ?, '2026-12-21T10:11:27+00:00', 6.5, 6.0, 0.5, 'OVER 6.0', 0.5, 2, 'totals')",
+                (sid, f"g{sid}"),
+            )
+    init_db(db_path=db_file)
+    init_db(db_path=db_file)
+    with db_session(db_path=db_file, read_only=True) as conn:
+        late = conn.execute("SELECT id, quality_flag, clv_points FROM signals_log WHERE id IN (420, 421) ORDER BY id").fetchall()
+        reports = conn.execute(
+            "SELECT report_json FROM data_quality_reports WHERE kind = 'nhl_injury_fallback_signals' ORDER BY id"
+        ).fetchall()
+    assert [tuple(r) for r in late] == [(420, NHL_INJURY_FALLBACK_FLAG, None), (421, NHL_INJURY_FALLBACK_FLAG, None)]
+    assert len(reports) == 2 and json.loads(reports[1][0])["flagged_ids"] == [420, 421]
