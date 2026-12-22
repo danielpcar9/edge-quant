@@ -116,3 +116,15 @@ Fuente: `clv.json` público (export del 2026-12-21 19:31Z), que `/api/validation
 - El export solo trae filas calificadas. Las pendientes no se ven ahí, y la DB de KV no se abrió para esta verificación.
 
 **Se cierra el registro, no el gate.** Van n = 1 en `points` y n = 2 en `nhl_pp`; la primera mirada es a n = 30. El estado sigue en `insufficient_sample` y la regla no cambia.
+
+## 10. Enmienda del 2026-12-22: señales con dato degradado fuera de la muestra limpia
+
+Entre el 2026-12-17 10:10Z y el 2026-12-21 21:50Z la API de la NHL rechazó la consulta de uso de jugadores y las lesiones NHL usaron el respaldo fijo por posición.
+Las 8 señales NHL emitidas ahí (381, 382, 392, 393, 399, 401, 405 y 422) llevan `signals_log.quality_flag = 'nhl_injury_usage_fallback'`.
+
+- No se borra ni se recalcula ninguna. Siguen en `signals_log` y en `clv.json`.
+- El gate las lista en `excluded_quality_flag` y no las cuenta en `n`, miradas ni decisiones.
+- De las 8, solo 393 y 399 son spreads 2/3 solo-mercado. La muestra limpia de §9 queda en n = 1 (`points`) y n = 0 (`nhl_pp`).
+- La exclusión depende de la fecha de emisión y del dato que faltaba, no del CLV. Se decidió viendo su CLV (+0.38 y 0.00 pp), con ninguna mirada alcanzada.
+
+La regla de §6 y §7 no cambia.

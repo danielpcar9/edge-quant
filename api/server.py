@@ -72,6 +72,7 @@ from validation.clv_tracker import (
     clv_bucket_stats,
     clv_unit_for,
     parse_label_american_odds,
+    quality_flag_counts,
     selection_bias_kpis,
     update_clv_records,
 )
@@ -2166,6 +2167,7 @@ def create_app(db_path: Path | None = None) -> FastAPI:
                         "closing_novig_prob": r.get("closing_novig_prob"),
                         "clv_method": r.get("clv_method"),
                         "model_version": r.get("model_version"),
+                        "quality_flag": r.get("quality_flag"),
                         "id": r["id"],
                         "sport": r["sport"],
                         "market": target_market,
@@ -2210,6 +2212,7 @@ def create_app(db_path: Path | None = None) -> FastAPI:
                     "nba_avg_clv_target": 1.0 if is_ml_mkt else 0.7,
                     "nhl_avg_clv_target": 1.0 if (is_ml_mkt or clv_unit_for("NHL", target_market) == "pp") else 0.15,
                 },
+                "quality_flags": quality_flag_counts(records),
                 "recent_signals": recent_signals_payload,
                 "selection_bias": selection_bias_kpis(conn, target_market, records),
             }

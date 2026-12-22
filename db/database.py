@@ -129,6 +129,7 @@ CREATE TABLE IF NOT EXISTS signals_log (
     closing_novig_prob REAL,
     clv_method TEXT,
     model_version TEXT,
+    quality_flag TEXT,
     FOREIGN KEY (game_id) REFERENCES games(game_id) ON DELETE CASCADE
 );
 
@@ -1099,6 +1100,50 @@ def apply_moneyline_flag_review_2026_12_19(conn: sqlite3.Connection) -> dict[str
     return report
 
 
+# NHL signals emitted while api.nhle.com rejected our skater-usage query (AGENTS.md, NHL Stats REST Query Shape): skater
+# injuries used the flat positional fallback. The window ends when the first sync with the fix started.
+NHL_INJURY_FALLBACK_FLAG = "nhl_injury_usage_fallback"
+NHL_INJURY_FALLBACK_SIGNAL_IDS: tuple[int, ...] = (381, 382, 392, 393, 399, 401, 405, 422)
+NHL_INJURY_FALLBACK_WINDOW = ("2026-12-17T10:10:00", "2026-12-21T21:50:49")
+
+
+def flag_nhl_injury_fallback_signals(conn: sqlite3.Connection) -> dict[str, object] | None:
+    """
+    Flag the audited signals_log rows in place (idempotent, nothing deleted or recomputed). A listed id is only
+    flagged if it really is an NHL row emitted inside the window. NHL rows in the window that are not listed are
+    reported, never flagged. Returns the stored report, or None when there was nothing left to flag.
+    """
+    in_window = conn.execute(
+        """
+        SELECT s.id, s.quality_flag FROM signals_log s
+        JOIN games g ON g.game_id = s.game_id
+        WHERE g.sport = 'NHL' AND s.timestamp >= ? AND s.timestamp < ?
+        ORDER BY s.id
+        """,
+        NHL_INJURY_FALLBACK_WINDOW,
+    ).fetchall()
+    todo = [int(sid) for sid, flag in in_window if int(sid) in NHL_INJURY_FALLBACK_SIGNAL_IDS and flag is None]
+    if not todo:
+        return None
+    conn.executemany(
+        "UPDATE signals_log SET quality_flag = ? WHERE id = ?", [(NHL_INJURY_FALLBACK_FLAG, sid) for sid in todo]
+    )
+    report: dict[str, object] = {
+        "flag": NHL_INJURY_FALLBACK_FLAG,
+        "flagged_ids": todo,
+        "listed_ids_not_found": sorted(set(NHL_INJURY_FALLBACK_SIGNAL_IDS) - {int(sid) for sid, _ in in_window}),
+        "unlisted_nhl_ids_in_window": [
+            int(sid) for sid, _ in in_window if int(sid) not in NHL_INJURY_FALLBACK_SIGNAL_IDS
+        ],
+    }
+    conn.execute(
+        "INSERT INTO data_quality_reports (created_at, kind, report_json) VALUES (?, 'nhl_injury_fallback_signals', ?)",
+        (datetime.now(timezone.utc).isoformat(), json.dumps(report, sort_keys=True)),
+    )
+    logger.info("NHL injury-fallback signals flagged: %s", json.dumps(report, sort_keys=True))
+    return report
+
+
 def moneyline_closing_clv_impact(conn: sqlite3.Connection) -> dict[str, object]:
     """
     For every graded Moneyline row (signals_log with clv_points, model_predictions_log with closing_line),
@@ -1198,9 +1243,12 @@ def init_db(db_path: Path | None = None) -> dict[str, object]:
             ("clv_method", "TEXT"),
             # Set at emission (engine/model_versions.py). Rows logged before the column stay NULL: never backfilled
             ("model_version", "TEXT"),
+            # Known-degraded input at emission (NULL = clean); rows stay in every report, only gates' clean counts skip them
+            ("quality_flag", "TEXT"),
         ):
             if col_name not in sig_cols:
                 conn.execute(f"ALTER TABLE signals_log ADD COLUMN {col_name} {col_def};")
+        flag_nhl_injury_fallback_signals(conn)
         ts_cols = {row[1] for row in conn.execute("PRAGMA table_info(team_stats);").fetchall()}
         if "power_rating" not in ts_cols:
             # NFL points-ridge spread rating (engine/ridge_ratings.py:solve_nfl_points_ratings); NULL elsewhere

@@ -6,6 +6,7 @@ import csv
 import logging
 import re
 import sqlite3
+from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -691,6 +692,11 @@ def selection_bias_kpis(conn: Any, market: str, signal_records: list[dict[str, A
     return out
 
 
+def quality_flag_counts(records: list[dict[str, Any]]) -> dict[str, int]:
+    """Signals per known-degraded-input flag (signals_log.quality_flag); they stay inside every aggregate."""
+    return dict(Counter(str(r["quality_flag"]) for r in records if r.get("quality_flag")))
+
+
 def compute_clv_summary(db_path: Path | None = None, market: str = "spreads") -> dict[str, Any]:
     """Compute deduplicated (1 signal per unique game) CLV validation metrics + MAE at Signal vs Closing."""
     with db_session(db_path=db_path, read_only=False) as conn:
@@ -763,6 +769,7 @@ def compute_clv_summary(db_path: Path | None = None, market: str = "spreads") ->
             "nba_avg_clv_target": 0.7,
             "nhl_avg_clv_target": 1.0 if clv_unit_for("NHL", market) == "pp" else 0.15,
         },
+        "quality_flags": quality_flag_counts(records),
         "records": records,
     }
 
@@ -801,6 +808,7 @@ def export_weekly_clv_report(
         "stat_edge",
         "rlm_detected",
         "sharp_money_detected",
+        "quality_flag",
     ]
     with csv_path.open("w", newline="", encoding="utf-8") as f:
         writer = csv.DictWriter(f, fieldnames=fieldnames)
@@ -825,6 +833,8 @@ def export_weekly_clv_report(
     print("--------------------------------------------------------------")
     print(f"Stats Only    (n={so['count']:>3}) : Avg {so['avg_clv_points']:+.3f} pts | Pos {so['positive_clv_pct']:.1f}%")
     print(f"Stats+RLM/Shp (n={sm['count']:>3}) : Avg {sm['avg_clv_points']:+.3f} pts | Pos {sm['positive_clv_pct']:.1f}%")
+    if summary["quality_flags"]:
+        print(f"Degraded inputs       : {summary['quality_flags']} (counted above)")
     print(f"CSV Report            : {csv_path}")
     print("==============================================================\n")
 

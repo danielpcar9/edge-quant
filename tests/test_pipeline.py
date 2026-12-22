@@ -14163,3 +14163,64 @@ def test_legacy_null_clv_method_predictions_are_recomputed_once(tmp_path: Path) 
     assert rows["leg_noclose"] == (221.0, 1.0, None, "win")
     assert grade_model_predictions(db_path=db_file) == 0  # once only
     assert _rows() == rows
+
+
+def test_nhl_injury_fallback_window_signals_are_flagged_and_out_of_the_m03_clean_sample(tmp_path: Path) -> None:
+    """The 8 NHL signals priced with the flat injury fallback stay in signals_log, visible, but not in M-03 counts."""
+    import sqlite3
+
+    from fastapi.testclient import TestClient
+
+    from api.server import create_app
+    from db.database import NHL_INJURY_FALLBACK_FLAG, NHL_INJURY_FALLBACK_SIGNAL_IDS
+    from scripts.eval_m03_market_only_gate import evaluate_rows, load_population
+    from validation.clv_tracker import compute_clv_summary
+
+    assert NHL_INJURY_FALLBACK_SIGNAL_IDS == (381, 382, 392, 393, 399, 401, 405, 422)
+    db_file = tmp_path / "nhl_window.db"
+    init_db(db_path=db_file)
+    in_window, after = "2026-12-18T13:11:20+00:00", "2026-12-21T21:51:10+00:00"
+    # (id, sport, emitted): 393 and 399 in the window; 422 re-used by another sport and 405 emitted after the fix are
+    # not the audited rows; 500 is an unlisted NHL row in the window (reported, never flagged by itself)
+    seeds = [(391, "NBA", in_window), (393, "NHL", in_window), (399, "NHL", in_window), (405, "NHL", after),
+             (422, "NBA", in_window), (500, "NHL", in_window)]
+    with db_session(db_path=db_file) as conn:
+        for sid, sport, ts in seeds:
+            conn.execute(
+                "INSERT INTO games (game_id, sport, home_team, away_team, commence_time, status, home_score, away_score) "
+                "VALUES (?, ?, 'Home Team', 'Away Team', '2026-12-22T01:00:00+00:00', 'final', 3, 2)",
+                (f"g{sid}", sport),
+            )
+            conn.execute(
+                "INSERT INTO signals_log (id, game_id, timestamp, fair_line, market_line_at_signal, stat_edge, rlm_detected, "
+                "sharp_money_detected, recommended_side, stake_units, tier, market, side_odds, opp_odds, closing_line, "
+                "clv_points, clv_method) VALUES (?, ?, ?, 1.0, 1.5, 0.5, 1, 1, 'Away Team +1.5', 0.5, 2, 'spreads', -150, 130, "
+                "1.5, 0.4, ?)",
+                (sid, f"g{sid}", ts, "pl_novig_prob_same_line_v1" if sport == "NHL" else "line_novig_sym_v2"),
+            )
+    init_db(db_path=db_file)
+    init_db(db_path=db_file)  # idempotent
+    with db_session(db_path=db_file, read_only=True) as conn:
+        flags = {r["id"]: r["quality_flag"] for r in conn.execute("SELECT id, quality_flag FROM signals_log")}
+        reports = conn.execute(
+            "SELECT report_json FROM data_quality_reports WHERE kind = 'nhl_injury_fallback_signals'"
+        ).fetchall()
+    assert flags == {391: None, 393: NHL_INJURY_FALLBACK_FLAG, 399: NHL_INJURY_FALLBACK_FLAG, 405: None, 422: None, 500: None}
+    assert len(reports) == 1
+    report = json.loads(reports[0][0])
+    assert report["flagged_ids"] == [393, 399] and report["unlisted_nhl_ids_in_window"] == [500]
+
+    api = TestClient(create_app(db_path=db_file)).get("/api/validation/clv?market=spreads").json()
+    assert api["overall"]["count"] == 6  # nothing deleted
+    assert {r["id"] for r in api["recent_signals"] if r["quality_flag"] == NHL_INJURY_FALLBACK_FLAG} == {393, 399}
+    assert api["quality_flags"] == {NHL_INJURY_FALLBACK_FLAG: 2}
+    assert compute_clv_summary(db_path=db_file)["quality_flags"] == {NHL_INJURY_FALLBACK_FLAG: 2}
+
+    conn = sqlite3.connect(db_file)
+    try:
+        gate = evaluate_rows(load_population(conn), b=200)
+    finally:
+        conn.close()
+    assert gate["n_population"] == gate["n_graded"] == 4
+    assert gate["excluded_quality_flag"] == {"n": 2, "ids": [393, 399]}
+    assert gate["blocks"]["nhl_pp"]["all"]["n"] == 2 and gate["blocks"]["points"]["all"]["n"] == 2

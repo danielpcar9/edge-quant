@@ -9,6 +9,9 @@ Population (signals_log JOIN games):
   sharp_money_detected = 1, signal timestamp < commence_time, clv_points NOT NULL (graded).
   Tier 2 with both market pillars is exactly the 2/3 market-only case (a fair-only tier 2 has neither pillar and
   3/3 is tier 1).
+  Rows with signals_log.quality_flag set (known-degraded model input at emission, e.g. the 8 NHL signals priced with the
+  flat injury fallback) stay in signals_log and are listed under excluded_quality_flag, but never count towards n, a look
+  or a decision (amendment of 2026-12-22, section 10 of the .md, made at n = 1 / 2 with no look reached).
 Blocks (never averaged together, units differ):
   - "points": NFL/NBA full-game + 1H spreads, CLV in points, clv_method in {line_novig_sym_v2, line_raw_sym_v2};
   - "nhl_pp": NHL puck lines, CLV in no-vig pp, clv_method in {pl_novig_prob_same_line_v1, pl_novig_prob_ml_mapped_v1}.
@@ -66,8 +69,7 @@ POINT_METHODS = frozenset({CLV_METHOD_LINE, CLV_METHOD_LINE_RAW})
 PP_METHODS = frozenset({CLV_METHOD_PL_SAME_LINE, CLV_METHOD_PL_ML_MAPPED})
 
 POPULATION_SQL = """
-SELECT s.id, s.game_id, COALESCE(s.market, 'spreads') AS market, s.stat_edge, s.clv_points, s.clv_method,
-       s.timestamp, g.sport, g.commence_time
+SELECT s.*, g.sport, g.commence_time
 FROM signals_log s
 JOIN games g ON g.game_id = s.game_id
 WHERE COALESCE(s.market, 'spreads') IN ('spreads', 'spreads_1h')
@@ -129,6 +131,8 @@ def decide(n: int, ci: tuple[float, float] | None) -> str:
 
 def evaluate_rows(rows: list[dict[str, Any]], b: int = B, seed: int = SEED) -> dict[str, Any]:
     """Apply the pre-registered rule to the population rows (pure function, used by the tests)."""
+    flagged = [r for r in rows if r.get("quality_flag")]
+    rows = [r for r in rows if not r.get("quality_flag")]
     graded = [r for r in rows if r.get("clv_points") is not None]
     bad = [
         r["id"]
@@ -142,6 +146,7 @@ def evaluate_rows(rows: list[dict[str, Any]], b: int = B, seed: int = SEED) -> d
         "preregistered_on": PREREGISTERED_ON,
         "rule": "block if 95% game-day bootstrap CI upper bound of mean E-01 CLV < 0 (n >= 30, looks 30/60/120)",
         "bootstrap": {"B": b, "seed": seed, "cluster": "ET game day of commence_time"},
+        "excluded_quality_flag": {"n": len(flagged), "ids": [r["id"] for r in flagged]},
         "n_population": len(rows),
         "n_graded": len(graded),
         "n_pending": len(rows) - len(graded),
