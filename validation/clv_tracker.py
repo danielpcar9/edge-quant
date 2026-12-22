@@ -620,12 +620,14 @@ def selection_bias_kpis(conn: Any, market: str, signal_records: list[dict[str, A
     from the market. Here, from `model_predictions_log` (one latest pre-game prediction per game, PICK/MAYBE/SKIP):
       - all_games_mae_vs_closing: |fair - no-vig close| over every graded game,
       - compression_slope: OLS slope of (close - fair) ~ close (> 0: fair compressed vs the close),
-      - clv_edge_slope_all: OLS slope of CLV ~ stat_edge over every graded game,
     and from the deduplicated signals passed in (same rows as the CLV buckets):
       - clv_edge_slope_signals: OLS slope of CLV ~ stat_edge,
       - dog_or_over_pct: % of signals on the underdog (spreads/ML) or the over (totals).
+    There is no CLV ~ edge slope over all games (`clv_edge_slope_all`, retired 2026-12-22): every sync overwrites the
+    `model_predictions_log` row until tipoff, so its market line is the one ~9 minutes before the close and its CLV is
+    ~0 by construction, whatever the edge. A flat slope there says nothing about the model.
     Line-vs-fair metrics skip NHL puck lines (goal fair vs a probability close), as `clv_bucket_stats` does.
-    MAE and the CLV slopes are invariant to the side orientation. The compression slope is NOT (an OLS with an
+    MAE and the CLV slope are invariant to the side orientation. The compression slope is NOT (an OLS with an
     intercept over a mix of home- and away-oriented rows changes with the mix), so it is computed on lines
     re-oriented to the home side for spreads (negate away rows) and Moneyline (100 - p for away rows); totals
     need no orientation.
@@ -634,8 +636,7 @@ def selection_bias_kpis(conn: Any, market: str, signal_records: list[dict[str, A
     try:
         rows = conn.execute(
             """
-            SELECT p.sport, p.side_key, p.fair_line, p.closing_line, p.clv_points, p.stat_edge, p.timestamp,
-                   g.commence_time
+            SELECT p.sport, p.side_key, p.fair_line, p.closing_line, p.timestamp, g.commence_time
             FROM model_predictions_log p
             JOIN games g ON g.game_id = p.game_id
             WHERE p.market = ? AND p.closing_line IS NOT NULL
@@ -663,7 +664,6 @@ def selection_bias_kpis(conn: Any, market: str, signal_records: list[dict[str, A
         p_s = [r for r in preds if str(r["sport"]).upper() == sport]
         s_s = [r for r in signal_records if str(r.get("sport") or "").upper() == sport]
         p_line = [r for r in p_s if line_ok and r["fair_line"] is not None]
-        p_clv = [r for r in p_s if r["clv_points"] is not None and r["stat_edge"] is not None]
         s_clv = [r for r in s_s if r.get("clv_points") is not None and r.get("stat_edge") is not None]
         flags = [f for f in (_is_dog_or_over(r, market) for r in s_s) if f is not None]
         out[sport] = {
@@ -680,9 +680,6 @@ def selection_bias_kpis(conn: Any, market: str, signal_records: list[dict[str, A
                     _home_oriented(r, float(r["closing_line"])) - _home_oriented(r, float(r["fair_line"]))
                     for r in p_line
                 ],
-            ),
-            "clv_edge_slope_all": _ols_slope(
-                [float(r["stat_edge"]) for r in p_clv], [float(r["clv_points"]) for r in p_clv]
             ),
             "clv_edge_slope_signals": _ols_slope(
                 [float(r["stat_edge"]) for r in s_clv], [float(r["clv_points"]) for r in s_clv]

@@ -11027,12 +11027,14 @@ def test_selection_bias_kpis_use_all_games_not_only_signals(tmp_path: Path) -> N
     assert nba["all_games_count"] == 12  # post-tipoff row excluded
     assert nba["all_games_mae_vs_closing"] == round(sum(0.2 * abs(x) for x in closes) / 12, 2)
     assert nba["compression_slope"]["slope"] == 0.2 and nba["compression_slope"]["n"] == 12
-    assert nba["clv_edge_slope_all"]["slope"] == 0.5
+    # Retired: the logged line is overwritten until ~9 min before tipoff, so its CLV is ~0 whatever the edge
+    assert all("clv_edge_slope_all" not in kp[sp] for sp in ("NFL", "NBA", "NHL"))
     assert nba["clv_edge_slope_signals"]["slope"] is None  # no signals passed
     assert kp["NFL"]["all_games_count"] == 0 and kp["NFL"]["all_games_mae_vs_closing"] is None
 
     clv_api = TestClient(create_app(db_path=db_file)).get("/api/validation/clv?market=spreads").json()
     sb = clv_api["selection_bias"]["NBA"]
+    assert "clv_edge_slope_all" not in sb and "clv_edge_slope_signals" in sb
     assert sb["signals_count"] == 3 and sb["dog_or_over_label"] == "dog"
     assert sb["dog_or_over_pct"] == round(200.0 / 3.0, 1)
     assert sb["all_games_mae_vs_closing"] == nba["all_games_mae_vs_closing"]
