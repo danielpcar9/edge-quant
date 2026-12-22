@@ -9315,6 +9315,14 @@ def test_nfl_rest_categories_adjustments_and_fair_line_wiring() -> None:
     h1_base = calculate_first_half_fair_line(base)
     h1_rest = calculate_first_half_fair_line(rested)
     assert h1_rest.expected_home_margin - h1_base.expected_home_margin == pytest.approx(0.53 * rested.rest_adjustment, abs=0.011)
+    assert h1_rest.rest_adjustment == pytest.approx(0.53 * rested.rest_adjustment, abs=0.006)
+    # Same with the 30% 1H profile blend (production always has NFL profiles): the profile margin carries the rest term
+    # too, otherwise only 0.70 x 0.53 = 0.371 of it reached the 1H line
+    prof = {"net_1h": 0.05, "pace_1h": 32.0, "q1_share": 0.205, "q2_share": 0.295}
+    p_base = calculate_first_half_fair_line(base, prof, {**prof, "net_1h": -0.02})
+    p_rest = calculate_first_half_fair_line(rested, prof, {**prof, "net_1h": -0.02})
+    assert p_rest.components["has_1h_profile"] == 1.0
+    assert p_rest.expected_home_margin - p_base.expected_home_margin == pytest.approx(0.53 * rested.rest_adjustment, abs=0.011)
 
 
 def test_nfl_rest_oos_artifact_pins_production_constants() -> None:
@@ -13849,7 +13857,7 @@ def test_signal_model_version_by_market_and_bump_guard() -> None:
         "v1_cloud_ridge_live_anchor": (20.0, 60.0, 0.5, 1.2, 20.0, 0.78, 0.75, 1.5, 2.0, 4.0, 3.0),
         "v3_sos_ot48_noshrink_inj040": (5.0, None, 1.0, 10.0, 0.99, 1.0, 1.0, 1.0, 0.4, 0.4, 0.4, 2.4, 3.0),
         "v1_sit5v5_s1prior_skill20_exactpmf": (40.0, 0.9, 0.0, 0.8, 0.5, 0.5, 0.5, 0.85, 0.8, 0.953, 2.0, 0.45, 0.42, 0.35, 0.24, 0.12, 3.0, 0.35, 3.0),
-        "v1": (0.53, 0.49, 0.54, 0.5, 0.3, 1.0, 1.5, 1.5, 2.0),
+        "v2_nfl_rest_full": (0.53, 0.49, 0.54, 0.5, 0.3, 1.0, 1.5, 1.5, 2.0),
     }
 
 

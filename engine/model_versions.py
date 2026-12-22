@@ -18,7 +18,8 @@ NFL_SIDE_MODEL_VERSION = "v1_points_ridge_rest_inj050"  # spreads + Moneyline (s
 NFL_TOTAL_MODEL_VERSION = "v2_ridge_passrush_rest_posinj"  # PROD_NFL_TOTAL_v2 in validation/gemini_audit_lote1.md
 NBA_SIDE_MODEL_VERSION = "v1_cloud_ridge_live_anchor"  # spreads + Moneyline
 NHL_MODEL_VERSION = "v1_sit5v5_s1prior_skill20_exactpmf"  # puck line, totals and Moneyline share the same lambdas
-FIRST_HALF_MODEL_VERSION = "v1"  # 1H scales/profile blend on top of the full-game version
+# 1H scales/profile blend on top of the full-game version. v2: NFL 1H spread inherits the full rest term (x 0.53)
+FIRST_HALF_MODEL_VERSION = "v2_nfl_rest_full"
 
 
 def signal_model_version(sport: str, market: str, components: dict[str, Any] | None = None) -> str | None:

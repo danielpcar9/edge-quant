@@ -820,6 +820,7 @@ def calculate_first_half_fair_line(
                 (h_net_1h - a_net_1h) * NFL_EPA_SHRINKAGE * (eff_plays_1h / 2.0)
                 + hfa_1h
                 + full_fair.injury_adjustment * spread_scale
+                + full_fair.rest_adjustment * spread_scale
             )
             expected_1h_margin = (
                 (1.0 - FIRST_HALF_PROFILE_WEIGHT) * base_1h_margin
@@ -847,7 +848,8 @@ def calculate_first_half_fair_line(
         fair_total=round(expected_1h_total, 1),
         home_rest_days=full_fair.home_rest_days,
         away_rest_days=full_fair.away_rest_days,
-        rest_adjustment=round(full_fair.rest_adjustment * 0.35, 2),
+        # Same share of the full-game term that the 1H margin carries (NBA B2B 0.35, NFL rest x spread scale)
+        rest_adjustment=round(full_fair.rest_adjustment * (0.35 if sport == "NBA" else spread_scale), 2),
         components={
             **full_fair.components,
             "period_scale": spread_scale,
