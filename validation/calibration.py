@@ -456,6 +456,7 @@ def log_active_model_predictions(
                     "injury_shock": 1 if sig.get("injury_shock") else 0,
                     "bookmaker": str(sig.get("bookmaker") or "consensus"),
                     "raw_inputs_json": raw_inputs_json,
+                    "model_version": sig.get("model_version"),
                 }
             )
 
@@ -469,12 +470,14 @@ def log_active_model_predictions(
                 game_id, sport, market, timestamp, verdict, tier, confluence_score,
                 recommended_side, side_key, fair_line, market_line, opening_line, stat_edge,
                 cover_prob_pct, push_prob_pct, implied_prob_pct, no_vig_prob_pct, side_odds, ev_pct,
-                rlm_detected, sharp_money_detected, injury_shock, bookmaker, raw_inputs_json
+                rlm_detected, sharp_money_detected, injury_shock, bookmaker, raw_inputs_json,
+                model_version
             ) VALUES (
                 :game_id, :sport, :market, :timestamp, :verdict, :tier, :confluence_score,
                 :recommended_side, :side_key, :fair_line, :market_line, :opening_line, :stat_edge,
                 :cover_prob_pct, :push_prob_pct, :implied_prob_pct, :no_vig_prob_pct, :side_odds, :ev_pct,
-                :rlm_detected, :sharp_money_detected, :injury_shock, :bookmaker, :raw_inputs_json
+                :rlm_detected, :sharp_money_detected, :injury_shock, :bookmaker, :raw_inputs_json,
+                :model_version
             )
             ON CONFLICT(game_id, market) DO UPDATE SET
                 timestamp = excluded.timestamp,
@@ -501,7 +504,8 @@ def log_active_model_predictions(
                 sharp_money_detected = excluded.sharp_money_detected,
                 injury_shock = excluded.injury_shock,
                 bookmaker = excluded.bookmaker,
-                raw_inputs_json = excluded.raw_inputs_json
+                raw_inputs_json = excluded.raw_inputs_json,
+                model_version = excluded.model_version
             WHERE model_predictions_log.outcome IS NULL
               AND model_predictions_log.closing_line IS NULL
             """,

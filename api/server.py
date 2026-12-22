@@ -58,6 +58,7 @@ from engine.probability import (
     simulate_spread_probability,
     simulate_total_probability,
 )
+from engine.model_versions import signal_model_version
 from engine.quiniela import compute_nfl_quiniela_game, get_quiniela_model_meta
 from ingestors.defensive_context import ingest_defensive_context
 from ingestors.matchup_stats import load_team_matchup_stats
@@ -65,7 +66,7 @@ from ingestors.game_context import sync_game_context
 from ingestors.injuries import ingest_injuries
 from ingestors.odds_api import fetch_action_network_live_schedule_and_odds, fetch_and_store_odds, parse_utc
 from ingestors.splits_scraper import scrape_public_splits
-from ingestors.stats_nba import ingest_nba_stats
+from ingestors.stats_nba import ingest_nba_stats, nba_ot48_status
 from ingestors.stats_nhl import fetch_nhl_confirmed_goalies, ingest_nhl_stats
 from ingestors.team_names import get_team_abbr
 from validation.clv_tracker import (
@@ -541,6 +542,7 @@ def compute_active_signals_for_market(
                 (now_iso,),
             ).fetchall()
 
+        ot48_active = bool(nba_ot48_status(conn)["active"]) if include_raw_inputs else False
         items: list[dict[str, Any]] = []
         for g_row in games:
             game = dict(g_row)
@@ -1399,6 +1401,9 @@ def compute_active_signals_for_market(
                 "sparkline": sparkline_rows,
             }
             if include_raw_inputs:
+                item_payload["model_version"] = (
+                    signal_model_version(sp, market, fair.components, nba_ot48_active=ot48_active) if fair else None
+                )
                 ml_prob_for_raw = mkt.current_home_prob if is_moneyline_market else curr_ml_hp
                 item_payload["raw_inputs"] = {
                     "period": period,
@@ -2152,11 +2157,12 @@ def create_app(db_path: Path | None = None) -> FastAPI:
             stats_plus_market = [r for r in records if r["rlm_detected"] or r["sharp_money_detected"]]
 
             recent_signals_payload: list[dict[str, Any]] = []
+            # Every audited signal, no cap: a 100-row cut silently dropped the oldest ones (32 spreads by 2026-12-22)
             ordered_recent = sorted(
                 records,
                 key=lambda r: (str(r.get("commence_time") or r["timestamp"]), str(r["timestamp"]), int(r["id"])),
                 reverse=True,
-            )[:100]
+            )
             for r in ordered_recent:
                 outcome, profit = _evaluate_bet_outcome(r)
                 recent_signals_payload.append(
@@ -2211,6 +2217,12 @@ def create_app(db_path: Path | None = None) -> FastAPI:
                     "nfl_avg_clv_target": 1.0 if is_ml_mkt else 0.5,
                     "nba_avg_clv_target": 1.0 if is_ml_mkt else 0.7,
                     "nhl_avg_clv_target": 1.0 if (is_ml_mkt or clv_unit_for("NHL", target_market) == "pp") else 0.15,
+                },
+                # Per league: versions never mix sports, and rows logged before the column stay under "unknown"
+                "by_model_version": {
+                    sport: {v: _agg([r for r in rows_s if (r.get("model_version") or "unknown") == v]) for v in versions}
+                    for sport, rows_s in (("NFL", nfl_rows), ("NBA", nba_rows), ("NHL", nhl_rows))
+                    if (versions := sorted({str(r.get("model_version") or "unknown") for r in rows_s}))
                 },
                 "quality_flags": quality_flag_counts(records),
                 "recent_signals": recent_signals_payload,

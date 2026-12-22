@@ -34,6 +34,7 @@ from engine.probability import (
     simulate_spread_probability,
 )
 from ingestors.odds_api import parse_utc
+from ingestors.stats_nba import nba_ot48_status
 
 logger = logging.getLogger(__name__)
 
@@ -188,7 +189,6 @@ def evaluate_matchup(
         if stat_edge < threshold:
             return None
 
-        fair_edge_ok = True
         if diff > 0:
             side_key = "home"
             side_team = str(game["home_team"])
@@ -205,6 +205,8 @@ def evaluate_matchup(
             side_odds = _valid_odds(market.current_away_odds)
             opp_odds = _valid_odds(market.current_home_odds)
             market_moving_against = market.line_move <= -adverse_move_limit  # Moving toward home (against away)
+        # Same as /api/signals/active: no real price on the side -> no fair pillar
+        fair_edge_ok = side_odds is not None
 
     rlm_confirms = market.rlm_detected and market.rlm_side == side_key
     sharp_confirms = market.sharp_money_detected and market.sharp_side == side_key
@@ -278,7 +280,7 @@ def evaluate_matchup(
         else round(threshold * settings.tier2_edge_multiplier, 2)
     )
 
-    if stat_edge >= threshold and (rlm_confirms or sharp_confirms):
+    if fair_edge_ok and stat_edge >= threshold and (rlm_confirms or sharp_confirms):
         tier = 1
         # 3/3 -> full stake, 2/3 (fair + one market pillar) -> 0.75u, 1:1 with /api/signals/active and the totals /
         # Moneyline evaluators
@@ -289,7 +291,12 @@ def evaluate_matchup(
             notes_parts.append(f"Sharp Money +{market.money_diff_pct:.0f}%" if market.money_diff_pct else "Sharp Money confirmed")
         if market.key_number_crossed:
             notes_parts.append(f"Crossed NFL Key #{int(market.key_number_crossed)}")
-    elif side_markets_allow_tier2_fair_only(sport) and stat_edge >= tier2_threshold and not market_moving_against:
+    elif (
+        side_markets_allow_tier2_fair_only(sport)
+        and fair_edge_ok
+        and stat_edge >= tier2_threshold
+        and not market_moving_against
+    ):
         tier = 2
         stake = settings.tier2_stake_units
         notes_parts.append("Pure Statistical Edge (no adverse market move)")
@@ -556,10 +563,11 @@ def evaluate_total_matchup(
     def _side_info(s_key: str) -> dict[str, Any]:
         is_ov = s_key == "over"
         edge = round((fair_tot - m_line) if is_ov else (m_line - fair_tot), 2)
-        fair_ok = edge >= threshold
+        s_odds = _valid_odds(market.current_home_odds if is_ov else market.current_away_odds)
+        # Same as /api/signals/active: no real price on the side -> no fair pillar
+        fair_ok = s_odds is not None and edge >= threshold
         sharp_ok = bool(market.sharp_money_detected and market.sharp_side == s_key)
         rlm_ok = bool(market.rlm_detected and market.rlm_side == s_key)
-        s_odds = market.current_home_odds if is_ov else market.current_away_odds
         return {
             "key": s_key,
             "label": f"{'OVER' if is_ov else 'UNDER'} {m_line:.1f}",
@@ -569,7 +577,7 @@ def evaluate_total_matchup(
             "rlm_ok": rlm_ok,
             "score": int(fair_ok) + int(sharp_ok) + int(rlm_ok),
             "market_score": int(sharp_ok) + int(rlm_ok),
-            "odds": _valid_odds(s_odds),
+            "odds": s_odds,
         }
 
     sides = sorted(
@@ -941,9 +949,12 @@ def persist_signal(signal: EvaluatedSignal, db_path: Path | None = None) -> int 
         return int(cur.lastrowid)
 
 
-def _with_model_version(signal: EvaluatedSignal, full_fair: FairLineResult) -> EvaluatedSignal:
+def _with_model_version(signal: EvaluatedSignal, full_fair: FairLineResult, nba_ot48_active: bool) -> EvaluatedSignal:
     """Tag a signal with the version of its own market's model (full-game components, also for 1H signals)."""
-    return replace(signal, model_version=signal_model_version(signal.sport, signal.market, full_fair.components))
+    version = signal_model_version(
+        signal.sport, signal.market, full_fair.components, nba_ot48_active=nba_ot48_active
+    )
+    return replace(signal, model_version=version)
 
 
 def run_signal_evaluation(
@@ -978,6 +989,7 @@ def run_signal_evaluation(
             for r in rows
             if parse_utc(str(r["commence_time"])) > now_utc
         ]
+        ot48_active = bool(nba_ot48_status(conn)["active"])
 
     generated: list[EvaluatedSignal] = []
     for game in games:
@@ -1013,7 +1025,7 @@ def run_signal_evaluation(
                 current_home_ml_prob=nhl_curr_ml_hp,
             )
             if sig:
-                sig = _with_model_version(sig, fair)
+                sig = _with_model_version(sig, fair, ot48_active)
                 row_id = persist_signal(sig, db_path=db_path)
                 if row_id is not None:
                     generated.append(sig)
@@ -1025,7 +1037,7 @@ def run_signal_evaluation(
         if tot_market:
             sig_tot = evaluate_total_matchup(game, fair, tot_market, market_type="totals")
             if sig_tot:
-                sig_tot = _with_model_version(sig_tot, fair)
+                sig_tot = _with_model_version(sig_tot, fair, ot48_active)
                 row_id_tot = persist_signal(sig_tot, db_path=db_path)
                 if row_id_tot is not None:
                     generated.append(sig_tot)
@@ -1042,7 +1054,7 @@ def run_signal_evaluation(
                 total_market=tot_market,
             )
             if sig_ml:
-                sig_ml = _with_model_version(sig_ml, fair)
+                sig_ml = _with_model_version(sig_ml, fair, ot48_active)
                 row_id_ml = persist_signal(sig_ml, db_path=db_path)
                 if row_id_ml is not None:
                     generated.append(sig_ml)
@@ -1057,7 +1069,7 @@ def run_signal_evaluation(
             if market_1h:
                 sig_1h = evaluate_matchup(game, fair_1h, market_1h, market_type="spreads_1h")
                 if sig_1h:
-                    sig_1h = _with_model_version(sig_1h, fair)
+                    sig_1h = _with_model_version(sig_1h, fair, ot48_active)
                     row_id_1h = persist_signal(sig_1h, db_path=db_path)
                     if row_id_1h is not None:
                         generated.append(sig_1h)
@@ -1066,7 +1078,7 @@ def run_signal_evaluation(
             if tot_market_1h:
                 sig_tot_1h = evaluate_total_matchup(game, fair_1h, tot_market_1h, market_type="totals_1h")
                 if sig_tot_1h:
-                    sig_tot_1h = _with_model_version(sig_tot_1h, fair)
+                    sig_tot_1h = _with_model_version(sig_tot_1h, fair, ot48_active)
                     row_id_tot_1h = persist_signal(sig_tot_1h, db_path=db_path)
                     if row_id_tot_1h is not None:
                         generated.append(sig_tot_1h)

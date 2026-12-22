@@ -610,7 +610,7 @@ def test_export_static_json_bundle(tmp_path: Path) -> None:
     assert meta["model_versions"] == {
         "nba_injury": "v6_official_pdf_single_040",
         "nba_injury_total_weights": {"off": 0.40, "def": 0.40},
-        "nba_total": "v3_sos_ot48_noshrink_inj040",
+        "nba_total": "v2_sos_noshrink_inj040",  # no OT/48 coverage: the pre-T3 ridge is the one that ran
         "nba_total_shrinkage": {"off": 1.0, "def": 1.0},
         "nba_total_ot48": {"n_finals": 0, "n_with_n_ot": 0, "coverage": 0.0, "active": False},
     }
@@ -11650,6 +11650,135 @@ def test_nhl_stats_rest_queries_match_required_shape_and_usage_reaches_model(mon
     assert len(refused) == 2
 
 
+def test_nhl_game_log_query_shape_and_dispersion_cache_rebuild(monkeypatch, tmp_path: Path) -> None:
+    """Per-game reports need the date window first, no season, one parameter order and limit <= 100. The OOS script must
+    rebuild its cache with that query and page through every row."""
+    import re
+    from urllib.parse import parse_qsl, urlsplit
+
+    import pytest
+
+    import ingestors.stats_nhl as nhl_mod
+    import scripts.eval_nhl_lambda_dispersion_oos as disp
+
+    windows: list[tuple[str, str, str]] = []
+    refuse = {"on": False}
+
+    class _Resp:
+        def __init__(self, status: int, body: dict) -> None:
+            self.status_code, self._body, self.text = status, body, json.dumps(body)
+
+        def json(self) -> dict:
+            return self._body
+
+    def _strict_get(url: str, **kwargs):
+        assert "impersonate" not in kwargs
+        parts = urlsplit(url)
+        q = parse_qsl(parts.query)
+        d = dict(q)
+        window = re.fullmatch(
+            r'gameDate<="(\d{4}-\d\d-\d\d) 23:59:59" and gameDate>="(\d{4}-\d\d-\d\d)" and gameTypeId=2', d["cayenneExp"]
+        )
+        ok = (
+            window
+            and [k for k, _ in q] == ["isAggregate", "isGame", "sort", "start", "limit", "cayenneExp"]
+            and (d["isAggregate"], d["isGame"]) == ("false", "true")
+            and json.loads(d["sort"])[-1] == {"property": "playerId", "direction": "ASC"}
+            and 0 < int(d["limit"]) <= 100
+        )
+        if refuse["on"] or not ok:
+            return _Resp(400, {"message": "Unsupported request (SEASON_AND_DATE)"})
+        entity, start = parts.path.split("/")[-2], int(d["start"])
+        if start == 0:
+            windows.append((entity, window.group(2), window.group(1)))
+        total = 150 if window.group(2) == "2026-11-01" else 0
+        rows = [{"gameDate": window.group(2), "gameId": 1, "playerId": i} for i in range(total)]
+        return _Resp(200, {"data": rows[start : start + int(d["limit"])], "total": total})
+
+    monkeypatch.setattr(nhl_mod.cffi_requests, "get", _strict_get)
+    monkeypatch.setattr(disp, "CACHE_DIR", tmp_path)
+    monkeypatch.setattr(disp, "SKATER_LOGS_CACHE", tmp_path / "s.parquet")
+    monkeypatch.setattr(disp, "GOALIE_LOGS_CACHE", tmp_path / "g.parquet")
+
+    skaters, goalies = disp._ensure_nhl_player_gamelogs()
+    assert skaters.height == goalies.height == 150  # both pages
+    assert sorted(w for w in windows if w[1].startswith("2026-11")) == [
+        ("goalie", "2026-11-01", "2026-11-30"),
+        ("skater", "2026-11-01", "2026-11-15"),
+        ("skater", "2026-11-16", "2026-11-30"),
+    ]
+    refuse["on"] = True
+    (tmp_path / "s.parquet").unlink()
+    with pytest.raises(RuntimeError, match="SEASON_AND_DATE"):
+        disp._ensure_nhl_player_gamelogs()
+
+
+def test_clv_export_keeps_every_signal_beyond_one_hundred(tmp_path: Path) -> None:
+    """recent_signals was cut at 100 rows, so the oldest audited signals vanished from clv.json without notice."""
+    db_file = tmp_path / "clv_uncapped.db"
+    init_db(db_path=db_file)
+    t0 = datetime(2026, 11, 1, 18, 0, tzinfo=timezone.utc)
+    with db_session(db_path=db_file) as conn:
+        for i in range(105):
+            conn.execute(
+                "INSERT INTO games (game_id, sport, home_team, away_team, commence_time, status) "
+                "VALUES (?, 'NBA', 'Boston Celtics', 'Miami Heat', ?, 'final')",
+                (f"g{i}", (t0 + timedelta(hours=6 * i)).isoformat()),
+            )
+            conn.execute(
+                "INSERT INTO signals_log (game_id, timestamp, fair_line, market_line_at_signal, stat_edge, recommended_side, "
+                "stake_units, tier, market, closing_line, clv_points, clv_method, model_version) "
+                "VALUES (?, ?, -4.0, -2.0, 2.0, 'Boston Celtics -2.0', 0.5, 2, 'spreads', -2.5, 0.5, 'line_novig_sym_v2', ?)",
+                (f"g{i}", (t0 + timedelta(hours=6 * i - 5)).isoformat(), "vX" if i >= 100 else None),
+            )
+    block = TestClient(create_app(db_path=db_file)).get("/api/validation/clv?market=spreads").json()["by_market"]["spreads"]
+    assert len(block["recent_signals"]) == block["overall"]["count"] == 105
+    assert {k: a["count"] for k, a in block["by_model_version"]["NBA"].items()} == {"unknown": 100, "vX": 5}
+
+
+def test_fair_pillar_requires_a_real_price_like_the_api(monkeypatch, tmp_path: Path) -> None:
+    """A side without a real price has no fair pillar in /api/signals/active; the evaluators must score it the same way."""
+    import dataclasses
+
+    import engine.evaluator as ev
+    from engine.fair_line import calculate_nba_fair_line
+    from engine.market_signals import MarketSignalResult
+
+    game = {
+        "game_id": "g", "sport": "NBA", "home_team": "Boston Celtics", "away_team": "Miami Heat",
+        "commence_time": "2026-12-23T00:00:00+00:00",
+    }
+    stats = {"off_metric": 112.0, "def_metric": 110.0, "net_metric": 2.0, "pace_or_tempo": 99.0, "rest_days": 2}
+    fair = dataclasses.replace(calculate_nba_fair_line(stats | {"team": "Boston Celtics"}, stats | {"team": "Miami Heat"}), fair_home_spread=-6.0, fair_total=230.0)
+    required = {
+        f.name: None
+        for f in dataclasses.fields(MarketSignalResult)
+        if f.default is dataclasses.MISSING and f.default_factory is dataclasses.MISSING
+    }
+
+    def _market(line: float, side: str, home_odds: float | None) -> MarketSignalResult:
+        values = required | {
+            "bookmaker": "consensus", "opening_home_line": line, "current_home_line": line, "line_move": 0.0,
+            "current_home_odds": home_odds, "current_away_odds": -110.0, "rlm_detected": True, "rlm_side": side,
+            "sharp_money_detected": False, "injury_shock": False, "stale_consensus": False,
+        }
+        return MarketSignalResult(**values)
+
+    seen: list[bool] = []
+    for name in ("compute_signal_verdict", "compute_total_verdict"):
+        real = getattr(ev, name)
+        monkeypatch.setattr(ev, name, lambda *a, _real=real, **k: (seen.append(k["fair_edge_ok"]), _real(*a, **k))[1])
+
+    # Priced: fair + RLM, tier 1. Unpriced: never a fair pillar and never a signal
+    assert ev.evaluate_matchup(game, fair, _market(-1.0, "home", -110.0)).tier == 1
+    assert ev.evaluate_total_matchup(game, fair, _market(222.0, "over", -110.0)).tier == 1
+    assert seen == [True, True]
+    seen.clear()
+    assert ev.evaluate_matchup(game, fair, _market(-1.0, "home", None)) is None
+    assert ev.evaluate_total_matchup(game, fair, _market(222.0, "over", None)) is None
+    assert True not in seen
+
+
 def test_stats_gameday_rolls_over_at_6am_et_and_finals_backfill_dates(tmp_path: Path) -> None:
     """Daily NBA/NHL stats refresh waits for West Coast finals (06:00 ET rollover) and re-pulls dates missing a final."""
     from scripts.export_static import finals_refresh_dates, stats_gameday
@@ -13700,9 +13829,13 @@ def test_signals_log_model_version_is_stored_at_emission_and_old_rows_stay_null(
     is never inferred from dates), init_db is idempotent, and run_signal_evaluation stores the version of the signal's
     own market at emission (spreads and totals differ), exported as-is in /api/validation/clv.
     """
+    from zoneinfo import ZoneInfo
+
     from engine.evaluator import run_signal_evaluation
-    from engine.fair_line import NBA_TOTAL_MODEL_VERSION, compute_fair_line_for_game
+    from engine.fair_line import NBA_TOTAL_MODEL_VERSION, NBA_TOTAL_MODEL_VERSION_NO_OT48, compute_fair_line_for_game
     from engine.model_versions import NBA_SIDE_MODEL_VERSION, signal_model_version
+    from ingestors.stats_nba import _espn_nba_season_year
+    from validation.calibration import log_active_model_predictions
 
     db_file = tmp_path / "model_version.db"
     init_db(db_path=db_file)
@@ -13771,10 +13904,45 @@ def test_signals_log_model_version_is_stored_at_emission_and_old_rows_stay_null(
         }
     assert {"spreads", "totals"} <= set(rows)
     for market, version in rows.items():
-        assert version == signal_model_version("NBA", market, fair.components)
+        assert version == signal_model_version("NBA", market, fair.components, nba_ot48_active=False)
     assert rows["spreads"].startswith(NBA_SIDE_MODEL_VERSION)
-    assert rows["totals"].startswith(NBA_TOTAL_MODEL_VERSION)
+    assert rows["totals"].startswith(NBA_TOTAL_MODEL_VERSION_NO_OT48)  # no finals with n_ot stored: OT/48 did not run
     assert {s.model_version for s in generated} == set(rows.values())
+
+    # Every logged prediction carries the same version as the signal of its market, old rows stay NULL, and the public
+    # payload does not grow with it
+    def _prediction_versions() -> dict[str, str | None]:
+        log_active_model_predictions(db_path=db_file)
+        with db_session(db_path=db_file, read_only=True) as conn:
+            return {
+                r["market"]: r["model_version"]
+                for r in conn.execute("SELECT market, model_version FROM model_predictions_log WHERE game_id = 'mv_new'")
+            }
+
+    predictions = _prediction_versions()
+    assert {m: predictions[m] for m in rows} == rows
+    api = TestClient(create_app(db_path=db_file))
+    assert all("model_version" not in s for s in api.get("/api/signals/active?market=totals").json()["signals"])
+    with db_session(db_path=db_file) as conn:
+        conn.execute("ALTER TABLE model_predictions_log DROP COLUMN model_version")
+    init_db(db_path=db_file)
+    init_db(db_path=db_file)
+    with db_session(db_path=db_file, read_only=True) as conn:
+        assert {r[0] for r in conn.execute("SELECT model_version FROM model_predictions_log")} == {None}
+
+    # At >= 99% n_ot coverage the OT/48 ridge runs, so the next sync tags NBA totals v3 (spreads keep their version)
+    season = _espn_nba_season_year(datetime.now(ZoneInfo("America/New_York")).date())
+    with db_session(db_path=db_file) as conn:
+        conn.executemany(
+            "INSERT INTO nba_game_results (espn_event_id, season, game_date, home_team, away_team, home_score, away_score, n_ot, updated_at) "
+            "VALUES (?, ?, '2026-12-01', 'Boston Celtics', 'Miami Heat', 110, 100, ?, '2026-12-02')",
+            [(str(i), season, 0 if i else None) for i in range(100)],
+        )
+    predictions = _prediction_versions()
+    assert predictions["totals"].startswith(NBA_TOTAL_MODEL_VERSION + "|") and predictions["spreads"] == rows["spreads"]
+    with db_session(db_path=db_file) as conn:
+        conn.execute("UPDATE nba_game_results SET n_ot = NULL WHERE rowid IN (SELECT rowid FROM nba_game_results LIMIT 2)")
+    assert _prediction_versions()["totals"].startswith(NBA_TOTAL_MODEL_VERSION_NO_OT48 + "|")  # 98%: back to v2
 
     with db_session(db_path=db_file) as conn:
         conn.execute("UPDATE signals_log SET closing_line = 224.5, clv_points = 0.0, clv_method = 'line_novig_sym_v2'")
@@ -13782,6 +13950,9 @@ def test_signals_log_model_version_is_stored_at_emission_and_old_rows_stay_null(
     clv = TestClient(create_app(db_path=db_file)).get("/api/validation/clv?market=spreads").json()
     exported = {r["game_id"]: r["model_version"] for r in clv["by_market"]["totals"]["recent_signals"]}
     assert exported == {"mv_old": None, "mv_new": rows["totals"]}
+    by_version = clv["by_market"]["totals"]["by_model_version"]
+    assert set(by_version) == {"NBA"} and set(by_version["NBA"]) == {"unknown", rows["totals"]}
+    assert all(agg["count"] == 1 for agg in by_version["NBA"].values())
 
 
 def test_signal_model_version_by_market_and_bump_guard() -> None:
@@ -13799,7 +13970,14 @@ def test_signal_model_version_by_market_and_bump_guard() -> None:
     from config.settings import Settings
     from ingestors.injuries import NBA_INJURY_MODEL_VERSION
 
-    v = mv.signal_model_version
+    def v(sport: str, market: str, components: dict | None = None, ot48: bool = True) -> str | None:
+        return mv.signal_model_version(sport, market, components, nba_ot48_active=ot48)
+
+    # NBA totals carry the version that ran: without OT/48 coverage it is the pre-T3 one; nothing else depends on it
+    assert v("NBA", "totals", ot48=False) == f"{fl.NBA_TOTAL_MODEL_VERSION_NO_OT48}|inj:{NBA_INJURY_MODEL_VERSION}"
+    assert v("NBA", "totals_1h", ot48=False).startswith(v("NBA", "totals", ot48=False) + "|1h:")
+    for sport, market in (("NBA", "spreads"), ("NBA", "moneyline"), ("NFL", "totals"), ("NHL", "totals")):
+        assert v(sport, market, ot48=False) == v(sport, market)
     assert v("NFL", "totals") == mv.NFL_TOTAL_MODEL_VERSION
     assert v("NFL", "spreads") == v("NFL", "moneyline") == mv.NFL_SIDE_MODEL_VERSION
     assert v("NHL", "spreads") == v("NHL", "totals") == v("NHL", "moneyline") == mv.NHL_MODEL_VERSION

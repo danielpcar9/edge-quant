@@ -68,6 +68,29 @@ def fetch_nhl_stats_rest_summary(
         f"{NHL_STATS_REST_SUMMARY_URL.format(entity=entity)}?isAggregate=false&isGame=false"
         f"&sort={quote(json.dumps(sort, separators=(',', ':')))}&start={start}&limit={limit}&cayenneExp={quote(cayenne)}"
     )
+    return _get_nhl_stats_rest(url)
+
+
+def fetch_nhl_stats_rest_game_log(
+    entity: str, date_from: str, date_to: str, *, start: int = 0, limit: int = 100
+) -> dict[str, Any]:
+    """
+    One page of the per-game `{skater|goalie}/summary` report (regular season) for games in [date_from, date_to].
+
+    Accepted shape since 2026-12-17: the date window goes first (`gameDate<="D2 23:59:59" and gameDate>="D1"`) and is
+    never combined with a season (400 SEASON_AND_DATE); same parameter order and limit <= 100 as the season report.
+    A window with 10,000 or more rows is capped by the API: split it.
+    """
+    sort = [{"property": "gameId", "direction": "ASC"}, {"property": "playerId", "direction": "ASC"}]
+    cayenne = f'gameDate<="{date_to} 23:59:59" and gameDate>="{date_from}" and gameTypeId=2'
+    url = (
+        f"{NHL_STATS_REST_SUMMARY_URL.format(entity=entity)}?isAggregate=false&isGame=true"
+        f"&sort={quote(json.dumps(sort, separators=(',', ':')))}&start={start}&limit={limit}&cayenneExp={quote(cayenne)}"
+    )
+    return _get_nhl_stats_rest(url)
+
+
+def _get_nhl_stats_rest(url: str) -> dict[str, Any]:
     resp = cffi_requests.get(url, timeout=15)
     if int(getattr(resp, "status_code", 200)) >= 400:
         # Keep the body: it names the rule the API rejected (raise_for_status alone logged an empty reason)

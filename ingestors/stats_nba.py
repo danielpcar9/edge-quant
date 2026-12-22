@@ -575,6 +575,16 @@ def nba_ot48_coverage(results: list[dict[str, Any]]) -> dict[str, Any]:
     return {"n_finals": n, "n_with_n_ot": k, "coverage": round(cov, 4), "active": bool(n) and cov >= NBA_OT48_MIN_COVERAGE}
 
 
+def nba_ot48_status(conn: Any) -> dict[str, Any]:
+    """`nba_ot48_coverage` of the current season's stored finals (the rule apply_nba_cloud_ridge used); errors -> inactive."""
+    try:
+        season = _espn_nba_season_year(datetime.now(ZoneInfo("America/New_York")).date())
+        rows = conn.execute("SELECT n_ot FROM nba_game_results WHERE season = ?", (season,)).fetchall()
+        return nba_ot48_coverage([dict(r) for r in rows])
+    except Exception as exc:  # pragma: no cover - defensive: neither the export nor a signal may fail on this
+        return {"active": False, "error": str(exc)[:120]}
+
+
 def parse_espn_nba_scoreboard_results(events: list[dict[str, Any]], game_date: str) -> list[dict[str, Any]]:
     """Completed regular-season (season.type == 2) NBA finals from one ESPN scoreboard day."""
 

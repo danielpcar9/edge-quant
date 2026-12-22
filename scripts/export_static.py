@@ -26,17 +26,17 @@ from engine.fair_line import (
     NBA_INJURY_TOTAL_DEF_WEIGHT,
     NBA_INJURY_TOTAL_OFF_WEIGHT,
     NBA_TOTAL_DEF_SHRINKAGE,
-    NBA_TOTAL_MODEL_VERSION,
     NBA_TOTAL_OFF_SHRINKAGE,
 )
 from db.database import db_session, init_db
 from engine.evaluator import run_signal_evaluation
+from engine.model_versions import nba_total_model_version
 from ingestors.defensive_context import ingest_defensive_context
 from ingestors.game_context import sync_game_context
 from ingestors.injuries import NBA_INJURY_MODEL_VERSION, ingest_injuries
 from ingestors.odds_api import fetch_action_network_live_schedule_and_odds, fetch_and_store_odds
 from ingestors.splits_scraper import scrape_public_splits
-from ingestors.stats_nba import ingest_nba_stats
+from ingestors.stats_nba import ingest_nba_stats, nba_ot48_status
 from ingestors.stats_nfl import ingest_nfl_stats
 from ingestors.stats_nhl import fetch_nhl_confirmed_goalies, ingest_nhl_stats
 from validation.clv_tracker import update_clv_records
@@ -245,16 +245,8 @@ def _quiniela_snapshots_status(db_path: Path) -> dict[str, Any]:
 
 
 def _nba_ot48_status(db_path: Path) -> dict[str, Any]:
-    """Current-season n_ot coverage of nba_game_results (same rule as apply_nba_cloud_ridge); errors -> inactive."""
-    from ingestors.stats_nba import _espn_nba_season_year, nba_ot48_coverage
-
-    try:
-        season = _espn_nba_season_year(datetime.now(ZoneInfo("America/New_York")).date())
-        with db_session(db_path=db_path, read_only=True) as conn:
-            rows = [dict(r) for r in conn.execute("SELECT n_ot FROM nba_game_results WHERE season = ?", (season,)).fetchall()]
-        return nba_ot48_coverage(rows)
-    except Exception as exc:  # pragma: no cover - defensive: meta must never fail the export
-        return {"active": False, "error": str(exc)[:120]}
+    with db_session(db_path=db_path, read_only=True) as conn:
+        return nba_ot48_status(conn)
 
 
 SIGNAL_INDEX_MARKETS: tuple[str, ...] = ("moneyline", "spreads", "totals", "spreads_1h", "totals_1h")
@@ -324,6 +316,7 @@ def build_static_bundle(
                 history_map[f"{market_key}:{gid}"] = r.json()
 
     exported_at = datetime.now(timezone.utc).isoformat()
+    ot48 = _nba_ot48_status(target_db)
     meta = {
         "exported_at": exported_at,
         "mode": mode,
@@ -349,10 +342,10 @@ def build_static_bundle(
         "model_versions": {
             "nba_injury": NBA_INJURY_MODEL_VERSION,
             "nba_injury_total_weights": {"off": NBA_INJURY_TOTAL_OFF_WEIGHT, "def": NBA_INJURY_TOTAL_DEF_WEIGHT},
-            "nba_total": NBA_TOTAL_MODEL_VERSION,
+            "nba_total": nba_total_model_version(bool(ot48["active"])),
             "nba_total_shrinkage": {"off": NBA_TOTAL_OFF_SHRINKAGE, "def": NBA_TOTAL_DEF_SHRINKAGE},
             # T3: whether the OT/48 SOS ridge was active this sync (>= 99% of stored finals with n_ot)
-            "nba_total_ot48": _nba_ot48_status(target_db),
+            "nba_total_ot48": ot48,
         },
         "quiniela_snapshots": _quiniela_snapshots_status(target_db),
     }

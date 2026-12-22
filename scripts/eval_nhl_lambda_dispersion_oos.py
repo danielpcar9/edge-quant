@@ -38,11 +38,9 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
-from urllib.parse import quote
 
 import numpy as np
 import polars as pl
-from curl_cffi import requests as cffi_requests
 
 _ROOT = Path(__file__).resolve().parents[1]
 if str(_ROOT) not in sys.path:
@@ -74,6 +72,7 @@ from engine.probability import (  # noqa: E402
 )
 from engine.ridge_ratings import solve_nhl_bayesian_goal_ratings  # noqa: E402
 from ingestors.injuries import _normalize_player_key, estimate_nhl_injury_impact  # noqa: E402
+from ingestors.stats_nhl import fetch_nhl_stats_rest_game_log  # noqa: E402
 from ingestors.team_names import normalize_team_name  # noqa: E402
 from scripts.calibrate_nhl_model import _load_moneypuck_games, build_lagging_dataset  # noqa: E402
 
@@ -102,34 +101,34 @@ def _ensure_nhl_player_gamelogs() -> tuple[pl.DataFrame, pl.DataFrame]:
     if SKATER_LOGS_CACHE.exists() and GOALIE_LOGS_CACHE.exists():
         return pl.read_parquet(SKATER_LOGS_CACHE), pl.read_parquet(GOALIE_LOGS_CACHE)
 
-    seasons = [
-        ("20242025", [(2024, 10), (2024, 11), (2024, 12), (2025, 1), (2025, 2), (2025, 3), (2025, 4)]),
-        ("20252026", [(2025, 10), (2025, 11), (2025, 12), (2026, 1), (2026, 2), (2026, 3), (2026, 4)]),
-        ("20262027", [(2026, 9), (2026, 10), (2026, 11)]),
+    # Regular-season months of 2024-25, 2025-26 and 2026-27 (the API takes a date window or a season, never both)
+    months = [
+        (2024, 10), (2024, 11), (2024, 12), (2025, 1), (2025, 2), (2025, 3), (2025, 4),
+        (2025, 10), (2025, 11), (2025, 12), (2026, 1), (2026, 2), (2026, 3), (2026, 4),
+        (2026, 9), (2026, 10), (2026, 11),
     ]
 
-    def _fetch_page(url: str) -> dict[str, Any]:
+    def _fetch_page(entity: str, d1: str, d2: str, start: int) -> dict[str, Any]:
         for attempt in range(4):
             try:
-                r = cffi_requests.get(url, impersonate="chrome", timeout=15)
-                if r.status_code == 200:
-                    return r.json()
-            except Exception:
-                pass
+                return fetch_nhl_stats_rest_game_log(entity, d1, d2, start=start)
+            except RuntimeError as exc:
+                if str(exc).startswith("HTTP 400"):
+                    raise  # refused query shape: a retry cannot fix it, and the message names the rule
+                error: Exception = exc
+            except Exception as exc:
+                error = exc
             time.sleep(0.5 * (attempt + 1))
-        raise RuntimeError(f"Failed to fetch NHL gamelogs page: {url}")
+        raise RuntimeError(f"Failed to fetch NHL {entity} game logs {d1}..{d2} start={start}: {error}")
 
-    def _fetch_range(ep: str, sid: str, d1: str, d2: str, cols: list[str]) -> list[dict[str, Any]]:
-        sort_q = quote('[{"property":"gameId","direction":"ASC"},{"property":"playerId","direction":"ASC"}]')
-        ce = quote(f'seasonId={sid} and gameTypeId=2 and gameDate>="{d1}" and gameDate<="{d2}"')
-        base = f"https://api.nhle.com/stats/rest/en/{ep}?isGame=true&limit=100&sort={sort_q}&cayenneExp={ce}"
-        j0 = _fetch_page(base + "&start=0")
+    def _fetch_range(entity: str, d1: str, d2: str, cols: list[str]) -> list[dict[str, Any]]:
+        j0 = _fetch_page(entity, d1, d2, 0)
         tot = int(j0.get("total") or 0)
         if tot >= 10000:
-            raise RuntimeError(f"Window {ep} {d1}..{d2} exceeded 10k API cap: {tot}")
+            raise RuntimeError(f"Window {entity} {d1}..{d2} exceeded 10k API cap: {tot}")
         rows = [{k: row.get(k) for k in cols} for row in (j0.get("data") or [])]
         for start in range(100, tot, 100):
-            j = _fetch_page(base + f"&start={start}")
+            j = _fetch_page(entity, d1, d2, start)
             rows.extend({k: row.get(k) for k in cols} for row in (j.get("data") or []))
         return rows
 
@@ -138,27 +137,25 @@ def _ensure_nhl_player_gamelogs() -> tuple[pl.DataFrame, pl.DataFrame]:
         "gamesStarted", "timeOnIce", "saves", "shotsAgainst", "goalsAgainst",
     ]
     g_tasks = [
-        (sid, f"{yr}-{mo:02d}-01", f"{yr}-{mo:02d}-{calendar.monthrange(yr, mo)[1]:02d}")
-        for sid, months in seasons
+        (f"{yr}-{mo:02d}-01", f"{yr}-{mo:02d}-{calendar.monthrange(yr, mo)[1]:02d}")
         for yr, mo in months
     ]
     g_rows: list[dict[str, Any]] = []
     with ThreadPoolExecutor(max_workers=10) as ex:
-        for fut in as_completed([ex.submit(_fetch_range, "goalie/summary", *t, g_cols) for t in g_tasks]):
+        for fut in as_completed([ex.submit(_fetch_range, "goalie", *t, g_cols) for t in g_tasks]):
             g_rows.extend(fut.result())
     g_df = pl.DataFrame(g_rows).unique(subset=["gameId", "playerId"]).sort(["gameDate", "gameId", "playerId"])
     g_df.write_parquet(GOALIE_LOGS_CACHE)
 
     s_cols = ["gameDate", "gameId", "playerId", "skaterFullName", "positionCode", "teamAbbrev", "points", "timeOnIcePerGame"]
     s_tasks = []
-    for sid, months in seasons:
-        for yr, mo in months:
-            last_d = calendar.monthrange(yr, mo)[1]
-            s_tasks.append((sid, f"{yr}-{mo:02d}-01", f"{yr}-{mo:02d}-15"))
-            s_tasks.append((sid, f"{yr}-{mo:02d}-16", f"{yr}-{mo:02d}-{last_d:02d}"))
+    for yr, mo in months:
+        last_d = calendar.monthrange(yr, mo)[1]
+        s_tasks.append((f"{yr}-{mo:02d}-01", f"{yr}-{mo:02d}-15"))
+        s_tasks.append((f"{yr}-{mo:02d}-16", f"{yr}-{mo:02d}-{last_d:02d}"))
     s_rows: list[dict[str, Any]] = []
     with ThreadPoolExecutor(max_workers=12) as ex:
-        for fut in as_completed([ex.submit(_fetch_range, "skater/summary", *t, s_cols) for t in s_tasks]):
+        for fut in as_completed([ex.submit(_fetch_range, "skater", *t, s_cols) for t in s_tasks]):
             s_rows.extend(fut.result())
     s_df = pl.DataFrame(s_rows).unique(subset=["gameId", "playerId"]).sort(["gameDate", "gameId", "playerId"])
     s_df.write_parquet(SKATER_LOGS_CACHE)

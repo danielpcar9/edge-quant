@@ -315,6 +315,7 @@ CREATE TABLE IF NOT EXISTS model_predictions_log (
     clv_method TEXT,
     outcome TEXT,
     graded_at TEXT,
+    model_version TEXT,
     UNIQUE(game_id, market),
     FOREIGN KEY (game_id) REFERENCES games(game_id) ON DELETE CASCADE
 );
@@ -1266,6 +1267,9 @@ def init_db(db_path: Path | None = None) -> dict[str, object]:
             conn.execute("ALTER TABLE model_predictions_log ADD COLUMN raw_inputs_json TEXT;")
         if "clv_method" not in pred_cols:
             conn.execute("ALTER TABLE model_predictions_log ADD COLUMN clv_method TEXT;")
+        if "model_version" not in pred_cols:
+            # Set at logging time like signals_log.model_version. Rows closed before the column stay NULL (unknown)
+            conn.execute("ALTER TABLE model_predictions_log ADD COLUMN model_version TEXT;")
         # T3 (OT/48 SOS totals ridge): overtime periods per ESPN final (NULL = unknown -> f = 1) and a per-date flag
         # so each pre-T3 date is re-fetched once for the n_ot backfill. Idempotent, no row is deleted.
         ngr_cols = {row[1] for row in conn.execute("PRAGMA table_info(nba_game_results);").fetchall()}
