@@ -534,6 +534,7 @@ def grade_model_predictions(
     finalize_closing_lines(db_path=db_path, now=ref_dt)
 
     updated = 0
+    legacy_counts = {"recomputed": 0, "labelled_ml": 0, "unresolved": 0}
     with db_session(db_path=db_path) as conn:
         pending = conn.execute(
             """
@@ -544,7 +545,7 @@ def grade_model_predictions(
             WHERE (
                     p.outcome IS NULL
                  OR p.closing_line IS NULL
-                 OR (p.sport = 'NHL' AND p.market = 'spreads' AND p.clv_method IS NULL)
+                 OR p.clv_method IS NULL
                  OR p.clv_method = ?
               )
               AND g.commence_time <= ?
@@ -568,8 +569,15 @@ def grade_model_predictions(
             new_method = row["clv_method"]
             # NHL puck-line CLV is graded in same-line no-vig cover probability (pp); legacy goal-based rows recompute
             needs_pl_recompute = sport == "NHL" and mkt == "spreads" and row["clv_method"] is None
-            # Legacy asymmetric line CLV (raw taken vs no-vig close) is recomputed once with the symmetric method
-            needs_line_recompute = row["clv_method"] == LEGACY_CLV_METHOD_LINE_V1
+            # Legacy asymmetric line CLV (raw taken vs no-vig close) is recomputed once with the symmetric method. Rows
+            # graded before clv_method existed (NULL) carry that same formula, as update_clv_records assumes
+            legacy_null = row["clv_method"] is None and new_close is not None
+            needs_line_recompute = row["clv_method"] == LEGACY_CLV_METHOD_LINE_V1 or (
+                legacy_null and mkt != "moneyline"
+            )
+            if legacy_null and mkt == "moneyline" and new_clv is not None:
+                # Moneyline CLV was already no-vig pp vs no-vig pp: only the label was missing
+                new_method = CLV_METHOD_ML
 
             if new_close is None or needs_pl_recompute or needs_line_recompute:
                 if sport == "NHL" and mkt == "spreads":
@@ -682,6 +690,10 @@ def grade_model_predictions(
                     else:
                         new_outcome = "push"
 
+            if legacy_null:
+                key = "unresolved" if new_method is None else ("labelled_ml" if mkt == "moneyline" else "recomputed")
+                legacy_counts[key] += 1
+
             changed = (
                 new_close != row["closing_line"]
                 or new_clv != row["clv_points"]
@@ -700,6 +712,8 @@ def grade_model_predictions(
                 )
                 updated += 1
 
+    if any(legacy_counts.values()):
+        logger.info("Legacy predictions with clv_method NULL: %s", legacy_counts)
     logger.info("Graded/updated %d model_predictions_log rows.", updated)
     return updated
 

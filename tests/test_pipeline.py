@@ -14087,3 +14087,77 @@ def test_stale_consensus_rule_boundaries() -> None:
     ml = [row("draftkings", 0.0, new, -110, -115), row("betrivers", 0.0, new, -105, -120), row("caesars", 0.0, new, -102, -117)]
     assert quote(ml, market="moneyline", c=ml_cons)["bookmaker"] == "betrivers"
     assert quote([row(b, 0.0, new, -120, 100) for b in ("draftkings", "betrivers", "caesars")], market="moneyline", c=ml_cons) is None
+
+
+def _seed_graded_prediction(conn, gid: str, sport: str, market: str, side_key: str, **over) -> None:
+    """One final game plus its graded model_predictions_log row (columns overridable)."""
+    now = datetime.now(timezone.utc)
+    conn.execute(
+        "INSERT OR IGNORE INTO games (game_id, sport, home_team, away_team, commence_time, status, home_score, away_score) "
+        "VALUES (?, ?, 'Home Team', 'Away Team', ?, 'final', 110, 100)",
+        (gid, sport, (now - timedelta(hours=5)).isoformat()),
+    )
+    row = {
+        "game_id": gid, "sport": sport, "market": market, "timestamp": (now - timedelta(hours=6)).isoformat(),
+        "verdict": "SKIP", "recommended_side": side_key, "side_key": side_key, "fair_line": 0.0, "market_line": 0.0,
+        "stat_edge": 1.0, "cover_prob_pct": 52.0, "implied_prob_pct": 52.4, "no_vig_prob_pct": 50.0,
+        "side_odds": -110.0, "ev_pct": 0.0, "bookmaker": "consensus", "closing_line": None, "clv_points": None,
+        "clv_method": None, "outcome": "win", "graded_at": now.isoformat(), **over,
+    }
+    conn.execute(
+        f"INSERT INTO model_predictions_log ({', '.join(row)}) VALUES ({', '.join(':' + k for k in row)})", row
+    )
+
+
+def test_legacy_null_clv_method_predictions_are_recomputed_once(tmp_path: Path) -> None:
+    from validation.calibration import grade_model_predictions
+    from validation.clv_tracker import CLV_METHOD_LINE, CLV_METHOD_ML
+
+    db_file = tmp_path / "null_method.db"
+    init_db(db_path=db_file)
+    close_ts = (datetime.now(timezone.utc) - timedelta(hours=5, minutes=3)).isoformat()
+    # -135/+115 that never moves: the legacy CLV compared the raw line with the no-vig close (vig credited as CLV)
+    nv_over = round(100 * (135 / 235) / ((135 / 235) + (100 / 215)), 2)
+    with db_session(db_path=db_file) as conn:
+        for gid, market, side, line, h_odds, a_odds, nv in (
+            ("leg_tot", "totals", "over", 220.0, -135.0, 115.0, nv_over),
+            ("leg_spr", "spreads", "away", 4.5, 115.0, -135.0, nv_over),
+            ("leg_1h", "totals_1h", "under", 110.5, 115.0, -135.0, nv_over),
+        ):
+            _seed_graded_prediction(
+                conn, gid, "NBA", market, side, market_line=line, no_vig_prob_pct=nv, closing_line=line + 1.7, clv_points=1.7
+            )
+            home_line, away_line = (-line, line) if market == "spreads" else (line, line)
+            conn.execute(
+                "INSERT INTO odds_snapshots (game_id, bookmaker, market, timestamp, home_line, home_odds, away_line, away_odds, "
+                "is_opening, is_closing) VALUES (?, 'consensus', ?, ?, ?, ?, ?, ?, 0, 1)",
+                (gid, market, close_ts, home_line, h_odds, away_line, a_odds),
+            )
+        # Moneyline was always no-vig pp vs no-vig pp: only the label is missing, even if the stored close is not
+        # what today's clean rows would give
+        _seed_graded_prediction(
+            conn, "leg_ml", "NBA", "moneyline", "home", market_line=55.0, closing_line=57.5, clv_points=2.5
+        )
+        conn.execute(
+            "INSERT INTO moneyline_odds (game_id, bookmaker, timestamp, home_odds, away_odds, is_opening, is_closing) "
+            "VALUES ('leg_ml', 'consensus', ?, -200, 170, 0, 1)",
+            (close_ts,),
+        )
+        # No closing snapshot left: values cannot be recomputed, so the row stays unlabelled instead of passing as E-01
+        _seed_graded_prediction(conn, "leg_noclose", "NBA", "totals", "over", market_line=220.0, closing_line=221.0, clv_points=1.0)
+
+    def _rows() -> dict:
+        with db_session(db_path=db_file, read_only=True) as conn:
+            return {
+                r["game_id"]: (r["closing_line"], r["clv_points"], r["clv_method"], r["outcome"])
+                for r in conn.execute("SELECT * FROM model_predictions_log")
+            }
+
+    assert grade_model_predictions(db_path=db_file) == 4
+    rows = _rows()
+    for gid in ("leg_tot", "leg_spr", "leg_1h"):
+        assert rows[gid][1:] == (0.0, CLV_METHOD_LINE, "win"), gid
+    assert rows["leg_ml"] == (57.5, 2.5, CLV_METHOD_ML, "win")
+    assert rows["leg_noclose"] == (221.0, 1.0, None, "win")
+    assert grade_model_predictions(db_path=db_file) == 0  # once only
+    assert _rows() == rows
