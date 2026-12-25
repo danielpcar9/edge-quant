@@ -88,26 +88,27 @@ describe('resolveInitialViewMode', () => {
 });
 
 describe('buildSimplePick: same data as PRO, plain language, round numbers', () => {
-  it('moneyline PICK → «Ganador», away/home roles, rounded probabilities', () => {
+  it('moneyline PICK → «Gana Suns», rounded probability and the exact line to clear', () => {
     const p = vm.buildSimplePick(base);
     assert.equal(p.marketLabel, 'Ganador');
-    assert.equal(p.pickText, 'Ganador: SUNS');
+    assert.equal(p.pickText, 'Gana Suns');
     assert.equal(p.isPick, true);
     assert.equal(p.pct, 68);
     assert.equal(p.odds, '−150');
-    assert.deepEqual(
-      p.sides.map((s) => [s.name, s.role, s.pct, s.recommended]),
-      [
-        ['SUNS', 'Visitante', 68, true],
-        ['LAKERS', 'Local', 32, false],
-      ]
-    );
+    assert.ok(Math.abs(p.needPct - 60) < 1e-9);
   });
 
   it('plain note: negative value is disclosed, underdog value is explained, none otherwise', () => {
     assert.equal(vm.buildSimplePick(base).note, null);
     assert.match(vm.buildSimplePick({ ...base, ev_pct: -2.67, cover_prob_pct: 42.5, side_odds: 129 }).note, /no compensa/);
     assert.match(vm.buildSimplePick({ ...base, ev_pct: 3.1, cover_prob_pct: 45, side_odds: 140 }).note, /menos de la mitad/);
+  });
+
+  it('the injury check the API asks for is never lost', () => {
+    const p = vm.buildSimplePick({ ...base, verdict_reason: 'Confluencia completa 3/3 (+8.2% EV) — confirmar alineación por lesión antes de entrar (1.0u)' });
+    assert.equal(p.note, 'Confirma la alineación antes de entrar.');
+    const q = vm.buildSimplePick({ ...base, verdict_reason: '2 de 3 pilares (+3.0% EV, falta RLM) · Revisar lesión antes de entrar (0.75u)' });
+    assert.match(q.note, /Confirma la alineación/);
   });
 
   it('MAYBE never becomes a PICK', () => {
@@ -138,7 +139,7 @@ describe('buildSimplePick: same data as PRO, plain language, round numbers', () 
     assert.equal(vm.isMarketOnlySignal({ ...marketOnly, confluence_pillars: { fair_line: false, rlm: true, sharp_money: false } }), false);
   });
 
-  it('spread → «Hándicap» with each side line and push share', () => {
+  it('spread → «Hándicap» with the side line', () => {
     const p = vm.buildSimplePick({
       ...base,
       market: 'spreads',
@@ -150,12 +151,10 @@ describe('buildSimplePick: same data as PRO, plain language, round numbers', () 
       push_prob_pct: 0,
     });
     assert.equal(p.marketLabel, 'Hándicap');
-    assert.equal(p.pickText, 'Hándicap: LAKERS −4.5');
-    assert.deepEqual(p.sides.map((s) => s.line), ['+4.5', '−4.5']);
-    assert.deepEqual(p.sides.map((s) => s.pct), [45, 55]);
+    assert.equal(p.pickText, 'Lakers −4.5');
   });
 
-  it('NFL spread with push reports the push separately', () => {
+  it('NFL spread with push: reported apart and discounted from the line (EV sign parity)', () => {
     const p = vm.buildSimplePick({
       ...base,
       sport: 'NFL',
@@ -165,30 +164,80 @@ describe('buildSimplePick: same data as PRO, plain language, round numbers', () 
       push_prob_pct: 9.3,
     });
     assert.equal(p.pushPct, 9);
-    assert.equal(p.sides[0].pct + p.sides[1].pct + p.pushPct, 100);
+    // −150: hay que ganar 0.6 de las veces en que no hay empate
+    assert.ok(Math.abs(p.needPct - 0.6 * (100 - 9.3)) < 1e-9);
+    for (const cover of [40, 54.3, 54.5, 60]) {
+      const ev = cover * (100 / 150) - (100 - 9.3 - cover);
+      assert.equal(cover > p.needPct, ev > 0);
+    }
   });
 
-  it('totals → «Más/Menos puntos», NHL in goles, 1H labelled', () => {
+  it('totals → «Total de puntos», NHL in goles, 1H labelled', () => {
     const t = vm.buildSimplePick({ ...base, market: 'totals', side_key: 'over', side_market_line: 224.5, cover_prob_pct: 57.4 });
-    assert.equal(t.marketLabel, 'Más/Menos puntos');
-    assert.equal(t.pickText, 'Más de 224.5 puntos');
-    assert.deepEqual(t.sides.map((s) => [s.name, s.role, s.pct]), [['Más de 224.5', null, 57], ['Menos de 224.5', null, 43]]);
+    assert.equal(t.marketLabel, 'Total de puntos');
+    assert.equal(t.pickText, 'Más de 224.5');
     const n = vm.buildSimplePick({ ...base, sport: 'NHL', market: 'totals', side_key: 'under', side_market_line: 6.5 });
-    assert.equal(n.pickText, 'Menos de 6.5 goles');
+    assert.equal(n.pickText, 'Menos de 6.5');
+    assert.equal(n.marketLabel, 'Total de goles');
     const h = vm.buildSimplePick({ ...base, market: 'totals_1h', side_key: 'over', side_market_line: 112.5 });
-    assert.equal(h.marketLabel, 'Más/Menos puntos · 1ª mitad');
+    assert.equal(h.marketLabel, 'Total de puntos · 1ª mitad');
   });
 
   it('no jargon in the Simple strings', () => {
     const texts = [];
     for (const market of ['moneyline', 'spreads', 'totals', 'spreads_1h', 'totals_1h']) {
       const p = vm.buildSimplePick({ ...base, market, side_market_line: market.startsWith('totals') ? 220.5 : -2.5, side_key: market.startsWith('totals') ? 'over' : 'away' });
-      texts.push(p.marketLabel, p.pickText, ...p.sides.map((s) => s.name));
+      texts.push(p.marketLabel, p.pickText);
     }
     const joined = texts.join(' | ');
     for (const word of ['CLV', 'EV', 'vig', 'implícit', 'confluencia', 'Over', 'Under', 'ML', 'spread', 'simulaci']) {
       assert.equal(joined.includes(word), false, `${word} in ${joined}`);
     }
+  });
+});
+
+describe('Simple view: one card per game, discarded plays with their real reason', () => {
+  const skip = { ...base, verdict: 'SKIP', cover_prob_pct: 65, verdict_reason: 'Sin confluencia suficiente o ventaja demasiado pequeña' };
+
+  it('groups by game without dropping, adding or reordering the Top 5', () => {
+    const top = [
+      { ...base, game_id: 'b', market: 'totals' },
+      { ...base, game_id: 'a', market: 'spreads', verdict: 'MAYBE' },
+      { ...base, game_id: 'b', market: 'moneyline' },
+    ];
+    const pool = [
+      ...top,
+      { ...skip, game_id: 'b', market: 'spreads_1h' },
+      { ...base, game_id: 'b', market: 'totals_1h', injury_shock: true },
+      { ...base, game_id: 'a', market: 'totals_1h' },
+      { ...skip, game_id: 'c', market: 'totals' },
+    ];
+    const games = vm.groupSimpleGames(top, pool);
+    assert.deepEqual(games.map((g) => g.id), ['b', 'a']);
+    assert.deepEqual(games[0].plays, [top[0], top[2]]);
+    assert.deepEqual(games[0].skips.map((s) => s.market), ['spreads_1h', 'totals_1h']);
+    assert.equal(games[0].more, 0);
+    // Una jugada válida fuera del filtro se avisa; nunca sale como «no vale la pena».
+    assert.deepEqual([games[1].skips.length, games[1].more], [0, 1]);
+    assert.deepEqual(vm.groupSimpleGames([], pool), []);
+  });
+
+  it('clearing the line is not enough: each SKIP says why', () => {
+    const why = (o) => vm.simpleSkipReason({ ...skip, ...o });
+    assert.deepEqual(why({ cover_prob_pct: 59.9 }), { text: 'No llega a la raya', bar: true });
+    assert.deepEqual(why({}), { text: 'Ventaja muy chica', bar: true });
+    assert.equal(why({ verdict_reason: 'Conflicto: RLM a favor de Lakers' }).text, 'El mercado va al otro lado');
+    for (const v of [
+      'NFL requiere confirmación de mercado (RLM o Sharp Money): señal solo-modelo 1/3 → Pasar',
+      'Totales NBA requieren confirmación de mercado (RLM o Sharp Money)',
+    ]) {
+      assert.equal(why({ verdict_reason: v }).text, 'El mercado no lo confirma');
+    }
+    assert.match(why({ injury_shock: true }).text, /quizá por una lesión/);
+    assert.match(why({ stale_consensus: true }).text, /moviendo la línea/);
+    // Sin precio o sin modelo no se dibuja barra.
+    assert.equal(why({ odds_missing: true }).bar, false);
+    assert.equal(why({ verdict_reason: "Sin rating/fair disponible del modelo (no se asume pick'em 50/50) · Pasar" }).bar, false);
   });
 });
 

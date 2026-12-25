@@ -1,7 +1,15 @@
-import { useState } from 'react';
-import { Bookmark, BookmarkCheck, ChevronRight, Info } from 'lucide-react';
+import { useState, type CSSProperties } from 'react';
+import { Bookmark, BookmarkCheck, ChevronRight } from 'lucide-react';
 import type { ActiveSignal } from '../types';
-import { buildSimplePick, SIMPLE_TONE_LABEL } from '../utils/viewMode';
+import {
+  buildSimplePick,
+  groupSimpleGames,
+  SIMPLE_TONE_LABEL,
+  simpleSkipReason,
+  type SimpleGame,
+  type SimpleTone,
+} from '../utils/viewMode';
+import { getShortTeamMascot } from '../utils/signalSummary';
 import { formatGameSchedule } from '../utils/timeFormat';
 import {
   formatMxn,
@@ -19,6 +27,8 @@ import { TeamLogo } from './TeamLogo';
 interface SimpleViewProps {
   /** Las mismas jugadas del Top 5 de PRO (PICK y VALOR, sin choque de lesiones), en el mismo orden. */
   signals: ActiveSignal[];
+  /** Todas las jugadas cargadas: de aquí salen las descartadas de cada partido. */
+  pool: ActiveSignal[];
   heading: string;
   loading: boolean;
   nowMs: number;
@@ -47,12 +57,15 @@ export function SimpleView(props: SimpleViewProps) {
 
   return (
     <section aria-labelledby="simple-heading" className="mt-4 space-y-3 sm:mt-6">
-      <p className="simple-notice text-small">
-        <Info className="h-4 w-4 shrink-0" aria-hidden="true" />
-        <span>
-          Son estimaciones del modelo, no garantizan ganancias. Apuesta solo lo que puedas perder.
-        </span>
-      </p>
+      <div className="simple-notice">
+        <NeedBar pct={80} need={52} tone="pick" />
+        <p className="min-w-0 text-small">
+          La raya es <strong className="simple-text">lo que necesitas</strong> para no perder con ese momio.
+          <span className="mt-1 block text-caption simple-muted">
+            Son estimaciones del modelo, no garantizan ganancias. Apuesta solo lo que puedas perder.
+          </span>
+        </p>
+      </div>
 
       <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
         <h2 id="simple-heading" className="font-display-condensed text-display font-extrabold simple-text">
@@ -95,9 +108,9 @@ export function SimpleView(props: SimpleViewProps) {
         </div>
       ) : (
         <ul className="simple-grid">
-          {signals.map((signal) => (
-            <li key={pickStorageId(signal)}>
-              <SimpleCard {...props} signal={signal} onOpenDetail={() => setDetailId(pickStorageId(signal))} />
+          {groupSimpleGames(signals, props.pool).map((game) => (
+            <li key={game.id}>
+              <GameCard {...props} game={game} onOpenDetail={setDetailId} />
             </li>
           ))}
         </ul>
@@ -128,9 +141,94 @@ export function SimpleView(props: SimpleViewProps) {
   );
 }
 
-function SimpleCard({
+/** Barra del modelo con la raya de lo que hace falta ganar; lo que la rebasa va en el color fuerte. */
+function NeedBar({ pct, need, tone, label }: { pct: number; need: number; tone: SimpleTone | 'skip'; label?: string }) {
+  return (
+    <div
+      className="need-bar"
+      data-tone={tone}
+      role={label ? 'img' : undefined}
+      aria-label={label}
+      aria-hidden={label ? undefined : true}
+      style={{ '--p': `${pct}%`, '--need': `${need}%` } as CSSProperties}
+    />
+  );
+}
+
+type CardProps = SimpleViewProps & { onOpenDetail: (id: string) => void };
+
+function GameCard({ game, ...props }: CardProps & { game: SimpleGame }) {
+  const { away_team: away, home_team: home, sport, commence_time } = game.plays[0];
+  const sched = formatGameSchedule(commence_time, props.nowMs);
+  const titleId = `simple-${game.id}`;
+  const { skips, more } = game;
+
+  return (
+    <article aria-labelledby={titleId} className="simple-card elevated-card rounded-2xl">
+      <p className="mono-nums text-small simple-muted">
+        {sport} · {sched.isLive ? `${sched.dayTag} · en curso` : sched.dateLabel}
+      </p>
+      <h3 id={titleId} className="simple-teams font-display-condensed text-title font-bold simple-text">
+        <TeamLogo sport={sport} team={away} size={32} />
+        <span>{getShortTeamMascot(away)}</span>
+        <span className="text-small font-normal normal-case simple-muted">en</span>
+        <span>{getShortTeamMascot(home)}</span>
+        <TeamLogo sport={sport} team={home} size={32} />
+      </h3>
+
+      {game.plays.map((s) => (
+        <Play key={s.market} {...props} signal={s} />
+      ))}
+
+      {more > 0 && (
+        <p className="mt-3 text-small simple-secondary">
+          {more === 1 ? 'Hay 1 jugada más' : `Hay ${more} jugadas más`} de este partido en la vista PRO.
+        </p>
+      )}
+
+      {skips.length > 0 && (
+        <details className="simple-skips">
+          <summary className="text-small">
+            <span className="simple-tag" data-tone="skip">
+              SKIP
+            </span>
+            {skips.length === 1 ? '1 que no vale la pena' : `${skips.length} que no valen la pena`}
+            <ChevronRight className="ml-auto h-4 w-4" aria-hidden="true" />
+          </summary>
+          <ul>
+            {skips.map((s) => {
+              const p = buildSimplePick(s);
+              const why = simpleSkipReason(s);
+              return (
+                <li key={s.market}>
+                  <p className="flex justify-between gap-3 text-small font-semibold simple-text">
+                    <span>
+                      {p.pickText}
+                      {s.market.endsWith('_1h') && ' · 1ª mitad'}
+                    </span>
+                    {why.bar && <span className="num">{p.pct}%</span>}
+                  </p>
+                  {why.bar && (
+                    <NeedBar
+                      pct={s.cover_prob_pct}
+                      need={p.needPct}
+                      tone="skip"
+                      label={`Modelo ${p.pct}%, necesitas ${Math.round(p.needPct)}%`}
+                    />
+                  )}
+                  <p className="text-caption simple-muted">{why.text}</p>
+                </li>
+              );
+            })}
+          </ul>
+        </details>
+      )}
+    </article>
+  );
+}
+
+function Play({
   signal,
-  nowMs,
   trackedIds,
   trackedPicksById,
   bankroll,
@@ -138,10 +236,9 @@ function SimpleCard({
   oneUnitMxn,
   onToggleTrack,
   onOpenDetail,
-}: SimpleViewProps & { signal: ActiveSignal; onOpenDetail: () => void }) {
+}: CardProps & { signal: ActiveSignal }) {
   const id = pickStorageId(signal);
   const pick = buildSimplePick(signal);
-  const sched = formatGameSchedule(signal.commence_time, nowMs);
   const isTracked = trackedIds.has(id);
   const tracked = trackedPicksById.get(id);
   // Mismas unidades sugeridas que la tarjeta del Top 5 de PRO (¼ Kelly con el tope del veredicto).
@@ -151,92 +248,32 @@ function SimpleCard({
   const suggested = roundUnits(pick.tone === 'market' ? Math.min(raw, signal.stake_units || 0.5) : raw);
   const units = isTracked && tracked ? roundUnits(tracked.stake_units) : suggested;
   const mxn = oneUnitMxn > 0 ? roundMoney(oneUnitMxn * units) : 0;
-  const isTotals = pick.sides[0].team === null;
-  const [left, right] = pick.sides;
-  const titleId = `simple-${id}`;
+  const need = Math.round(pick.needPct);
 
   return (
-    <article aria-labelledby={titleId} className="simple-card elevated-card rounded-2xl" data-tone={pick.tone}>
-      <div className="flex items-center justify-between gap-2">
-        <p className="simple-chip text-caption">
-          {signal.sport} · {pick.marketLabel}
-        </p>
-        <p className="mono-nums text-small simple-muted">
-          {sched.isLive ? `${sched.dayTag} · en curso` : sched.dateLabel}
-        </p>
-      </div>
-
-      <h3 id={titleId} className="visually-hidden">
-        {signal.away_team} (visitante) contra {signal.home_team} (local)
-      </h3>
-
-      {isTotals && (
-        <p className="mt-3 flex min-w-0 items-center gap-2 text-small simple-muted">
-          <TeamLogo sport={signal.sport} team={signal.away_team} size={28} />
-          <span className="truncate">
-            <strong className="simple-text">{signal.away_team}</strong> (Visitante) @{' '}
-            <strong className="simple-text">{signal.home_team}</strong> (Local)
-          </span>
-          <TeamLogo sport={signal.sport} team={signal.home_team} size={28} />
-        </p>
-      )}
-
-      <ul className="mt-3 space-y-1.5">
-        {pick.sides.map((side) => (
-          <li key={side.name} className="simple-side" data-rec={side.recommended}>
-            {side.team && <TeamLogo sport={signal.sport} team={side.team} size={36} />}
-            <div className="min-w-0 flex-1">
-              <p className="font-display-condensed truncate text-title font-bold simple-text">
-                {side.name}
-                {side.line && <span className="num simple-line"> {side.line}</span>}
-              </p>
-              {side.role && <p className="text-caption simple-muted">{side.role}</p>}
-            </div>
-            <p className="font-display-condensed simple-pct" data-rec={side.recommended}>
-              {side.pct}%
-            </p>
-          </li>
-        ))}
-      </ul>
-
-      <div
-        className="simple-bar mt-2"
-        role="img"
-        aria-label={`Probabilidad del modelo: ${left.name} ${left.pct}%, ${right.name} ${right.pct}%${
-          pick.pushPct > 0 ? `, empate en la línea ${pick.pushPct}%` : ''
-        }`}
-      >
-        <span data-rec={left.recommended} style={{ width: `${left.pct}%` }} />
-        {pick.pushPct > 0 && <span data-push="" style={{ width: `${pick.pushPct}%` }} />}
-        <span data-rec={right.recommended} style={{ width: `${right.pct}%` }} />
-      </div>
-      {pick.pushPct > 0 && (
-        <p className="mt-1 text-caption simple-muted">
-          Empate exacto en la línea (se devuelve la apuesta): {pick.pushPct}%
-        </p>
-      )}
-
-      <p className="simple-strip mt-3 text-small" data-tone={pick.tone}>
-        <strong>{SIMPLE_TONE_LABEL[pick.tone]}</strong>
-        <span>
-          {pick.pickText} · <span className="num">{pick.pct}%</span>
+    <section className="simple-play" data-tone={pick.tone} aria-label={`${pick.pickText}, ${pick.marketLabel}`}>
+      <p className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-small simple-muted">
+        <span className="simple-tag" data-tone={pick.tone}>
+          {SIMPLE_TONE_LABEL[pick.tone]}
         </span>
+        {pick.marketLabel}
       </p>
-
-      {pick.note && <p className="mt-2 text-small simple-secondary">{pick.note}</p>}
-
-      <dl className="grid grid-cols-2 gap-2">
-        <div className="simple-stat">
-          <dt className="text-caption simple-muted">Momio</dt>
-          <dd className="num text-body font-bold simple-text">{pick.odds}</dd>
-        </div>
-        <div className="simple-stat">
-          <dt className="text-caption simple-muted">Unidades sugeridas</dt>
-          <dd className="mono-nums text-body font-bold simple-text">
-            {units}u{mxn > 0 && <span className="text-small font-semibold simple-muted"> ({formatMxn(mxn)})</span>}
-          </dd>
-        </div>
-      </dl>
+      <p className="font-display-condensed mt-2.5 flex items-center justify-between gap-3 text-display font-extrabold simple-text">
+        <span className="min-w-0">{pick.pickText}</span>
+        <span className="simple-pct">{pick.pct}%</span>
+      </p>
+      <p className="need-label text-caption simple-muted" data-right={need < 40} style={{ '--need': `${pick.needPct}%` } as CSSProperties}>
+        <span>necesitas {need}%</span>
+      </p>
+      <NeedBar pct={signal.cover_prob_pct} need={pick.needPct} tone={pick.tone} />
+      <p className="mt-3 text-small simple-secondary">
+        Gana {pick.pct} de cada 100
+        {need === pick.pct ? ', casi justo lo que necesitas a ' : '. A '}
+        <strong className="num simple-text">{pick.odds}</strong>
+        {need === pick.pct ? '.' : ` necesitas ${need}.`}
+        {pick.pushPct > 0 && ` Empate en la línea (te devuelven): ${pick.pushPct}.`}
+      </p>
+      {pick.note && <p className="mt-1 text-small simple-note">{pick.note}</p>}
 
       <button
         type="button"
@@ -252,13 +289,15 @@ function SimpleCard({
         ) : (
           <Bookmark className="h-4 w-4" aria-hidden="true" />
         )}
-        {isTracked ? 'Siguiendo' : 'Seguir'}
+        <span className="mono-nums">
+          {isTracked ? 'Siguiendo' : 'Seguir'} · {units}u{mxn > 0 && ` (${formatMxn(mxn)})`}
+        </span>
       </button>
 
-      <button type="button" onClick={onOpenDetail} aria-haspopup="dialog" className="simple-link mt-1 text-small">
+      <button type="button" onClick={() => onOpenDetail(id)} aria-haspopup="dialog" className="simple-link mt-1 w-full text-small">
         Ver análisis completo
         <ChevronRight className="h-4 w-4" aria-hidden="true" />
       </button>
-    </article>
+    </section>
   );
 }
