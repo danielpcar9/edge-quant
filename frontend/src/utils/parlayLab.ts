@@ -215,7 +215,7 @@ function priceTicket(probs: readonly LineProb[], decs: readonly (number | null)[
   return { win, fairDec: hi, ev: ticketDec === null ? null : evAt(ticketDec) };
 }
 
-/** A book's odds boost: the profit part of the ticket price grows by `pct` when its rules are met. */
+/** A book's odds boost: the whole decimal price grows by `pct` (Draftea: 17.04 x 1.8 = 30.67) when its rules are met. */
 export interface BoosterRule {
   pct: number;
   minLegs: number;
@@ -225,8 +225,8 @@ export interface BoosterRule {
   sports: readonly ActiveSignal['sport'][];
 }
 
-export const boostDec = (dec: number, pct: number): number => 1 + (dec - 1) * (1 + pct / 100);
-export const unboostDec = (dec: number, pct: number): number => 1 + (dec - 1) / (1 + pct / 100);
+export const boostDec = (dec: number, pct: number): number => dec * (1 + pct / 100);
+export const unboostDec = (dec: number, pct: number): number => dec / (1 + pct / 100);
 
 /** Why the ticket does not earn the boost yet; null when every checkable rule is met. */
 export function boosterIssue(

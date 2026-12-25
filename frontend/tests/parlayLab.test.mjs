@@ -186,8 +186,10 @@ describe('Parlay Lab', () => {
     }
   });
 
-  it('booster: el boost sube solo la ganancia y exige sus reglas', () => {
-    near(lab.boostDec(13.82, 80), 24.076, 1e-9);
+  it('booster: el boost multiplica la cuota completa y exige sus reglas', () => {
+    // Boleto real de Draftea: +1604 con +80% = +2967; $50 pagan $1,533.50.
+    near(lab.boostDec(lab.parseDecimalOdds('+1604'), 80), 30.67, 0.005);
+    near(50 * lab.boostDec(17.04, 80), 1533.5, 0.2);
     near(lab.unboostDec(lab.boostDec(13.82, 80), 80), 13.82, 1e-9);
     const rule = { pct: 20, minLegs: 4, minDec: lab.parseDecimalOdds('-167'), maxStake: null, sports: ['NFL', 'NBA'] };
     const l = (raw, sport = 'NFL') => ({ sport, dec: raw && lab.parseDecimalOdds(raw) });
