@@ -185,4 +185,52 @@ describe('Parlay Lab', () => {
       prev = res.model.win;
     }
   });
+
+  it('booster: el boost sube solo la ganancia y exige sus reglas', () => {
+    near(lab.boostDec(13.82, 80), 24.076, 1e-9);
+    near(lab.unboostDec(lab.boostDec(13.82, 80), 80), 13.82, 1e-9);
+    const rule = { pct: 20, minLegs: 4, minDec: lab.parseDecimalOdds('-167'), maxStake: null, sports: ['NFL', 'NBA'] };
+    const l = (raw, sport = 'NFL') => ({ sport, dec: raw && lab.parseDecimalOdds(raw) });
+    assert.match(lab.boosterIssue([l('-110')], rule), /Faltan 3/);
+    assert.match(lab.boosterIssue([l('-167'), l('-110'), l('-170'), l(null)], rule), /1 pata paga menos/);
+    assert.match(lab.boosterIssue([l('-110'), l('-110'), l('-110'), l('-110', 'NHL')], rule), /no son de NFL o NBA/);
+    assert.equal(lab.boosterIssue([l('-167'), l('+180'), l(null), l('-110', null)], rule), null);
+  });
+
+  it('booster: con 4 patas de 60% y +20%, el boost cambia el veredicto y se pierde si anulan una', () => {
+    const legs = [sure(0.6), sure(0.6), sure(0.6), sure(0.6)];
+    const raw = (0.97 / 0.6) ** 4;
+    const rule = { pct: 20, minLegs: 4 };
+    assert.equal(lab.evaluateParlay(legs, raw).verdict, 'negative');
+    const boosted = lab.evaluateParlay(legs, raw, 0.25, rule);
+    assert.equal(boosted.verdict, 'ev_plus');
+    near(boosted.model.ev, 0.6 ** 4 * lab.boostDec(raw, 20) - 1, 1e-9);
+    const promo = [...legs.slice(0, 3), sure(0.99, 1.6, true)];
+    near(lab.evaluateParlay(promo, raw, 0.25, rule).withoutPromo.dec, raw / 1.6, 1e-9);
+  });
+
+  it('booster: arma el mínimo de patas, una por partido, con .5 y lo más probable que permite el momio', () => {
+    const pool = signals.filter((s) => s.market === 'totals' || s.market === 'spreads');
+    for (const [minLegs, odds, pct] of [[3, '-333', 80], [2, '-167', 20]]) {
+      const minDec = lab.parseDecimalOdds(odds);
+      const rule = { pct, minLegs, minDec, maxStake: 50, sports: ['NFL'] };
+      const { legs, rawMinDec, maxMargin } = lab.buildBoosterLegs(pool, NOW, rule);
+      assert.equal(legs.length, minLegs);
+      assert.equal(new Set(legs.map((l) => l.id)).size, minLegs);
+      const cap = (1 - lab.BOOSTER_ASSUMED_MARGIN) / minDec;
+      for (const l of legs) {
+        assert.equal(Math.abs(l.line * 2) % 2, 1);
+        assert.equal(l.signal.sport, 'NFL');
+        assert.ok(l.market.win <= cap && l.market.win > cap - 0.06, `${l.market.win} vs ${cap}`);
+        assert.ok(l.askDec >= minDec);
+      }
+      const res = lab.evaluateParlay(legs, rawMinDec, 0.25, rule);
+      near(Math.min(res.model.ev, res.market.ev), 0, 1e-6, 'al mínimo sin boost, el peor EV es 0');
+      assert.ok(maxMargin > 0 && maxMargin < 0.25);
+    }
+    const nba = { pct: 20, minLegs: 4, minDec: 1.6, maxStake: null, sports: ['NBA'] };
+    const none = lab.buildBoosterLegs(pool, NOW, nba);
+    assert.equal(none.legs.length, 0);
+    assert.equal(none.games, 2);
+  });
 });

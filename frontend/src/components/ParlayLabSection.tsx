@@ -1,12 +1,15 @@
 import { useEffect, useId, useMemo, useState } from 'react';
-import { AlertTriangle, Layers, Minus, Plus, Ticket, Trash2 } from 'lucide-react';
+import { AlertTriangle, Layers, Minus, Pencil, Plus, Ticket, Trash2 } from 'lucide-react';
 import type { ActiveSignal } from '../types';
 import { UNDO_DURATION_MS, UNDO_LABEL, type Notify } from '../utils/notify';
 import {
   AUTO_HORIZON_H,
   AUTO_SIZES,
-  PARLAY_KELLY_CAP,
+  PARLAY_MAX_LEGS,
   PARLAY_MIN_LEGS,
+  boostDec,
+  boosterIssue,
+  buildBoosterLegs,
   decimalToAmericanMin,
   evaluateParlay,
   isBettable,
@@ -19,6 +22,8 @@ import {
   parseDecimalOdds,
   parseProbPct,
   rankAutoLegs,
+  unboostDec,
+  type BoosterRule,
   type ModelLegDraft,
   type ParlayLegDraft,
   type ParlayVerdict,
@@ -84,8 +89,40 @@ const evTone = (v: number): string => (v > 0 ? 'read-lime' : 'text-rose-300');
 const oddsText = (dec: number): string => `${signedOdds(decimalToAmericanMin(dec))} (${dec.toFixed(2)})`;
 const matchup = (s: ActiveSignal): string => `${teamAbbr(s, s.away_team)} @ ${teamAbbr(s, s.home_team)}`;
 
+interface BoosterDraft {
+  name: string;
+  pct: string;
+  legs: string;
+  odds: string;
+  max: string;
+  league: 'NFL' | 'NBA' | 'NFL y NBA';
+}
+const BOOSTERS: BoosterDraft[] = [
+  { name: 'NFL +80%', pct: '80', legs: '10', odds: '-333', max: '50', league: 'NFL' },
+  { name: 'NFL +20%', pct: '20', legs: '4', odds: '-167', max: '', league: 'NFL' },
+  { name: 'NBA +20%', pct: '20', legs: '4', odds: '-167', max: '', league: 'NBA' },
+];
+const LEAGUES: Record<BoosterDraft['league'], BoosterRule['sports']> = {
+  NFL: ['NFL'],
+  NBA: ['NBA'],
+  'NFL y NBA': ['NFL', 'NBA'],
+};
+
+function parseBooster(d: BoosterDraft): BoosterRule | null {
+  const minDec = parseDecimalOdds(d.odds);
+  const [pctNum, minLegs, max] = [Number(d.pct), Number(d.legs), Number(d.max)];
+  if (!(pctNum > 0 && pctNum <= 500) || minDec === null || !(max >= 0)) return null;
+  if (!Number.isInteger(minLegs) || minLegs < PARLAY_MIN_LEGS || minLegs > PARLAY_MAX_LEGS) return null;
+  return { pct: pctNum, minLegs, minDec, maxStake: max || null, sports: LEAGUES[d.league] };
+}
+
 // El boleto en curso vive solo en esta sesión (sin localStorage ni Firestore).
-let draftCache: { legs: ParlayLegDraft[]; ticket: string } = { legs: [], ticket: '' };
+let draftCache: { legs: ParlayLegDraft[]; ticket: string; booster: BoosterDraft; boosted: boolean } = {
+  legs: [],
+  ticket: '',
+  booster: BOOSTERS[0],
+  boosted: false,
+};
 let nextId = 0;
 const newId = (): string => `leg-${(nextId += 1)}`;
 
@@ -100,9 +137,13 @@ export function ParlayLabSection({
   const uid = useId();
   const [legs, setLegs] = useState<ParlayLegDraft[]>(draftCache.legs);
   const [ticket, setTicket] = useState(draftCache.ticket);
+  const [booster, setBooster] = useState(draftCache.booster);
+  const [boosted, setBoosted] = useState(draftCache.boosted);
+  const [editing, setEditing] = useState<string | null>(null);
   useEffect(() => {
-    draftCache = { legs, ticket };
-  }, [legs, ticket]);
+    draftCache = { legs, ticket, booster, boosted };
+  }, [legs, ticket, booster, boosted]);
+  const rule = useMemo(() => parseBooster(booster), [booster]);
 
   const open = useMemo(
     () =>
@@ -113,6 +154,7 @@ export function ParlayLabSection({
   );
   const games = useMemo(() => [...new Map(open.map((s) => [s.game_id, s])).values()], [open]);
   const autoPool = useMemo(() => rankAutoLegs(open, nowMs), [open, nowMs]);
+  const [builder, setBuilder] = useState<'auto' | 'booster'>('auto');
   const [size, setSize] = useState<number>(2);
   const auto = autoPool.slice(0, size);
   const autoDec = auto.reduce((acc, l) => acc * l.dec, 1);
@@ -139,9 +181,10 @@ export function ParlayLabSection({
     signal && side ? { model: modelLegProb(signal, side, line), market: marketLegProb(signal, side, line) } : null;
 
   /** Undo, no confirm: quitar o vaciar se aplica al instante y se puede deshacer. */
-  const replaceLegs = (next: ParlayLegDraft[], nextTicket: string, message: string) => {
-    const prev = { legs, ticket };
+  const replaceLegs = (next: ParlayLegDraft[], nextTicket: string, message: string, nextBoosted = boosted) => {
+    const prev = { legs, ticket, boosted };
     setLegs(next);
+    setBoosted(nextBoosted);
     setTicket(nextTicket);
     onNotify?.({
       message,
@@ -149,6 +192,7 @@ export function ParlayLabSection({
       durationMs: UNDO_DURATION_MS,
       onAction: () => {
         setLegs(prev.legs);
+        setBoosted(prev.boosted);
         setTicket(prev.ticket);
       },
     });
@@ -205,10 +249,23 @@ export function ParlayLabSection({
   const ticketDec = parseDecimalOdds(ticket);
   const ticketBad = ticket.trim() !== '' && ticketDec === null;
   const level = getBettingLevelMeta(getBettingLevel(bankroll));
-  const result = missing === 0 ? evaluateParlay(pricedLegs, ticketDec, level.kellyFactor) : null;
+  const issue = !boosted
+    ? null
+    : rule
+      ? boosterIssue(
+          rows.map((r) => ({ sport: r.signal?.sport ?? null, dec: parseDecimalOdds(r.leg.oddsRaw) })),
+          rule
+        )
+      : 'Corrige las reglas del booster.';
+  const boost = boosted && !issue ? rule : null;
+  const result = missing === 0 ? evaluateParlay(pricedLegs, ticketDec, level.kellyFactor, boost) : null;
   const verdict = result?.verdict ? VERDICT[result.verdict] : null;
-  const stake = result ? roundMoney(bankrollMxn * result.stakeFraction) : 0;
+  const stake = result ? roundMoney(Math.min(bankrollMxn * result.stakeFraction, boost?.maxStake ?? Infinity)) : 0;
   const skipCount = rows.filter((r) => r.signal && r.side && !isPickSide(r.signal, r.side.key)).length;
+
+  const patchLeg = (id: string, patch: Partial<Pick<ModelLegDraft, 'line' | 'oddsRaw'>>) =>
+    setLegs((prev) => prev.map((l) => (l.id === id && l.kind === 'model' ? { ...l, ...patch } : l)));
+  const showTicket = () => document.getElementById(`${uid}-ticket`)?.scrollIntoView({ block: 'start' });
 
   return (
     <div className="space-y-4">
@@ -235,21 +292,48 @@ export function ParlayLabSection({
           <section className="read-card mt-4 space-y-3" aria-labelledby={`${uid}-auto`}>
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h3 id={`${uid}-auto`} className="text-title font-bold read-tp">
-                Parlay EV+ más probable
+                {builder === 'auto' ? 'Parlay EV+ más probable' : 'Parlay para tu booster'}
               </h3>
-              <div className="read-seg" role="group" aria-label="Número de patas">
-                {AUTO_SIZES.map((n) => (
-                  <button
-                    key={n}
-                    type="button"
-                    className="read-seg-btn"
-                    aria-pressed={size === n}
-                    onClick={() => setSize(n)}
-                  >
-                    {n === 2 ? 'Doble' : n === 3 ? 'Triple' : `${n} patas`}
-                  </button>
-                ))}
+              <div className="read-seg" role="group" aria-label="Tipo de parlay">
+                <button type="button" className="read-seg-btn" aria-pressed={builder === 'auto'} onClick={() => setBuilder('auto')}>
+                  Normal
+                </button>
+                <button
+                  type="button"
+                  className="read-seg-btn"
+                  aria-pressed={builder === 'booster'}
+                  onClick={() => setBuilder('booster')}
+                >
+                  Booster
+                </button>
               </div>
+            </div>
+            {builder === 'booster' ? (
+              <BoosterBuilder
+                signals={open}
+                nowMs={nowMs}
+                draft={booster}
+                rule={rule}
+                onChange={setBooster}
+                onUse={(next) => {
+                  replaceLegs(next, '', `Boleto con booster ${booster.name}`, true);
+                  showTicket();
+                }}
+              />
+            ) : (
+              <>
+            <div className="read-seg" role="group" aria-label="Número de patas">
+              {AUTO_SIZES.map((n) => (
+                <button
+                  key={n}
+                  type="button"
+                  className="read-seg-btn"
+                  aria-pressed={size === n}
+                  onClick={() => setSize(n)}
+                >
+                  {n === 2 ? 'Doble' : n === 3 ? 'Triple' : `${n} patas`}
+                </button>
+              ))}
             </div>
             {!autoResult ? (
               <p role="status" className="text-small read-ts">
@@ -307,14 +391,17 @@ export function ParlayLabSection({
                         oddsRaw: String(s.side_odds),
                       })),
                       `+${Math.round((autoDec - 1) * 100)}`,
-                      `Parlay de ${size} patas en tu boleto`
+                      `Parlay de ${size} patas en tu boleto`,
+                      false
                     );
-                    document.getElementById(`${uid}-ticket`)?.scrollIntoView({ block: 'start' });
+                    showTicket();
                   }}
                 >
                   <Ticket className="h-4 w-4" aria-hidden="true" />
                   Pasar a mi boleto
                 </button>
+              </>
+            )}
               </>
             )}
           </section>
@@ -534,7 +621,7 @@ export function ParlayLabSection({
                   <button
                     type="button"
                     className="read-link -my-2.5 min-h-[44px] px-2 text-small"
-                    onClick={() => replaceLegs([], '', 'Boleto vacío')}
+                    onClick={() => replaceLegs([], '', 'Boleto vacío', false)}
                   >
                     Vaciar
                   </button>
@@ -547,9 +634,20 @@ export function ParlayLabSection({
                   {rows.map(({ leg, priced, signal: s, side: sd }) => {
                     const title = leg.kind === 'promo' ? leg.label : s && sd ? legLabel(s, sd, leg.line) : 'Pata sin línea';
                     return (
-                      <li key={leg.id} className="read-tile flex items-start gap-2 py-2 pr-1 pl-3">
+                      <li key={leg.id} className="read-tile flex flex-wrap items-start gap-2 py-2 pr-1 pl-3">
                         <div className="min-w-0 flex-1">
-                          <p className="num text-small font-bold read-tp">{title}</p>
+                          <p className="num flex flex-wrap items-center gap-x-2 text-small font-bold read-tp">
+                            {title}
+                            {s && sd && (
+                              <span
+                                className={`rounded-full border px-2 text-caption ${
+                                  isPickSide(s, sd.key) ? 'border-[#C8F135]/45 text-[#C8F135]' : 'border-white/[0.14] read-tm'
+                                }`}
+                              >
+                                {isPickSide(s, sd.key) ? (s.verdict === 'MAYBE' ? 'Valor' : 'Pick') : 'Sin valor'}
+                              </span>
+                            )}
+                          </p>
                           <p className="text-caption read-tm">
                             {leg.kind === 'promo'
                               ? `Promoción · ${leg.oddsRaw} · tu estimación`
@@ -577,13 +675,15 @@ export function ParlayLabSection({
                           )}
                         </div>
                         {s && sd && (
-                          <span
-                            className={`mt-0.5 shrink-0 rounded-full border px-2 py-0.5 text-caption font-bold ${
-                              isPickSide(s, sd.key) ? 'border-[#C8F135]/45 text-[#C8F135]' : 'border-white/[0.14] read-tm'
-                            }`}
+                          <button
+                            type="button"
+                            className="-mr-2 inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full read-tm hover:text-[#F3F4F6]"
+                            aria-label={`Editar ${title}`}
+                            aria-expanded={editing === leg.id}
+                            onClick={() => setEditing(editing === leg.id ? null : leg.id)}
                           >
-                            {isPickSide(s, sd.key) ? (s.verdict === 'MAYBE' ? 'Valor' : 'Pick') : 'Sin valor'}
-                          </span>
+                            <Pencil className="h-4 w-4" aria-hidden="true" />
+                          </button>
                         )}
                         <button
                           type="button"
@@ -593,6 +693,36 @@ export function ParlayLabSection({
                         >
                           <Trash2 className="h-4 w-4" aria-hidden="true" />
                         </button>
+                        {editing === leg.id && leg.kind === 'model' && s && sd && (
+                          <div className="flex basis-full items-end gap-2 pr-2 pb-1">
+                            {!isLineLocked(s) &&
+                              [-0.5, 0.5].map((d) => (
+                                <button
+                                  key={d}
+                                  type="button"
+                                  className="read-btn w-11 shrink-0"
+                                  aria-label={d < 0 ? 'Bajar media línea' : 'Subir media línea'}
+                                  onClick={() => patchLeg(leg.id, { line: clampLine(s, sd, leg.line + d) })}
+                                >
+                                  {d < 0 ? (
+                                    <Minus className="h-4 w-4" aria-hidden="true" />
+                                  ) : (
+                                    <Plus className="h-4 w-4" aria-hidden="true" />
+                                  )}
+                                </button>
+                              ))}
+                            <label className="min-w-0 flex-1 text-caption read-tm">
+                              Cuota
+                              <input
+                                type="text"
+                                className={`${FIELD} num`}
+                                placeholder="-333"
+                                value={leg.oddsRaw}
+                                onChange={(e) => patchLeg(leg.id, { oddsRaw: e.target.value })}
+                              />
+                            </label>
+                          </div>
+                        )}
                       </li>
                     );
                   })}
@@ -604,9 +734,25 @@ export function ParlayLabSection({
                 </p>
               )}
 
+              {legs.length > 0 && (
+                <label className="flex min-h-[44px] items-center gap-2.5 text-small read-tp">
+                  <input
+                    type="checkbox"
+                    className="h-5 w-5 accent-[#C8F135]"
+                    checked={boosted}
+                    onChange={(e) => setBoosted(e.target.checked)}
+                  />
+                  Aplicar booster {booster.name}
+                </label>
+              )}
+              {issue && (
+                <p role="status" className="text-small text-amber-200">
+                  {issue} El cálculo va sin boost.
+                </p>
+              )}
               <div>
                 <label htmlFor={`${uid}-odds`} className={LABEL}>
-                  Cuota total del boleto
+                  {boosted ? 'Cuota total sin el boost' : 'Cuota total del boleto'}
                 </label>
                 <input
                   id={`${uid}-odds`}
@@ -631,6 +777,13 @@ export function ParlayLabSection({
                 )}
                 {result && (
                   <>
+                    {boost && ticketDec !== null && (
+                      <p className="text-small read-ts">
+                        Con el boost paga{' '}
+                        <strong className="num read-lime">{signedOdds((boostDec(ticketDec, boost.pct) - 1) * 100)}</strong>. Revisa
+                        que cada pata pague <span className="num">{booster.odds}</span> o mejor.
+                      </p>
+                    )}
                     {verdict && (
                       <div className={`rounded-xl border px-3.5 py-3 ${verdict.box}`}>
                         <p className={`text-title font-bold ${verdict.tone}`}>{verdict.title}</p>
@@ -668,12 +821,16 @@ export function ParlayLabSection({
                       </tbody>
                     </table>
                     <p className="text-small read-ts">
-                      Acepta solo si paga <strong className="num read-tp">{oddsText(result.minDec)}</strong> o más.
+                      Acepta solo si {boost ? 'sin el boost ' : ''}paga{' '}
+                      <strong className="num read-tp">
+                        {oddsText(boost ? unboostDec(result.minDec, boost.pct) : result.minDec)}
+                      </strong>{' '}
+                      o más.
                       {result.verdict === 'ev_plus' && (
                         <>
                           {' '}
                           Monto sugerido: <strong className="num read-lime">{formatMxn(stake)}</strong>{' '}
-                          ({(result.stakeFraction * 100).toFixed(2)}% de tu banca; tope {PARLAY_KELLY_CAP * 100}%).
+                          ({((stake / Math.max(1, bankrollMxn)) * 100).toFixed(2)}% de tu banca).
                         </>
                       )}
                     </p>
@@ -720,6 +877,12 @@ function legLabel(signal: ActiveSignal, side: ActiveSignal['sides'][number], lin
   return `${sideLineLabel(signal, side, line)}${suffix}`;
 }
 
+const clampLine = (s: ActiveSignal, side: ActiveSignal['sides'][number], line: number): number => {
+  const span = lineRange(s);
+  const floor = side.key === 'over' || side.key === 'under' ? 0.5 : -Infinity;
+  return Math.max(floor, side.market_line - span, Math.min(side.market_line + span, line));
+};
+
 const probText = (p: { win: number } | null | undefined): string => (p ? pct(p.win * 100) : '—');
 
 function Tile({ label, value, lime = false }: { label: string; value: string; lime?: boolean }) {
@@ -728,6 +891,131 @@ function Tile({ label, value, lime = false }: { label: string; value: string; li
       <p className="text-caption read-tm">{label}</p>
       <p className={`num text-body font-bold whitespace-nowrap sm:text-title ${lime ? 'read-lime' : 'read-tp'}`}>{value}</p>
     </div>
+  );
+}
+
+interface BoosterBuilderProps {
+  signals: ActiveSignal[];
+  nowMs: number;
+  draft: BoosterDraft;
+  rule: BoosterRule | null;
+  onChange: (d: BoosterDraft) => void;
+  onUse: (legs: ParlayLegDraft[]) => void;
+}
+
+const BOOSTER_FIELDS = [
+  ['pct', 'Boost %'],
+  ['legs', 'Patas mínimas'],
+  ['odds', 'Momio mínimo'],
+  ['max', 'Monto máximo'],
+] as const;
+
+function BoosterBuilder({ signals, nowMs, draft, rule, onChange, onUse }: BoosterBuilderProps) {
+  const built = useMemo(() => (rule ? buildBoosterLegs(signals, nowMs, rule) : null), [signals, nowMs, rule]);
+  const edit = (patch: Partial<BoosterDraft>) => {
+    const next = { ...draft, ...patch };
+    onChange({ ...next, name: `${next.league} +${next.pct}%` });
+  };
+  const win = (key: 'model' | 'market') => built?.legs.reduce((acc, l) => acc * l[key].win, 1) ?? 0;
+  return (
+    <>
+      <div className="grid grid-cols-3 gap-2" role="group" aria-label="Booster">
+        {BOOSTERS.map((b) => (
+          <button key={b.name} type="button" className="read-btn num" aria-pressed={draft.name === b.name} onClick={() => onChange(b)}>
+            {b.name}
+          </button>
+        ))}
+      </div>
+      <details>
+        <summary className="read-link flex min-h-[44px] cursor-pointer items-center text-small">
+          {draft.legs} patas de {draft.odds} o mejor · cambiar reglas
+        </summary>
+        <div className="grid grid-cols-2 gap-2.5 pb-1 lg:grid-cols-5">
+          {BOOSTER_FIELDS.map(([key, label]) => (
+            <label key={key} className={LABEL}>
+              {label}
+              <input
+                type="text"
+                className={`${FIELD} num`}
+                placeholder={key === 'max' ? 'Sin tope' : undefined}
+                value={draft[key]}
+                onChange={(e) => edit({ [key]: e.target.value })}
+              />
+            </label>
+          ))}
+          <label className={LABEL}>
+            Liga
+            <select
+              className={FIELD}
+              value={draft.league}
+              onChange={(e) => edit({ league: e.target.value as BoosterDraft['league'] })}
+            >
+              {Object.keys(LEAGUES).map((l) => (
+                <option key={l}>{l}</option>
+              ))}
+            </select>
+          </label>
+        </div>
+      </details>
+      {!rule || !built ? (
+        <p role="status" className="text-small text-amber-200">
+          Revisa las reglas: de {PARLAY_MIN_LEGS} a {PARLAY_MAX_LEGS} patas y un momio como -333.
+        </p>
+      ) : built.legs.length === 0 ? (
+        <p role="status" className="text-small read-ts">
+          Solo hay {built.games} partidos de {draft.league} con línea útil en las próximas {AUTO_HORIZON_H} horas y el booster
+          pide {rule.minLegs}.
+        </p>
+      ) : (
+        <>
+          <ol className="grid gap-2 lg:grid-cols-2">
+            {built.legs.map((l) => (
+              <li key={l.id} className="read-tile flex items-center justify-between gap-3 px-3 py-2">
+                <div className="min-w-0">
+                  <p className="num text-small font-bold read-tp">{legLabel(l.signal, l.side, l.line)}</p>
+                  <p className="text-caption read-tm">
+                    {matchup(l.signal)} · {formatGameSchedule(l.signal.commence_time, nowMs).dateLabel}
+                  </p>
+                </div>
+                <p className="num shrink-0 text-right text-small font-bold read-tp">
+                  {pct(l.market.win * 100)}
+                  <span className="block text-caption read-lime">pide {signedOdds(decimalToAmericanMin(l.askDec))}</span>
+                </p>
+              </li>
+            ))}
+          </ol>
+          <div className="grid grid-cols-3 gap-2">
+            <Tile label="Ganas" value={pct(Math.min(win('model'), win('market')) * 100)} lime />
+            <Tile label="Mín. sin boost" value={signedOdds(decimalToAmericanMin(built.rawMinDec))} />
+            <Tile label="Con boost" value={signedOdds((boostDec(built.rawMinDec, rule.pct) - 1) * 100)} />
+          </div>
+          <p className="text-small read-ts">
+            Es EV+ si tu casa cobra menos de <strong className="num read-tp">{pct(built.maxMargin * 100)}</strong> de comisión por
+            pata. Busca cada línea; si no llega a <span className="num">{draft.odds}</span>, muévela en tu boleto.
+          </p>
+          <button
+            type="button"
+            className="read-btn read-btn-primary w-full"
+            onClick={() =>
+              onUse(
+                built.legs.map((l) => ({
+                  kind: 'model',
+                  id: newId(),
+                  gameId: l.signal.game_id,
+                  market: l.signal.market,
+                  sideKey: l.side.key,
+                  line: l.line,
+                  oddsRaw: '',
+                }))
+              )
+            }
+          >
+            <Ticket className="h-4 w-4" aria-hidden="true" />
+            Pasar a mi boleto
+          </button>
+        </>
+      )}
+    </>
   );
 }
 
