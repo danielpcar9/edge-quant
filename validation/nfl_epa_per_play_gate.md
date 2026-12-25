@@ -91,3 +91,64 @@ En otro caso, `REJECTED`: se documenta y se cierra, sin buscar otras combinacion
 - Las constantes de producción (config del ridge, mapping de totales, descanso) se eligieron mirando 2018–2026, incluidas las temporadas de test. Eso favorece al baseline.
 - El CLV descansa en 2 folds: tiene poca potencia, y un resultado n.s. no prueba ausencia de efecto. La regla lo rechaza igual.
 - El modelo EPA de nflverse se entrenó con temporadas posteriores a algunas jugadas. Afecta por igual al baseline.
+
+## 9. Resultado (2026-12-25). Pre-registro: commit `7a412d7`; B = 4,000 por día de partido
+
+**Veredicto: spreads `REJECTED`, totales `REJECTED`.** Producción no cambia y no se prueban otras combinaciones.
+
+Harness `scripts/eval_nfl_epa_per_play_oos.py` y artefacto `validation/nfl_epa_per_play_oos_results.json`, los dos en la rama `claude/quirky-volta-d95v43`.
+
+**Pruebas previas: pasan todas.** Spread contra la ingesta de producción 0.0099; total contra el motor 0.0 en 2,499 partidos; entrenar/servir ≤ 2e-15 y envenenamiento 0.0 en 6,112 equipo-semanas; 0 violaciones de fecha en 2,355 partidos; candidato nulo 0.0. Mínimos cumplidos. Entrenamiento del primer fold: 803 partidos.
+
+### Baseline y candidato, test 2021–2026 (delta negativo = mejor, salvo en CLV; * = el IC95 no cruza cero)
+
+| Mercado | Métrica | n | Baseline | Candidato | Delta | IC95 |
+|---|---|---|---|---|---|---|
+| Spread | **MAE vs cierre** (primaria) | 1,649 | 2.192 | 2.187 | −0.005 | [−0.028, +0.019] |
+| Spread | **CLV E-01, pts** (primaria) | 472 | +0.280 | +0.216 | −0.065 | [−0.190, +0.039] |
+| Spread | MAE vs final | 1,649 | 10.059 | 10.028 | −0.031* | [−0.058, −0.003] |
+| Spread | Brier cubrir | 1,609 | 0.25117 | 0.25082 | −0.00035* | [−0.00067, −0.00003] |
+| Spread | Log-Loss cubrir | 1,609 | 0.69551 | 0.69481 | −0.00070* | [−0.00134, −0.00005] |
+| Spread | Brier Moneyline | 1,643 | 0.21365 | 0.21342 | −0.00023 | [−0.00049, +0.00004] |
+| Spread | Log-Loss Moneyline | 1,643 | 0.61523 | 0.61472 | −0.00051 | [−0.00111, +0.00009] |
+| Total | **MAE vs cierre** (primaria) | 1,649 | 1.917 | 1.884 | −0.033* | [−0.064, −0.004] |
+| Total | **CLV E-01, pts** (primaria) | 476 | +0.497 | +0.460 | −0.036 | [−0.158, +0.078] |
+| Total | MAE vs final | 1,649 | 10.532 | 10.538 | +0.005 | [−0.023, +0.033] |
+| Total | Brier over | 1,636 | 0.25116 | 0.25131 | +0.00015 | [−0.00015, +0.00045] |
+| Total | Log-Loss over | 1,636 | 0.69549 | 0.69578 | +0.00030 | [−0.00029, +0.00090] |
+
+En CLV, n = partidos con apertura y cierre válidos. Disparos baseline / candidato: spread 258 / 265, total 174 / 189. Los IC por semana de temporada no cambian ninguna conclusión.
+
+### Por fold
+
+| Fold | n | Spread MAE cierre: base → cand. | Delta [IC95] | Total MAE cierre: base → cand. | Delta [IC95] |
+|---|---|---|---|---|---|
+| 2021 | 285 | 2.368 → 2.358 | −0.010 [−0.064, +0.041] | 2.036 → 1.943 | −0.094* [−0.178, −0.001] |
+| 2022 | 284 | 2.158 → 2.099 | −0.058* [−0.109, −0.004] | 2.012 → 1.995 | −0.017 [−0.093, +0.066] |
+| 2023 | 285 | 2.125 → 2.134 | +0.009 [−0.062, +0.077] | 1.748 → 1.727 | −0.021 [−0.108, +0.065] |
+| 2024 | 285 | 2.382 → 2.444 | **+0.062* [+0.011, +0.113]** | 1.748 → 1.701 | −0.047* [−0.103, −0.002] |
+| 2025 | 285 | 2.039 → 2.022 | −0.017 [−0.074, +0.042] | 1.721 → 1.723 | +0.002 [−0.050, +0.063] |
+| 2026 | 225 | 2.051 → 2.032 | −0.019 [−0.081, +0.038] | 2.325 → 2.304 | −0.022 [−0.083, +0.041] |
+
+| Fold CLV | Partidos | Spread: base → cand. | Delta [IC95] | Partidos | Total: base → cand. | Delta [IC95] |
+|---|---|---|---|---|---|---|
+| 2023 | 188 | +0.439 → +0.373 | −0.066 [−0.213, +0.070] | 192 | +0.495 → +0.445 | −0.050 [−0.280, +0.150] |
+| 2024 | 284 | +0.183 → +0.104 | −0.079 [−0.256, +0.059] | 284 | +0.498 → +0.472 | −0.026 [−0.155, +0.095] |
+
+### Reglas
+
+| Regla | Spread | Total |
+|---|---|---|
+| 1. MAE vs cierre con IC < 0 | No | Sí |
+| 2. CLV E-01 con IC > 0 | No | No |
+| 3. Folds de MAE sin deterioro feo | **No** (2024: +0.062, significativo) | Sí |
+| 4. Folds de CLV | Sí | Sí |
+| 5. Ninguna guarda peor | Sí | Sí |
+
+### Lectura
+
+- **Totales:** se acerca 0.03 puntos al cierre, pero no predice mejor el marcador, el over ni el CLV. Es el mismo patrón que ya hizo rechazar otros gates: copiar mejor al mercado sin ganar nada contra él. El control sin EPA por jugada no mejora el cierre (+0.024 n.s.), así que ese acercamiento sí viene del rasgo.
+- **Spreads:** hay una mejora pequeña y significativa en tres guardas (MAE vs final y cubrir). **No cuenta como ganancia:** no eran las métricas primarias, son varias métricas correlacionadas sin corregir, equivale al 0.3% del error, y la primaria no se mueve y empeora en 2024. No autoriza un reintento con otra regla sobre estas mismas temporadas.
+- **CLV:** el punto es negativo en los 4 folds, todos n.s. Con intervalos de unos ±0.12 pts, un efecto menor no se detectaría. El CLV positivo del baseline no se debe citar como ventaja: la hora de la apertura de ESPN no está publicada, solo se infirió.
+
+Cerrado.
