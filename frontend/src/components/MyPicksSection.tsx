@@ -7,6 +7,7 @@ import {
   Clock,
   Download,
   Flame,
+  Layers,
   Minus,
   Pencil,
   RotateCcw,
@@ -53,6 +54,7 @@ import { BankrollEquityChart } from './BankrollEquityChart';
 import { DashedTeaserCard } from './DashedTeaserCard';
 import { DetailSheet } from './DetailSheet';
 import { LadderChallengeSection } from './LadderChallengeSection';
+import { ParlayLabSection } from './ParlayLabSection';
 import { FieldHint, ODDS_FORMAT_ERROR, ODDS_FORMAT_HINT } from './FieldHint';
 import { MorphIcon } from './MorphIcon';
 import { LivePickScore } from './LivePickScore';
@@ -87,7 +89,7 @@ interface MyPicksSectionProps {
   onGoToSignals?: () => void;
 }
 
-type MyPicksSubTab = 'bankroll' | 'ladder';
+type MyPicksSubTab = 'bankroll' | 'ladder' | 'parlay';
 type ResultFilter = 'all' | 'pending' | 'settled';
 
 const SIM_ODDS_PRESETS = [-150, -110, 100, 150, 200] as const;
@@ -463,7 +465,7 @@ export function MyPicksSection({
       aria-labelledby="my-picks-heading"
       className="mt-4 space-y-4 sm:mt-6"
     >
-      {/* Sub-tab navigation inside Mis picks: Seguimiento y Bankroll | Reto Escalera */}
+      {/* Sub-tab navigation inside Mis picks: Seguimiento y dinero | Reto Escalera | Parlay Lab */}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div
           role="tablist"
@@ -499,12 +501,14 @@ export function MyPicksSection({
             )}
             <MorphIcon stateKey={subTab === 'bankroll' ? 'on' : 'off'} intensity={peekMotionIntensity('tab')}>
               <Bookmark
-                className="h-3.5 w-3.5 shrink-0"
+                className="h-3.5 w-3.5 shrink-0 max-[429px]:hidden"
                 strokeWidth={subTab === 'bankroll' ? 2.6 : 2}
                 aria-hidden="true"
               />
             </MorphIcon>
-            <span>Seguimiento y dinero</span>
+            <span>
+              Seguimiento<span className="max-sm:hidden"> y dinero</span>
+            </span>
           </button>
           <button
             id={`${bankrollId}-tab-ladder`}
@@ -536,12 +540,14 @@ export function MyPicksSection({
             )}
             <MorphIcon stateKey={subTab === 'ladder' ? 'on' : 'off'} intensity={peekMotionIntensity('tab')}>
               <Flame
-                className="h-3.5 w-3.5 shrink-0"
+                className="h-3.5 w-3.5 shrink-0 max-[429px]:hidden"
                 strokeWidth={subTab === 'ladder' ? 2.6 : 2}
                 aria-hidden="true"
               />
             </MorphIcon>
-            <span>Reto Escalera</span>
+            <span>
+              <span className="max-sm:hidden">Reto </span>Escalera
+            </span>
             {ladderState.active && (
               <span
                 className={`mono-nums rounded-full px-1.5 py-0.5 text-caption font-bold ${
@@ -553,6 +559,43 @@ export function MyPicksSection({
                 #{ladderState.active.steps.length + 1}
               </span>
             )}
+          </button>
+          <button
+            id={`${bankrollId}-tab-parlay`}
+            type="button"
+            role="tab"
+            aria-selected={subTab === 'parlay'}
+            aria-controls={`${bankrollId}-panel-parlay`}
+            onClick={() => {
+              if (subTab !== 'parlay') primeTabSwitch();
+              setSubTab('parlay');
+              onOpenLadderTab();
+            }}
+            className={`relative z-10 inline-flex min-h-[44px] items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 text-small font-bold transition-colors sm:px-3.5 ${
+              subTab === 'parlay'
+                ? 'seg-btn-active'
+                : 'text-[#CBD5E1] hover:text-[#F8FAFC]'
+            }`}
+          >
+            {subTab === 'parlay' && (
+              <motion.span
+                layoutId="myPicksSubTabPill"
+                transition={
+                  prefersReducedMotion
+                    ? { duration: 0 }
+                    : { duration: 0.2, ease: EASE_STANDARD }
+                }
+                className="seg-pill-active absolute inset-0 -z-10 rounded-full"
+              />
+            )}
+            <MorphIcon stateKey={subTab === 'parlay' ? 'on' : 'off'} intensity={peekMotionIntensity('tab')}>
+              <Layers
+                className="h-3.5 w-3.5 shrink-0 max-[429px]:hidden"
+                strokeWidth={subTab === 'parlay' ? 2.6 : 2}
+                aria-hidden="true"
+              />
+            </MorphIcon>
+            <span>Parlay Lab</span>
           </button>
         </div>
       </div>
@@ -579,6 +622,27 @@ export function MyPicksSection({
                 nowMs={nowMs}
                 onChangeLadderState={onChangeLadderState}
                 onRefreshSignals={onRefreshLadderSignals}
+                onNotify={onNotify}
+              />
+            </motion.div>
+          ) : subTab === 'parlay' ? (
+            <motion.div
+              key="parlay"
+              id={`${bankrollId}-panel-parlay`}
+              role="tabpanel"
+              aria-labelledby={`${bankrollId}-tab-parlay`}
+              variants={subTabVariants}
+              initial="enter"
+              animate="center"
+              exit="exit"
+              className="mi-tab-reveal"
+            >
+              <ParlayLabSection
+                signals={ladderSignals}
+                signalsLoading={ladderSignalsLoading}
+                bankroll={bankroll}
+                bankrollMxn={summary.currentBankrollMxn}
+                nowMs={nowMs}
                 onNotify={onNotify}
               />
             </motion.div>

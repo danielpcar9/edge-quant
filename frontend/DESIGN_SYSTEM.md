@@ -220,7 +220,18 @@ Figma: página *Partidos · Filtros* en `DzGyjvwTurShNV5cqfB9aT` (componentes *F
 | Contenido Simple | Exactamente `topFiveSignals` de PRO (PICK y VALOR, sin choque de lesiones, mismo orden y filtros de liga/periodo/día). PICK = franja lima «PICK · …»; MAYBE = franja ámbar «Valor justo, sin ventaja clara» y botón secundario. 2/3 solo-mercado (RLM + Sharp, pilar fair apagado; `isMarketOnlySignal`) = franja Info/Sky «Movimiento de mercado» (`--simple-market-*`: `#38BDF8` Dark / `#0369A1` Light; % y barra del lado en Sky, no lima), nota «El dinero fuerte se movió a este lado, pero el modelo no lo confirma.», botón secundario, no cuenta como pick en el encabezado y unidades `min(¼ Kelly, stake_units de la API)`; su veredicto PICK en PRO no cambia. Mercado en lenguaje llano (Ganador, Hándicap, Más/Menos puntos/goles, «· 1ª mitad»), momio, % entero del modelo (lado + otro + empate = 100), unidades sugeridas (¼ Kelly como el Top 5) y Seguir. Sin CLV, EV, sin vig, implícito, confluencia ni simulaciones. Nota llana si el valor del modelo es negativo o el lado gana < 50 %. |
 | Aviso | Siempre visible: «Son estimaciones del modelo, no garantizan ganancias. Apuesta solo lo que puedas perder.» Estado vacío honesto: «Hoy no hay jugada. No apostar también es una decisión.» |
 | Detalle | «Ver análisis completo» abre la misma `DetailSheet` + `SignalDetailsPanel` de PRO; al cerrar, foco, filtros y scroll quedan igual. |
-| Peso (decisión de Daniel) | +2,731 B gz (573,479 → 576,210 B = 562.71 KiB), 0 dependencias nuevas. Nuevo tope **≤ 563 KiB**. |
+| Peso (decisión de Daniel) | +2,731 B gz (573,479 → 576,210 B = 562.71 KiB), 0 dependencias nuevas. Tope de entonces: 563 KiB; el vigente está en §6.5.3. |
+
+## 6.5.3 Parlay Lab (`ParlayLabSection.tsx`, `utils/parlayLab.ts`, tercera pestaña de *Mis picks*)
+
+| Regla | Implementación |
+|---|---|
+| Jerarquía | 1) «Parlay EV+ más probable» (Doble / Triple / 4 patas) con una sola acción lima, «Pasar a mi boleto». 2) «Ármalo tú» (partido o promoción). 3) «Tu boleto» (patas, cuota y veredicto). Dos columnas desde `lg`, una debajo. |
+| Componentes | Solo clases `read-*` de `index.css` (tarjeta, tile, segmentado, rango, tabla), `elevated-card` y `FieldHint`; sin utilidades nuevas ni dependencias. |
+| Color | Lima = modelo a favor o «EV+» con modelo **y** mercado; ámbar = solo uno de los dos, o aviso de promoción anulada; rosa = EV negativo. El texto siempre dice lo mismo que el color. |
+| 360 px | Pestañas «Seguimiento», «Escalera», «Parlay Lab» sin ícono bajo 430 px; cifras de los tiles en `text-body` + `whitespace-nowrap` (sube a `text-title` desde `sm`). |
+| Reversible | Quitar una pata, vaciar o cargar otro parlay se aplica al instante con «Deshacer». |
+| Peso (decisión de Daniel) | +7,222 B gz (576,444 → 583,666 B = 569.99 KiB), 0 dependencias nuevas. Nuevo tope **≤ 570 KiB**. |
 
 ## 6.6 Menú principal del encabezado (`App.tsx`, bloque *Menú principal* de `index.css`)
 
