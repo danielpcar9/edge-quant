@@ -2006,6 +2006,7 @@ export default function App() {
           {activeView === 'senales' && viewMode === 'simple' && (
             <SimpleView
               signals={topFiveSignals}
+              pool={landingSignals}
               heading={
                 indexTopFive && !activeData ? topFiveHeadingFor(indexTopFive.activeDayKey) : topFiveHeading
               }

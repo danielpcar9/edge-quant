@@ -4335,6 +4335,16 @@ body:has(.stage-modal-open) .neon-dock > * {
   --simple-market-bg: rgba(56, 189, 248, 0.1);
   --simple-market-border: rgba(56, 189, 248, 0.45);
   --simple-market-text: #38BDF8;
+  --need-track: var(--bg-canvas);
+  --need-pick: #C8F135;
+  --need-pick-soft: #5F7327;
+  --need-fair: #FBBF24;
+  --need-fair-soft: #7A6125;
+  --need-market-soft: #245E80;
+  --need-skip: #8B9BB8;
+  --need-skip-soft: #4B5A78;
+  --simple-play-bg: rgba(200, 241, 53, 0.07);
+  --simple-play-border: rgba(200, 241, 53, 0.4);
 }
 
 :root[data-theme="light"] {
@@ -4344,6 +4354,16 @@ body:has(.stage-modal-open) .neon-dock > * {
   --simple-market-bg: rgba(3, 105, 161, 0.08);
   --simple-market-border: rgba(3, 105, 161, 0.4);
   --simple-market-text: #0369A1;
+  --need-track: #E2E8F0;
+  --need-pick: #4D7C0F;
+  --need-pick-soft: #A3E635;
+  --need-fair: #B45309;
+  --need-fair-soft: #FCD34D;
+  --need-market-soft: #7DD3FC;
+  --need-skip: #64748B;
+  --need-skip-soft: #A9B6C8;
+  --simple-play-bg: #F7FEE7;
+  --simple-play-border: #84CC16;
 }
 
 /* En Simple, Liga y Periodo abren el carril: sin filete ni sangría a la izquierda. */
@@ -4377,8 +4397,8 @@ body:has(.stage-modal-open) .neon-dock > * {
 
 .simple-notice {
   display: flex;
-  align-items: flex-start;
-  gap: 8px;
+  align-items: center;
+  gap: 14px;
   padding: 10px 12px;
   border-radius: 12px;
   border: 1px solid var(--surface-border-strong);
@@ -4386,10 +4406,12 @@ body:has(.stage-modal-open) .neon-dock > * {
   color: var(--text-secondary);
 }
 
-.simple-notice svg { margin-top: 1px; color: var(--accent-ink); }
+.simple-notice .need-bar { flex: none; width: 80px; }
 
+/* Abrir las descartadas de un partido no estira la tarjeta de al lado. */
 .simple-grid {
   display: grid;
+  align-items: start;
   gap: 12px;
   grid-template-columns: minmax(0, 1fr);
 }
@@ -4402,111 +4424,135 @@ body:has(.stage-modal-open) .neon-dock > * {
   .simple-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 
-.simple-card {
-  display: flex;
-  flex-direction: column;
-  height: 100%;
-  padding: 14px;
-}
+.simple-card { padding: 14px; }
 
 @media (min-width: 640px) {
   .simple-card { padding: 16px; }
 }
 
-.simple-chip {
-  padding: 2px 8px;
-  border-radius: 999px;
-  border: 1px solid var(--surface-border-strong);
-  color: var(--text-secondary);
-  font-weight: 700;
-  white-space: nowrap;
-}
-
-.simple-side {
+.simple-teams {
   display: flex;
   align-items: center;
-  gap: 10px;
-  min-height: 56px;
-  padding: 6px 10px;
-  border-radius: 12px;
-  background-color: var(--card-inset);
+  gap: 8px;
+  margin-top: 8px;
 }
 
-.simple-side[data-rec="true"] {
+.simple-teams > span:nth-child(2) { margin-right: auto; }
+.simple-teams > span:nth-child(4) { margin-left: auto; text-align: right; }
+
+.simple-play {
+  margin-top: 12px;
+  padding: 12px 12px 4px;
+  border-radius: 14px;
+  background-color: var(--simple-play-bg);
+  box-shadow: inset 0 0 0 1px var(--simple-play-border);
+}
+
+.simple-play[data-tone="fair"] {
+  background-color: var(--simple-fair-bg);
+  box-shadow: inset 0 0 0 1px var(--simple-fair-border);
+}
+
+/* 2/3 solo mercado (RLM + Sharp, el modelo no lo confirma): Info/Sky, distinto del pick lima. */
+.simple-play[data-tone="market"] {
+  background-color: var(--simple-market-bg);
+  box-shadow: inset 0 0 0 1px var(--simple-market-border);
+}
+
+.simple-tag {
+  padding: 2px 10px;
+  border-radius: 999px;
+  font-weight: 700;
+  color: var(--color-bg-base);
+  background-color: var(--color-accent-lime);
+}
+
+.simple-tag[data-tone="pick"] { font-weight: 800; letter-spacing: 0.04em; }
+
+.simple-tag[data-tone="fair"] {
+  color: var(--simple-fair-text);
+  background-color: transparent;
+  box-shadow: inset 0 0 0 1px var(--simple-fair-border);
+}
+
+.simple-tag[data-tone="market"] {
+  color: var(--simple-market-text);
+  background-color: transparent;
+  box-shadow: inset 0 0 0 1px var(--simple-market-border);
+}
+
+.simple-tag[data-tone="skip"] {
+  color: var(--text-secondary);
+  background-color: transparent;
   box-shadow: inset 0 0 0 1px var(--surface-border-strong);
 }
 
-.simple-line { font-size: var(--text-body); color: var(--text-secondary); }
+:root[data-theme="light"] .simple-tag[data-tone="pick"] { box-shadow: inset 0 0 0 1px #4D7C0F; }
 
-.simple-pct {
-  font-size: var(--text-display);
-  line-height: 1;
-  font-weight: 800;
-  font-variant-numeric: tabular-nums;
-  color: var(--text-secondary);
-}
+.simple-pct { color: var(--accent-ink); }
+.simple-play[data-tone="fair"] .simple-pct { color: var(--simple-fair-text); }
+.simple-play[data-tone="market"] .simple-pct { color: var(--simple-market-text); }
+.simple-note { color: var(--simple-fair-text); }
 
-.simple-pct[data-rec="true"] { color: var(--accent-ink); }
-
-.simple-bar {
-  display: flex;
-  gap: 2px;
-  height: 10px;
+/* Barra con raya: --p = probabilidad del modelo, --need = lo que hay que ganar a ese momio. */
+.need-bar {
+  --soft: var(--need-pick-soft);
+  --strong: var(--need-pick);
+  position: relative;
+  height: 12px;
   border-radius: 999px;
-  overflow: hidden;
-  background-color: var(--card-inset);
+  background: linear-gradient(
+    90deg,
+    var(--soft) min(var(--p), var(--need)),
+    var(--strong) 0 var(--p),
+    var(--need-track) 0
+  );
 }
 
-.simple-bar > span { display: block; height: 100%; }
-.simple-bar > span[data-rec="true"] { background-color: var(--read-pick); }
-.simple-bar > span[data-rec="false"] { background-color: var(--read-other); }
-.simple-bar > span[data-push] { background-color: var(--surface-border-strong); }
+.need-bar::after {
+  content: '';
+  position: absolute;
+  inset-block: -4px;
+  left: var(--need);
+  width: 3px;
+  margin-left: -1.5px;
+  border-radius: 2px;
+  background-color: var(--text-primary);
+}
 
-.simple-strip {
+.need-bar[data-tone="fair"] { --soft: var(--need-fair-soft); --strong: var(--need-fair); }
+.need-bar[data-tone="market"] { --soft: var(--need-market-soft); --strong: var(--simple-market-text); }
+.need-bar[data-tone="skip"] { --soft: var(--need-skip-soft); --strong: var(--need-skip); }
+
+.need-label { position: relative; height: 16px; margin: 6px 0 5px; }
+.need-label > span { position: absolute; right: calc(100% - var(--need)); white-space: nowrap; }
+.need-label[data-right="true"] > span { right: auto; left: var(--need); }
+
+.simple-skips {
+  margin-top: 12px;
+  border-radius: 14px;
+  background-color: var(--card-inset);
+  box-shadow: inset 0 0 0 1px var(--surface-border);
+}
+
+.simple-skips > summary {
   display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 2px 8px;
-  padding: 10px 12px;
-  border-radius: 12px;
-  font-weight: 600;
-}
-
-.simple-strip[data-tone="pick"] {
-  background-color: var(--color-accent-lime);
-  color: var(--color-bg-base);
-}
-
-:root[data-theme="light"] .simple-strip[data-tone="pick"] {
-  box-shadow: inset 0 0 0 1px #4D7C0F;
-}
-
-.simple-strip[data-tone="pick"] strong { font-weight: 800; letter-spacing: 0.04em; }
-
-.simple-strip[data-tone="fair"] {
-  background-color: var(--simple-fair-bg);
-  box-shadow: inset 0 0 0 1px var(--simple-fair-border);
+  align-items: center;
+  gap: 10px;
+  min-height: 48px;
+  padding-inline: 12px;
+  border-radius: 14px;
+  font-weight: 700;
   color: var(--text-primary);
+  cursor: pointer;
+  list-style: none;
 }
 
-.simple-strip[data-tone="fair"] strong { color: var(--simple-fair-text); font-weight: 700; }
-
-/* 2/3 solo mercado (RLM + Sharp, el modelo no lo confirma): Info/Sky, distinto del pick lima. */
-.simple-strip[data-tone="market"] {
-  background-color: var(--simple-market-bg);
-  box-shadow: inset 0 0 0 1px var(--simple-market-border);
-  color: var(--text-primary);
-}
-
-.simple-strip[data-tone="market"] strong { color: var(--simple-market-text); font-weight: 700; }
-.simple-card[data-tone="market"] .simple-pct[data-rec="true"] { color: var(--simple-market-text); }
-.simple-card[data-tone="market"] .simple-bar > span[data-rec="true"] { background-color: var(--simple-market-text); }
-
-.simple-stat {
-  padding: 8px 10px;
-  border-radius: 12px;
-  background-color: var(--card-inset);
-}
+.simple-skips > summary::-webkit-details-marker { display: none; }
+.simple-skips > summary svg { transform: rotate(90deg); }
+.simple-skips[open] > summary svg { transform: rotate(-90deg); }
+.simple-skips > ul { display: grid; gap: 14px; padding: 4px 12px 14px; }
+.simple-skips .need-bar { margin: 8px 0 7px; }
 
 .simple-follow {
   display: inline-flex;
@@ -4521,9 +4567,6 @@ body:has(.stage-modal-open) .neon-dock > * {
   background-color: var(--color-accent-lime);
   color: var(--color-bg-base);
 }
-
-/* Momio, unidades y Seguir quedan al pie aunque las tarjetas de una fila midan distinto. */
-.simple-card > dl { margin-top: auto; padding-top: 12px; }
 
 :root[data-theme="light"] .simple-follow[data-tone="pick"]:not([data-tracked="true"]) {
   box-shadow: inset 0 0 0 1px #4D7C0F;
