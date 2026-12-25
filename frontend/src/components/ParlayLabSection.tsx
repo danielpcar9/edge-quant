@@ -907,7 +907,7 @@ const BOOSTER_FIELDS = [
   ['pct', 'Boost %'],
   ['legs', 'Patas mínimas'],
   ['odds', 'Momio mínimo'],
-  ['max', 'Monto máximo'],
+  ['max', 'Máximo (MXN)'],
 ] as const;
 
 function BoosterBuilder({ signals, nowMs, draft, rule, onChange, onUse }: BoosterBuilderProps) {
