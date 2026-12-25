@@ -215,6 +215,36 @@ function priceTicket(probs: readonly LineProb[], decs: readonly (number | null)[
   return { win, fairDec: hi, ev: ticketDec === null ? null : evAt(ticketDec) };
 }
 
+/** A book's odds boost: the profit part of the ticket price grows by `pct` when its rules are met. */
+export interface BoosterRule {
+  pct: number;
+  minLegs: number;
+  /** Lowest decimal price each leg may have. */
+  minDec: number;
+  maxStake: number | null;
+  sports: readonly ActiveSignal['sport'][];
+}
+
+export const boostDec = (dec: number, pct: number): number => 1 + (dec - 1) * (1 + pct / 100);
+export const unboostDec = (dec: number, pct: number): number => 1 + (dec - 1) / (1 + pct / 100);
+
+/** Why the ticket does not earn the boost yet; null when every checkable rule is met. */
+export function boosterIssue(
+  legs: readonly { sport: ActiveSignal['sport'] | null; dec: number | null }[],
+  rule: BoosterRule
+): string | null {
+  if (legs.length < rule.minLegs) {
+    const n = rule.minLegs - legs.length;
+    return `${n === 1 ? 'Falta 1 pata' : `Faltan ${n} patas`} para el booster.`;
+  }
+  const low = legs.filter((l) => l.dec !== null && l.dec < rule.minDec - 1e-9).length;
+  if (low > 0) return `${low === 1 ? '1 pata paga' : `${low} patas pagan`} menos del momio mínimo del booster.`;
+  if (legs.some((l) => l.sport !== null && !rule.sports.includes(l.sport))) {
+    return `Hay patas que no son de ${rule.sports.join(' o ')}.`;
+  }
+  return null;
+}
+
 export type ParlayVerdict = 'ev_plus' | 'model_only' | 'market_only' | 'negative';
 
 export interface ParlayResult {
@@ -231,10 +261,13 @@ export interface ParlayResult {
 
 export function evaluateParlay(
   legs: readonly PricedLeg[],
-  ticketDec: number | null,
-  kellyFactor = 0.25
+  rawDec: number | null,
+  kellyFactor = 0.25,
+  boost: Pick<BoosterRule, 'pct' | 'minLegs'> | null = null
 ): ParlayResult | null {
   if (legs.length < PARLAY_MIN_LEGS) return null;
+  const paid = (dec: number, n: number) => (boost && n >= boost.minLegs ? boostDec(dec, boost.pct) : dec);
+  const ticketDec = rawDec === null ? null : paid(rawDec, legs.length);
   const side = (list: readonly PricedLeg[], key: 'model' | 'market', dec: number | null) =>
     priceTicket(list.map((l) => l[key]), list.map((l) => l.dec), dec);
   const model = side(legs, 'model', ticketDec);
@@ -243,7 +276,7 @@ export function evaluateParlay(
   let verdict: ParlayVerdict | null = null;
   let stakeFraction = 0;
   let withoutPromo: ParlayResult['withoutPromo'] = null;
-  if (ticketDec !== null && model.ev !== null && market.ev !== null) {
+  if (rawDec !== null && ticketDec !== null && model.ev !== null && market.ev !== null) {
     verdict =
       model.ev > 0 && market.ev > 0
         ? 'ev_plus'
@@ -258,7 +291,7 @@ export function evaluateParlay(
     const promos = legs.filter((l) => l.promo);
     const rest = legs.filter((l) => !l.promo);
     const promoDec = promos.reduce((acc, l) => acc * (l.dec ?? 1), 1);
-    const dec = ticketDec / promoDec;
+    const dec = paid(rawDec / promoDec, rest.length);
     if (promos.length > 0 && rest.length > 0 && dec > 1) {
       withoutPromo = {
         dec,
@@ -304,4 +337,64 @@ export function rankAutoLegs(signals: readonly ActiveSignal[], nowMs: number): A
   }
   legs.sort((a, b) => b.model.win - a.model.win || legEv(b.model, b.dec) - legEv(a.model, a.dec));
   return legs.filter((l, i) => legs.findIndex((x) => x.id === l.id) === i);
+}
+
+/** Assumed book margin per leg, used only to choose a line likely to be priced at or above the minimum. */
+export const BOOSTER_ASSUMED_MARGIN = 0.04;
+
+export interface BoosterLeg extends PricedLeg {
+  signal: ActiveSignal;
+  side: SideComparison;
+  line: number;
+  /** Lowest price to accept for this leg: the rule's minimum or the ticket's break-even share. */
+  askDec: number;
+}
+
+/**
+ * The boost pays for the margin, so the best ticket has the minimum number of legs, each as likely as the
+ * minimum price allows. One half-point line per game (no pushes), the side where the model is most above
+ * the market first. The value is judged with both probabilities, never with the model alone.
+ */
+export function buildBoosterLegs(
+  signals: readonly ActiveSignal[],
+  nowMs: number,
+  rule: BoosterRule
+): { legs: BoosterLeg[]; games: number; rawMinDec: number; maxMargin: number } {
+  const cap = (1 - BOOSTER_ASSUMED_MARGIN) / rule.minDec;
+  const pool: BoosterLeg[] = [];
+  for (const s of signals) {
+    if (!rule.sports.includes(s.sport) || (s.market !== 'spreads' && s.market !== 'totals')) continue;
+    if (!isBettable(s, nowMs) || Date.parse(s.commence_time) > nowMs + AUTO_HORIZON_H * 3_600_000) continue;
+    if (s.injury_shock || s.stale_consensus || s.odds_missing) continue;
+    for (const side of s.sides) {
+      const span = lineRange(s);
+      let best: { line: number; market: LineProb } | null = null;
+      for (let line = Math.floor(side.market_line - span) + 0.5; line <= side.market_line + span; line += 1) {
+        if (line < 0 && s.market === 'totals') continue;
+        const market = marketLegProb(s, side, line);
+        if (market && market.win <= cap && (!best || market.win > best.market.win)) best = { line, market };
+      }
+      if (!best || best.market.win < cap - 0.06) continue;
+      pool.push({
+        id: s.game_id,
+        promo: false,
+        dec: null,
+        askDec: rule.minDec,
+        model: modelLegProb(s, side, best.line),
+        signal: s,
+        side,
+        ...best,
+      });
+    }
+  }
+  pool.sort((a, b) => b.model.win / b.market.win - a.model.win / a.market.win);
+  const unique = pool.filter((l, i) => pool.findIndex((x) => x.id === l.id) === i);
+  const legs = unique.slice(0, rule.minLegs);
+  const result = legs.length === rule.minLegs ? evaluateParlay(legs, null) : null;
+  if (!result) return { legs: [], games: unique.length, rawMinDec: 0, maxMargin: 0 };
+  const rawMinDec = unboostDec(result.minDec, rule.pct);
+  const win = Math.min(result.model.win, result.market.win);
+  const keep = (rawMinDec * win) ** (1 / legs.length);
+  for (const l of legs) l.askDec = Math.max(rule.minDec, keep / Math.min(l.model.win, l.market.win));
+  return { legs, games: unique.length, rawMinDec, maxMargin: 1 - keep };
 }

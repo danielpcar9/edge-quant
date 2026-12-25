@@ -231,7 +231,8 @@ Figma: página *Partidos · Filtros* en `DzGyjvwTurShNV5cqfB9aT` (componentes *F
 | Color | Lima = modelo a favor o «EV+» con modelo **y** mercado; ámbar = solo uno de los dos, o aviso de promoción anulada; rosa = EV negativo. El texto siempre dice lo mismo que el color. |
 | 360 px | Pestañas «Seguimiento», «Escalera», «Parlay Lab» sin ícono bajo 430 px; cifras de los tiles en `text-body` + `whitespace-nowrap` (sube a `text-title` desde `sm`). |
 | Reversible | Quitar una pata, vaciar o cargar otro parlay se aplica al instante con «Deshacer». |
-| Peso (decisión de Daniel) | +7,222 B gz (576,444 → 583,666 B = 569.99 KiB), 0 dependencias nuevas. Nuevo tope **≤ 570 KiB**. |
+| Peso (decisión de Daniel) | +7,222 B gz (576,444 → 583,666 B = 569.99 KiB), 0 dependencias nuevas. Tope de entonces: 570 KiB. |
+| Booster | Segmentado «Normal / Booster» en la tarjeta principal; tres preajustes en `read-btn` con `aria-pressed` y reglas editables en `<details>`. Cada pata muestra la probabilidad del mercado y el momio que hay que pedir; nunca un precio inventado de la casa. En el boleto: casilla «Aplicar booster», cuota sin boost y aviso ámbar si no cumple las reglas. El lápiz abre línea ±0.5 y cuota en una fila propia. Peso: +2,594 B gz → 586,260 B = 572.52 KiB, 0 dependencias nuevas. Nuevo tope **≤ 575 KiB** (decisión de Daniel). |
 
 ## 6.6 Menú principal del encabezado (`App.tsx`, bloque *Menú principal* de `index.css`)
 
