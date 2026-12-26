@@ -98,6 +98,7 @@ Definidos en `:root`, `:root[data-theme="light"]` y `@supports (color: light-dar
   - **NBA:** `cdn.nba.com` SVG → fallback ESPN `500-dark` → ESPN `500` → badge abreviado.
   - **NFL:** `static.www.nfl.com` SVG → fallback ESPN `500-dark` → ESPN `500` → badge.
   - **NHL:** `assets.nhle.com` SVG → fallback ESPN `500-dark` → ESPN `500` → badge.
+    En Light, Lightning y Maple Leafs (blancos en `_dark.svg`) usan `_light.svg` por CSS (`content: url()`), 0 B de JS. Revisados los 94 SVG oficiales (30 NBA, 32 NFL, 32 NHL) a 40 px en Dark y Light.
 - **LCP / Imagen:** `width`/`height` explícitos, `decoding="async"`, nunca combinar `fetchPriority="high"` con `loading="lazy"`.
 
 ---
