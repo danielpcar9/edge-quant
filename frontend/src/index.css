@@ -4433,8 +4433,13 @@ body:has(.stage-modal-open) .neon-dock > * {
 .simple-teams {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   margin-top: 8px;
+}
+
+/* Timberwolves, Buccaneers…: dos nombres largos con logos de 40 px caben a 360 px. */
+@media (max-width: 389px) {
+  .simple-teams > span:nth-child(even) { font-size: var(--text-body); }
 }
 
 .simple-teams > span:nth-child(2) { margin-right: auto; }

@@ -169,11 +169,11 @@ function GameCard({ game, ...props }: CardProps & { game: SimpleGame }) {
         {sport} · {sched.isLive ? `${sched.dayTag} · en curso` : sched.dateLabel}
       </p>
       <h3 id={titleId} className="simple-teams font-display-condensed text-title font-bold simple-text">
-        <TeamLogo sport={sport} team={away} size={32} />
+        <TeamLogo sport={sport} team={away} size={40} />
         <span>{getShortTeamMascot(away)}</span>
         <span className="text-small font-normal normal-case simple-muted">en</span>
         <span>{getShortTeamMascot(home)}</span>
-        <TeamLogo sport={sport} team={home} size={32} />
+        <TeamLogo sport={sport} team={home} size={40} />
       </h3>
 
       {game.plays.map((s) => (
