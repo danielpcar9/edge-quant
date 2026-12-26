@@ -14537,7 +14537,7 @@ def test_last_signals_same_side_skip_injury_shock_and_1h_grading(tmp_path: Path)
                 )
     kick = {"commence_time": tip.isoformat()}
     cards = [
-        _last_card("totals", "under", "UNDER 43.5", 43.5, -108, game_id="a", **kick),
+        _last_card("totals", "under", "UNDER 39.5", 39.5, -108, game_id="a", **kick),  # same side, line moved
         _last_card("totals", "under", "UNDER 43.5", 43.5, -108, injury_shock=True, game_id="b", **kick),
         _last_card("spreads_1h", "away", "Green Bay Packers +0.5", 0.5, -115, game_id="a", odds_missing=True, **kick),
     ]
@@ -14545,7 +14545,8 @@ def test_last_signals_same_side_skip_injury_shock_and_1h_grading(tmp_path: Path)
     client = TestClient(create_app(db_path=db_file))
     tot = client.get("/api/validation/clv?market=spreads").json()["by_market"]["totals"]
     at = {r["game_id"]: r["at_start"] for r in tot["recent_signals"]}
-    assert at == {"a": {"state": "same", "side": "UNDER 43.5", "outcome": "win"}, "b": {"state": "skip"}}
+    assert at == {"a": {"state": "same", "side": "UNDER 39.5", "outcome": "loss"}, "b": {"state": "skip"}}
+    assert {r["game_id"]: r["outcome"] for r in tot["recent_signals"]}["a"] == "win"  # UNDER 44.5 won, 39.5 lost
     half = client.get("/api/validation/clv?market=spreads_1h").json()["by_market"]["spreads_1h"]
     (row,) = half["last_signals"]["rows"]
     assert (row["home_score"], row["away_score"], row["outcome"]) == (3, 7, "win")  # graded on the 1H score

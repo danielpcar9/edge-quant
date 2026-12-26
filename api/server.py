@@ -2047,7 +2047,7 @@ def create_app(db_path: Path | None = None) -> FastAPI:
                 for r in last_own.values():
                     r["home_score"], r["away_score"] = r.get("home_score_1h"), r.get("away_score_1h")
 
-            def _graded_side_odds(r: dict[str, Any]) -> float | None:
+            def _graded_side_odds(r: dict[str, Any], is_ml_mkt: bool = is_ml_mkt) -> float | None:
                 """Real American odds taken at signal time (signals_log.side_odds); ML falls back to its label."""
                 raw = r.get("side_odds")
                 if raw is not None and float(raw) != 0.0:
@@ -2073,7 +2073,7 @@ def create_app(db_path: Path | None = None) -> FastAPI:
                 rec_str = str(r["recommended_side"])
                 rec_upper = rec_str.strip().upper()
                 rec_lower = rec_str.lower()
-                odds = _graded_side_odds(r)
+                odds = _graded_side_odds(r, is_ml_mkt)
                 win_profit = round(stake * american_to_decimal_profit(odds), 3) if odds is not None else None
                 # Without the real taken price a decided pick counts in win rate but never in ROI: excluding only the
                 # wins (and keeping the losses) biased ROI down
