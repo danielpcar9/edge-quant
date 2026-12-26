@@ -212,7 +212,9 @@ export function TopFiveCard({
 
       {/* Top row: Logo + Matchup + Badges + Rank # */}
       <div className="flex items-start justify-between gap-2.5">
-        <div className="flex min-w-0 items-center gap-2.5">
+        {/* flex-1: con el ancho justo del texto, la captura al compartir (html-to-image fija cada
+            ancho) bajaba una etiqueta de línea y tapaba el partido y la hora. */}
+        <div className="flex min-w-0 flex-1 items-center gap-2.5">
           {isSpreadOrMl ? (
             <TeamLogo
               sport={signal.sport}
@@ -231,7 +233,7 @@ export function TopFiveCard({
               priority={!staticRender && isLead ? 'high' : undefined}
             />
           )}
-          <div className="min-w-0">
+          <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-1.5">
               <span
                 className={`rounded-full px-2 py-0.5 text-caption font-bold whitespace-nowrap ${
