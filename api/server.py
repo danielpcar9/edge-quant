@@ -77,6 +77,7 @@ from validation.clv_tracker import (
     selection_bias_kpis,
     update_clv_records,
 )
+from validation.last_signals import is_actionable, load_last_signals, sibling_market, state_at_start
 
 
 def _real_odds(odds: Any) -> float | None:
@@ -2039,6 +2040,13 @@ def create_app(db_path: Path | None = None) -> FastAPI:
                 d["opening_line"] = float(d["market_line_at_signal"])
                 records.append(d)
 
+            last_own = load_last_signals(conn, target_market)
+            sibling = sibling_market(target_market)
+            last_sibling = load_last_signals(conn, sibling) if sibling else {}
+            if is_1h_mkt:
+                for r in last_own.values():
+                    r["home_score"], r["away_score"] = r.get("home_score_1h"), r.get("away_score_1h")
+
             def _graded_side_odds(r: dict[str, Any]) -> float | None:
                 """Real American odds taken at signal time (signals_log.side_odds); ML falls back to its label."""
                 raw = r.get("side_odds")
@@ -2048,7 +2056,9 @@ def create_app(db_path: Path | None = None) -> FastAPI:
                     return parse_label_american_odds(str(r["recommended_side"]))
                 return None
 
-            def _evaluate_bet_outcome(r: dict[str, Any]) -> tuple[str | None, float | None]:
+            def _evaluate_bet_outcome(
+                r: dict[str, Any], is_ml_mkt: bool = is_ml_mkt
+            ) -> tuple[str | None, float | None]:
                 """
                 Compute win/loss/push and unit profit across spreads, totals, and moneyline at the REAL side odds
                 stored at signal time (puck lines at -200/+170 etc.), never at an assumed -110.
@@ -2150,6 +2160,76 @@ def create_app(db_path: Path | None = None) -> FastAPI:
                     "mae_vs_closing": round(st["mae_vs_closing"], 2),
                 }
 
+            def _at_start(r: dict[str, Any]) -> dict[str, Any] | None:
+                """What the card said at kickoff for a frozen first signal (None: the game predates the record)."""
+                found = state_at_start(r, target_market, last_own, last_sibling)
+                if found is None:
+                    return None
+                state, last = found
+                if last is None:
+                    return {"state": state}
+                outcome, _ = _evaluate_bet_outcome(last, is_ml_mkt=last["market"] == "moneyline")
+                return {"state": state, "side": last["recommended_side"], "outcome": outcome}
+
+            def _last_signals_report() -> dict[str, Any]:
+                """Own record of the signals still on the cards at kickoff (no CLV: it is ~0 minutes before the close)."""
+                rows: list[dict[str, Any]] = []
+                for r in sorted(
+                    last_own.values(), key=lambda x: (str(x["commence_time"]), str(x["game_id"])), reverse=True
+                ):
+                    if not is_actionable(r):
+                        continue
+                    outcome, profit = _evaluate_bet_outcome(r)
+                    if outcome is None:
+                        continue
+                    start, seen = parse_utc(str(r["commence_time"])), parse_utc(str(r["captured_at"]))
+                    rows.append(
+                        {
+                            "sport": r["sport"],
+                            "market": target_market,
+                            "game_id": r["game_id"],
+                            "matchup": f"{r['away_team']} @ {r['home_team']}",
+                            "recommended_side": r["recommended_side"],
+                            "fair_line": r["fair_line"],
+                            "market_line_at_signal": r["market_line"],
+                            "side_odds": r["side_odds"],
+                            "rlm_detected": bool(r["rlm_detected"]),
+                            "sharp_money_detected": bool(r["sharp_money_detected"]),
+                            "tier": int(r["tier"]),
+                            "stake_units": float(r["stake_units"]),
+                            "bookmaker": str(r["bookmaker"] or "consensus"),
+                            "home_score": r["home_score"],
+                            "away_score": r["away_score"],
+                            "outcome": outcome,
+                            "profit_units": round(profit, 2) if profit is not None else 0.0,
+                            "odds_missing": outcome in ("win", "loss") and profit is None,
+                            "commence_time": r["commence_time"],
+                            "timestamp": r["captured_at"],
+                            "minutes_before": int((start - seen).total_seconds() // 60),
+                        }
+                    )
+
+                def _record(subset: list[dict[str, Any]]) -> dict[str, Any]:
+                    priced = [x for x in subset if x["outcome"] != "push" and not x["odds_missing"]]
+                    risked = sum(x["stake_units"] for x in priced)
+                    net = sum(x["profit_units"] for x in priced)
+                    return {
+                        "count": len(subset),
+                        "wins": sum(x["outcome"] == "win" for x in subset),
+                        "losses": sum(x["outcome"] == "loss" for x in subset),
+                        "pushes": sum(x["outcome"] == "push" for x in subset),
+                        "net_units": round(net, 2),
+                        "roi_pct": round(net / risked * 100.0, 1) if risked > 0 else 0.0,
+                    }
+
+                return {
+                    "record": {
+                        "ALL": _record(rows),
+                        **{sp: _record([x for x in rows if x["sport"] == sp]) for sp in ("NFL", "NBA", "NHL")},
+                    },
+                    "rows": rows,
+                }
+
             nfl_rows = [r for r in records if r["sport"] == "NFL"]
             nba_rows = [r for r in records if r["sport"] == "NBA"]
             nhl_rows = [r for r in records if r["sport"] == "NHL"]
@@ -2196,6 +2276,7 @@ def create_app(db_path: Path | None = None) -> FastAPI:
                         "odds_missing": outcome in ("win", "loss") and profit is None,
                         "commence_time": r.get("commence_time"),
                         "timestamp": r["timestamp"],
+                        "at_start": _at_start(r),
                     }
                 )
 
@@ -2226,6 +2307,7 @@ def create_app(db_path: Path | None = None) -> FastAPI:
                 },
                 "quality_flags": quality_flag_counts(records),
                 "recent_signals": recent_signals_payload,
+                "last_signals": _last_signals_report(),
                 "selection_bias": selection_bias_kpis(conn, target_market, records),
             }
 

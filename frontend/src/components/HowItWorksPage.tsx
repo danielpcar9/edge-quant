@@ -257,7 +257,7 @@ export function HowItWorksPage({
                 los resultados se emparejen.
               </>
             ) : (
-              'Todas las señales se registran automáticamente antes del inicio y se comparan contra el precio de cierre del mercado.'
+              'La primera señal de cada partido se registra antes del inicio y se compara contra el precio de cierre del mercado.'
             )}
           </p>
         </div>

@@ -42,6 +42,7 @@ def test_step1_sqlite_wal_schema(tmp_path: Path) -> None:
     assert set(info["tables"]) == {
         "data_quality_reports",
         "games",
+        "last_signals",
         "model_predictions_log",
         "moneyline_odds",
         "moneyline_quote_rejections",
@@ -14433,3 +14434,135 @@ def test_nhl_injury_fallback_window_signals_are_flagged_and_out_of_the_m03_clean
         ).fetchall()
     assert [tuple(r) for r in late] == [(420, NHL_INJURY_FALLBACK_FLAG, None), (421, NHL_INJURY_FALLBACK_FLAG, None)]
     assert len(reports) == 2 and json.loads(reports[1][0])["flagged_ids"] == [420, 421]
+
+
+def _last_card(market: str, side_key: str, side: str, line: float, odds: float, verdict: str = "PICK", **kw) -> dict:
+    return {
+        "game_id": "phi_lal", "market": market, "commence_time": "2026-12-25T22:00:00+00:00", "side_key": side_key,
+        "recommended_side": side, "side_fair_line": line + 1, "side_market_line": line, "side_odds": odds,
+        "odds_missing": False, "verdict": verdict, "stake_units": 0.0 if verdict == "SKIP" else 0.5, "tier": 2,
+        "injury_shock": False, "bookmaker": "consensus", "confluence_pillars": {"rlm": True, "sharp_money": True}, **kw,
+    }  # fmt: skip
+
+
+def test_last_signals_record_what_the_card_said_at_kickoff(tmp_path: Path) -> None:
+    """PHI @ LAL 2026-12-25: first signals on the Lakers, the card ended on Philadelphia ML. Both must be auditable."""
+    from validation.last_signals import capture_last_signals
+
+    db_file = tmp_path / "last.db"
+    init_db(db_path=db_file)
+    tip = datetime(2026, 12, 25, 22, 0, tzinfo=timezone.utc)
+    first_ts = (tip - timedelta(hours=40)).isoformat()
+    with db_session(db_path=db_file) as conn:
+        conn.executemany(
+            "INSERT INTO games (game_id, sport, home_team, away_team, commence_time, status) VALUES (?, 'NBA', ?, ?, ?, 'scheduled')",
+            [
+                ("phi_lal", "Los Angeles Lakers", "Philadelphia 76ers", tip.isoformat()),
+                ("old", "Denver Nuggets", "Utah Jazz", (tip - timedelta(days=2)).isoformat()),
+                ("quiet", "Boston Celtics", "Miami Heat", tip.isoformat()),
+            ],
+        )
+        for gid, market, side, line in (
+            ("phi_lal", "spreads", "Los Angeles Lakers -4.5", -4.5),
+            ("phi_lal", "moneyline", "Los Angeles Lakers ML (-157)", 58.7),
+            ("old", "spreads", "Denver Nuggets -3.5", -3.5),
+        ):
+            conn.execute(
+                "INSERT INTO signals_log (game_id, timestamp, fair_line, market_line_at_signal, stat_edge, recommended_side, "
+                "stake_units, closing_line, clv_points, tier, market, side_odds, opp_odds) "
+                "VALUES (?, ?, -9.0, ?, 4.5, ?, 0.5, -2.0, -2.5, 2, ?, -113, -107)",
+                (gid, (tip - timedelta(hours=70)).isoformat() if gid == "old" else first_ts, line, side, market),
+            )
+
+    def sync(minutes_before: float, *cards: dict) -> int:
+        return capture_last_signals([{"signals": list(cards)}], db_path=db_file, now=tip - timedelta(minutes=minutes_before))
+
+    quiet = _last_card("totals", "over", "OVER 220.5", 220.5, -110, "SKIP", game_id="quiet")
+    lal_sp = _last_card("spreads", "home", "Los Angeles Lakers -4.5", -4.5, -113)
+    lal_ml = _last_card("moneyline", "home", "Los Angeles Lakers ML (-157)", 58.7, -157)
+    assert sync(2400, lal_sp, lal_ml, quiet) == 2  # a game that never had a signal is not stored
+    lal_skip = _last_card("spreads", "home", "Los Angeles Lakers +1.5", 1.5, -114, "SKIP")
+    phi_ml = _last_card("moneyline", "away", "Philadelphia 76ers ML (-105)", 48.0, -105)
+    assert sync(9, lal_skip, phi_ml) == 2
+    # Kickoff freezes the row, whatever a later payload says
+    assert sync(0, lal_sp, lal_ml) == 0 and sync(-30, lal_sp, lal_ml) == 0
+
+    client = TestClient(create_app(db_path=db_file))
+    before = client.get("/api/validation/clv?market=spreads").json()
+    assert before["last_signals"]["record"]["ALL"]["count"] == 0  # nothing graded until the game is final
+    with db_session(db_path=db_file) as conn:
+        conn.execute("UPDATE games SET status = 'final', home_score = 104, away_score = 126")
+
+    res = client.get("/api/validation/clv?market=spreads").json()
+    ml, sp = res["by_market"]["moneyline"], res["by_market"]["spreads"]
+    # The frozen first signals and their aggregates are untouched
+    assert [r["recommended_side"] for r in ml["recent_signals"]] == ["Los Angeles Lakers ML (-157)"]
+    assert ml["recent_signals"][0]["outcome"] == "loss" and ml["overall"]["count"] == 1
+    # The last signal has its own graded record at its own price
+    (last,) = ml["last_signals"]["rows"]
+    assert (last["recommended_side"], last["outcome"], last["minutes_before"]) == ("Philadelphia 76ers ML (-105)", "win", 9)
+    assert last["rlm_detected"] and last["sharp_money_detected"] and last["profit_units"] == round(0.5 * 100 / 105, 2)
+    assert ml["last_signals"]["record"]["ALL"] == ml["last_signals"]["record"]["NBA"] == {
+        "count": 1, "wins": 1, "losses": 0, "pushes": 0, "net_units": 0.48, "roi_pct": 96.0,
+    }  # fmt: skip
+    assert ml["last_signals"]["record"]["NHL"]["count"] == 0
+    # Each first signal says how it arrived at kickoff; the spread row points to the pick alive in Moneyline
+    phi = {"side": "Philadelphia 76ers ML (-105)", "outcome": "win"}
+    assert ml["recent_signals"][0]["at_start"] == {"state": "changed", **phi}
+    by_game = {r["game_id"]: r["at_start"] for r in sp["recent_signals"]}
+    assert by_game["phi_lal"] == {"state": "other_market", **phi}
+    assert by_game["old"] is None  # finished before the record existed: unknown, never guessed
+    assert sp["last_signals"]["rows"] == []  # a SKIP at kickoff is not a pick
+
+
+def test_last_signals_same_side_skip_injury_shock_and_1h_grading(tmp_path: Path) -> None:
+    from validation.last_signals import capture_last_signals
+
+    db_file = tmp_path / "last_b.db"
+    init_db(db_path=db_file)
+    tip = datetime(2026, 12, 27, 18, 0, tzinfo=timezone.utc)
+    with db_session(db_path=db_file) as conn:
+        for gid in ("a", "b"):
+            conn.execute(
+                "INSERT INTO games (game_id, sport, home_team, away_team, commence_time, status, home_score, away_score, "
+                "home_score_1h, away_score_1h) VALUES (?, 'NFL', 'Chicago Bears', 'Green Bay Packers', ?, 'final', 30, 10, 3, 7)",
+                (gid, tip.isoformat()),
+            )
+            for market, line in (("totals", 44.5), ("spreads_1h", -1.5)):
+                conn.execute(
+                    "INSERT INTO signals_log (game_id, timestamp, fair_line, market_line_at_signal, stat_edge, recommended_side, "
+                    "stake_units, closing_line, clv_points, tier, market, side_odds, opp_odds) "
+                    "VALUES (?, ?, 41.0, ?, 3.0, ?, 0.5, 44.0, 0.5, 2, ?, -110, -110)",
+                    (gid, (tip - timedelta(days=3)).isoformat(), line, "UNDER 44.5" if market == "totals" else "Chicago Bears -1.5", market),
+                )
+    kick = {"commence_time": tip.isoformat()}
+    cards = [
+        _last_card("totals", "under", "UNDER 43.5", 43.5, -108, game_id="a", **kick),
+        _last_card("totals", "under", "UNDER 43.5", 43.5, -108, injury_shock=True, game_id="b", **kick),
+        _last_card("spreads_1h", "away", "Green Bay Packers +0.5", 0.5, -115, game_id="a", odds_missing=True, **kick),
+    ]
+    assert capture_last_signals([{"signals": cards}], db_path=db_file, now=tip - timedelta(minutes=20)) == 3
+    client = TestClient(create_app(db_path=db_file))
+    tot = client.get("/api/validation/clv?market=spreads").json()["by_market"]["totals"]
+    at = {r["game_id"]: r["at_start"] for r in tot["recent_signals"]}
+    assert at == {"a": {"state": "same", "side": "UNDER 43.5", "outcome": "win"}, "b": {"state": "skip"}}
+    half = client.get("/api/validation/clv?market=spreads_1h").json()["by_market"]["spreads_1h"]
+    (row,) = half["last_signals"]["rows"]
+    assert (row["home_score"], row["away_score"], row["outcome"]) == (3, 7, "win")  # graded on the 1H score
+    assert row["odds_missing"] and half["last_signals"]["record"]["NFL"]["net_units"] == 0.0  # no price, never in ROI
+
+
+def test_static_bundle_captures_last_signals_and_survives_a_capture_failure(tmp_path: Path, monkeypatch) -> None:
+    import scripts.export_static as exp_mod
+
+    db_file = tmp_path / "bundle.db"
+    init_db(db_path=db_file)
+    files, meta = exp_mod.build_static_bundle(db_path=db_file)
+    assert meta["last_signals_captured"] == 0 and files["clv.json"]["last_signals"]["rows"] == []
+
+    def boom(*a, **k):
+        raise RuntimeError("capture failed")
+
+    monkeypatch.setattr(exp_mod, "capture_last_signals", boom)
+    files, meta = exp_mod.build_static_bundle(db_path=db_file)
+    assert meta["last_signals_captured"] is None and "spreads.json" in files
