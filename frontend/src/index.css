@@ -3707,6 +3707,16 @@ body:has(.stage-modal-open) .stage-dimmable-chrome > * {
   opacity: 0;
 }
 
+/* Lightning y Maple Leafs son blancos en su SVG para fondo oscuro: en Light se usa la versión
+   oficial para fondo claro. Al compartir, el src pasa a data: y esta regla ya no aplica. */
+:root[data-theme="light"] .team-logo-img[src$="/TBL_dark.svg"] {
+  content: url("https://assets.nhle.com/logos/nhl/svg/TBL_light.svg");
+}
+
+:root[data-theme="light"] .team-logo-img[src$="/TOR_dark.svg"] {
+  content: url("https://assets.nhle.com/logos/nhl/svg/TOR_light.svg");
+}
+
 @media (prefers-reduced-motion: no-preference) {
   .team-logo-img {
     transition: opacity 160ms var(--ease-standard);
