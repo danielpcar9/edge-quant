@@ -1,3 +1,4 @@
+import { auditRecord } from '../utils/auditRecord';
 import { displayBookName } from '../utils/signalSummary';
 import { useState } from 'react';
 import {
@@ -182,17 +183,19 @@ const OUTCOME_ES = { win: 'Ganada', loss: 'Perdida', push: 'Empate' } as const;
 const OUTCOME_TEXT = { win: 'text-teal-300', loss: 'text-rose-400', push: 'text-[#D1D5DB]' } as const;
 
 /** Cómo llegó al inicio la primera señal: evita leer «Perdida» como si fuera el pick que mostraba la tarjeta. */
-function AtStartLine({ at }: { at: AuditedSignalRow['at_start'] }) {
+function AtStartLine({ row }: { row: AuditedSignalRow }) {
+  const at = row.at_start;
   if (!at) return null;
   return (
     <p className="mt-0.5 text-small text-[#9CA3AF]">
       Al inicio:{' '}
       {at.state === 'skip' ? (
         'ya estaba en Skip'
-      ) : at.state === 'same' ? (
+      ) : at.state === 'same' && at.side === row.recommended_side ? (
         'seguía activa'
       ) : (
         <>
+          {at.state === 'same' && 'seguía activa en '}
           <span className="font-semibold text-[#F3F4F6]">{at.side}</span>
           {at.outcome && <span className={OUTCOME_TEXT[at.outcome]}> · {OUTCOME_ES[at.outcome]}</span>}
         </>
@@ -381,7 +384,6 @@ export function ClvAuditSection({
   const activeLeague: SportFilter = leagueOverride ?? sportFilter;
   const health = isLast ? null : getModelHealthSummary(activeClvData, activeLeague, resolvedMarketKey);
 
-  const lastRecord = lastSignals?.record[activeLeague];
   // La última señal no tiene cierre ni ventaja: se tomó minutos antes del inicio
   const baseRows: AuditedSignalRow[] =
     isLast && lastSignals
@@ -402,6 +404,9 @@ export function ClvAuditSection({
     if (confirmFilter === 'stats_only') return !r.sharp_money_detected && !r.rlm_detected;
     return true;
   });
+
+  // Mismas filas que la tabla: el récord sigue a la liga y a la confirmación elegidas
+  const lastRecord = auditRecord(confirmRows);
 
   const filteredRows = confirmRows.filter((r) => {
     if (rowFilter === 'clv_pos') return r.clv_points > 0;
@@ -561,7 +566,7 @@ export function ClvAuditSection({
 
       {/* Model Health Diagnostic Strip + Per-League CLV */}
       {isLast ? (
-        lastRecord && lastRecord.count > 0 ? (
+        lastRecord.count > 0 ? (
           <div className="elevated-card mb-5 rounded-2xl p-4 sm:rounded-3xl sm:p-6">
             <div className="grid grid-cols-3 gap-2.5">
               {[
@@ -1025,7 +1030,7 @@ export function ClvAuditSection({
                             {shortMatchup(row.matchup)}
                             {dateLabel ? ` · ${dateLabel}` : ''}
                           </p>
-                          <AtStartLine at={row.at_start} />
+                          <AtStartLine row={row} />
                         </div>
                       </div>
                     </th>
