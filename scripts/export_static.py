@@ -40,6 +40,7 @@ from ingestors.stats_nba import ingest_nba_stats, nba_ot48_status
 from ingestors.stats_nfl import ingest_nfl_stats
 from ingestors.stats_nhl import fetch_nhl_confirmed_goalies, ingest_nhl_stats
 from validation.clv_tracker import update_clv_records
+from validation.last_signals import capture_last_signals
 
 logger = logging.getLogger(__name__)
 
@@ -296,6 +297,14 @@ def build_static_bundle(
     totals = client.get("/api/signals/active?market=totals").json()
     spreads_1h = client.get("/api/signals/active?market=spreads_1h").json()
     totals_1h = client.get("/api/signals/active?market=totals_1h").json()
+    # Record what these cards say right before kickoff; a failure here never blocks publishing
+    last_signals_captured: int | None = None
+    try:
+        last_signals_captured = capture_last_signals(
+            (moneyline, spreads, totals, spreads_1h, totals_1h), db_path=target_db
+        )
+    except Exception:
+        logger.exception("Could not capture the last pre-kickoff signals.")
     clv = client.get("/api/validation/clv?market=spreads").json()
     clv_1h = client.get("/api/validation/clv?market=spreads_1h").json()
     quiniela = client.get("/api/quiniela/nfl").json()
@@ -348,6 +357,7 @@ def build_static_bundle(
             "nba_total_ot48": ot48,
         },
         "quiniela_snapshots": _quiniela_snapshots_status(target_db),
+        "last_signals_captured": last_signals_captured,  # null = the capture failed this sync
     }
 
     files = {

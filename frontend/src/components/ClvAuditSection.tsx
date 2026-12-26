@@ -178,6 +178,29 @@ function getModelHealthSummary(
   };
 }
 
+const OUTCOME_ES = { win: 'Ganada', loss: 'Perdida', push: 'Empate' } as const;
+const OUTCOME_TEXT = { win: 'text-teal-300', loss: 'text-rose-400', push: 'text-[#D1D5DB]' } as const;
+
+/** Cómo llegó al inicio la primera señal: evita leer «Perdida» como si fuera el pick que mostraba la tarjeta. */
+function AtStartLine({ at }: { at: AuditedSignalRow['at_start'] }) {
+  if (!at) return null;
+  return (
+    <p className="mt-0.5 text-small text-[#9CA3AF]">
+      Al inicio:{' '}
+      {at.state === 'skip' ? (
+        'ya estaba en Skip'
+      ) : at.state === 'same' ? (
+        'seguía activa'
+      ) : (
+        <>
+          <span className="font-semibold text-[#F3F4F6]">{at.side}</span>
+          {at.outcome && <span className={OUTCOME_TEXT[at.outcome]}> · {OUTCOME_ES[at.outcome]}</span>}
+        </>
+      )}
+    </p>
+  );
+}
+
 function OutcomeBadge({
   row,
   isFirstHalf = false,
@@ -277,6 +300,7 @@ export function ClvAuditSection({
   const [confirmFilter, setConfirmFilter] = useState<ConfirmFilter>('all');
   const [rowFilter, setRowFilter] = useState<RowFilter>('all');
   const [showAll, setShowAll] = useState(false);
+  const [lastMode, setLastMode] = useState(false);
 
   const isFirstHalf = auditPeriod === '1h';
   const effectiveAuditMarket: BaseMarketFilter =
@@ -310,49 +334,60 @@ export function ClvAuditSection({
         ? fullMlReport
         : fullSpreadsReport;
 
+  const lastSignals = activeClvData?.last_signals;
+  const isLast = lastMode && Boolean(lastSignals);
+  const countOf = (report: ClvMarketReport | null) =>
+    (isLast ? report?.last_signals?.record.ALL.count : report?.overall.count) ?? 0;
+
   const fullCount =
-    (fullSpreadsReport?.overall.count ?? 0) +
-    (fullTotalsReport?.overall.count ?? 0) +
-    (fullMlReport?.overall.count ?? 0);
+    (countOf(fullSpreadsReport)) +
+    (countOf(fullTotalsReport)) +
+    (countOf(fullMlReport));
   const halfCount =
-    (halfSpreadsReport?.overall.count ?? 0) +
-    (halfTotalsReport?.overall.count ?? 0);
+    (countOf(halfSpreadsReport)) +
+    (countOf(halfTotalsReport));
 
   const marketTabs = isFirstHalf
     ? ([
         {
           id: 'spreads' as const,
-          label: `Spreads (${halfSpreadsReport?.overall.count ?? 0})`,
-          mobileLabel: `Spreads (${halfSpreadsReport?.overall.count ?? 0})`,
+          label: `Spreads (${countOf(halfSpreadsReport)})`,
+          mobileLabel: `Spreads (${countOf(halfSpreadsReport)})`,
         },
         {
           id: 'totals' as const,
-          label: `Over / Under (${halfTotalsReport?.overall.count ?? 0})`,
-          mobileLabel: `O/U (${halfTotalsReport?.overall.count ?? 0})`,
+          label: `Over / Under (${countOf(halfTotalsReport)})`,
+          mobileLabel: `O/U (${countOf(halfTotalsReport)})`,
         },
       ] as const)
     : ([
         {
           id: 'spreads' as const,
-          label: `Spreads (${fullSpreadsReport?.overall.count ?? 0})`,
-          mobileLabel: `Spreads (${fullSpreadsReport?.overall.count ?? 0})`,
+          label: `Spreads (${countOf(fullSpreadsReport)})`,
+          mobileLabel: `Spreads (${countOf(fullSpreadsReport)})`,
         },
         {
           id: 'totals' as const,
-          label: `Over / Under (${fullTotalsReport?.overall.count ?? 0})`,
-          mobileLabel: `O/U (${fullTotalsReport?.overall.count ?? 0})`,
+          label: `Over / Under (${countOf(fullTotalsReport)})`,
+          mobileLabel: `O/U (${countOf(fullTotalsReport)})`,
         },
         {
           id: 'moneyline' as const,
-          label: `ML (${fullMlReport?.overall.count ?? 0})`,
-          mobileLabel: `ML (${fullMlReport?.overall.count ?? 0})`,
+          label: `ML (${countOf(fullMlReport)})`,
+          mobileLabel: `ML (${countOf(fullMlReport)})`,
         },
       ] as const);
 
   const activeLeague: SportFilter = leagueOverride ?? sportFilter;
-  const health = getModelHealthSummary(activeClvData, activeLeague, resolvedMarketKey);
+  const health = isLast ? null : getModelHealthSummary(activeClvData, activeLeague, resolvedMarketKey);
 
-  const allRows = [...(activeClvData?.recent_signals ?? [])].sort((a, b) => {
+  const lastRecord = lastSignals?.record[activeLeague];
+  // La última señal no tiene cierre ni ventaja: se tomó minutos antes del inicio
+  const baseRows: AuditedSignalRow[] =
+    isLast && lastSignals
+      ? lastSignals.rows.map((r, i) => ({ ...r, id: -i, closing_line: 0, clv_points: 0 }))
+      : [...(activeClvData?.recent_signals ?? [])];
+  const allRows = baseRows.sort((a, b) => {
     const ta = new Date(a.commence_time ?? a.timestamp).getTime();
     const tb = new Date(b.commence_time ?? b.timestamp).getTime();
     return tb - ta || b.id - a.id;
@@ -480,7 +515,9 @@ export function ClvAuditSection({
 
           <span className="mono-nums hidden items-center gap-1.5 text-small text-[#9CA3AF] xl:inline-flex">
             <Activity className="h-3.5 w-3.5 text-teal-400" aria-hidden="true" />
-            {isMoneyline
+            {isLast
+              ? 'Se registra aparte y no mide ventaja al cierre'
+              : isMoneyline
               ? 'Ventaja al cierre = prob. al cierre − prob. cuando lo tomamos'
               : isTotals
                 ? 'Ventaja al cierre = total tomado vs total al cierre'
@@ -489,8 +526,61 @@ export function ClvAuditSection({
         </div>
       </div>
 
+      {lastSignals && (
+        <div className="mb-5">
+          <div
+            role="group"
+            aria-label="Elegir qué señal auditar"
+            className="seg-tray inline-flex items-center gap-1 rounded-full p-1"
+          >
+            {['Primera señal', 'Última al inicio'].map((label, i) => (
+              <button
+                key={label}
+                type="button"
+                aria-pressed={isLast === Boolean(i)}
+                onClick={() => {
+                  setLastMode(Boolean(i));
+                  setRowFilter('all');
+                  setShowAll(false);
+                }}
+                className={`inline-flex min-h-[44px] items-center whitespace-nowrap rounded-full px-3.5 text-small font-semibold transition-colors ${
+                  isLast === Boolean(i) ? 'seg-pill-active seg-btn-active' : 'text-[#CBD5E1] hover:text-[#F8FAFC]'
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          <p className="mt-2 text-small text-[#9CA3AF]">
+            {isLast
+              ? 'El Pick o Valor que mostraba la tarjeta justo antes de empezar.'
+              : 'La primera señal que salió de cada partido. No cambia aunque la tarjeta cambie después.'}
+          </p>
+        </div>
+      )}
+
       {/* Model Health Diagnostic Strip + Per-League CLV */}
-      {health ? (
+      {isLast ? (
+        lastRecord && lastRecord.count > 0 ? (
+          <div className="elevated-card mb-5 rounded-2xl p-4 sm:rounded-3xl sm:p-6">
+            <div className="grid grid-cols-3 gap-2.5">
+              {[
+                ['Récord', `${lastRecord.wins}-${lastRecord.losses}${lastRecord.pushes ? `-${lastRecord.pushes}` : ''}`],
+                ['Unidades', `${formatSpread(lastRecord.net_units, 2)}u`],
+                ['Retorno', `${formatSpread(lastRecord.roi_pct)}%`],
+              ].map(([label, value]) => (
+                <div key={label} className="navy-inset rounded-xl p-2.5 sm:p-3">
+                  <p className="text-caption font-medium text-[#8B9BB8]">{label}</p>
+                  <p className="num mt-1 text-body font-bold whitespace-nowrap text-[#F3F4F6] sm:text-title">{value}</p>
+                </div>
+              ))}
+            </div>
+            <p className="mt-3 text-small text-[#9CA3AF]">
+              Récord aparte: no se suma al de la primera señal. Con menos de 150 picks influye mucho la suerte.
+            </p>
+          </div>
+        ) : null
+      ) : health ? (
         <div className="elevated-card mb-5 rounded-2xl p-4 sm:rounded-3xl sm:p-6">
           <div className="flex flex-wrap items-start justify-between gap-3 border-b border-white/[0.08] pb-4">
             <div>
@@ -689,7 +779,7 @@ export function ClvAuditSection({
       )}
 
       {/* Collapsible Plain-Language Guide using native <details> (flat dividers, no nested boxes) */}
-      <details className="clv-guide-details elevated-card mb-5 rounded-2xl px-4 py-1.5 sm:px-5 sm:py-2.5">
+      <details hidden={isLast} className="clv-guide-details elevated-card mb-5 rounded-2xl px-4 py-1.5 sm:px-5 sm:py-2.5">
         <summary className="min-h-[44px] text-small font-semibold text-[#F3F4F6] select-none hover:text-[#C8F135]">
           ¿Cómo leer esta tabla?
         </summary>
@@ -755,9 +845,9 @@ export function ClvAuditSection({
             {(
               [
                 { id: 'ALL', label: `Todas (${allRows.length})` },
-                { id: 'NFL', label: `NFL (${nflBucket?.count ?? 0})` },
-                { id: 'NBA', label: `NBA (${nbaBucket?.count ?? 0})` },
-                { id: 'NHL', label: `NHL (${nhlBucket?.count ?? 0})` },
+                { id: 'NFL', label: `NFL (${allRows.filter((r) => r.sport === 'NFL').length})` },
+                { id: 'NBA', label: `NBA (${allRows.filter((r) => r.sport === 'NBA').length})` },
+                { id: 'NHL', label: `NHL (${allRows.filter((r) => r.sport === 'NHL').length})` },
               ] as const
             ).map((tab) => {
               const active = activeLeague === tab.id;
@@ -826,7 +916,7 @@ export function ClvAuditSection({
                 { id: 'win', label: `Ganadas (${filterCounts.win})` },
                 { id: 'loss', label: `Perdidas (${filterCounts.loss})` },
               ] as const
-            ).map((tab) => {
+            ).filter((tab) => !isLast || tab.id !== 'clv_pos').map((tab) => {
               const active = rowFilter === tab.id;
               return (
                 <button
@@ -861,7 +951,7 @@ export function ClvAuditSection({
           aria-labelledby="clv-audit-table-caption"
           className="clv-table-wrapper elevated-card rounded-2xl sm:rounded-3xl"
         >
-          <table className="clv-table text-left text-body">
+          <table data-last={isLast || undefined} className="clv-table text-left text-body">
             <caption id="clv-audit-table-caption" className="visually-hidden">
               Historial de señales auditadas comparando modelo, línea tomada, cierre, ventaja al cierre y resultado
               real contra el spread
@@ -878,11 +968,13 @@ export function ClvAuditSection({
                   Modelo
                 </th>
                 <th scope="col" className="px-4 py-3.5 text-right">
-                  Tomada → cierre
+                  {isLast ? 'Línea y momio' : 'Tomada → cierre'}
                 </th>
+                {!isLast && (
                 <th scope="col" className="px-4 py-3.5 text-right">
                   Ventaja al cierre
                 </th>
+                )}
                 <th scope="col" className="px-5 py-3.5 text-right">
                   {isMoneyline ? 'Resultado' : isTotals ? 'Resultado O/U' : 'Resultado spread'}
                 </th>
@@ -933,6 +1025,7 @@ export function ClvAuditSection({
                             {shortMatchup(row.matchup)}
                             {dateLabel ? ` · ${dateLabel}` : ''}
                           </p>
+                          <AtStartLine at={row.at_start} />
                         </div>
                       </div>
                     </th>
@@ -968,17 +1061,28 @@ export function ClvAuditSection({
                           <span className="font-semibold text-[#F3F4F6]">
                             {formatAuditValue(row.market_line_at_signal, resolvedMarketKey, 1)}
                           </span>
-                          <ArrowRight className="h-3 w-3 text-[#9CA3AF]" aria-hidden="true" />
-                          <span className="text-[#D1D5DB]">
-                            {formatAuditValue(row.closing_line, resolvedMarketKey, isMoneyline ? 1 : 2)}
-                          </span>
+                          {isLast ? (
+                            <span className="text-[#D1D5DB]">
+                              {row.side_odds ? `(${formatSpread(row.side_odds, 0)})` : '(sin momio)'}
+                            </span>
+                          ) : (
+                            <>
+                              <ArrowRight className="h-3 w-3 text-[#9CA3AF]" aria-hidden="true" />
+                              <span className="text-[#D1D5DB]">
+                                {formatAuditValue(row.closing_line, resolvedMarketKey, isMoneyline ? 1 : 2)}
+                              </span>
+                            </>
+                          )}
                         </div>
                         <span className="mt-0.5 text-small text-[#9CA3AF]">
                           {displayBookName(row.bookmaker)}
+                          {row.minutes_before !== undefined &&
+                            ` · ${row.minutes_before < 90 ? `${row.minutes_before} min` : `${Math.round(row.minutes_before / 60)} h`} antes`}
                         </span>
                       </div>
                     </td>
 
+                    {!isLast && (
                     <td className="mono-nums px-4 py-3.5 text-right">
                       <div className="flex flex-col items-end">
                         <span
@@ -1007,6 +1111,7 @@ export function ClvAuditSection({
                         </span>
                       </div>
                     </td>
+                    )}
 
                     <td className="px-5 py-3.5 text-right">
                       <OutcomeBadge row={row} isFirstHalf={isFirstHalf} isTotals={isTotals} />
@@ -1019,7 +1124,7 @@ export function ClvAuditSection({
         </div>
       ) : (
         <DashedTeaserCard
-          previewVariant="audit"
+          previewVariant={isLast ? undefined : 'audit'}
           eyebrow={`Tabla de auditoría · ${marketLabelEs}`}
           title={
             sportRows.length === 0 && activeLeague !== 'ALL'
@@ -1028,7 +1133,11 @@ export function ClvAuditSection({
                 ? `Aún no hay picks de ${marketLabelEs} auditados.`
                 : 'No hay señales auditadas con este filtro.'
           }
-          description="Cada fila compara el precio tomado frente al cierre del mercado para medir ventaja real a largo plazo."
+          description={
+            isLast
+              ? 'Se guarda lo que muestra la tarjeta en la última actualización antes de empezar. Aparece aquí cuando termina el partido.'
+              : 'Cada fila compara el precio tomado frente al cierre del mercado para medir ventaja real a largo plazo.'
+          }
           primaryAction={
             confirmFilter !== 'all' || rowFilter !== 'all' || activeLeague !== 'ALL'
               ? {

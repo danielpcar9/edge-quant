@@ -133,6 +133,27 @@ CREATE TABLE IF NOT EXISTS signals_log (
     FOREIGN KEY (game_id) REFERENCES games(game_id) ON DELETE CASCADE
 );
 
+-- What the card said right before kickoff (validation/last_signals.py): one row per (game, market), upserted by every
+-- sync while the game has not started. Reporting only; signals_log keeps the frozen first signal.
+CREATE TABLE IF NOT EXISTS last_signals (
+    game_id TEXT NOT NULL,
+    market TEXT NOT NULL,
+    captured_at TEXT NOT NULL,
+    verdict TEXT NOT NULL CHECK (verdict IN ('PICK', 'MAYBE', 'SKIP')),
+    side_key TEXT NOT NULL,
+    recommended_side TEXT NOT NULL,
+    fair_line REAL,
+    market_line REAL,
+    side_odds REAL,
+    stake_units REAL NOT NULL DEFAULT 0.0,
+    tier INTEGER NOT NULL DEFAULT 0,
+    rlm_detected INTEGER NOT NULL DEFAULT 0,
+    sharp_money_detected INTEGER NOT NULL DEFAULT 0,
+    bookmaker TEXT,
+    PRIMARY KEY (game_id, market),
+    FOREIGN KEY (game_id) REFERENCES games(game_id) ON DELETE CASCADE
+);
+
 CREATE TABLE IF NOT EXISTS team_injuries (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     sport TEXT NOT NULL CHECK (sport IN ('NFL', 'NBA', 'NHL')),

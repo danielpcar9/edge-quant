@@ -315,9 +315,36 @@ export interface AuditedSignalRow {
   profit_units: number;
   commence_time: string | null;
   timestamp: string;
+  /** Cómo llegó esta primera señal al inicio; null = partido anterior a este registro. */
+  at_start?: {
+    state: 'same' | 'changed' | 'other_market' | 'skip';
+    side?: string;
+    outcome?: 'win' | 'loss' | 'push' | null;
+  } | null;
+  /** Solo en «Última al inicio»: minutos entre la captura de la tarjeta y el inicio. */
+  minutes_before?: number;
+}
+
+/** Señal que mostraba la tarjeta justo antes de empezar (validation/last_signals.py); sin CLV. */
+export interface LastSignalRow
+  extends Omit<AuditedSignalRow, 'id' | 'closing_line' | 'clv_points' | 'at_start'> {
+  minutes_before: number;
+}
+
+export interface LastSignalsRecord {
+  count: number;
+  wins: number;
+  losses: number;
+  pushes: number;
+  net_units: number;
+  roi_pct: number;
 }
 
 export interface ClvMarketReport {
+  last_signals?: {
+    record: Record<SportFilter, LastSignalsRecord>;
+    rows: LastSignalRow[];
+  };
   market?: MarketFilter;
   overall: ClvBucket;
   by_sport: {

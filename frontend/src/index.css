@@ -2517,6 +2517,12 @@ th[aria-sort="descending"] .sort-indicator {
   --label-6: "Resultado ATS";
 }
 
+/* «Última al inicio»: sin cierre ni ventaja, así que la 5.ª celda ya es el resultado */
+.clv-table[data-last] {
+  --label-4: "Línea y momio";
+  --label-5: "Resultado";
+}
+
 .clv-table thead {
   position: sticky;
   inset-block-start: 0;
