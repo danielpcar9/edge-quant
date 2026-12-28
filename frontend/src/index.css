@@ -2023,7 +2023,7 @@
     padding: 0 13px 12px;
   }
   .app-sidebar > div > :first-child { height: 64px; flex: none; }
-  .brand-word { display: none; }
+  .app-sidebar .brand-word { display: none; }
 
   .side-nav, .side-actions { flex-direction: column; align-items: stretch; gap: 4px; }
   .side-actions { margin-top: auto; padding-top: 8px; border-top: 1px solid var(--divider-subtle); }
