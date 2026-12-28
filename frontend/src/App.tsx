@@ -3,6 +3,7 @@ import { AnimatePresence, MotionConfig, motion, useReducedMotion } from 'framer-
 import {
   ArrowRight,
   ChevronDown,
+  CircleHelp,
   Cloud,
   CloudOff,
   Loader2,
@@ -126,7 +127,6 @@ interface ToastItem {
 
 const API_BASE = import.meta.env.VITE_API_URL ?? '';
 const FORCE_STATIC = import.meta.env.VITE_STATIC_MODE === 'true';
-const TAB_TRANSITION = { duration: 0.2, ease: EASE_STANDARD };
 // Pastilla de filtros: se desliza solo con transform (layoutId), 240 ms.
 const FILTER_PILL_TRANSITION = { duration: 0.24, ease: EASE_STANDARD };
 const GUEST_MODE_KEY = 'oddslock_guest_mode_v1';
@@ -1468,14 +1468,7 @@ export default function App() {
   }, []);
 
   const refreshButtonLabel = syncing ? 'Actualizando...' : 'Actualizar datos';
-  const refreshButtonShortLabel = syncing ? 'Cargando...' : 'Actualizar';
   const freshness = getFreshnessStatus(lastUpdatedAt, nowMs, syncFailed || Boolean(error));
-  const freshnessChipClass =
-    freshness.tone === 'fresh'
-      ? 'border-teal-400/45 bg-teal-500/14 text-teal-300'
-      : freshness.tone === 'stale'
-        ? 'border-amber-300/40 bg-amber-400/12 text-amber-200'
-        : 'border-rose-400/45 bg-rose-500/14 text-rose-200';
   const freshnessDotClass =
     freshness.tone === 'fresh'
       ? 'bg-teal-400'
@@ -1491,10 +1484,9 @@ export default function App() {
     return parts.length > 0 ? parts.join(' · ') : null;
   })();
 
-  // Liga y Periodo (secundarios): mismos estados y conteos; se pintan en línea desde 1024 px
-  // y dentro del Popover de «Más filtros» por debajo.
-  const secondaryFilters = (
-    <>
+  // Liga y Periodo (secundarios): mismos estados y conteos. Desde 1024 px la liga vive en la
+  // barra lateral y el periodo en la barra de filtros; por debajo, ambos en «Más filtros».
+  const leagueFilter = (
       <div className="filter-group">
         <span className="filter-group-label filter-group-label--always">Liga</span>
         <ToggleGroup
@@ -1529,8 +1521,8 @@ export default function App() {
           })}
         </ToggleGroup>
       </div>
-
-      {canUseFirstHalf && (
+  );
+  const periodFilterGroup = canUseFirstHalf && (
         <div className="filter-group">
           <span className="filter-group-label filter-group-label--always">Periodo</span>
           <ToggleGroup
@@ -1551,12 +1543,17 @@ export default function App() {
             </ToggleGroupItem>
           </ToggleGroup>
         </div>
-      )}
+  );
+  const secondaryFilters = (
+    <>
+      {leagueFilter}
+      {periodFilterGroup}
     </>
   );
 
-  // Interruptor Simple/PRO (shadcn ToggleGroup, ya en el bundle). Desde 640 px vive al inicio de
-  // la barra de filtros; por debajo, en su propia fila, para que Mercado, «Más filtros» y la fecha
+  // Interruptor Simple/PRO (shadcn ToggleGroup, ya en el bundle). De 640 a 1023 px vive al
+  // inicio de la barra de filtros y desde 1024 px junto a la fecha; por debajo,
+  // en su propia fila, para que Mercado, «Más filtros» y la fecha
   // sigan cabiendo en una fila a 360 px.
   const viewModeToggle = (
     <ToggleGroup
@@ -1575,32 +1572,31 @@ export default function App() {
     </ToggleGroup>
   );
 
-  const navItems: { id: AppView; label: string; desktopLabel: string; badge?: number; desktopOnly?: boolean }[] = [
-    { id: 'senales', label: 'Partidos', desktopLabel: 'Partidos' },
+  const navItems: { id: AppView; label: string; badge?: number; desktopOnly?: boolean }[] = [
+    { id: 'senales', label: 'Partidos' },
     {
       id: 'mispicks',
       label: 'Mis picks',
-      desktopLabel: 'Mis picks',
       badge: trackedPicks.length > 0 ? trackedPicks.length : undefined,
     },
     {
       id: 'quiniela',
       label: 'Quiniela',
-      desktopLabel: 'Quiniela',
     },
     {
       id: 'auditoria',
       label: 'Auditoría',
-      desktopLabel: 'Auditoría',
     },
     {
       id: 'como-funciona',
       label: 'Cómo funciona',
-      desktopLabel: 'Cómo funciona',
       desktopOnly: true,
     },
   ];
   const mobileNavItems = navItems.filter((item) => !item.desktopOnly);
+  const boardHeading = (
+    <h2 className="font-display-condensed text-display font-extrabold text-[#F8FAFC]">MODELO VS MERCADO</h2>
+  );
   const showLandingPage = showLandingOverride || (!authUser && !guestMode);
   const landingSignals = ladderSignals.length > 0 ? ladderSignals : (activeData?.signals ?? []);
   const userInitial = (authUser?.displayName || authUser?.email || 'U')
@@ -1610,7 +1606,7 @@ export default function App() {
 
   return (
     <MotionConfig reducedMotion="user">
-      <div className="stage-root relative min-h-dvh text-[#F8FAFC]">
+      <div className={`stage-root relative min-h-dvh text-[#F8FAFC] ${showLandingPage ? '' : 'has-sidebar'}`}>
         <a
           href="#main-content"
           className="visually-hidden fixed top-4 left-4 z-50 rounded-xl bg-[#C8F135] px-4 py-2 text-body font-bold text-[#080C18]"
@@ -1631,10 +1627,10 @@ export default function App() {
           />
         ) : (
           <>
-        {/* Compact Sticky Top Header (single row at 360px + minimalist desktop nav) */}
-        <header className="stage-dimmable-chrome header-scroll-depth sticky top-0 z-40 border-b border-white/[0.08] bg-[#080C18]/92 pt-[env(safe-area-inset-top,0px)] backdrop-blur-md">
-          <div className="mx-auto flex h-14 max-w-7xl lg:h-16 flex-nowrap items-center justify-between gap-2 px-3 sm:px-8">
-            {/* Brand + Desktop Freshness */}
+        {/* Encabezado fijo en móvil/tablet; desde 1024 px el mismo <header> es la barra lateral (.app-sidebar). */}
+        <header className="app-sidebar stage-dimmable-chrome header-scroll-depth sticky top-0 z-40 border-b border-white/[0.08] bg-[#080C18]/92 pt-[env(safe-area-inset-top,0px)] backdrop-blur-md">
+          <div className="mx-auto flex h-14 max-w-7xl flex-nowrap items-center justify-between gap-2 px-3 sm:px-8">
+            {/* Brand */}
             <div className="flex min-w-0 shrink-0 items-center gap-2.5">
               <div className="m-0 shrink-0 text-body font-bold tracking-tight text-[#F8FAFC] sm:text-title">
                 <button
@@ -1646,22 +1642,12 @@ export default function App() {
                   <BrandLockup />
                 </button>
               </div>
-
-              <span
-                role="status"
-                aria-live="polite"
-                title={freshness.label}
-                className={`mono-nums hidden min-h-[44px] items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-caption font-medium xl:inline-flex ${freshnessChipClass}`}
-              >
-                <span className={`h-2 w-2 shrink-0 rounded-full ${freshnessDotClass}`} aria-hidden="true" />
-                <span>{syncing ? (syncStatusText ?? 'Actualizando...') : freshness.shortLabel}</span>
-              </span>
             </div>
 
-            {/* Level 1: Minimalist Desktop Primary Nav (underline accent, zero capsule clutter) */}
+            {/* Vistas (raya lima = vista). De 1024 a 1439 px solo icono, con el nombre como tooltip. */}
             <nav
               aria-label="Vistas principales"
-              className="hidden h-full min-w-0 items-center gap-0.5 overflow-x-auto [scrollbar-width:none] lg:flex xl:gap-1.5"
+              className="side-nav hidden lg:flex"
             >
               {navItems.map((item) => {
                 const isCurrent = activeView === item.id;
@@ -1676,9 +1662,12 @@ export default function App() {
                     onClick={() => handleSelectView(item.id)}
                     className="main-nav-item"
                   >
-                    <span className="filter-option-label" data-label={item.desktopLabel}>
-                      {item.desktopLabel}
-                    </span>
+                    {item.id === 'como-funciona' ? (
+                      <CircleHelp className="neon-dock-icon" aria-hidden="true" />
+                    ) : (
+                      <NeonNavIcon id={item.id as NeonNavId} />
+                    )}
+                    <span className="side-label">{item.label}</span>
                     {item.badge !== undefined && (
                       <motion.span
                         key={`desk-${item.badge}-${badgePulseNonce}`}
@@ -1699,21 +1688,16 @@ export default function App() {
                         {item.badge}
                       </motion.span>
                     )}
-                    {isCurrent && (
-                      <motion.span
-                        layoutId="mainViewUnderline"
-                        transition={prefersReducedMotion ? { duration: 0 } : TAB_TRANSITION}
-                        className="main-nav-mark"
-                      />
-                    )}
                   </button>
                 );
               })}
             </nav>
 
-            {/* Right Actions: ThemeToggle + Compact Actualizar + Account / Login */}
-            <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
-              <div className="hidden 2xl:inline-flex">
+            {activeView === 'senales' && <div className="side-leagues hidden lg:block">{leagueFilter}</div>}
+
+            {/* Acciones: tema, actualizar y cuenta */}
+            <div className="side-actions flex shrink-0 items-center gap-1.5 sm:gap-2">
+              <div className="side-install hidden">
                 <InstallAppButton />
               </div>
 
@@ -1725,20 +1709,20 @@ export default function App() {
                 disabled={syncing}
                 aria-label={refreshButtonLabel}
                 title={`${refreshButtonLabel} · ${freshness.label}`}
-                className="relative inline-flex h-[42px] min-w-[44px] items-center justify-center gap-1.5 rounded-full border border-white/[0.14] bg-[#12141A] px-2.5 text-small font-medium text-[#F3F4F6] transition-colors hover:border-[#C8F135]/50 hover:text-[#C8F135] disabled:cursor-wait disabled:opacity-70 sm:h-[44px] sm:min-w-[44px] sm:px-3"
+                className="side-action relative inline-flex h-[42px] min-w-[44px] items-center justify-center gap-1.5 rounded-full border border-white/[0.14] bg-[#12141A] px-2.5 text-small font-medium text-[#F3F4F6] transition-colors hover:border-[#C8F135]/50 hover:text-[#C8F135] disabled:cursor-wait disabled:opacity-70 sm:h-[44px] sm:min-w-[44px] sm:px-3"
               >
                 <span
                   aria-hidden="true"
-                  className={`absolute -top-0.5 -right-0.5 h-2.5 w-2.5 rounded-full ring-2 ring-[#080C18] xl:hidden ${freshnessDotClass}`}
+                  className={`side-dot absolute -top-0.5 -right-0.5 h-2.5 w-2.5 rounded-full ring-2 ring-[#080C18] ${freshnessDotClass}`}
                 />
-                <span role="status" aria-live="polite" className="visually-hidden xl:hidden">
+                <span role="status" aria-live="polite" className="visually-hidden">
                   {syncing ? (syncStatusText ?? 'Actualizando...') : freshness.label}
                 </span>
                 <RefreshCw
                   className={`h-4 w-4 shrink-0 sm:h-3.5 sm:w-3.5 ${syncing || loading ? 'animate-spin text-[#C8F135]' : ''}`}
                   aria-hidden="true"
                 />
-                <span className="hidden xl:inline">{refreshButtonShortLabel}</span>
+                <span className="side-label mono-nums">{syncing ? 'Actualizando...' : freshness.shortLabel}</span>
               </button>
 
               {authUser ? (
@@ -1749,7 +1733,7 @@ export default function App() {
                     aria-expanded={accountMenuOpen}
                     aria-haspopup="menu"
                     aria-label="Menú de cuenta y sincronización"
-                    className="inline-flex h-[42px] items-center gap-1.5 rounded-full border border-white/[0.16] bg-[#12141A] pr-2.5 pl-1.5 text-small font-semibold text-[#F8FAFC] transition-colors hover:border-[#C8F135]/55 sm:h-[44px]"
+                    className="side-account inline-flex h-[42px] items-center gap-1.5 rounded-full border border-white/[0.16] bg-[#12141A] pr-2.5 pl-1.5 text-small font-semibold text-[#F8FAFC] transition-colors hover:border-[#C8F135]/55 sm:h-[44px]"
                   >
                     {authUser.photoURL ? (
                       <img
@@ -1763,6 +1747,7 @@ export default function App() {
                         {userInitial}
                       </span>
                     )}
+                    <span className="side-label truncate">{authUser.displayName || 'Mi cuenta'}</span>
                     <MorphIcon
                       stateKey={
                         cloudSyncStatus === 'syncing' || cloudSyncStatus === 'migrating'
@@ -1808,7 +1793,7 @@ export default function App() {
                                 transition: { duration: DROPDOWN_CLOSE_S, ease: EASE_STANDARD },
                               }
                         }
-                        className="elevated-card absolute right-0 mt-2 w-60 overflow-hidden rounded-2xl border border-white/[0.14] p-2 shadow-2xl"
+                        className="side-account-menu elevated-card absolute right-0 mt-2 w-60 overflow-hidden rounded-2xl border border-white/[0.14] p-2 shadow-2xl"
                       >
                         <div className="border-b border-white/[0.08] px-2.5 py-2">
                           <p className="truncate text-small font-bold text-[#F8FAFC]">
@@ -1876,10 +1861,11 @@ export default function App() {
                   type="button"
                   onClick={() => openAuthModal('login')}
                   aria-label="Iniciar sesión o crear cuenta"
-                  className="inline-flex h-[42px] items-center justify-center gap-1.5 rounded-full bg-[#C8F135] px-3 text-small font-extrabold text-[#080C18] transition-opacity hover:opacity-90 sm:h-[44px] sm:px-3.5"
+                  className="side-login inline-flex h-[42px] items-center justify-center gap-1.5 rounded-full bg-[#C8F135] px-3 text-small font-extrabold text-[#080C18] transition-opacity hover:opacity-90 sm:h-[44px] sm:px-3.5"
                 >
                   <LogIn className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                  <span className="hidden sm:inline">Iniciar sesión</span>
+                  <span className="hidden sm:inline lg:hidden">Iniciar sesión</span>
+                  <span className="side-label">Iniciar sesión</span>
                 </button>
               )}
             </div>
@@ -1887,18 +1873,21 @@ export default function App() {
         </header>
 
         {/* Filtros de Partidos (shadcn/ui): Mercado es la decisión principal (bandeja con
-            pastilla lima); Liga y Periodo son secundarios y discretos. Desde 1024 px van en
-            la misma fila y la fecha a la derecha; por debajo, una fila con scroll y
-            «Más filtros» abre un Popover con Liga y Periodo. */}
+            pastilla lima); Liga y Periodo son secundarios y discretos. Desde 1024 px es la única
+            barra superior (Mercado, Periodo, Simple/PRO y fecha; la liga va en la barra lateral);
+            por debajo, una fila con scroll y «Más filtros» abre un Popover con Liga y Periodo. */}
         {activeView === 'senales' && (
-          <div className="stage-dimmable-chrome filter-bar md:sticky md:top-14 md:z-30 lg:top-16">
-            <div className="mx-auto flex max-w-7xl items-center gap-1.5 px-3.5 py-1.5 sm:gap-2 sm:px-8">
-              {/* Interruptor Simple/PRO desde 640 px: fuera del carril, nunca se desplaza fuera de vista. */}
-              <div className="hidden sm:flex">{viewModeToggle}</div>
+          <div className="stage-dimmable-chrome filter-bar md:sticky md:top-14 md:z-30 lg:top-0">
+            <div className="mx-auto flex max-w-7xl items-center gap-1.5 px-3.5 py-1.5 sm:gap-2 sm:px-8 lg:h-16 lg:py-0">
+              {/* Interruptor Simple/PRO de 640 a 1023 px: fuera del carril, nunca se desplaza fuera de vista. */}
+              <div className="hidden sm:flex lg:hidden">{viewModeToggle}</div>
               <div ref={filterScrollerRef} className="filter-rail edge-fade min-w-0 flex-1">
                 <div className="filter-rail-track">
                   {viewMode === 'simple' ? (
-                    <div className="filter-secondary-inline filter-secondary-inline--lead flex">{secondaryFilters}</div>
+                    <div className="filter-secondary-inline filter-secondary-inline--lead flex">
+                      <div className="lg:hidden">{leagueFilter}</div>
+                      {periodFilterGroup}
+                    </div>
                   ) : (
                   <>
                   <div className="filter-group">
@@ -1931,8 +1920,8 @@ export default function App() {
 
                   <span aria-hidden="true" className="filter-rail-sep" />
 
-                  {/* Escritorio: Liga y Periodo en línea, más discretos que Mercado. */}
-                  <div className="filter-secondary-inline hidden lg:flex">{secondaryFilters}</div>
+                  {/* Escritorio: Periodo en línea, más discreto que Mercado. */}
+                  {periodFilterGroup && <div className="filter-secondary-inline hidden lg:flex">{periodFilterGroup}</div>}
 
                   <Popover open={moreFiltersOpen} onOpenChange={setMoreFiltersOpen}>
                     <PopoverTrigger
@@ -1964,16 +1953,19 @@ export default function App() {
                 </div>
               </div>
 
-              {dayOptions.length > 0 && (
-                <div className="flex shrink-0 justify-end">
+              <div className="hidden lg:flex">{viewModeToggle}</div>
+
+              {/* Desde 1024 px reserva el ancho de la fecha: Simple/PRO no salta al llegar los datos. */}
+              <div className="flex shrink-0 justify-end empty:max-lg:hidden lg:min-w-[106px]">
+                {dayOptions.length > 0 && (
                   <DayFilterDropdown
                     dayOptions={dayOptions}
                     activeDayKey={activeDayKey}
                     totalCount={activeData?.signals.length ?? 0}
                     onSelectDay={setDaySelection}
                   />
-                </div>
-              )}
+                )}
+              </div>
             </div>
           </div>
         )}
@@ -1982,7 +1974,7 @@ export default function App() {
         <main
           id="main-content"
           tabIndex={-1}
-          className="mx-auto max-w-7xl px-3.5 pb-12 sm:px-8 sm:pb-16"
+          className="mx-auto max-w-7xl px-3.5 pb-12 sm:px-8 sm:pb-16 lg:min-h-svh"
         >
           {error && (
             <div
@@ -2071,14 +2063,9 @@ export default function App() {
                 aria-label="Tablero Modelo vs Mercado"
                 className="mt-4 space-y-3 sm:mt-6"
               >
-                <div className="stage-dimmable flex flex-wrap items-center justify-between gap-2.5">
-                  <h2 className="font-display-condensed text-display font-extrabold text-[#F8FAFC]">
-                    MODELO VS MERCADO
-                  </h2>
-                </div>
-
                 {loading && !activeData ? (
                   <div className="space-y-3">
+                    {boardHeading}
                     {[1, 2, 3].map((n) => (
                       <div
                         key={n}
@@ -2088,6 +2075,7 @@ export default function App() {
                   </div>
                 ) : (
                   <ProjectionsTable
+                    heading={boardHeading}
                     signals={dayFilteredSignals}
                     marketFilter={marketFilter}
                     nowMs={nowMs}

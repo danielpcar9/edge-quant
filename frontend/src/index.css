@@ -1992,73 +1992,171 @@
   user-select: none;
 }
 
-/* Menú principal (escritorio ≥ 1024 px): misma voz condensada que los filtros,
-   un escalón arriba (20 px). La vista se marca con subrayado; la pastilla queda
-   reservada para los filtros. */
-.main-nav-item {
-  position: relative;
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  gap: 6px;
-  height: 100%;
-  min-height: 44px;
-  padding-inline: 8px;
-  color: var(--text-secondary);
-  font-family: var(--font-condensed);
-  font-size: var(--text-title);
-  line-height: 1;
-  font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  white-space: nowrap;
-  transition: color 160ms var(--ease-standard);
+/* Barra lateral (escritorio ≥ 1024 px): el mismo <header> pasa a columna fija. De 1024 a
+   1439 px, 72 px solo con iconos y el nombre como tooltip; desde 1440 px, 232 px con texto.
+   Raya lima = vista; pastilla = filtro. Por debajo de 1024 px nada de esto aplica. */
+.side-label { display: none; }
+.app-sidebar { --side-bg: #0B1224; }
+:root[data-theme="light"] .app-sidebar { --side-bg: #F8FAFC; }
+
+@media (min-width: 1024px) {
+  .has-sidebar { --side-w: 72px; padding-left: var(--side-w); }
+
+  .app-sidebar {
+    position: fixed;
+    inset: 0 auto 0 0;
+    width: var(--side-w);
+    padding-top: 0;
+    border: 0;
+    border-right: 1px solid var(--surface-border);
+    background-color: var(--side-bg);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    animation: none;
+  }
+  .app-sidebar > div {
+    flex-direction: column;
+    align-items: stretch;
+    justify-content: flex-start;
+    gap: 0;
+    height: 100%;
+    padding: 0 13px 12px;
+  }
+  .app-sidebar > div > :first-child { height: 64px; flex: none; }
+  .brand-word { display: none; }
+
+  .side-nav, .side-actions { flex-direction: column; align-items: stretch; gap: 4px; }
+  .side-actions { margin-top: auto; padding-top: 8px; border-top: 1px solid var(--divider-subtle); }
+  .side-leagues { margin-block: 8px; padding-top: 8px; border-top: 1px solid var(--divider-subtle); }
+
+  .main-nav-item, .app-sidebar .theme-toggle-btn, .side-action, .side-account, .side-login {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+    width: 100%;
+    min-width: 0;
+    height: 44px;
+    padding: 0;
+    border: 0;
+    border-radius: 10px;
+  }
+  .main-nav-item, .app-sidebar .theme-toggle-btn, .side-action, .side-account {
+    background-color: transparent !important;
+    color: var(--text-secondary);
+    font-size: var(--text-small);
+    font-weight: 500;
+  }
+  .main-nav-item { --neon: currentColor; --neon-2: currentColor; font-size: var(--text-body); }
+  .main-nav-item .neon-dock-icon { flex: none; opacity: 1; filter: none; inline-size: 22px; block-size: 22px; color: var(--text-muted); }
+  .main-nav-item[aria-current="page"] { color: var(--text-primary); font-weight: 700; }
+  .main-nav-item[aria-current="page"] .neon-dock-icon { color: var(--accent-ink); }
+  .main-nav-item[aria-current="page"]::before {
+    content: "";
+    position: absolute;
+    left: -13px;
+    width: 3px;
+    height: 24px;
+    border-radius: 0 3px 3px 0;
+    background: var(--accent-ink);
+  }
+  .main-nav-item .filter-option-count { position: absolute; top: 4px; right: 4px; }
+  .side-login { border-radius: 12px; }
+  .side-dot { top: 8px; right: 6px; --tw-ring-shadow: 0 0 #0000; }
+  .side-account-menu { background: var(--bg-surface); position: fixed; left: calc(var(--side-w) + 8px); right: auto; bottom: 12px; transform-origin: bottom left !important; }
+
+  .side-leagues .filter-group { display: flex; }
+  .side-leagues .filter-group-label--always.filter-group-label { display: none; }
+  .side-leagues .filter-seg { width: 100%; flex-direction: column; align-items: stretch; gap: 2px; }
+  .side-leagues .filter-seg-option {
+    flex-direction: column;
+    gap: 1px;
+    padding: 0;
+    font-family: inherit;
+    font-size: var(--text-caption);
+    line-height: 1.2;
+    letter-spacing: 0;
+    text-transform: none;
+  }
+  .side-leagues .filter-seg-option::before { display: none; }
 }
 
-@media (min-width: 1280px) {
-  .main-nav-item { padding-inline: 12px; }
-}
-
-.main-nav-item[aria-current="page"] {
-  color: var(--text-primary);
-  font-weight: 700;
-}
-
-.main-nav-item[aria-current="page"] .filter-option-count {
-  color: var(--text-secondary);
-}
-
-@media (hover: hover) {
-  .main-nav-item:not([aria-current="page"]):hover {
+@media (min-width: 1024px) and (max-width: 1439px) {
+  /* Tooltip: es la propia etiqueta del botón, así el nombre accesible no cambia. */
+  .app-sidebar .side-label {
+    position: absolute;
+    left: calc(100% + 10px);
+    display: block;
+    max-width: 220px;
+    padding: 6px 10px;
+    border: 1px solid var(--surface-border-strong);
+    border-radius: 8px;
+    background-color: var(--bg-surface);
     color: var(--text-primary);
+    font-size: var(--text-small);
+    font-weight: 500;
+    white-space: nowrap;
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+  }
+  .side-account > :first-child { flex: none; }
+  .side-account > span:last-child { position: absolute; right: 2px; bottom: 2px; }
+  .app-sidebar button:hover:not([aria-expanded="true"]) > .side-label,
+  .app-sidebar button:focus-visible > .side-label { opacity: 1; visibility: visible; }
+}
+
+@media (min-width: 1440px) {
+  .has-sidebar { --side-w: 232px; }
+  .app-sidebar > div { padding-inline: 12px; }
+  .app-sidebar .brand-word { display: inline-flex; }
+  .app-sidebar .side-label { display: block; }
+  .main-nav-item, .app-sidebar .theme-toggle-btn, .side-action, .side-account { justify-content: flex-start; padding-inline: 12px; }
+  .main-nav-item[aria-current="page"]::before { left: -12px; }
+  .main-nav-item .filter-option-count { position: static; margin-left: auto; }
+  .side-dot { position: static; margin-inline: 4px; }
+  .side-action > svg { order: 1; }
+  .side-action > .side-label, .side-account > .side-label { flex: 1; text-align: left; }
+  .side-account { padding-left: 8px; }
+  .side-install:has(button) { display: grid; }
+  .side-leagues .filter-group { flex-direction: column; align-items: stretch; gap: 4px; }
+  .side-leagues .filter-group-label--always.filter-group-label { display: block; padding-left: 12px; letter-spacing: 0; text-transform: none; }
+  .side-leagues .filter-seg-option { flex-direction: row; justify-content: space-between; padding-inline: 12px; font-size: var(--text-body); }
+}
+
+/* Ventanas bajas (portátil de 768 px con la barra del navegador): sin aire extra; si aun así
+   no cabe, la barra se desplaza. */
+@media (min-width: 1024px) and (max-height: 719px) {
+  .app-sidebar > div { padding-bottom: 4px; }
+  .app-sidebar > div > :first-child { height: 52px; }
+  .side-nav, .side-actions, .side-leagues .filter-seg { gap: 0; }
+  .side-leagues { margin-block: 4px; padding-top: 4px; }
+  .side-actions { padding-top: 4px; }
+}
+@media (min-width: 1024px) and (max-height: 599px) {
+  .app-sidebar { overflow-y: auto; scrollbar-width: none; }
+  .app-sidebar > div { height: auto; min-height: 100%; }
+}
+
+@media (hover: hover) and (min-width: 1024px) {
+  .main-nav-item:hover, .app-sidebar .theme-toggle-btn:hover, .side-action:hover, .side-account:hover {
+    color: var(--text-primary);
+    background-color: color-mix(in srgb, var(--text-muted) 12%, transparent) !important;
   }
 }
+.main-nav-item:focus-visible { outline-offset: -2px; }
 
-.main-nav-item:focus-visible {
-  outline-offset: -4px;
-}
-
-/* Subrayado del ancho de la palabra (descuenta el padding del botón). */
-.main-nav-mark {
-  position: absolute;
-  bottom: 0;
-  inset-inline: 8px;
-  height: 3px;
-  border-radius: 3px 3px 0 0;
-  background: #C8F135;
-  pointer-events: none;
-}
-
-@media (min-width: 1280px) {
-  .main-nav-mark { inset-inline: 12px; }
-}
-
-:root[data-theme="light"] .main-nav-mark {
-  background: var(--accent-ink);
+/* Top 5 sin jugadas: una sola fila en escritorio. */
+@media (min-width: 1024px) {
+  .dashed-teaser--row { display: grid; grid-template-columns: 1fr auto; column-gap: 16px; align-items: center; }
+  .dashed-teaser--row > .dashed-teaser-ghost, .dashed-teaser--row > p:not(h3 + p) { display: none; }
+  .dashed-teaser--row > h3, .dashed-teaser--row > h3 + p { grid-column: 1; margin-top: 0; }
+  .dashed-teaser--row > div:last-child { grid-area: 1 / 2 / span 2; margin-top: 0; }
 }
 
 @media (forced-colors: active) {
-  .main-nav-mark {
+  .main-nav-item[aria-current="page"]::before {
     forced-color-adjust: none;
     background-color: Highlight;
   }
@@ -4393,6 +4491,10 @@ body:has(.stage-modal-open) .neon-dock > * {
     padding-left: 12px;
     border-left: 1px solid var(--divider-mid);
   }
+}
+
+@media (min-width: 1024px) {
+  .filter-secondary-inline--lead { padding-left: 0; border-left: 0; }
 }
 
 .view-mode-toggle {

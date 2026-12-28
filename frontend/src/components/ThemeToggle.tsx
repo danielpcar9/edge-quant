@@ -55,6 +55,7 @@ export function ThemeToggle() {
           <Moon className="h-4 w-4 shrink-0" aria-hidden="true" />
         )}
       </MorphIcon>
+      <span className="side-label">{isDark ? 'Tema claro' : 'Tema oscuro'}</span>
     </button>
   );
 }

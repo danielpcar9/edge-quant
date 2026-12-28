@@ -45,7 +45,7 @@ export function BrandLockup() {
       >
         <BrandMark className="h-[20px] w-[20px] sm:h-[22px] sm:w-[22px]" />
       </span>
-      <span className="inline-flex items-center gap-1.5 sm:gap-2">
+      <span className="brand-word inline-flex items-center gap-1.5 sm:gap-2">
         <span className="font-bold tracking-[0.06em] text-[#F3F4F6]">ODDSLOCK</span>
         <span
           lang="ja"

@@ -156,7 +156,7 @@ Pruebas: `node --test frontend/tests/uxTips.test.mjs`.
 
 ## 6.3 Navegación inferior móvil: pastilla flotante neón (`src/components/NeonNavIcon.tsx`, bloque *Navegación inferior móvil* de `index.css`)
 
-Móvil y tablet (< 1024 px); desde `lg` la navegación vive en el encabezado (ver §6.6). Mismos destinos, nombres y orden: Partidos, Mis picks, Quiniela, Auditoría.
+Móvil y tablet (< 1024 px); desde `lg` la navegación vive en la barra lateral (ver §6.6). Mismos destinos, nombres y orden: Partidos, Mis picks, Quiniela, Auditoría.
 
 | Elemento | Especificación |
 | --- | --- |
@@ -194,7 +194,7 @@ Mismos filtros, estados, conteos y resultados que antes (paridad medida en 24 co
 | --- | --- |
 | Componente por control | Mercado, Liga y Periodo son filtros sobre la misma vista: **ToggleGroup `type="single"`** de shadcn (`@radix-ui/react-toggle-group`), nunca Tabs. «Más filtros» despliega *controles* (Liga y Periodo): **Popover** (`@radix-ui/react-popover`). La fecha solo elige entre los días que traen los datos (Hoy, Mañana, fechas concretas) más «Todas las fechas»: **Dropdown Menu** con `RadioGroup` (`@radix-ui/react-dropdown-menu`); sin Calendar ni Date Picker. Con un solo día, chip estático. |
 | Jerarquía | **Mercado es la decisión principal** y se lee primero: bandeja `.filter-tray` con pastilla lima (`--color-accent-lime`, texto `--color-bg-base`) que se desliza con `layoutId` en 240 ms (salta con reduced-motion), 15 px en móvil y 20 px desde `md`. **Liga y Periodo son secundarios** (`variant="plain"`, `.filter-seg-option`): sin bandeja ni relleno lima, 15 px, `--text-secondary`; la activa sube a `--text-primary` en negrita con fondo `--card-inset`, anillo `--surface-border-strong` y subrayado de acento de 2 px (no depende solo del color). |
-| Escritorio (≥ 1024 px) | Una fila: Mercado · filete · Liga y Periodo en línea (`.filter-secondary-inline`) y la fecha separada a la derecha. «Más filtros» no se muestra. |
+| Escritorio (≥ 1024 px) | Una fila: Mercado · filete · Periodo (`.filter-secondary-inline`); a la derecha Simple/PRO y la fecha. La liga vive en la barra lateral (§6.6). «Más filtros» no se muestra. |
 | Móvil y tablet (< 1024 px) | Una sola fila con scroll (`.filter-rail` + `.edge-fade`): Mercado + «Más filtros» (Popover con Liga y Periodo) + fecha a la derecha. Nunca tres filas de pastillas. El botón resume en lima la liga o el periodo que no están por defecto («NBA · 1H»; en 360 px solo un punto) y su `aria-label` dice ambos. Esc cierra y el foco vuelve al botón. Al pasar a ≥ 1024 px el Popover se cierra. |
 | Semántica | Cada grupo es `role="group"` con nombre («Seleccionar mercado/liga/periodo»); cada opción es un botón con `aria-pressed` correcto (el wrapper sustituye el `role="radio"`/`aria-checked` que Radix pone en modo single). Foco itinerante con flechas, Espacio/Enter elige, Tab salta de grupo. Foco visible: contorno de 2 px `--accent-focus` hacia dentro. Tocar la opción activa no la deselecciona (un filtro siempre tiene valor). |
 | Conteos | `<span class="filter-option-count">` discreto (mono 11 px, `--text-muted`), sin Badge, junto a cada liga: partidos del mercado y día elegidos (`leagueCounts`, sin peticiones extra; oculto mientras carga). Liga en 0 en `--text-muted` peso 500 (contraste ≥ 4.5:1, sin opacidad), sigue clickeable; `aria-label` «NBA, 11 partidos». |
@@ -238,17 +238,21 @@ Figma: página *Partidos · Filtros* en `DzGyjvwTurShNV5cqfB9aT` (componentes *F
 | Peso (decisión de Daniel) | +7,222 B gz (576,444 → 583,666 B = 569.99 KiB), 0 dependencias nuevas. Tope de entonces: 570 KiB. |
 | Booster | Segmentado «Normal / Booster» en la tarjeta principal; tres preajustes en `read-btn` con `aria-pressed` y reglas editables en `<details>`. Cada pata muestra la probabilidad del mercado y el momio que hay que pedir; nunca un precio inventado de la casa. En el boleto: casilla «Aplicar booster», cuota sin boost y aviso ámbar si no cumple las reglas. El lápiz abre línea ±0.5 y cuota en una fila propia. Peso: +2,594 B gz → 586,260 B = 572.52 KiB, 0 dependencias nuevas. Nuevo tope **≤ 575 KiB** (decisión de Daniel). |
 
-## 6.6 Menú principal del encabezado (`App.tsx`, bloque *Menú principal* de `index.css`)
+## 6.6 Barra lateral de escritorio (`App.tsx`, bloque *Barra lateral* de `index.css`)
 
-Solo escritorio (≥ 1024 px, `lg`); por debajo se usa el dock flotante (§6.3). Regla: **subrayado = vista, pastilla = filtro** (la pastilla lima queda reservada para §6.5).
+Solo desde 1024 px (`lg`); por debajo siguen el encabezado de 56 px y el dock flotante (§6.3). Es el **mismo `<header>`** con la clase `.app-sidebar`: tema, actualizar y cuenta no se duplican. Regla: **raya lima = vista, pastilla = filtro**.
 
 | Elemento | Especificación |
 |---|---|
-| Encabezado | 56 px (`h-14`) en móvil/tablet, 64 px (`lg:h-16`) en escritorio; la barra de filtros es sticky a `md:top-14 lg:top-16`. |
-| Opción | `.main-nav-item`: Barlow Condensed, mayúsculas, 20 px (`--text-title`), tracking 0.04em, alto completo del encabezado (≥ 44 px), relleno 8 px (12 px desde `xl`). Inactiva `--text-secondary` peso 600; actual `--text-primary` peso 700 (`aria-current="page"`); hover → `--text-primary`. `.filter-option-label` reserva el ancho en negrita. |
-| Subrayado | `.main-nav-mark` (`layoutId="mainViewUnderline"`, `TAB_TRANSITION`): 3 px, del ancho de la palabra, lima `#C8F135` en Dark y `--accent-ink` en Light; `Highlight` en forced-colors. |
-| Mis picks | «MIS PICKS 3»: el conteo va en `.filter-option-count` (mono 11 px) con el pulso de `badgePulseNonce`; `aria-label` «Mis picks, 3 seguidos». |
-| Acciones | Logo, frescura (`xl`), tema, Actualizar (etiqueta desde `xl`, icono antes) y cuenta conservan 44 px. A 1024 px todo cabe sin scroll horizontal. |
+| Ancho | `--side-w`: 72 px de 1024 a 1439 px (solo iconos) y 232 px desde 1440 px. `.has-sidebar` (raíz, nunca en la portada) reserva el espacio. Fondo `--side-bg`, borde derecho `--surface-border`. |
+| Vista | `.main-nav-item`: icono 22 px + Space Grotesk 15 px, 44 px de alto. La actual: `--text-primary` en negrita, icono `--accent-ink`, raya de 3 × 24 px al borde (`Highlight` en forced-colors) y `aria-current="page"`. |
+| Tooltip | De 1024 a 1439 px la propia etiqueta `.side-label` aparece a la derecha con hover o foco; el nombre accesible no cambia. |
+| Ligas | `.side-leagues`: el ToggleGroup de Liga de §6.5 en columna, solo en Partidos. Mismos estados y conteos. |
+| Acciones | Abajo: Instalar app (desde 1440 px y solo si el navegador lo ofrece), tema, frescura + actualizar, y cuenta o Iniciar sesión. El menú de cuenta abre a la derecha de la barra. |
+| Barra superior | Una sola, de 64 px, `lg:top-0`: Mercado, Periodo, Simple/PRO y fecha (ancho reservado para que no salte). |
+| Partidos compacto | Desde 1024 px el lema queda en la portada, las cifras de auditoría van en la línea del título del Top 5, el vacío del Top 5 es una fila (`.dashed-teaser--row`) y «Modelo vs mercado» comparte fila con sus controles. |
+| Ventanas bajas | < 720 px de alto: sin aire extra. < 600 px: la barra se desplaza. |
+| Sin saltos | `main` mide al menos `100svh` desde `lg`: el pie no entra y sale al cargar. |
 
 ## 6.7 Hoja de detalle, diálogo y resúmenes (propuesta · rama `claude/redesign-aceternity`, no aplicada a main)
 

@@ -23,6 +23,8 @@ import { TopFiveCard } from './TopFiveCard';
 interface TopFiveCarouselProps {
   signals: ActiveSignal[];
   heading?: string;
+  /** Línea a la derecha del título (cifras de auditoría desde 1024 px). */
+  headerAside?: React.ReactNode;
   totalGamesCount: number;
   actionableCount: number;
   nowMs: number;
@@ -45,6 +47,7 @@ interface TopFiveCarouselProps {
 export function TopFiveCarousel({
   signals,
   heading = 'TOP 5 DE HOY',
+  headerAside,
   totalGamesCount,
   actionableCount,
   nowMs,
@@ -288,18 +291,18 @@ export function TopFiveCarousel({
       className="space-y-2 sm:space-y-3"
     >
       {/* Header: Condensed title + honest counts + desktop carousel controls */}
-      <div className="stage-dimmable flex flex-wrap items-end justify-between gap-2">
-        <div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 sm:block">
+      <div className="stage-dimmable flex flex-wrap items-end justify-between gap-2 lg:min-h-11 lg:flex-nowrap lg:items-center lg:gap-4">
+        <div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 sm:block lg:flex lg:shrink-0">
           <h2 className="font-display-condensed text-display font-extrabold text-[#F8FAFC]">
             {heading}
           </h2>
           {loading ? (
-            <p className="text-small text-[#8B9BB8] sm:mt-0.5">
+            <p className="text-small text-[#8B9BB8] sm:mt-0.5 lg:mt-0">
               <span className="visually-hidden">Cargando partidos</span>
               <span aria-hidden="true" className="skeleton-line inline-block h-3 w-24 rounded-full align-middle" />
             </p>
           ) : (
-            <p className="mono-nums text-small text-[#8B9BB8] sm:mt-0.5">
+            <p className="mono-nums text-small text-[#8B9BB8] sm:mt-0.5 lg:mt-0">
               {totalGamesCount} {totalGamesCount === 1 ? 'partido' : 'partidos'} ·{' '}
               <strong className={actionableCount > 0 ? 'text-[#C8F135]' : 'text-[#CBD5E1]'}>
                 {actionableCount} {actionableCount === 1 ? 'accionable' : 'accionables'}
@@ -308,8 +311,10 @@ export function TopFiveCarousel({
           )}
         </div>
 
+        {headerAside}
+
         {signals.length > 1 && (
-          <div className="hidden items-center gap-1.5 sm:inline-flex">
+          <div className="hidden shrink-0 items-center gap-1.5 sm:inline-flex">
             <button
               type="button"
               onClick={handlePrev}
@@ -361,6 +366,7 @@ export function TopFiveCarousel({
           title="Hoy no hay pick en este filtro. No apostar también es resultado."
           description="No hay jugadas PICK ni VALOR activas en esta combinación de liga, periodo y día."
           compact
+          className="dashed-teaser--row"
           primaryAction={
             hasActiveFilters && onResetFilters
               ? {

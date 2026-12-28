@@ -34,6 +34,8 @@ import { DetailSheet } from './DetailSheet';
 import { MatchupLogos } from './TeamLogo';
 
 interface ProjectionsTableProps {
+  /** Título del tablero: fila propia bajo 1024 px y, desde ahí, en la misma fila que los controles. */
+  heading?: React.ReactNode;
   signals: ActiveSignal[];
   marketFilter: MarketFilter;
   nowMs: number;
@@ -193,6 +195,7 @@ function formatModelAndMarketCell(signal: ActiveSignal, compact = false): {
 }
 
 export function ProjectionsTable({
+  heading,
   signals,
   marketFilter,
   nowMs,
@@ -333,6 +336,7 @@ export function ProjectionsTable({
 
   const controlsBar = signals.length > 0 && (
     <div className="flex flex-wrap items-center justify-between gap-2">
+      <div className="w-full pb-1 lg:mr-auto lg:w-auto lg:pb-0">{heading}</div>
       <div
         role="group"
         aria-label="Filtrar filas accionables"
@@ -385,6 +389,8 @@ export function ProjectionsTable({
 
   if (signals.length === 0) {
     return (
+      <div className="space-y-3">
+      {heading}
       <DashedTeaserCard
         previewVariant="table"
         eyebrow="Tabla Modelo vs Mercado"
@@ -400,6 +406,7 @@ export function ProjectionsTable({
             : undefined
         }
       />
+      </div>
     );
   }
 
@@ -437,11 +444,11 @@ export function ProjectionsTable({
   return (
     <div className="space-y-2.5">
       <div className="stage-dimmable space-y-2">
+        {controlsBar}
         <h3 id={headingId} className="visually-hidden">
           Comparativa modelo vs mercado ordenada por ventaja
         </h3>
-        {controlsBar}
-        <p className="text-small text-[#8B9BB8]">
+        <p className="text-small text-[#8B9BB8] lg:hidden">
           {marketSubtitle}{' '}
           <span className="hidden sm:inline">
             Solo se colorea la ventaja de las jugadas accionables; haz clic en cualquier partido para abrir el Detalle de la tabla y Calc. MX.

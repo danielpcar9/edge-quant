@@ -117,10 +117,92 @@ export function HeroMetrics({
   const sampleComplete = sampleCount >= sampleTarget;
   const auditPending = loading && !activeClvRoot;
 
+  // Mismas cifras en dos sitios: franja bajo el lema (< 1024 px) o línea del título del Top 5.
+  const auditFigures =
+    sampleCount === 0 && marketBadge && !auditPending ? (              <span className="flex min-w-0 items-center gap-1.5 truncate text-[#CBD5E1]">
+        <span className="shrink-0 rounded-full border border-sky-400/45 bg-sky-500/14 px-1.5 py-0.5 text-caption font-bold text-sky-300">
+          {marketBadge}
+        </span>
+        <span className="truncate">{marketEmptyText}</span>
+      </span>
+    ) : (
+      <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-[#CBD5E1]">
+        <span className="inline-flex items-center gap-1 font-bold whitespace-nowrap text-teal-300 lg:max-2xl:hidden">
+          <Hourglass className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+          <span>{sampleComplete ? 'Auditoría completa' : 'En auditoría'}</span>
+        </span>
+        {auditPending && <span className="visually-hidden">Cargando auditoría</span>}
+        <span className="font-semibold whitespace-nowrap text-[#CBD5E1]">
+          {auditPending ? (
+            <>
+              <AuditSkeleton ch={7} /> picks auditados
+            </>
+          ) : sampleComplete ? (
+            `${sampleCount} picks auditados`
+          ) : (
+            `${sampleCount} de ${sampleTarget} picks auditados`
+          )}
+        </span>
+        <span className="hidden text-white/20 lg:inline" aria-hidden="true">
+          ·
+        </span>
+        {/* 640–1023 px: corte fijo tras «picks auditados» para que la franja mida siempre 2 líneas
+            (sin depender de la fuente o de las cifras: evita saltos de layout) */}
+        <span aria-hidden="true" className="hidden basis-full sm:block lg:hidden" />
+        {marketBadge && (
+          <span className="shrink-0 rounded-full border border-sky-400/45 bg-sky-500/14 px-1.5 py-0.5 text-caption font-bold text-sky-300">
+            {marketBadge}
+          </span>
+        )}
+        <span className="whitespace-nowrap">
+          {auditPending ? (
+            <AuditSkeleton ch={4.5} />
+          ) : (
+            <strong className={`num ${winRate > 52.4 ? 'text-teal-300' : 'text-[#F8FAFC]'}`}>
+              {winRate.toFixed(1)}%
+            </strong>
+          )}{' '}
+          <span className="text-[#8B9BB8]">Acierto</span>
+        </span>
+        <span className="text-white/20" aria-hidden="true">
+          ·
+        </span>
+        <span className="whitespace-nowrap">
+          {auditPending ? (
+            <AuditSkeleton ch={4.5} />
+          ) : (
+            <strong
+              className={`num ${
+                roi > 0 ? 'text-[#C8F135]' : roi < 0 ? 'text-rose-400' : 'text-[#F8FAFC]'
+              }`}
+            >
+              {roi >= 0 ? `+${roi.toFixed(1)}%` : `${roi.toFixed(1)}%`}
+            </strong>
+          )}{' '}
+          <span className="text-[#8B9BB8]">Rendimiento</span>
+        </span>
+        <span className="hidden text-white/20 sm:inline" aria-hidden="true">
+          ·
+        </span>
+        <span className="hidden whitespace-nowrap sm:inline">
+          {auditPending ? (
+            <AuditSkeleton ch={4.5} />
+          ) : (
+            <strong className={`num ${posClvPct >= 55 ? 'text-teal-300' : 'text-[#F8FAFC]'}`}>
+              {posClvPct.toFixed(1)}%
+            </strong>
+          )}{' '}
+          <span className="text-[#8B9BB8]">Ganan al cierre</span>
+        </span>
+      </span>
+    );
+
   return (
     <section aria-label="Resumen del día" className="space-y-2 pt-1.5 pb-1 sm:space-y-4 sm:pt-4 sm:pb-2">
-      {/* Single balanced hero row on desktop: bold headline left + compact verified OOS strip right */}
-      <div className="stage-dimmable flex flex-col gap-2.5 lg:flex-row lg:items-center lg:justify-between lg:gap-4">
+      <h1 className="visually-hidden hidden lg:block">ODDSLOCK · Partidos de hoy</h1>
+
+      {/* Lema + franja de auditoría: solo por debajo de 1024 px (en escritorio el lema queda en la portada) */}
+      <div className="stage-dimmable flex flex-col gap-2.5 lg:hidden">
         <h1 className="font-display-condensed hidden text-display leading-[0.95] font-extrabold tracking-tight text-[#F8FAFC] sm:block">
           LÍNEAS CON VENTAJA{' '}
           <span className="text-[#C8F135]">ANTES DEL CIERRE.</span>
@@ -130,90 +212,14 @@ export function HeroMetrics({
           ODDSLOCK — Líneas deportivas con ventaja antes del cierre auditadas al cierre del mercado
         </h1>
 
-        <div className="trust-pill-shell overflow-hidden rounded-xl border border-teal-400/30 bg-teal-500/[0.07] sm:rounded-full lg:min-w-[46rem] lg:shrink-0">
+        <div className="trust-pill-shell overflow-hidden rounded-xl border border-teal-400/30 bg-teal-500/[0.07] sm:rounded-full">
           <div className="mono-nums flex items-center gap-2 px-3 py-1.5 text-caption sm:px-4 sm:py-2 sm:text-small">
             <span
               aria-hidden="true"
               className={`live-halo-dot shrink-0 ${!motionPaused ? 'live-halo-dot-active' : ''}`}
             />
 
-            {sampleCount === 0 && marketBadge && !auditPending ? (              <span className="flex min-w-0 items-center gap-1.5 truncate text-[#CBD5E1]">
-                <span className="shrink-0 rounded-full border border-sky-400/45 bg-sky-500/14 px-1.5 py-0.5 text-caption font-bold text-sky-300">
-                  {marketBadge}
-                </span>
-                <span className="truncate">{marketEmptyText}</span>
-              </span>
-            ) : (
-              <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-[#CBD5E1]">
-                <span className="inline-flex items-center gap-1 font-bold whitespace-nowrap text-teal-300">
-                  <Hourglass className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                  <span>{sampleComplete ? 'Auditoría completa' : 'En auditoría'}</span>
-                </span>
-                {auditPending && <span className="visually-hidden">Cargando auditoría</span>}
-                <span className="font-semibold whitespace-nowrap text-[#CBD5E1]">
-                  {auditPending ? (
-                    <>
-                      <AuditSkeleton ch={7} /> picks auditados
-                    </>
-                  ) : sampleComplete ? (
-                    `${sampleCount} picks auditados`
-                  ) : (
-                    `${sampleCount} de ${sampleTarget} picks auditados`
-                  )}
-                </span>
-                <span className="hidden text-white/20 lg:inline" aria-hidden="true">
-                  ·
-                </span>
-                {/* 640–1023 px: corte fijo tras «picks auditados» para que la franja mida siempre 2 líneas
-                    (sin depender de la fuente o de las cifras: evita saltos de layout) */}
-                <span aria-hidden="true" className="hidden basis-full sm:block lg:hidden" />
-                {marketBadge && (
-                  <span className="shrink-0 rounded-full border border-sky-400/45 bg-sky-500/14 px-1.5 py-0.5 text-caption font-bold text-sky-300">
-                    {marketBadge}
-                  </span>
-                )}
-                <span className="whitespace-nowrap">
-                  {auditPending ? (
-                    <AuditSkeleton ch={4.5} />
-                  ) : (
-                    <strong className={`num ${winRate > 52.4 ? 'text-teal-300' : 'text-[#F8FAFC]'}`}>
-                      {winRate.toFixed(1)}%
-                    </strong>
-                  )}{' '}
-                  <span className="text-[#8B9BB8]">Acierto</span>
-                </span>
-                <span className="text-white/20" aria-hidden="true">
-                  ·
-                </span>
-                <span className="whitespace-nowrap">
-                  {auditPending ? (
-                    <AuditSkeleton ch={4.5} />
-                  ) : (
-                    <strong
-                      className={`num ${
-                        roi > 0 ? 'text-[#C8F135]' : roi < 0 ? 'text-rose-400' : 'text-[#F8FAFC]'
-                      }`}
-                    >
-                      {roi >= 0 ? `+${roi.toFixed(1)}%` : `${roi.toFixed(1)}%`}
-                    </strong>
-                  )}{' '}
-                  <span className="text-[#8B9BB8]">Rendimiento</span>
-                </span>
-                <span className="hidden text-white/20 sm:inline" aria-hidden="true">
-                  ·
-                </span>
-                <span className="hidden whitespace-nowrap sm:inline">
-                  {auditPending ? (
-                    <AuditSkeleton ch={4.5} />
-                  ) : (
-                    <strong className={`num ${posClvPct >= 55 ? 'text-teal-300' : 'text-[#F8FAFC]'}`}>
-                      {posClvPct.toFixed(1)}%
-                    </strong>
-                  )}{' '}
-                  <span className="text-[#8B9BB8]">Ganan al cierre</span>
-                </span>
-              </span>
-            )}
+            {auditFigures}
           </div>
         </div>
       </div>
@@ -222,6 +228,7 @@ export function HeroMetrics({
       <TopFiveCarousel
         signals={topFiveSignals}
         heading={topFiveHeading}
+        headerAside={<div className="mono-nums hidden min-w-0 text-small lg:block">{auditFigures}</div>}
         totalGamesCount={totalGamesCount}
         actionableCount={actionableCount}
         nowMs={nowMs}
