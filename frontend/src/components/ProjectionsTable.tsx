@@ -61,31 +61,36 @@ function formatStakeUnits(units: number): string {
   return units % 1 === 0 ? `${units.toFixed(1)}u` : `${units}u`;
 }
 
+/**
+ * Cifra de Ventaja: número + unidad corta (`pts` / `%` / `g`) en un hueco de ancho fijo, para que
+ * todas las cifras de la columna queden en la misma vertical. La referencia de la probabilidad
+ * («vs sin vig» / «vs impl.») va en la línea pequeña de abajo, no pegada a la cifra.
+ */
 function formatEdgeDisplayParts(
   val: number,
   unit: EdgeUnit,
   currentIsNoVig = true
-): { number: string; unitCompact: string; unitDesktop: string } {
+): { number: string; unit: string; reference: string | null } {
   const sign = val >= 0 ? '+' : '−';
   const abs = Math.abs(val);
   if (unit === 'prob_pct') {
     return {
       number: `${sign}${abs.toFixed(1)}`,
-      unitCompact: '%',
-      unitDesktop: currentIsNoVig ? '% vs sin vig' : '% vs impl.',
+      unit: '%',
+      reference: currentIsNoVig ? 'vs sin vig' : 'vs impl.',
     };
   }
   if (unit === 'goals') {
     return {
       number: `${sign}${abs.toFixed(2).replace(/0$/, '')}`,
-      unitCompact: 'g',
-      unitDesktop: 'g',
+      unit: 'g',
+      reference: null,
     };
   }
   return {
     number: `${sign}${abs.toFixed(1)}`,
-    unitCompact: 'pts',
-    unitDesktop: 'pts',
+    unit: 'pts',
+    reference: null,
   };
 }
 
@@ -777,12 +782,15 @@ export function ProjectionsTable({
                               </span>
                             )}
                             <span className="edge-giant-num">{edgeParts.number}</span>
-                            <span className="edge-giant-unit sm:hidden">{edgeParts.unitCompact}</span>
-                            <span className="edge-giant-unit hidden sm:inline">
-                              {edgeParts.unitDesktop}
+                            <span className="edge-giant-unit inline-block w-[3ch] text-left">
+                              {edgeParts.unit}
                             </span>
+                            {edgeParts.reference && (
+                              <span className="visually-hidden sm:hidden"> {edgeParts.reference}</span>
+                            )}
                           </span>
                           <span className="mt-0.5 hidden text-caption font-medium opacity-85 sm:block">
+                            {edgeParts.reference && `${edgeParts.reference} · `}
                             {formatProbabilityBridgeGapBadge(bridge.gapPp, signal.push_prob_pct)}
                           </span>
                         </td>
