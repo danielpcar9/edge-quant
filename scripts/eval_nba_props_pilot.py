@@ -1,15 +1,17 @@
 """
 Pre-registered NBA player props pilot: does a price/line outside the other books' consensus keep value at their close?
 
-The rule is fixed in validation/nba_props_pilot_gate.md (registered 2026-12-24) and that document wins over this
-script. It only reads files: no network, no database, no production import, no picks. It decides PTS, REB and AST
+The rule is fixed in validation/nba_props_pilot_gate.md (registered 2026-12-24, amended before the first capture to
+use PropLine, §11) and that document wins over this script. It only reads files: no network, no database, no production import, no picks. It decides PTS, REB and AST
 separately with the EV against the other books' no-vig close; CLV, ROI and every breakdown are informative.
 
 Input folder (private, never inside this public repo):
-    captures/**/*.json[.gz]  {"captured_at": ISO, "data": <The Odds API v4 event odds, decimal>}, one file per capture;
+    captures/**/*.json[.gz]  {"captured_at": ISO, "data": <PropLine v1 event odds, American>}, one file per capture;
                              a failed request must leave no file, so it counts as a missing capture
-    games.json               [{"event_id", "commence_time", "status": "final" | "scheduled" | "postponed"}], EVERY NBA
-                             game of the window (event_id = The Odds API id), also the ones without captures
+    games.json               [{"event_id", "commence_time", "status": "final" | "scheduled" | "postponed", "tipoff"}],
+                             EVERY NBA game of the window, also the ones without captures; "tipoff" = real time of the
+                             first play, required in final games (null = unknown, so the game has no valid close)
+                             (scripts/build_nba_props_inputs.py writes this file and the next one from ESPN)
     boxscores.json           {event_id: {player: {"min", "PTS", "REB", "AST"}}} for every final game
     aliases.json             optional {"names": {odds name: box score name}, "did_not_play": [[event_id, odds name]]}
     bettable_books.json      optional {"recorded_at": ISO, "books": [...]}, informative breakdown only
@@ -18,6 +20,7 @@ The output has aggregates only (no players, games or prices), so it can be publi
 
 Usage:
     .venv/bin/python scripts/eval_nba_props_pilot.py --data /private/props [--out validation/nba_props_pilot_results.json]
+    .venv/bin/python scripts/eval_nba_props_pilot.py --data /private/rehearsal --rehearsal   # operation only, no value
 """
 
 from __future__ import annotations
@@ -26,6 +29,7 @@ import argparse
 import gzip
 import json
 import math
+import re
 import sys
 from collections import Counter, defaultdict
 from collections.abc import Callable, Iterable
@@ -44,10 +48,12 @@ from ingestors.injuries import _normalize_player_key  # noqa: E402
 
 GATE_ID = "NBA-PROPS-PILOT"
 REGISTERED_AT = "2026-12-24T03:30:00+00:00"
+AMENDED_AT = "2026-12-28T01:34:00+00:00"  # nothing captured before counts
 STATS = {"player_points": "PTS", "player_rebounds": "REB", "player_assists": "AST"}
 BOOKS = (
-    "draftkings", "fanduel", "betmgm", "betrivers", "espnbet", "hardrockbet", "fliff", "williamhill", "sport888", "bovada",
-)  # fixed for the whole pilot; betparx (= betrivers) and ballybet are out
+    "draftkings", "fanduel", "betmgm", "betrivers", "thescorebet", "hardrock", "fliff", "bovada", "pinnacle",
+)  # PropLine keys, fixed for the whole pilot; betparx (= betrivers) and ballybet are out
+START_DELAY_MIN = 10.0  # the source lists the nominal time; the pilot's start is this much later
 METHODS = ("multiplicative", "power")
 MAX_QUOTE_AGE_MIN = 10.0
 MIN_CONSENSUS_BOOKS = 4
@@ -55,6 +61,7 @@ MIN_EV = 0.02
 ENTRY_SLOTS_H = tuple(range(10, 0, -1))
 SLOT_TOLERANCE_MIN = 5.0
 CLOSE_WINDOW_MIN = (5.0, 20.0)
+MAX_CLOSE_TO_TIP_MIN = 30.0
 SLOTS_PER_GAME = len(ENTRY_SLOTS_H) + 1
 PHI = {"PTS": 3.3, "REB": 1.5, "AST": 1.35}
 LOOKS = ((30, 10), (60, 15), (120, 20))  # (entries with a valid close, ET game days)
@@ -66,10 +73,11 @@ COVERAGE_BOOKS = 5
 MIN_BETRIVERS_ENTRIES = 10
 MIN_BETRIVERS_KEEP = 0.5
 WINDOW_DAYS = 30
+MIN_REHEARSAL_GAMES = 3
 ET = ZoneInfo("America/New_York")
 EPS = 1e-9
 
-Key = tuple[str, str]  # (player, stat)
+Key = tuple[str, str]  # (player id, stat)
 
 
 # --- no-vig and conversion --------------------------------------------------------------------------------------
@@ -129,10 +137,12 @@ class Quote:
 class Capture:
     event_id: str
     at: datetime
-    commence: datetime
+    commence: datetime  # the pilot's start: listed time + START_DELAY_MIN
     slot: int | str | None  # 10..1 = hours to tip, "close", or None (off the grid: ignored)
     quotes: dict[Key, dict[str, Quote]]
-    listed: set[Key]  # pairs that at least one of the ten books publishes, two-sided or not
+    listed: set[Key]  # pairs that at least one book of the panel publishes, two-sided or not
+    names: dict[str, set[str]]  # player id -> how the books spell the name
+    merged_from: tuple[str, ...] = ()  # older ids of the same game
 
 
 def _utc(value: str) -> datetime:
@@ -152,29 +162,37 @@ def _slot(at: datetime, commence: datetime) -> int | str | None:
     return None
 
 
+def decimal_price(american: float) -> float:
+    if abs(american) < 100:
+        raise ValueError(f"price {american} is not an American price")
+    return 1.0 + (american / 100.0 if american > 0 else 100.0 / -american)
+
+
 def parse_capture(raw: dict[str, Any]) -> Capture:
     data = raw["data"]
     if "bookmakers" not in data:
         raise ValueError("capture without 'bookmakers': a failed request must not be stored as a capture")
-    at, commence = _utc(raw["captured_at"]), _utc(data["commence_time"])
+    at = _utc(raw["captured_at"])
+    commence = _utc(data["commence_time"]) + timedelta(minutes=START_DELAY_MIN)
     quotes: dict[Key, dict[str, Quote]] = defaultdict(dict)
     listed: set[Key] = set()
+    names: dict[str, set[str]] = defaultdict(set)
     for bk in data["bookmakers"]:
         if bk["key"] not in BOOKS:
             continue
         for market in bk["markets"]:
             stat = STATS.get(market["key"])
-            if stat is None:
+            if stat is None or market.get("suspended_at") or market.get("period"):
                 continue
             sides: dict[tuple[str, float], dict[str, float]] = defaultdict(dict)
             for o in market["outcomes"]:
                 if o.get("point") is None:
                     continue
-                price = float(o["price"])
-                if not 1.0 < price < 100.0:
-                    raise ValueError(f"price {price} is not a decimal price")
-                listed.add((o["description"], stat))
-                sides[o["description"], float(o["point"])][o["name"]] = price
+                name = re.sub(r"\s*\([^)]*\)$", "", o["description"])  # some books add the team: "Name (IND)"
+                player = o.get("player_id") or name
+                names[player].add(name)
+                listed.add((player, stat))
+                sides[player, float(o["point"])][o["name"]] = decimal_price(float(o["price"]))
             if (at - _utc(market["last_update"])).total_seconds() / 60.0 >= MAX_QUOTE_AGE_MIN:
                 continue
             for (player, line), s in sorted(sides.items()):  # ascending line, so a tie keeps the lower one
@@ -185,7 +203,8 @@ def parse_capture(raw: dict[str, Any]) -> Capture:
                     quotes[player, stat][bk["key"]] = new
     return Capture(
         event_id=data["id"], at=at, commence=commence, slot=_slot(at, commence),
-        quotes={k: v for k, v in quotes.items() if v}, listed=listed,
+        quotes={k: v for k, v in quotes.items() if v}, listed=listed, names=dict(names),
+        merged_from=tuple(data.get("merged_from_event_ids") or ()),
     )
 
 
@@ -263,10 +282,17 @@ class Game:
     entries_power: dict[Key, Entry]
 
 
-def build_game(captures: Iterable[Capture]) -> Game:
-    """Grid captures of one game -> its entries. A repeated entry slot keeps the first capture; the close, the last."""
+def _is_before_tip(at: datetime, tipoff: datetime | None) -> bool:
+    return tipoff is not None and timedelta(0) < tipoff - at <= timedelta(minutes=MAX_CLOSE_TO_TIP_MIN)
+
+
+def build_game(captures: Iterable[Capture], tipoff: datetime | None) -> Game:
+    """Grid captures of one game -> its entries. A repeated entry slot keeps the first capture; the close, the last one
+    that the real tip-off confirms (a delay the source never listed leaves the game without a close)."""
     by_slot: dict[int | str, Capture] = {}
     for cap in sorted(captures, key=lambda c: c.at):
+        if cap.slot == "close" and not _is_before_tip(cap.at, tipoff):
+            continue
         if cap.slot is not None and (cap.slot == "close" or cap.slot not in by_slot):
             by_slot[cap.slot] = cap
     ordered = sorted(by_slot.values(), key=lambda c: c.at)
@@ -522,18 +548,19 @@ class _Settled:
     won: bool
 
 
-def _box_line(data: Inputs, event_id: str, player: str, has_close: bool) -> dict[str, float] | None:
+def _box_line(data: Inputs, event_id: str, names: list[str], has_close: bool) -> dict[str, float] | None:
     """The player's box score line, or None when they did not play (the bet is void)."""
-    if [event_id, player] in data.aliases.get("did_not_play", []):
+    if any([event_id, name] in data.aliases.get("did_not_play", []) for name in names):
         return None
     if event_id not in data.boxscores:
         raise ValueError(f"boxscores.json has no final game {event_id}")
     box = {_normalize_player_key(n): v for n, v in data.boxscores[event_id].items()}
-    alias = data.aliases.get("names", {}).get(player, player)
-    line = box.get(_normalize_player_key(player)) or box.get(_normalize_player_key(alias))
+    aliases = data.aliases.get("names", {})
+    spellings = names + [aliases[n] for n in names if n in aliases]
+    line = next((box[k] for k in map(_normalize_player_key, spellings) if k in box), None)
     if line is None and has_close:
         raise ValueError(
-            f"{player!r} was priced at the close of {event_id} but is not in its box score: "
+            f"{' / '.join(names)!r} was priced at the close of {event_id} but is not in its box score: "
             "add the box score name, or that the player did not play that game, to aliases.json"
         )
     return line if line is not None and float(line["min"]) > 0 else None
@@ -541,6 +568,30 @@ def _box_line(data: Inputs, event_id: str, player: str, has_close: bool) -> dict
 
 def _et_day(ts: datetime) -> date:
     return ts.astimezone(ET).date()
+
+
+def _tipoff(game: dict[str, Any]) -> datetime | None:
+    if "tipoff" not in game:
+        raise ValueError(f"final game {game['event_id']} without 'tipoff' in games.json")
+    return None if game["tipoff"] is None else _utc(game["tipoff"])
+
+
+def _captures_by_game(captures: list[Capture]) -> dict[str, list[Capture]]:
+    survivor = {old: c.event_id for c in captures for old in c.merged_from}
+    out: dict[str, list[Capture]] = defaultdict(list)
+    for c in captures:
+        out[survivor.get(c.event_id, c.event_id)].append(c)
+    return out
+
+
+def _coverage(close: Capture | None) -> tuple[Counter[str], Counter[str]]:
+    """Per stat, the pairs listed at the close and the ones with five or more two-sided books."""
+    if close is None:
+        return Counter(), Counter()
+    return (
+        Counter(stat for _, stat in close.listed),
+        Counter(k[1] for k, q in close.quotes.items() if len(q) >= COVERAGE_BOOKS),
+    )
 
 
 def _bucket(items: list[_Settled], key: Callable[[_Settled], Any]) -> dict[str, Any]:
@@ -595,9 +646,10 @@ def evaluate(data: Inputs, as_of: datetime | None = None) -> dict[str, Any]:
     if not data.captures:
         raise ValueError("no captures: the pilot has not started")
     first = min(c.at for c in data.captures)
-    if first < _utc(REGISTERED_AT):
-        raise ValueError("captures from before the registration (step 0) never count in the pilot")
-    unknown = {c.event_id for c in data.captures} - {g["event_id"] for g in data.games}
+    if first < _utc(AMENDED_AT):
+        raise ValueError("captures from before the amendment (step 0 and source audit) never count in the pilot")
+    captures = _captures_by_game(data.captures)
+    unknown = set(captures) - {g["event_id"] for g in data.games}
     if unknown:
         raise ValueError(f"{len(unknown)} captured game(s) missing from games.json: {sorted(unknown)[:5]}")
 
@@ -617,9 +669,6 @@ def evaluate(data: Inputs, as_of: datetime | None = None) -> dict[str, Any]:
         complete.append(day)
     window_closed = _et_day(as_of) > end and len(complete) == len(by_day)
 
-    captures: dict[str, list[Capture]] = defaultdict(list)
-    for c in data.captures:
-        captures[c.event_id].append(c)
     health: dict[str, dict[str, DayHealth]] = {s: {} for s in STATS.values()}
     settled: dict[str, list[_Settled]] = defaultdict(list)
     settled_power: dict[str, list[_Settled]] = defaultdict(list)
@@ -627,15 +676,19 @@ def evaluate(data: Inputs, as_of: datetime | None = None) -> dict[str, Any]:
     for day in complete:
         captured, pairs, covered = 0, Counter[str](), Counter[str]()
         for g in by_day[day]:
-            game = build_game(captures[g["event_id"]])
+            game = build_game(captures[g["event_id"]], _tipoff(g))
             captured += len(game.slots)
-            if game.close is not None:
-                pairs.update(k[1] for k in game.close.listed)
-                covered.update(k[1] for k, q in game.close.quotes.items() if len(q) >= COVERAGE_BOOKS)
+            listed, enough = _coverage(game.close)
+            pairs += listed
+            covered += enough
+            names: dict[str, set[str]] = defaultdict(set)
+            for c in captures[g["event_id"]]:
+                for player, spellings in c.names.items():
+                    names[player] |= spellings
             for source, target in ((game.entries, settled), (game.entries_power, settled_power)):
                 for key, e in source.items():
                     mult, power = (price_close(e, game.close, m) for m in METHODS)
-                    line = _box_line(data, g["event_id"], key[0], mult is not None)
+                    line = _box_line(data, g["event_id"], sorted(names[key[0]]), mult is not None)
                     if line is None:
                         void[e.stat] += target is settled
                         continue
@@ -669,6 +722,7 @@ def evaluate(data: Inputs, as_of: datetime | None = None) -> dict[str, Any]:
     return {
         "gate": GATE_ID,
         "registered_at": REGISTERED_AT,
+        "amended_at": AMENDED_AT,
         "ci_level": round(1.0 - ALPHA, 5),
         "window": {
             "first_day": start.isoformat(), "last_day": end.isoformat(), "closed": window_closed,
@@ -679,13 +733,67 @@ def evaluate(data: Inputs, as_of: datetime | None = None) -> dict[str, Any]:
     }
 
 
+def check_rehearsal(data: Inputs) -> dict[str, Any]:
+    """Can the source and the runner sustain the pilot? Operation only: it never looks at entries, value or results."""
+    captures = _captures_by_game(data.captures)
+    games = [g for g in data.games if g["status"] != "postponed"]
+    if any(g["status"] != "final" for g in games):
+        raise ValueError("the rehearsal day has games that are not final yet")
+    captured, closes, unmatched = 0, 0, 0
+    pairs, covered, by_book = Counter[str](), Counter[str](), Counter[str]()
+    for g in games:
+        game = build_game(captures[g["event_id"]], _tipoff(g))
+        captured += len(game.slots)
+        if game.close is None:
+            continue
+        closes += 1
+        listed, enough = _coverage(game.close)
+        pairs += listed
+        covered += enough
+        by_book.update(b for q in game.close.quotes.values() for b in q)
+        for player in {k[0] for k in game.close.quotes}:
+            try:
+                _box_line(data, g["event_id"], sorted(game.close.names[player]), True)
+            except ValueError:
+                unmatched += 1
+    n = len(games)
+    capture_share = captured / (SLOTS_PER_GAME * n) if n else 0.0
+    close_share = closes / n if n else 0.0
+    coverage = {s: covered[s] / pairs[s] if pairs[s] else 0.0 for s in STATS.values()}
+    failed = [
+        name
+        for name, ok in (
+            ("games", n >= MIN_REHEARSAL_GAMES),
+            ("captures", 1.0 - capture_share <= MAX_MISSING_CAPTURES + EPS),
+            ("close", 1.0 - close_share <= MAX_MISSING_CLOSE + EPS),
+            ("coverage", min(coverage.values()) >= MIN_COVERAGE - EPS),
+            ("books", all(by_book[b] for b in BOOKS)),
+        )
+        if not ok
+    ]
+    return {
+        "gate": GATE_ID,
+        "rehearsal": "operation only; none of this data counts in the pilot",
+        "games": n,
+        "capture_share": round(capture_share, 4),
+        "close_share": round(close_share, 4),
+        "coverage_share": {s: round(v, 4) for s, v in coverage.items()},
+        "closing_quotes_by_book": {b: by_book[b] for b in BOOKS},
+        "players_missing_from_box_score": unmatched,
+        "failed": failed,
+        "decision": "FAIL" if failed else "PASS",
+    }
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--data", type=Path, required=True)
     ap.add_argument("--out", type=Path, default=None)
     ap.add_argument("--as-of", type=_utc, default=None, help="evaluation time (default: now)")
+    ap.add_argument("--rehearsal", action="store_true", help="check the rehearsal day: operation only, no value")
     args = ap.parse_args(argv)
-    res = evaluate(load_inputs(args.data), as_of=args.as_of)
+    data = load_inputs(args.data)
+    res = check_rehearsal(data) if args.rehearsal else evaluate(data, as_of=args.as_of)
     res["generated_at"] = datetime.now(timezone.utc).isoformat()
     text = json.dumps(res, indent=2, ensure_ascii=False)
     if args.out:

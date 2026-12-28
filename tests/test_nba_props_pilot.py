@@ -13,7 +13,8 @@ import pytest
 
 from scripts import eval_nba_props_pilot as pp
 
-TIP = datetime(2027, 1, 5, 0, 10, tzinfo=timezone.utc)  # Jan 4 in ET
+TIP = datetime(2027, 1, 5, 0, 10, tzinfo=timezone.utc)  # Jan 4 in ET; the source lists 00:00
+LISTED = timedelta(minutes=10)
 PTS, REB = "player_points", "player_rebounds"
 GATE_DOC = Path(__file__).resolve().parents[1] / "validation" / "nba_props_pilot_gate.md"
 
@@ -23,8 +24,13 @@ def two_way(p_over: float, margin: float = 0.05) -> tuple[float, float]:
     return 1.0 / (p_over * (1 + margin)), 1.0 / ((1 - p_over) * (1 + margin))
 
 
+def american(price: float) -> float:
+    return (price - 1) * 100 if price >= 2 else -100 / (price - 1)
+
+
 def payload(quotes, at=None, tip=TIP, event="ev1", age_min=1.0):
     """quotes: {(book, market, player): [(line, over, under), ...]}; a None price leaves that side out."""
+    # decimal prices here, American ones in the file, as the source sends them
     at = at or tip - timedelta(hours=5)
     books: dict[str, dict[str, list]] = {}
     for (book, market, player), lines in quotes.items():
@@ -32,23 +38,23 @@ def payload(quotes, at=None, tip=TIP, event="ev1", age_min=1.0):
             for name, price in (("Over", over), ("Under", under)):
                 if price is not None:
                     books.setdefault(book, {}).setdefault(market, []).append(
-                        {"name": name, "description": player, "price": price, "point": line}
+                        {"name": name, "description": player, "player_id": player, "price": american(price), "point": line}
                     )
     stamp = (at - timedelta(minutes=age_min)).isoformat()
     return {
         "captured_at": at.isoformat(),
         "data": {
             "id": event,
-            "commence_time": tip.isoformat().replace("+00:00", "Z"),
+            "commence_time": (tip - LISTED).isoformat().replace("+00:00", "Z"),
             "bookmakers": [
-                {"key": b, "markets": [{"key": m, "last_update": stamp, "outcomes": o} for m, o in ms.items()]}
+                {"key": b, "markets": [{"key": m, "last_update": stamp, "suspended_at": None, "period": None, "outcomes": o} for m, o in ms.items()]}
                 for b, ms in books.items()
             ],
         },
     }
 
 
-def field(p=0.5, line=20.5, books=("draftkings", "fanduel", "betmgm", "espnbet"), market=PTS, player="Ana Prueba"):
+def field(p=0.5, line=20.5, books=("draftkings", "fanduel", "betmgm", "thescorebet"), market=PTS, player="Ana Prueba"):
     return {(b, market, player): [(line, *two_way(p))] for b in books}
 
 
@@ -89,10 +95,42 @@ def test_valid_quote_rules():
 def test_stale_quotes_and_bad_payloads():
     assert capture(field(), age_min=9.9).quotes
     assert not capture(field(), age_min=10.0).quotes
-    with pytest.raises(ValueError, match="decimal"):
-        capture({("draftkings", PTS, "Ana Prueba"): [(20.5, -110, -110)]})
+    raw = payload(field())
+    raw["data"]["bookmakers"][0]["markets"][0]["outcomes"][0]["price"] = 1.91
+    with pytest.raises(ValueError, match="American"):
+        pp.parse_capture(raw)
     with pytest.raises(ValueError, match="bookmakers"):
         pp.parse_capture({"captured_at": TIP.isoformat(), "data": {"message": "quota"}})
+
+
+def test_american_prices():
+    assert [pp.decimal_price(a) for a in (110, -110, 100, -100, -400)] == pytest.approx([2.10, 1 + 1 / 1.1, 2.0, 2.0, 1.25])
+    for bad in (0, 99, -99.5, 1.91):
+        with pytest.raises(ValueError, match="American"):
+            pp.decimal_price(bad)
+
+
+def test_suspended_period_and_milestone_markets_are_not_quotes():
+    for change in ({"suspended_at": TIP.isoformat()}, {"period": "1h"}):
+        raw = payload(field(books=("draftkings",)))
+        raw["data"]["bookmakers"][0]["markets"][0] |= change
+        cap = pp.parse_capture(raw)
+        assert (cap.quotes, cap.listed) == ({}, set())
+    raw = payload(field(books=("draftkings",)))
+    for o in raw["data"]["bookmakers"][0]["markets"][0]["outcomes"]:
+        o["point"] = None
+    assert pp.parse_capture(raw).listed == set()
+
+
+def test_books_that_spell_a_player_differently_share_one_pair():
+    raw = payload(field())
+    names = ["Ana Prueba", "Ana Prueba (IND)", "A. Prueba", "Ana Prueba"]
+    for bk, name in zip(raw["data"]["bookmakers"], names):
+        for o in bk["markets"][0]["outcomes"]:
+            o |= {"player_id": "nba:1", "description": name}
+    cap = pp.parse_capture(raw)
+    assert {k: len(v) for k, v in cap.quotes.items()} == {("nba:1", "PTS"): 4}
+    assert cap.names == {"nba:1": {"Ana Prueba", "A. Prueba"}}
 
 
 def test_consensus_excludes_the_evaluated_book_and_needs_four():
@@ -132,7 +170,7 @@ def test_line_trigger_only_for_the_better_line():
 
 
 def test_best_ev_then_alphabetical_book():
-    base = field(0.5, books=("draftkings", "fanduel", "espnbet", "hardrockbet", "bovada"))
+    base = field(0.5, books=("draftkings", "fanduel", "thescorebet", "hardrock", "bovada"))
     out = lambda a, b: base | {  # noqa: E731
         ("betrivers", PTS, "Ana Prueba"): [(20.5, a, 1.80)],
         ("betmgm", PTS, "Ana Prueba"): [(20.5, b, 1.80)],
@@ -165,20 +203,38 @@ def test_first_valid_capture_wins_and_close_never_enters():
         capture(field() | {("fanduel", PTS, "Ana Prueba"): [(20.5, 2.60, 1.50)]}, at=at(180)),
         capture(field(), at=at(15)),
     ]
-    g = pp.build_game(caps)
+    g = pp.build_game(caps, TIP)
     e = g.entries[("Ana Prueba", "PTS")]
     assert (e.book, e.price, e.hours_to_tip) == ("betrivers", 2.10, 4)
-    assert pp.build_game([capture(field() | OUTLIER, at=at(15))]).entries == {}
+    assert pp.build_game([capture(field() | OUTLIER, at=at(15))], TIP).entries == {}
 
 
 def test_still_available_at_next_capture():
     at = lambda m: TIP - timedelta(minutes=m)  # noqa: E731
-    same = pp.build_game([capture(field() | OUTLIER, at=at(240)), capture(field() | OUTLIER, at=at(180))])
+    same = pp.build_game([capture(field() | OUTLIER, at=at(240)), capture(field() | OUTLIER, at=at(180))], TIP)
     worse = {("betrivers", PTS, "Ana Prueba"): [(20.5, 2.05, 1.75)]}
-    gone = pp.build_game([capture(field() | OUTLIER, at=at(240)), capture(field() | worse, at=at(180))])
-    last = pp.build_game([capture(field() | OUTLIER, at=at(240))])
+    gone = pp.build_game([capture(field() | OUTLIER, at=at(240)), capture(field() | worse, at=at(180))], TIP)
+    last = pp.build_game([capture(field() | OUTLIER, at=at(240))], TIP)
     key = ("Ana Prueba", "PTS")
     assert [g.entries[key].still_there for g in (same, gone, last)] == [True, False, None]
+
+
+def test_the_start_is_ten_minutes_after_the_listed_time():
+    cap = capture(field(), at=TIP - timedelta(minutes=15))
+    assert (cap.commence, cap.slot) == (TIP, "close")
+
+
+def test_close_must_come_from_the_half_hour_before_the_real_tip():
+    at = lambda m: TIP - timedelta(minutes=m)  # noqa: E731
+    one = [capture(field(), at=at(15))]
+    for real, valid in [(0, True), (15, True), (15.1, False), (-14.9, True), (-15, False)]:  # minutes after the start
+        g = pp.build_game(one, TIP + timedelta(minutes=real))
+        assert (g.close is not None, g.slots) == (valid, {"close"} if valid else set()), real
+    assert pp.build_game(one, None).close is None  # real tip unknown
+    # the source moved the start by mistake: the capture made during the game is dropped, not the good one
+    late = TIP + timedelta(minutes=30)
+    two = [capture(field(0.50), at=at(15)), capture(field(0.60), at=at(-15), tip=late)]
+    assert pp.build_game(two, TIP + timedelta(minutes=1)).close.at == at(15)
 
 
 def test_repeated_slot_keeps_first_and_delayed_close_keeps_last():
@@ -190,7 +246,7 @@ def test_repeated_slot_keeps_first_and_delayed_close_keeps_last():
         capture(field(0.50), at=at(15)),
         capture(field(0.56), at=late - timedelta(minutes=15), tip=late),
     ]
-    g = pp.build_game(caps)
+    g = pp.build_game(caps, late)
     assert g.slots == {4, "close"}
     assert g.entries[("Ana Prueba", "PTS")].hours_to_tip == 4
     assert pp.price_close(g.entries[("Ana Prueba", "PTS")], g.close, "multiplicative").p_side == pytest.approx(0.56)
@@ -201,7 +257,7 @@ def test_repeated_slot_keeps_first_and_delayed_close_keeps_last():
 
 def entry(side="Over", line=20.5, price=2.10, opp=1.75, market=PTS):
     over, under = (price, opp) if side == "Over" else (opp, price)
-    base = field(0.5, line, market=market, books=("draftkings", "fanduel", "betmgm", "espnbet", "bovada"))
+    base = field(0.5, line, market=market, books=("draftkings", "fanduel", "betmgm", "thescorebet", "bovada"))
     cap = capture(base | {("betrivers", market, "Ana Prueba"): [(line, over, under)]})
     return pp.find_triggers(cap)[("Ana Prueba", "PTS" if market == PTS else "REB")]
 
@@ -229,8 +285,8 @@ def test_close_on_moved_line_uses_fixed_conversion():
     assert r.p_side == pytest.approx(pp.convert_line(0.5, 21.5, 20.5, "PTS"))
     assert r.p_side > 0.5
     # most books wins; three books on a line are not a consensus
-    q = field(0.5, 22.5, books=("draftkings", "fanduel", "betmgm", "espnbet", "bovada"))
-    q |= field(0.5, 21.5, books=("hardrockbet", "fliff", "williamhill", "sport888"))
+    q = field(0.5, 22.5, books=("draftkings", "fanduel", "betmgm", "thescorebet", "bovada"))
+    q |= field(0.5, 21.5, books=("hardrock", "fliff", "pinnacle"))
     assert pp.price_close(e, close_at(q), "multiplicative").p_side == pytest.approx(pp.convert_line(0.5, 22.5, 20.5, "PTS"))
     assert pp.price_close(e, close_at(field(0.5, books=("draftkings", "fanduel", "betmgm"))), "multiplicative") is None
     assert pp.price_close(e, None, "multiplicative") is None
@@ -238,7 +294,7 @@ def test_close_on_moved_line_uses_fixed_conversion():
 
 def test_close_line_count_excludes_the_taken_book():
     # four other books on 21.5 and four on 22.5: the tie goes to the closer line even if the taken book sits on 22.5
-    q = field(0.5, 21.5) | field(0.4, 22.5, books=("hardrockbet", "fliff", "williamhill", "sport888"))
+    q = field(0.5, 21.5) | field(0.4, 22.5, books=("hardrock", "fliff", "bovada", "pinnacle"))
     q[("betrivers", PTS, "Ana Prueba")] = [(22.5, *two_way(0.4))]
     r = pp.price_close(entry(), close_at(q), "multiplicative")
     assert r.p_side == pytest.approx(pp.convert_line(0.5, 21.5, 20.5, "PTS"))
@@ -413,11 +469,11 @@ def write_pilot(root: Path, days=10, games=4, close_p=0.5, skip=lambda d, g, m: 
     """Invented season slice: one BetRivers-free outlier per game (betmgm over 2.10 on a 50% consensus)."""
     (root / "captures").mkdir(parents=True)
     listing, box = [], {}
-    books = ("draftkings", "fanduel", "betrivers", "espnbet", "hardrockbet", "bovada")
+    books = ("draftkings", "fanduel", "betrivers", "thescorebet", "hardrock", "bovada")
     for d in range(days):
         for g in range(games):
             tip, ev = TIP + timedelta(days=d), f"secret-event-{d}-{g}"
-            listing.append({"event_id": ev, "commence_time": tip.isoformat(), "status": "final"})
+            listing.append({"event_id": ev, "commence_time": (tip - LISTED).isoformat(), "status": "final", "tipoff": tip.isoformat()})
             box[ev] = {"Ana Prueba": {"min": box_min, "PTS": 25 if g % 2 else 10, "REB": 5, "AST": 5}}
             for m in [60 * k for k in range(10, 0, -1)] + [15]:
                 if skip(d, g, m):
@@ -540,8 +596,80 @@ def test_input_guards(tmp_path):
     (old / "captures" / "x.json").write_text(json.dumps(payload(field(), tip - timedelta(hours=5), tip)))
     (old / "games.json").write_text("[]")
     (old / "boxscores.json").write_text("{}")
-    with pytest.raises(ValueError, match="before the registration"):  # step 0 data never enters the pilot
+    with pytest.raises(ValueError, match="before the amendment"):  # step 0 and audit data never enter the pilot
         pp.evaluate(pp.load_inputs(old), as_of=AS_OF)
+
+
+def test_final_games_need_the_real_tip(tmp_path):
+    root = write_pilot(tmp_path / "a")
+    games = json.loads((root / "games.json").read_text())
+    for g in games[::4]:
+        g["tipoff"] = None
+    (root / "games.json").write_text(json.dumps(games))
+    look = pp.evaluate(pp.load_inputs(root), as_of=AS_OF)["stats"]["PTS"]["looks"][0]
+    assert (look["preconditions"]["missing_close_share"], look["decision"]) == (0.25, "FAIL_PRECONDITIONS")
+    del games[0]["tipoff"]
+    (root / "games.json").write_text(json.dumps(games))
+    with pytest.raises(ValueError, match="tipoff"):
+        pp.evaluate(pp.load_inputs(root), as_of=AS_OF)
+
+
+def test_merged_event_keeps_its_captures(tmp_path):
+    root = write_pilot(tmp_path / "a", days=1, games=1)
+    for f in (root / "captures").iterdir():
+        raw = json.loads(gzip.decompress(f.read_bytes()))
+        if "-600." in f.name or "-540." in f.name:
+            raw["data"]["id"] = "old"
+        else:
+            raw["data"]["merged_from_event_ids"] = ["old"]
+        f.write_bytes(gzip.compress(json.dumps(raw).encode()))
+    assert pp.check_rehearsal(pp.load_inputs(root))["capture_share"] == 1.0
+
+
+# --- rehearsal: operation only ----------------------------------------------------------------------------------
+
+
+NINE = {(b, m, "Ana Prueba"): [(20.5, *two_way(0.5))] for b in pp.BOOKS for m in pp.STATS}
+
+
+def write_rehearsal(root, games=3, skip=lambda g, m: False, quotes=NINE, tipoff=TIP):
+    (root / "captures").mkdir(parents=True)
+    ids = [f"ev{g}" for g in range(games)]
+    for ev in ids:
+        for m in [60 * k for k in range(10, 0, -1)] + [15]:
+            if not skip(ev, m):
+                (root / "captures" / f"{ev}-{m}.json").write_text(json.dumps(payload(quotes, TIP - timedelta(minutes=m), TIP, ev)))
+    row = {"commence_time": (TIP - LISTED).isoformat(), "status": "final", "tipoff": tipoff.isoformat()}
+    (root / "games.json").write_text(json.dumps([{"event_id": ev, **row} for ev in ids]))
+    (root / "boxscores.json").write_text(json.dumps({ev: {"Ana Prueba": {"min": 30, "PTS": 1, "REB": 1, "AST": 1}} for ev in ids}))
+    return pp.load_inputs(root)
+
+
+def test_rehearsal_passes_and_shows_no_value_of_any_entry(tmp_path):
+    res = pp.check_rehearsal(write_rehearsal(tmp_path / "a", quotes=NINE | {("fanduel", PTS, "Ana Prueba"): [(20.5, 2.6, 1.5)]}))
+    assert (res["decision"], res["failed"], res["games"]) == ("PASS", [], 3)
+    assert res["coverage_share"] == {"PTS": 1.0, "REB": 1.0, "AST": 1.0}
+    assert not re.search(r"ev_|clv|entries|roi|win_rate", json.dumps(res))
+
+
+@pytest.mark.parametrize("change,reason", [
+    ({"games": 2}, "games"),
+    ({"skip": lambda ev, m: m >= 540}, "captures"),  # 27 of 33
+    ({"skip": lambda ev, m: ev == "ev0" and m == 15}, "close"),
+    ({"tipoff": TIP + timedelta(minutes=40)}, "close"),
+    ({"quotes": {k: v for k, v in NINE.items() if k[1] != REB or k[0] in pp.BOOKS[:4]}}, "coverage"),
+    ({"quotes": {k: v for k, v in NINE.items() if k[0] != "pinnacle"}}, "books"),
+])
+def test_rehearsal_fails_for_each_operational_reason(tmp_path, change, reason):
+    res = pp.check_rehearsal(write_rehearsal(tmp_path / "a", **change))
+    assert res["decision"] == "FAIL" and reason in res["failed"]
+
+
+def test_rehearsal_waits_for_the_day_to_end(tmp_path):
+    data = write_rehearsal(tmp_path / "a")
+    data.games[0]["status"] = "scheduled"
+    with pytest.raises(ValueError, match="not final"):
+        pp.check_rehearsal(data)
 
 
 def test_bettable_books_are_informative_and_must_predate_the_pilot(tmp_path):
@@ -563,11 +691,17 @@ def test_bettable_books_are_informative_and_must_predate_the_pilot(tmp_path):
 
 def test_constants_match_the_document():
     doc = GATE_DOC.read_text(encoding="utf-8")
-    books = re.search(r"\*\*Lista fija de 10 casas\*\*.*?: (.*?)\.\n", doc).group(1)
-    assert tuple(re.findall(r"`(\w+)`", books)) == pp.BOOKS and len(pp.BOOKS) == 10
+    amendment = doc[doc.index("## 11. Enmienda 1"):]
+    books = re.search(r"\*\*Lista fija de 9 casas\*\*.*?: (.*?)\.\n", amendment).group(1)
+    assert tuple(re.findall(r"`(\w+)`", books)) == pp.BOOKS and len(pp.BOOKS) == 9
     assert "PTS 3.3, REB 1.5, AST 1.35" in doc and pp.PHI == {"PTS": 3.3, "REB": 1.5, "AST": 1.35}
     assert "30, 60 y 120 entradas" in doc and "10, 15 y 20 días" in doc
     assert pp.LOOKS == ((30, 10), (60, 15), (120, 20))
     assert "0.05 / (3 estadísticas × 3 revisiones)" in doc and pp.ALPHA == pytest.approx(0.05 / 9)
     assert (pp.MIN_EV, pp.MIN_CONSENSUS_BOOKS, pp.MAX_QUOTE_AGE_MIN, pp.WINDOW_DAYS) == (0.02, 4, 10.0, 30)
     assert pp.REGISTERED_AT == "2026-12-24T03:30:00+00:00" and "2026-12-24 a las 03:30Z" in doc
+    stamp = datetime.fromisoformat(pp.AMENDED_AT)
+    assert stamp.strftime("%Y-%m-%d a las %H:%MZ") in amendment and stamp.strftime("%Y-%m-%d a las %H:%MZ") in doc[:600]
+    assert "`commence_time` + 10 minutos" in amendment and pp.START_DELAY_MIN == 10.0
+    assert "30 minutos anteriores al salto real" in amendment and pp.MAX_CLOSE_TO_TIP_MIN == 30.0
+    assert "3 partidos o más" in amendment and pp.MIN_REHEARSAL_GAMES == 3
