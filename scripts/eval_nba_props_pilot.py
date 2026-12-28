@@ -14,6 +14,8 @@ Input folder (private, never inside this public repo):
                              (scripts/build_nba_props_inputs.py writes this file and the next one from ESPN)
     boxscores.json           {event_id: {player: {"min", "PTS", "REB", "AST"}}} for every final game
     aliases.json             optional {"names": {odds name: box score name}, "did_not_play": [[event_id, odds name]]}
+    context.json             optional, scripts/build_nba_props_context.py: what was known about the player when each entry
+                             was taken. Descriptive groups of each look only (§12); it never decides
     bettable_books.json      optional {"recorded_at": ISO, "books": [...]}, informative breakdown only
 
 The output has aggregates only (no players, games or prices), so it can be published.
@@ -237,6 +239,7 @@ class Entry:
     ev: float
     p_consensus: dict[str, float]  # method -> P(side) at consensus_line when the entry was taken
     hours_to_tip: int | None
+    taken_at: datetime
     still_there: bool | None = None
 
     @property
@@ -267,7 +270,7 @@ def find_triggers(cap: Capture, method: str = "multiplicative") -> dict[Key, Ent
                         key=key, book=book, side=side, line=q.line, price=price, quote=q,
                         kind="price" if line == q.line else "line", consensus_line=line, ev=ev,
                         p_consensus={m: _side(fair[m][line], side) for m in METHODS},
-                        hours_to_tip=cap.slot if isinstance(cap.slot, int) else None,
+                        hours_to_tip=cap.slot if isinstance(cap.slot, int) else None, taken_at=cap.at,
                     )
         if best is not None:
             out[key] = best
@@ -520,6 +523,7 @@ class Inputs:
     boxscores: dict[str, dict[str, dict[str, float]]]
     aliases: dict[str, Any] = field(default_factory=dict)
     bettable: dict[str, Any] | None = None
+    context: dict[str, Any] | None = None
 
 
 def _read_json(path: Path) -> Any:
@@ -529,18 +533,21 @@ def _read_json(path: Path) -> Any:
 
 def load_inputs(root: Path) -> Inputs:
     files = sorted(p for p in (root / "captures").rglob("*") if p.name.endswith((".json", ".json.gz")))
-    optional = {n: _read_json(root / n) if (root / n).exists() else None for n in ("aliases.json", "bettable_books.json")}
+    names = ("aliases.json", "bettable_books.json", "context.json")
+    optional = {n: _read_json(root / n) if (root / n).exists() else None for n in names}
     return Inputs(
         captures=[parse_capture(_read_json(p)) for p in files],
         games=_read_json(root / "games.json"),
         boxscores=_read_json(root / "boxscores.json"),
         aliases=optional["aliases.json"] or {},
         bettable=optional["bettable_books.json"],
+        context=optional["context.json"],
     )
 
 
 @dataclass(frozen=True)
 class _Settled:
+    event_id: str
     entry: Entry
     day: str
     close: Close | None
@@ -605,6 +612,36 @@ def _bucket(items: list[_Settled], key: Callable[[_Settled], Any]) -> dict[str, 
 def _summary(items: list[_Settled]) -> dict[str, Any]:
     evs = [s.close.ev for s in items if s.close is not None]
     return {"n": len(evs), "mean_ev": None if not evs else round(sum(evs) / len(evs), 4)}
+
+
+def context_groups(row: dict[str, Any]) -> dict[str, str]:
+    """Fixed descriptive groups of one entry's context (§12). Anything missing is "unknown"."""
+    rest = row.get("rest_days")
+    rank = (row.get("opponent_allowed") or {}).get("rank")
+    out = (row.get("injury_report") or {}).get("starters_out")
+    minutes = row.get("minutes_last5") or []
+    mean = sum(minutes) / len(minutes) if minutes else None
+    return {
+        "rest": "unknown" if rest is None else {1: "back_to_back", 2: "2_days"}.get(rest, "3_or_more_days"),
+        "opponent_allowed": "unknown" if rank is None
+        else "allows_most_1_10" if rank <= 10 else "middle_11_20" if rank <= 20 else "allows_least_21_30",
+        "key_teammate_out": "unknown" if out is None else "yes" if out else "no",
+        "minutes_last5_mean": "unknown" if mean is None
+        else "under_25" if mean < 25 else "25_to_32" if mean < 32 else "32_or_more",
+    }
+
+
+def _by_context(items: list[_Settled], context: dict[str, Any] | None) -> dict[str, Any]:
+    """Mean EV of the entries of one look by context group. Descriptive only: no interval and no decision."""
+    rows = {
+        (r["event_id"], r["player_id"], r["stat"], _utc(r["taken_at"])): r for r in (context or {}).get("rows", [])
+    }
+    groups = [(s, context_groups(rows.get((s.event_id, *s.entry.key, s.entry.taken_at), {}))) for s in items]
+    out: dict[str, Any] = {"note": "descriptive; many small groups are compared, so some look good by chance"}
+    for name in context_groups({}):
+        of = {id(s): g[name] for s, g in groups}
+        out[name] = _bucket(items, lambda s: of[id(s)])  # noqa: B023 - used at once
+    return out
 
 
 def _informative(items: list[_Settled], alt: list[_Settled], bettable: list[str] | None) -> dict[str, Any]:
@@ -693,7 +730,7 @@ def evaluate(data: Inputs, as_of: datetime | None = None) -> dict[str, Any]:
                         void[e.stat] += target is settled
                         continue
                     won = (float(line[e.stat]) > e.line) == (e.side == "Over")
-                    target[e.stat].append(_Settled(e, day.isoformat(), mult, power, won))
+                    target[e.stat].append(_Settled(g["event_id"], e, day.isoformat(), mult, power, won))
         for s in health:
             health[s][day.isoformat()] = DayHealth(SLOTS_PER_GAME * len(by_day[day]), captured, pairs[s], covered[s])
 
@@ -711,7 +748,10 @@ def evaluate(data: Inputs, as_of: datetime | None = None) -> dict[str, Any]:
             )
             for x in settled[s]
         ]
-        stats[s] = decide_stat(rows, health[s], window_closed) | {
+        decision = decide_stat(rows, health[s], window_closed)
+        for look in decision["looks"]:  # added once the decision is taken
+            look["context_never_decides"] = _by_context([x for x in settled[s] if x.day <= look["last_day"]], data.context)
+        stats[s] = decision | {
             "counts": {
                 "entries": len(rows), "without_close": sum(r.ev_mult is None for r in rows), "void_dnp": void[s],
             },
@@ -729,6 +769,7 @@ def evaluate(data: Inputs, as_of: datetime | None = None) -> dict[str, Any]:
             "complete_game_days": len(complete), "games": sum(len(by_day[d]) for d in complete),
         },
         "bettable_books": bettable,
+        "entry_context": "not_recorded" if data.context is None else "recorded",
         "stats": stats,
     }
 

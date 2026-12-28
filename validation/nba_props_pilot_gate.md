@@ -4,6 +4,8 @@ Registrado el 2026-12-24 a las 03:30Z. **Cerrado:** la regla no se cambia despu�
 
 **Enmienda 1, 2026-12-28 a las 01:34Z, antes del primer dato (§11):** la fuente pasa a ser PropLine en su plan gratuito, con 9 casas y su propia hora de inicio. Donde §11 y el resto difieran, manda §11. Hipótesis, umbrales, métricas, revisiones y regla de decisión no cambian.
 
+**Registro de contexto, 2026-12-28 a las 03:49Z, antes del primer dato (§12):** cada entrada guarda además datos del jugador y del partido, solo como descripción. No cambia ninguna regla.
+
 - Módulo aparte y solo de registro. No toca producción, el modelo de equipos, `signals_log`, la app ni sus datos.
 - No usa proyecciones propias ni aciertos de los últimos 10 partidos.
 - **No hay plan de pago.** El inicio depende del ensayo con la fuente real (§11.7).
@@ -238,3 +240,41 @@ El piloto empieza solo si se cumple todo, según `scripts/eval_nba_props_pilot.p
 5. Las 9 casas aparecen con ambos lados en algún cierre.
 
 Si falla, se corrige la causa técnica y se repite otro día completo. Las reglas y estos límites no se cambian por el resultado del ensayo. Los 30 días empiezan un día completo después de aprobarlo.
+
+## 12. Registro de contexto (solo metadatos)
+
+Anotado el 2026-12-28 a las 03:49Z por decisión de Daniel, **antes de la primera captura del piloto**. Es un registro de contexto, no un cambio de reglas: no cambia disparadores, umbrales, revisiones ni la regla de decisión. La captura tampoco cambia. Si falta un dato o el archivo entero, la evaluación da la misma decisión.
+
+### 12.1 Qué se guarda en cada entrada
+
+Lo calcula `scripts/build_nba_props_context.py` y va a `context.json`, en la carpeta privada, sin precios ni valor.
+
+| Dato | Definición | Fuente |
+|---|---|---|
+| Descanso | Días (ET) desde el partido anterior del equipo. Back-to-back = 1 día | Box scores de ESPN |
+| Defensa rival | Puesto del rival en puntos, rebotes o asistencias permitidos por partido en la temporada, contra todo el equipo y **no por posición**. Puesto 1 = el que más permite | Box scores de ESPN, suma de los jugadores rivales |
+| Compañero clave fuera | Titulares habituales de su equipo que están `Out` para ese partido, y cuántos partidos del equipo llevan sin jugar. No cuenta el propio jugador | Reporte oficial de lesiones de la NBA |
+| Minutos | Los de los últimos 5 partidos que jugó, del más reciente al más antiguo | Box scores de ESPN |
+
+- **Titular habitual:** esta temporada fue titular con ese equipo en al menos 5 partidos y en la mitad o más de los que jugó. Quien no ha jugado en la temporada no cuenta.
+- Si el equipo aún no había entregado su reporte, el dato queda como desconocido, no como «nadie fuera».
+
+### 12.2 Solo información anterior a la entrada
+
+La referencia es la hora de la captura que dio la entrada, que siempre es anterior al partido.
+
+- Un partido cuenta solo si ya había terminado a esa hora.
+- Del reporte de lesiones vale la última versión publicada hasta entonces. La NBA publica una cada 15 minutos y conserva las anteriores con su hora, así que se puede reconstruir después sin mirar el futuro.
+- Única excepción, sin efecto en los datos: si el jugador no tiene ningún partido previo con ninguno de los dos equipos, su equipo se toma del propio partido.
+
+### 12.3 Cómo se reporta
+
+En las revisiones de 30, 60 y 120 se añade, sobre las mismas entradas, el número y el EV medio al cierre por grupo. Los grupos quedan fijados aquí:
+
+- **Descanso:** back-to-back, 2 días, 3 o más.
+- **Defensa rival:** puestos 1–10, 11–20 y 21–30.
+- **Compañero clave fuera:** sí o no.
+- **Media de minutos de los últimos 5:** menos de 25, de 25 a menos de 32, y 32 o más.
+- Lo que falte va a «desconocido».
+
+**Ningún grupo decide nada**, ni para aprobar ni para descartar una estadística. Van sin intervalo a propósito: son 11 grupos por estadística y revisión, y alguno saldrá bien por azar. Convertir uno en filtro o en etiqueta de confluencia exige su propio pre-registro y datos nuevos en una fase 2.
