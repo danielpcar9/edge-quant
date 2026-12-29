@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useReducedMotion } from 'framer-motion';
 import {
-  ChevronUp,
   ChevronLeft,
   ChevronRight,
 } from 'lucide-react';
@@ -342,7 +341,7 @@ export function TopFiveCarousel({
         <div
           role="status"
           aria-label="Cargando el Top 5"
-          className="h-[569px] py-0.5 sm:h-[645px] lg:h-[631px]"
+          className="h-[542px] py-0.5 sm:h-[624px] min-[90rem]:h-[606px]"
         >
           <div
             aria-hidden="true"
@@ -462,16 +461,16 @@ export function TopFiveCarousel({
                         aria-haspopup="dialog"
                         aria-expanded={isExpanded}
                         data-details-toggle=""
-                        className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-1 rounded-xl border border-white/[0.14] bg-white/[0.04] px-2.5 py-1.5 text-small font-semibold text-[#CBD5E1] transition-colors hover:border-white/25 hover:text-[#F8FAFC]"
+                        className="inline-flex min-h-[44px] items-center gap-1 text-small font-semibold text-[var(--text-secondary)] transition-colors hover:text-[var(--text-primary)]"
                       >
                         <span>Ver detalles</span>
-                        <ChevronUp className="h-3.5 w-3.5" aria-hidden="true" />
+                        <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
                       </button>
 
                       <ShareSignalButton
                         signal={signal}
                         compact
-                        iconOnlyMobile
+                        plain
                         rank={idx + 1}
                         getCardNode={() => slideRefs.current[idx]}
                       />

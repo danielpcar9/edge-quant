@@ -32,7 +32,7 @@ await build({
   },
 });
 
-// Las dependencias CommonJS (recharts) dejan __require("react"): se cambia por imports estáticos.
+// Las dependencias CommonJS dejan __require("react"): se cambia por imports estáticos.
 {
   const file = join(out, 'index.js');
   const js = readFileSync(file, 'utf8');

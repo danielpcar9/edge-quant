@@ -41,7 +41,6 @@ export { MatchupPanel } from '../../frontend/src/components/signal-detail/Matchu
 export { ProjectedBoxScore } from '../../frontend/src/components/signal-detail/ProjectedBoxScore';
 export { ReadDistribution } from '../../frontend/src/components/signal-detail/ReadDistribution';
 export { ReadScoreBar } from '../../frontend/src/components/signal-detail/ReadScoreBar';
-export { ChartContainer } from '../../frontend/src/components/ui/chart';
 export * from '../../frontend/src/components/ui/dropdown-menu';
 export * from '../../frontend/src/components/ui/popover';
 export * from '../../frontend/src/components/ui/toggle-group';
@@ -61,5 +60,4 @@ export {
 } from '../../frontend/src/utils/ladderChallenge';
 
 export * as Icons from './icons';
-export * as Recharts from './recharts';
 export * from './samples';

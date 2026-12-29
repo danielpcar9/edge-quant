@@ -20,6 +20,8 @@ interface ShareSignalButtonProps {
   compact?: boolean;
   /** Idle label collapses to icon-only below `sm` (aria-label still names the action). */
   iconOnlyMobile?: boolean;
+  /** Sin borde ni fondo: acción secundaria dentro de la tarjeta del Top 5. */
+  plain?: boolean;
   rank?: number;
   getCardNode?: () => HTMLElement | null;
   trackedIds?: Set<string>;
@@ -81,6 +83,7 @@ export function ShareSignalButton({
   signal,
   compact = false,
   iconOnlyMobile = false,
+  plain = false,
   rank,
   getCardNode,
   trackedIds,
@@ -316,7 +319,7 @@ export function ShareSignalButton({
         className={`${isSuccess ? 'mi-pulse-rare' : ''} inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1.5 border text-small font-medium transition-colors disabled:cursor-wait disabled:opacity-70 ${
           fullWidth ? 'w-full rounded-xl font-semibold' : 'rounded-full'
         } ${
-          compact ? 'px-3 py-2' : 'px-3.5 py-2'
+          plain ? 'px-1' : compact ? 'px-3 py-2' : 'px-3.5 py-2'
         } ${
           isSuccess
             ? 'border-teal-400/50 bg-teal-500/15 text-teal-300'
@@ -324,7 +327,9 @@ export function ShareSignalButton({
               ? 'border-rose-400/40 bg-rose-500/12 text-rose-200'
               : isOpen
                 ? 'border-[#C8F135]/55 bg-[#C8F135]/12 text-[#C8F135]'
-                : 'border-white/[0.14] bg-white/[0.04] text-[#E5E7EB] hover:border-[#C8F135]/50 hover:text-[#C8F135]'
+                : plain
+                  ? 'border-transparent font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                  : 'border-white/[0.14] bg-white/[0.04] text-[#E5E7EB] hover:border-[#C8F135]/50 hover:text-[#C8F135]'
         }`}
       >
         <MorphIcon stateKey={state === 'generating' ? 'gen' : isSuccess ? 'ok' : 'idle'}>

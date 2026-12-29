@@ -33,7 +33,7 @@ Lima solo para la acción principal, lo activo y la ventaja. Violeta solo para d
 - Filtros: `ToggleGroup` + `ToggleGroupItem` (`variant="tray"` principal, `"plain"` secundario). No uses pestañas para filtrar.
 - `Popover` + `PopoverTrigger` + `PopoverContent`; `DropdownMenu` + `DropdownMenuTrigger` + `DropdownMenuContent` + `DropdownMenuRadioGroup` + `DropdownMenuRadioItem`.
 - Detalle o ajustes: `DetailSheet` (`variant="side"` o `"dialog"`), no otro modal.
-- Gráficas: `ChartContainer` con las piezas de `Oddslock.Recharts`. Íconos: `Oddslock.Icons` (lucide).
+- Gráficas: usa las que ya hay (`TopFive*Chart`, `MiniL10Bars`, `CumulativeClvChart`, `BankrollEquityChart`); no hay librería de gráficas. Íconos: `Oddslock.Icons` (lucide).
 - Vacío: `DashedTeaserCard`; nunca cifras inventadas.
 
 ## Dónde mirar

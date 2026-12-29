@@ -3,11 +3,11 @@
 La app no tiene build de librería ni Storybook. `.design-sync/build-lib.mjs` genera una en `frontend/build/ds` (ignorada por git) a partir de `.design-sync/lib/index.ts`, que solo reexporta componentes reales. Ningún archivo de `frontend/src` cambia.
 
 ## Alcance
-- 42 componentes reutilizables con vista previa. Fuera por decisión de Daniel (2026-12-28): pantallas completas (Landing, Mis picks, Parlay Lab, Quiniela, Auditoría) y el inicio de sesión de Firebase.
+- 41 componentes reutilizables con vista previa (`ChartContainer` salió con Recharts). Fuera por decisión de Daniel (2026-12-28): pantallas completas (Landing, Mis picks, Parlay Lab, Quiniela, Auditoría) y el inicio de sesión de Firebase.
 - `componentSrcMap: null` = subpartes sin tarjeta propia (siguen en `window.Oddslock`).
 
 ## Trampas
-- Recharts trae dependencias CJS y Vite deja `__require("react")`: `build-lib.mjs` las reescribe a imports estáticos. Sin eso, las 42 vistas salen vacías.
+- Si una dependencia trae CJS, Vite deja `__require("react")`: `build-lib.mjs` las reescribe a imports estáticos. Sin eso, todas las vistas salen vacías.
 - Chrome: exportar `DS_CHROMIUM_PATH` con la ruta del Google Chrome instalado; no se descarga Chromium.
 - `package-capture` congela el reloj: `DetailSheet` (framer-motion) sale vacío en su hoja de revisión. Calificarlo con `_screenshots/superficies__DetailSheet.png`.
 - Una recompilación completa borra `_screenshots/review`. Para repetir rápido, correr `package-capture --components` en 4 procesos (~27 s contra 92 s).
@@ -31,6 +31,6 @@ La app no tiene build de librería ni Storybook. `.design-sync/build-lib.mjs` ge
 - «ODDSLOCK 利確» a secas (`https://claude.ai/artifact/JWLpztvxmsuFQ5EASgiRwv`) se llenó aparte desde GitHub con 26 componentes y guía propia. Daniel decidió (2026-12-28) no reemplazarlo: no sincronizar ahí sin preguntarle.
 
 ## Estado: preparado, sin publicar (2026-12-28)
-- El artefacto «(código)» existe pero está vacío. Todo quedó verificado: 42 componentes, 69 variantes aprobadas, driver `ok`. Daniel ya aprobó las vistas y que `DESIGN.md` y `DESIGN_SYSTEM.md` vayan completos.
+- El artefacto «(código)» existe pero está vacío. Todo quedó verificado con 42 componentes y 69 variantes, antes del rediseño de la tarjeta del Top 5: hay que volver a revisar `TopFiveCard`, `TopFiveCarousel`, `MiniL10Bars` y las tres `TopFive*Chart`. Daniel ya aprobó las vistas y que `DESIGN.md` y `DESIGN_SYSTEM.md` vayan completos.
 - No se publicó por costo: el plan es de 96 archivos y 4.1 MB, y leerlos antes de enviarlos son ~2.07 M de tokens (2.2 MB `bundle.js` sin minificar, 1.2 MB React 19).
 - Para abaratarlo (sin probar): `minify: true` en `build-lib.mjs` y usar el React 18 de la página en vez de incluir React 19. Repetir validación y capturas, y volver a preguntar con el número nuevo.

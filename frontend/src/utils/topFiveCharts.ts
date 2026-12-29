@@ -4,6 +4,7 @@ import {
   formatAxisEdgeLabel,
   formatAxisMarker,
   formatAxisMarkerSecondary,
+  formatCompactEdgeValue,
   formatGapPp,
   type AxisMarkerDisplay,
 } from './signalSummary';
@@ -30,6 +31,12 @@ export interface ValueChartGeometry {
   srText: string;
 }
 
+/** Cifra grande + dato chico de una columna (Abrió · Momio actual · Modelo). */
+export interface LineChartCell {
+  value: string;
+  sub: string;
+}
+
 export interface LineChartGeometry {
   axisTitle: string;
   isProbAxis: boolean;
@@ -47,10 +54,31 @@ export interface LineChartGeometry {
   openDisplay: AxisMarkerDisplay;
   currDisplay: AxisMarkerDisplay;
   modelDisplay: AxisMarkerDisplay;
+  openCell: LineChartCell;
+  currCell: LineChartCell;
+  modelCell: LineChartCell;
+  /** Brecha en palabras: «+8.5 pts a favor», «−4.0 pts en contra». */
+  edgeText: string;
+  /** Pie de la gráfica: de quién es el momio y qué son los porcentajes. */
+  footLabel: string;
   srText: string;
 }
 
-const EV_SCALE_MAX = 15;
+const EV_SCALE_MAX = 25;
+
+/**
+ * Separa «-13.5 (-114)» en cifra y momio. En puck line las tres columnas comparten hándicap
+ * (ya va en el título), así que la cifra es el momio y el dato chico, su probabilidad.
+ */
+function toCell(disp: AxisMarkerDisplay): LineChartCell {
+  const match = /^(\S+) \((\S+)\)$/.exec(disp.primary);
+  const cell = match
+    ? disp.secondary
+      ? { value: match[2], sub: disp.secondary }
+      : { value: match[1], sub: match[2] }
+    : { value: disp.primary, sub: disp.secondary ?? '' };
+  return { value: cell.value.replace(/^-/, '−'), sub: cell.sub.replace(/^-/, '−') };
+}
 
 function clampPct(v: number): number {
   if (!Number.isFinite(v)) return 0;
@@ -203,8 +231,16 @@ export function computeLineChartGeometry(params: {
   const maxVal = rawMax + pad;
   const totalSpan = Math.max(0.1, maxVal - minVal);
 
-  const toPct = (val: number) =>
-    Math.min(94, Math.max(6, ((val - minVal) / totalSpan) * 100));
+  // Hacia la derecha siempre es a favor: si la ventaja cae del otro lado, el eje se voltea.
+  const modelDelta = modelLine - currentLine;
+  const flip =
+    Math.abs(edgePts) > 0.05 && Math.abs(modelDelta) > 1e-6
+      ? modelDelta * edgePts < 0
+      : !isProbAxis && !isTotals;
+  const toPct = (val: number) => {
+    const pct = ((val - minVal) / totalSpan) * 100;
+    return Math.min(94, Math.max(6, flip ? 100 - pct : pct));
+  };
 
   const openPct = toPct(openingLine);
   const currPct = toPct(currentLine);
@@ -235,6 +271,16 @@ export function computeLineChartGeometry(params: {
             ? 'Línea 1H'
             : 'Línea';
 
+  const edgeText = isSkip
+    ? edgeLabel
+    : Math.abs(edgePts) <= 0.05
+      ? 'Sin ventaja'
+      : `${formatCompactEdgeValue(edgePts, edgeUnit)} ${edgePts > 0 ? 'a favor' : 'en contra'}`;
+  const oddsLabel = `Momio ${displayBookName(bookmaker)}`;
+  const footLabel = isProbAxis
+    ? `${oddsLabel} · % ${currentIsNoVig ? 'sin vig' : 'impl.'}`
+    : oddsLabel;
+
   const fmtSr = (d: AxisMarkerDisplay) => {
     const sec = formatAxisMarkerSecondary(d);
     return sec ? `${d.primary} (${sec})` : d.primary;
@@ -261,6 +307,11 @@ export function computeLineChartGeometry(params: {
     openDisplay,
     currDisplay,
     modelDisplay,
+    openCell: toCell(openDisplay),
+    currCell: toCell(currDisplay),
+    modelCell: toCell(modelDisplay),
+    edgeText,
+    footLabel,
     srText,
   };
 }

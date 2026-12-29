@@ -19,7 +19,6 @@
     "ToggleGroup": "../../src/components/ui/toggle-group.tsx",
     "Popover": "../../src/components/ui/popover.tsx",
     "DropdownMenu": "../../src/components/ui/dropdown-menu.tsx",
-    "ChartContainer": "../../src/components/ui/chart.tsx",
     "ToggleGroupItem": null,
     "PopoverTrigger": null,
     "PopoverContent": null,
@@ -28,8 +27,7 @@
     "DropdownMenuLabel": null,
     "DropdownMenuRadioGroup": null,
     "DropdownMenuRadioItem": null,
-    "Icons": null,
-    "Recharts": null
+    "Icons": null
   },
   "docsMap": {
     "BrandMark": "../../../.design-sync/docs/marca.md",
@@ -56,7 +54,6 @@
     "MoneySplitBar": "../../../.design-sync/docs/senales.md",
     "MiniL10Bars": "../../../.design-sync/docs/senales.md",
     "AnimatedNumber": "../../../.design-sync/docs/senales.md",
-    "ChartContainer": "../../../.design-sync/docs/graficas.md",
     "TopFiveLineChart": "../../../.design-sync/docs/graficas.md",
     "TopFiveProbChart": "../../../.design-sync/docs/graficas.md",
     "TopFiveValueChart": "../../../.design-sync/docs/graficas.md",
@@ -113,9 +110,6 @@
     "MiniL10Bars": {
       "cardMode": "column"
     },
-    "ChartContainer": {
-      "cardMode": "column"
-    },
     "TopFiveLineChart": {
       "cardMode": "column"
     },
@@ -170,6 +164,12 @@
     "CleanTooltip": {
       "cardMode": "single",
       "viewport": "460x220"
+    },
+    "TopFiveProbChart": {
+      "cardMode": "column"
+    },
+    "TopFiveValueChart": {
+      "cardMode": "column"
     }
   },
   "readmeHeader": ".design-sync/conventions.md"

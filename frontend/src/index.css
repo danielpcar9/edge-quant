@@ -142,28 +142,16 @@
   /* Top 5 shadcn-pattern chart tokens (Dark default) */
   --top5-chart-track: rgba(148, 163, 184, 0.16);
   --top5-chart-base-fill: rgba(148, 163, 184, 0.34);
-  --top5-chart-grid: rgba(148, 163, 184, 0.24);
   --top5-chart-pick: #C8F135;
-  --top5-chart-pick-soft: rgba(200, 241, 53, 0.26);
   --top5-chart-pick-text: #C8F135;
-  --top5-chart-pick-bg: rgba(200, 241, 53, 0.14);
-  --top5-chart-pick-border: rgba(200, 241, 53, 0.45);
   --top5-chart-teal: #2DD4BF;
-  --top5-chart-teal-soft: rgba(45, 212, 191, 0.24);
   --top5-chart-teal-text: #5EEAD4;
-  --top5-chart-teal-bg: rgba(20, 184, 166, 0.15);
-  --top5-chart-teal-border: rgba(45, 212, 191, 0.45);
   --top5-chart-neg: #FB7185;
   --top5-chart-neg-soft: rgba(251, 113, 133, 0.24);
   --top5-chart-neg-text: #FDA4AF;
-  --top5-chart-neg-bg: rgba(244, 63, 94, 0.14);
-  --top5-chart-neg-border: rgba(251, 113, 133, 0.45);
   --top5-chart-neutral: #CBD5E1;
-  --top5-chart-neutral-bg: rgba(255, 255, 255, 0.05);
-  --top5-chart-neutral-border: rgba(255, 255, 255, 0.16);
   --top5-chart-marker-open: #94A3B8;
   --top5-chart-marker-curr: #F8FAFC;
-  --top5-chart-marker-stroke: #141E36;
 
   /* "Nuestra lectura" (signal detail) chart tones */
   --read-pick: #C8F135;
@@ -193,13 +181,6 @@
   );
 
   /* Mini L10 real game bar chart */
-  --l10-hit: rgba(200, 241, 53, 0.86);
-  --l10-hit-cap: #E7FF7A;
-  --l10-miss: rgba(251, 113, 133, 0.56);
-  --l10-push: rgba(148, 163, 184, 0.55);
-  --l10-ref-line: rgba(248, 250, 252, 0.62);
-  --l10-ref-tag-bg: rgba(8, 12, 24, 0.88);
-  --l10-ref-tag-text: #CBD5E1;
   --l10-split-line: rgba(148, 163, 184, 0.34);
   --od-tooltip-bg: #18233F;
   --od-tooltip-border: rgb(255 255 255 / 0.24);
@@ -303,28 +284,16 @@
   /* Top 5 shadcn-pattern chart tokens (Light) */
   --top5-chart-track: rgba(15, 23, 42, 0.11);
   --top5-chart-base-fill: rgba(15, 23, 42, 0.24);
-  --top5-chart-grid: rgba(15, 23, 42, 0.18);
   --top5-chart-pick: #65A30D;
-  --top5-chart-pick-soft: rgba(132, 204, 22, 0.26);
   --top5-chart-pick-text: #3F6212;
-  --top5-chart-pick-bg: rgba(132, 204, 22, 0.16);
-  --top5-chart-pick-border: rgba(77, 124, 15, 0.45);
   --top5-chart-teal: #0D9488;
-  --top5-chart-teal-soft: rgba(13, 148, 136, 0.20);
   --top5-chart-teal-text: #0F766E;
-  --top5-chart-teal-bg: rgba(13, 148, 136, 0.11);
-  --top5-chart-teal-border: rgba(13, 148, 136, 0.42);
   --top5-chart-neg: #E11D48;
   --top5-chart-neg-soft: rgba(225, 29, 72, 0.18);
   --top5-chart-neg-text: #9F1239;
-  --top5-chart-neg-bg: rgba(225, 29, 72, 0.10);
-  --top5-chart-neg-border: rgba(225, 29, 72, 0.40);
   --top5-chart-neutral: #475569;
-  --top5-chart-neutral-bg: rgba(15, 23, 42, 0.05);
-  --top5-chart-neutral-border: rgba(15, 23, 42, 0.16);
   --top5-chart-marker-open: #64748B;
   --top5-chart-marker-curr: #0F172A;
-  --top5-chart-marker-stroke: #F8FAFC;
 
   --table-head-bg: #F8FAFC;
   --table-sticky-bg: #FFFFFF;
@@ -345,13 +314,6 @@
     transparent 100%
   );
 
-  --l10-hit: rgba(101, 163, 13, 0.84);
-  --l10-hit-cap: #3F6212;
-  --l10-miss: rgba(225, 29, 72, 0.42);
-  --l10-push: rgba(100, 116, 139, 0.55);
-  --l10-ref-line: rgba(15, 23, 42, 0.58);
-  --l10-ref-tag-bg: rgba(255, 255, 255, 0.92);
-  --l10-ref-tag-text: #334155;
   --l10-split-line: rgba(15, 23, 42, 0.24);
   --od-tooltip-bg: #FFFFFF;
   --od-tooltip-border: rgb(15 23 42 / 0.18);
@@ -788,17 +750,6 @@
   }
 }
 
-@keyframes l10-bar-rise {
-  from {
-    opacity: 0.5;
-    transform: scaleY(0.22);
-  }
-  to {
-    opacity: 1;
-    transform: scaleY(1);
-  }
-}
-
 @keyframes proj-row-unfold {
   from {
     opacity: 0.35;
@@ -821,10 +772,6 @@
 
   .hero-stagger-3 {
     animation: hero-rise-in 240ms var(--ease-standard) 95ms both;
-  }
-
-  .l10-bar-rise {
-    animation: l10-bar-rise 220ms var(--ease-standard) both;
   }
 
   @supports ((animation-timeline: scroll()) and (animation-range: entry)) {
@@ -1474,42 +1421,262 @@
     background-color: var(--dot-active);
   }
 
-  /* Top 5 shadcn-pattern charts: semantic text/badge/swatch helpers */
-  .top5-chart-tone-pick { color: var(--top5-chart-pick-text); }
-  .top5-chart-tone-teal { color: var(--top5-chart-teal-text); }
-  .top5-chart-tone-neg { color: var(--top5-chart-neg-text); }
-  .top5-chart-tone-neutral { color: var(--top5-chart-neutral); }
-
-  .top5-chart-badge-pick {
-    border-color: var(--top5-chart-pick-border);
-    background-color: var(--top5-chart-pick-bg);
-    color: var(--top5-chart-pick-text);
+  /* Tarjeta del Top 5 (`.t5-*`): sin cajas internas, un dato por renglón y las gráficas en HTML/CSS.
+     El tono sale de `data-t5-tone` y pinta cifra, banda y marca a la vez. */
+  .t5-card {
+    gap: 8px;
+    padding: 12px 16px 4px;
   }
-  .top5-chart-badge-teal {
-    border-color: var(--top5-chart-teal-border);
-    background-color: var(--top5-chart-teal-bg);
-    color: var(--top5-chart-teal-text);
+  .t5-card:not(:has(.t5-actions)) {
+    padding-bottom: 16px;
   }
-  .top5-chart-badge-neg {
-    border-color: var(--top5-chart-neg-border);
-    background-color: var(--top5-chart-neg-bg);
-    color: var(--top5-chart-neg-text);
-  }
-  .top5-chart-badge-neutral {
-    border-color: var(--top5-chart-neutral-border);
-    background-color: var(--top5-chart-neutral-bg);
-    color: var(--top5-chart-neutral);
+  @media (min-width: 640px) {
+    .t5-card {
+      gap: 14px;
+      padding: 18px 20px 8px;
+    }
+    .t5-card:not(:has(.t5-actions)) {
+      padding-bottom: 20px;
+    }
   }
 
-  .top5-chart-swatch-open {
-    border: 1.5px solid var(--top5-chart-marker-open);
-    background-color: var(--card-inset);
+  [data-t5-tone="pick"] {
+    --t5-tone: var(--top5-chart-pick);
+    --t5-ink: var(--top5-chart-pick-text);
   }
-  .top5-chart-swatch-curr {
+  [data-t5-tone="teal"] {
+    --t5-tone: var(--top5-chart-teal);
+    --t5-ink: var(--top5-chart-teal-text);
+  }
+  [data-t5-tone="neg"] {
+    --t5-tone: var(--top5-chart-neg);
+    --t5-ink: var(--top5-chart-neg-text);
+  }
+  [data-t5-tone="neutral"] {
+    --t5-tone: var(--top5-chart-neutral);
+    --t5-ink: var(--top5-chart-neutral);
+  }
+
+  .t5-verdict {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    gap: 8px;
+    font-family: var(--font-condensed);
+    font-size: var(--text-title);
+    line-height: var(--text-title--line-height);
+    font-weight: 800;
+    letter-spacing: 0.03em;
+    text-transform: uppercase;
+    color: var(--text-primary);
+  }
+  .t5-verdict::before,
+  .t5-pillars > li::before {
+    content: "";
+    box-sizing: border-box;
+    flex: none;
+    width: 8px;
+    height: 8px;
+    border: 2px solid var(--accent-ink);
+    border-radius: 9999px;
+  }
+  .t5-verdict[data-verdict="PICK"]::before {
+    background-color: var(--accent-ink);
+  }
+  .t5-verdict[data-verdict="SKIP"]::before {
+    border-color: var(--text-muted);
+  }
+
+  .t5-pillars > li {
+    color: var(--text-muted);
+  }
+  .t5-pillars > li::before {
+    border: 1.5px solid var(--line-4);
+  }
+  .t5-pillars > li[data-on="true"] {
+    font-weight: 600;
+    color: var(--text-primary);
+  }
+  .t5-pillars > li[data-on="true"]::before {
+    border-color: var(--text-primary);
+    background-color: var(--text-primary);
+  }
+
+  .t5-row {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px;
+    font-size: var(--text-caption);
+    line-height: var(--text-caption--line-height);
+    color: var(--text-muted);
+  }
+  .t5-figure,
+  .t5-price {
+    font-family: var(--font-condensed);
+    font-size: var(--text-title);
+    line-height: var(--text-title--line-height);
+    font-weight: 700;
+    letter-spacing: 0.01em;
+    font-variant-numeric: tabular-nums;
+    color: var(--text-primary);
+  }
+  .t5-price {
+    font-weight: 800;
+  }
+  .t5-figure.t5-ink,
+  .t5-ink {
+    color: var(--t5-ink);
+  }
+  [data-t5-col="open"] .t5-price {
+    color: var(--text-secondary);
+  }
+  [data-t5-col="model"] .t5-price {
+    color: var(--t5-ink);
+  }
+  @media (min-width: 640px) {
+    .t5-price {
+      font-size: var(--text-display);
+      line-height: var(--text-display--line-height);
+    }
+  }
+
+  /* Pista: rail, base neutra, banda de la brecha y raya de referencia. */
+  .t5-plot {
+    position: relative;
+    display: block;
+    height: 12px;
+  }
+  @media (min-width: 640px) {
+    .t5-plot {
+      height: 16px;
+    }
+  }
+  .t5-plot > i {
+    position: absolute;
+    top: 50%;
+    box-sizing: border-box;
+  }
+  .t5-rail,
+  .t5-base,
+  .t5-band {
+    height: 8px;
+    margin-top: -4px;
+  }
+  .t5-rail {
+    inset-inline: 0;
+    border-radius: 4px;
+    background-color: var(--top5-chart-track);
+  }
+  .t5-base {
+    left: 0;
+    border-radius: 4px 0 0 4px;
+    background-color: var(--top5-chart-base-fill);
+  }
+  .t5-band {
+    background-color: var(--t5-tone);
+  }
+  [data-t5-tone="neg"] .t5-band {
+    background: repeating-linear-gradient(
+      135deg,
+      var(--top5-chart-neg) 0 1.5px,
+      var(--top5-chart-neg-soft) 1.5px 4px
+    );
+  }
+  .t5-tick {
+    width: 2px;
+    height: 100%;
+    border-radius: 1px;
+    background-color: var(--top5-chart-marker-curr);
+    transform: translate(-50%, -50%);
+  }
+  .t5-over {
+    right: 0;
+    width: 8px;
+    height: 14px;
+    margin-top: -7px;
+    background-color: var(--top5-chart-marker-curr);
+    clip-path: polygon(0 0, 35% 0, 100% 50%, 35% 100%, 0 100%, 65% 50%);
+  }
+  .t5-over[data-side="left"] {
+    right: auto;
+    left: 0;
+    transform: scaleX(-1);
+  }
+
+  /* TopFiveLineChart: las mismas formas en la fila de cifras y en el recorrido. */
+  .t5-line .t5-plot {
+    height: 24px;
+  }
+  .t5-line .t5-rail {
+    height: 2px;
+    margin-top: -1px;
+  }
+  .t5-line .t5-band {
+    height: 12px;
+    margin-top: -6px;
+  }
+  .t5-drift {
+    height: 0;
+    margin-top: -1px;
+    border-top: 2px dotted var(--top5-chart-marker-open);
+  }
+  .t5-open {
+    width: 22px;
+    height: 22px;
+    border: 2px solid var(--top5-chart-marker-open);
+    border-radius: 4px;
+    transform: translate(-50%, -50%);
+  }
+  .t5-curr,
+  .t5-model {
+    width: 14px;
+    height: 14px;
+    box-shadow: 0 0 0 2px var(--bg-surface);
+  }
+  .t5-curr {
+    border-radius: 9999px;
+    background-color: var(--top5-chart-marker-curr);
+    transform: translate(-50%, -50%);
+  }
+  .t5-model {
+    border-radius: 1px;
+    background-color: var(--t5-tone);
+    transform: translate(-50%, -50%) rotate(45deg) scale(0.86);
+  }
+  .t5-key {
+    box-sizing: border-box;
+    flex: none;
+    width: 9px;
+    height: 9px;
+  }
+  [data-t5-col="open"] .t5-key {
+    border: 2px solid var(--top5-chart-marker-open);
+    border-radius: 2px;
+  }
+  [data-t5-col="curr"] .t5-key {
+    border-radius: 9999px;
     background-color: var(--top5-chart-marker-curr);
   }
-  .top5-chart-swatch-model {
-    border: 1px solid var(--top5-chart-marker-stroke);
+  [data-t5-col="model"] .t5-key {
+    border-radius: 1px;
+    background-color: var(--t5-tone);
+    transform: rotate(45deg) scale(0.86);
+  }
+
+  .t5-capsule {
+    border-radius: 1rem;
+    background-color: var(--bg-canvas);
+  }
+  @media (min-width: 640px) {
+    .t5-capsule {
+      gap: 4px;
+      padding: 4px;
+    }
+  }
+  .t5-capsule .t5-units {
+    border: 0;
+    background: none;
   }
 
   /* Projections Our vs Market sticky-column responsive table */
@@ -1702,43 +1869,55 @@
   }
 
   .l10-ref-line {
-    border-top: 1.5px dashed var(--l10-ref-line);
-  }
-
-  .l10-ref-tag {
-    background-color: var(--l10-ref-tag-bg);
-    color: var(--l10-ref-tag-text);
-    border-radius: 4px;
+    border-top: 1px solid var(--line-4);
   }
 
   .l10-split-line {
-    border-left: 1px dashed var(--l10-split-line);
+    border-left: 1px solid var(--l10-split-line);
   }
 
-  .l10-bar-hit {
-    background-color: var(--l10-hit);
+  .l10-stem,
+  .l10-dot {
+    position: absolute;
+    left: 50%;
+    box-sizing: border-box;
+    pointer-events: none;
+  }
+  .l10-stem {
+    width: 2px;
+    margin-left: -1px;
+    background-color: var(--top5-chart-pick);
+  }
+  .l10-dot {
+    width: 10px;
+    height: 10px;
+    margin: -5px 0 0 -5px;
+    border-radius: 9999px;
+    background-color: var(--top5-chart-pick);
+  }
+  [data-outcome="miss"] > .l10-stem {
+    background-color: var(--top5-chart-neg);
+  }
+  [data-outcome="miss"] > .l10-dot {
+    border: 2px solid var(--top5-chart-neg);
+    background-color: var(--bg-surface);
+  }
+  [data-outcome="push"] > .l10-dot {
+    background-color: var(--top5-chart-marker-open);
+  }
+  .l10-dot-active {
+    outline: 2px solid var(--accent-focus);
+    outline-offset: 2px;
   }
 
-  .l10-bar-hit-up {
-    border-top: 2px solid var(--l10-hit-cap);
-  }
-
-  .l10-bar-hit-down {
-    border-bottom: 2px solid var(--l10-hit-cap);
-  }
-
-  .l10-bar-miss {
-    background-color: var(--l10-miss);
-  }
-
-  .l10-bar-push {
-    background-color: var(--l10-push);
-    border: 1px dashed var(--l10-ref-line);
-  }
-
-  .l10-bar-active {
-    outline: 1.5px solid var(--accent-focus);
-    outline-offset: 1px;
+  .l10-opp {
+    overflow: hidden;
+    text-align: center;
+    font-family: var(--font-condensed);
+    font-size: var(--text-caption);
+    line-height: var(--text-caption--line-height);
+    font-weight: 600;
+    letter-spacing: 0.02em;
   }
 
   /* Adapted "Dark clean tooltip" (Uiverse.io by mahiatlinux / honest-emu-97, MIT):
@@ -3498,19 +3677,27 @@ th[aria-sort="descending"] .sort-indicator {
   .prob-bridge-limit-swatch {
     border-left-color: CanvasText;
   }
-  [data-slot="chart"] svg {
-    forced-color-adjust: auto;
-  }
-  .top5-chart-swatch-open {
-    background-color: Canvas;
+  .t5-plot > i,
+  .t5-key,
+  .l10-stem,
+  .l10-dot {
+    forced-color-adjust: none;
     border-color: CanvasText;
-  }
-  .top5-chart-swatch-curr {
     background-color: CanvasText;
   }
-  .top5-chart-swatch-model {
-    background-color: Highlight !important;
-    border-color: CanvasText;
+  .t5-rail,
+  .t5-base {
+    background-color: GrayText !important;
+  }
+  .t5-band,
+  .t5-model,
+  [data-t5-col="model"] .t5-key {
+    background: Highlight !important;
+  }
+  .t5-open,
+  [data-t5-col="open"] .t5-key,
+  [data-outcome="miss"] > .l10-dot {
+    background-color: Canvas !important;
   }
   .dashed-teaser {
     border: 2px dashed CanvasText;
@@ -3524,14 +3711,6 @@ th[aria-sort="descending"] .sort-indicator {
   .quiniela-option-selected {
     outline: 2px solid Highlight;
     outline-offset: -2px;
-  }
-  .l10-bar-hit {
-    background-color: Highlight;
-    border-color: CanvasText;
-  }
-  .l10-bar-miss {
-    background-color: Canvas;
-    border: 1px solid CanvasText;
   }
   .od-tooltip-surface {
     background-color: Canvas;

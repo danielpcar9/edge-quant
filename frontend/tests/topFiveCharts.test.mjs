@@ -61,11 +61,15 @@ describe('topFiveCharts: geometría y accesibilidad', () => {
   it('Value chart centra en 0% y acota valores extremos sin depender del color', () => {
     const pos = charts.computeValueChartGeometry({ evPct: 19.6, bookmaker: 'consensus' });
     assert.equal(pos.direction, 'positive');
-    assert.equal(pos.capped, true);
+    assert.equal(pos.capped, false);
     assert.equal(pos.barLeftPct, 50);
-    assert.equal(pos.barWidthPct, 50);
+    assert.ok(pos.barWidthPct > 39 && pos.barWidthPct < 40);
     assert.match(pos.srText, /\+19\.6%/);
-    assert.match(pos.srText, /acotada a ±15%/);
+
+    const over = charts.computeValueChartGeometry({ evPct: 38.0, bookmaker: 'consensus' });
+    assert.equal(over.capped, true);
+    assert.equal(over.barWidthPct, 50);
+    assert.match(over.srText, /acotada a ±25%/);
 
     const neg = charts.computeValueChartGeometry({ evPct: -6.0, bookmaker: 'fanduel' });
     assert.equal(neg.direction, 'negative');
@@ -157,5 +161,40 @@ describe('topFiveCharts: geometría y accesibilidad', () => {
     assert.equal(neg1h.axisTitle, 'Línea 1H');
     assert.equal(neg1h.edgeTone, 'negative');
     assert.equal(neg1h.edgeGlyph, '▼');
+  });
+
+  it('Line chart: la derecha siempre es a favor y cada columna separa cifra y momio', () => {
+    const base = { edgeUnit: 'pts', bookmaker: 'consensus', sideLabel: 'x' };
+    const dog = charts.computeLineChartGeometry({
+      ...base, market: 'spreads', openingLine: 8.5, currentLine: 6.5, modelLine: -2.0, edgePts: 8.5,
+      openingOdds: -116, currentOdds: -107,
+    });
+    assert.ok(dog.openPct < dog.currPct && dog.currPct < dog.modelPct);
+    assert.deepEqual(dog.currCell, { value: '+6.5', sub: '−107' });
+    assert.deepEqual(dog.modelCell, { value: '−2.0', sub: '' });
+    assert.equal(dog.edgeText, '+8.5 pts a favor');
+
+    const against = charts.computeLineChartGeometry({
+      ...base, market: 'spreads', openingLine: -12.5, currentLine: -13.5, modelLine: -9.5, edgePts: -4.0,
+    });
+    assert.ok(against.modelPct < against.currPct);
+    assert.equal(against.edgeText, '−4.0 pts en contra');
+
+    const under = charts.computeLineChartGeometry({
+      ...base, market: 'totals', openingLine: 220, currentLine: 218.5, modelLine: 212, edgePts: 6.5,
+    });
+    assert.ok(under.modelPct > under.currPct);
+
+    const puck = charts.computeLineChartGeometry({
+      ...base, market: 'spreads', edgeUnit: 'prob_pct', openingLine: 60, currentLine: 57.5, modelLine: 64,
+      edgePts: 6.5, handicapLine: -1.5, currentOdds: -135,
+    });
+    assert.deepEqual(puck.currCell, { value: '−135', sub: '57.5%' });
+    assert.equal(puck.footLabel, 'Momio promedio · % sin vig');
+
+    const skip = charts.computeLineChartGeometry({
+      ...base, market: 'spreads', openingLine: 3, currentLine: 3, modelLine: 2, edgePts: 1, isSkip: true,
+    });
+    assert.doesNotMatch(skip.edgeText, /a favor/);
   });
 });

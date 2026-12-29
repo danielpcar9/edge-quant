@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import type { ActiveSignal } from '../types';
-import { buildL10Series } from '../utils/signalSummary';
+import { buildL10Series, formatSpread } from '../utils/signalSummary';
 import { CleanTooltipSurface } from './CleanTooltip';
 import { readTooltipAnchorRect, type TooltipAnchorRect } from '../utils/tooltipPosition';
 
@@ -16,8 +16,10 @@ interface ActiveBarState {
 }
 
 /**
- * Full-width responsive Last-10 real game bar strip with dashed reference line
- * and a portal-mounted CleanTooltip (zero clipping inside overflow-hidden cards).
+ * Últimos 10 partidos reales contra la línea: un tallo y un punto por partido, con la línea como
+ * eje. Acierto = punto lleno arriba o abajo del eje; fallo = punto hueco; empate = gris sobre el eje.
+ * Es una sola parada de Tab: las flechas (Inicio y Fin) recorren los partidos. El detalle sale en
+ * un CleanTooltip montado en portal (nunca se corta dentro de tarjetas con overflow-hidden).
  */
 export function MiniL10Bars({ signal, compact = false }: MiniL10BarsProps) {
   const series = buildL10Series(signal);
@@ -28,6 +30,8 @@ export function MiniL10Bars({ signal, compact = false }: MiniL10BarsProps) {
   const closeTimerRef = useRef<number | null>(null);
   const lastPointerTypeRef = useRef<string>('');
   const [active, setActive] = useState<ActiveBarState | null>(null);
+  const barRefs = useRef<(HTMLButtonElement | null)[]>([]);
+  const [tabIndexAt, setTabIndexAt] = useState<number | null>(null);
   const [lastShown, setLastShown] = useState<{ index: number; rect: TooltipAnchorRect } | null>(null);
 
   const clearCloseTimer = useCallback(() => {
@@ -104,25 +108,22 @@ export function MiniL10Bars({ signal, compact = false }: MiniL10BarsProps) {
     );
   }
 
-  const {
-    bars,
-    threshold,
-    thresholdLabel,
-    title,
-    summaryText,
-    hits,
-    total,
-    splitIndex,
-    leftLabel,
-    rightLabel,
-  } = series;
-  const hitRate = total > 0 ? hits / total : 0;
-  const summaryToneClass =
-    hitRate >= 0.6
-      ? 'border-[#C8F135]/45 bg-[#C8F135]/14 text-[#C8F135]'
-      : hitRate <= 0.35
-        ? 'border-rose-400/45 bg-rose-500/14 text-rose-200'
-        : 'border-white/[0.14] bg-white/[0.04] text-[#CBD5E1]';
+  const { bars, threshold, title, summaryText, hits, total, pushes, splitIndex, leftLabel, rightLabel } =
+    series;
+  const line = signal.side_market_line;
+  const periodTag = signal.market.endsWith('_1h') ? ' 1H' : '';
+  const isTotals = signal.market === 'totals' || signal.market === 'totals_1h';
+  const verb = isTotals
+    ? `${signal.side_key === 'over' ? 'pasó' : 'quedó bajo'} ${line.toFixed(1)}`
+    : signal.market === 'moneyline'
+      ? 'ganó'
+      : `cubrió ${formatSpread(line).replace('-', '−')}`;
+  const who =
+    splitIndex !== undefined
+      ? `${splitIndex} de ${leftLabel} · ${total - splitIndex} de ${rightLabel}`
+      : `Últimos ${total} de ${bars[0].teamAbbr}`;
+  const pushNote = pushes > 0 ? ` · ${pushes} ${pushes === 1 ? 'empate' : 'empates'}` : '';
+  const tabStop = Math.min(tabIndexAt ?? bars.length - 1, bars.length - 1);
 
   const vals = bars.map((b) => b.value);
   if (threshold !== null) vals.push(threshold);
@@ -144,13 +145,16 @@ export function MiniL10Bars({ signal, compact = false }: MiniL10BarsProps) {
 
   return (
     <div ref={rootRef} className="space-y-1">
-      <div className="flex items-center justify-between gap-2 text-caption">
-        <span className="truncate font-medium text-[#8B9BB8]">{title}</span>
-        <span
-          className={`mono-nums shrink-0 rounded-full border px-1.5 py-0.5 text-caption leading-none font-bold ${summaryToneClass}`}
-        >
-          {summaryText}
+      <div aria-hidden="true" className="t5-row">
+        <span className="whitespace-nowrap">
+          <span className="t5-figure">
+            {hits} de {total}
+          </span>{' '}
+          {verb}
+          {periodTag}
+          {pushNote}
         </span>
+        <span className="truncate">{who}</span>
       </div>
 
       {/* Full-width responsive bar plot */}
@@ -162,7 +166,25 @@ export function MiniL10Bars({ signal, compact = false }: MiniL10BarsProps) {
             scheduleHoverClose();
           }
         }}
-        className={`relative w-full select-none ${compact ? 'h-[38px] sm:h-[46px]' : 'h-[54px]'}`}
+        onKeyDown={(e) => {
+          const next =
+            e.key === 'ArrowRight'
+              ? Math.min(bars.length - 1, tabStop + 1)
+              : e.key === 'ArrowLeft'
+                ? Math.max(0, tabStop - 1)
+                : e.key === 'Home'
+                  ? 0
+                  : e.key === 'End'
+                    ? bars.length - 1
+                    : null;
+          if (next === null) return;
+          // El carrusel también escucha flechas: aquí solo mueven el partido.
+          e.preventDefault();
+          e.stopPropagation();
+          lastPointerTypeRef.current = '';
+          barRefs.current[next]?.focus();
+        }}
+        className={`relative w-full select-none ${compact ? 'h-[38px] sm:h-[44px]' : 'h-[54px]'}`}
       >
         {/* Vertical 5+5 divider for Totals */}
         {splitIndex !== undefined && splitIndex > 0 && splitIndex < bars.length && (
@@ -173,23 +195,13 @@ export function MiniL10Bars({ signal, compact = false }: MiniL10BarsProps) {
           />
         )}
 
-        {/* Crisp horizontal dashed reference threshold */}
+        {/* Eje: la línea de la apuesta (la cifra va en el encabezado, nunca encima de un partido) */}
         {threshold !== null && (
           <div
             aria-hidden="true"
             className="l10-ref-line pointer-events-none absolute inset-x-0 z-20"
             style={{ top: `${refTopPct}%` }}
-          >
-            {thresholdLabel && (
-              <span
-                className={`l10-ref-tag mono-nums absolute right-0 px-1 text-caption leading-tight font-semibold ${
-                  refTopPct < 24 ? 'top-0.5' : '-top-3.5'
-                }`}
-              >
-                {thresholdLabel}
-              </span>
-            )}
-          </div>
+           />
         )}
 
         {/* Full-width grid of interactive bar slots */}
@@ -206,31 +218,18 @@ export function MiniL10Bars({ signal, compact = false }: MiniL10BarsProps) {
             const isActive = active?.index === i;
             const dimmed = active !== null && !isActive;
 
-            const barClass =
-              bar.outcome === 'hit'
-                ? isAbove
-                  ? 'l10-bar-hit l10-bar-hit-up'
-                  : 'l10-bar-hit l10-bar-hit-down'
-                : bar.outcome === 'miss'
-                  ? 'l10-bar-miss'
-                  : 'l10-bar-push';
-
-            const posStyle: React.CSSProperties = isAbove
-              ? {
-                  position: 'absolute',
-                  bottom: `${(100 - refTopPct).toFixed(2)}%`,
-                  height: `max(5px, ${heightPct.toFixed(2)}%)`,
-                }
-              : {
-                  position: 'absolute',
-                  top: `${refTopPct.toFixed(2)}%`,
-                  height: `max(5px, ${heightPct.toFixed(2)}%)`,
-                };
+            const isPush = bar.outcome === 'push';
+            const stem = isPush ? 0 : Math.max(heightPct, 10);
+            const dotTop = Math.min(89, Math.max(11, isAbove ? refTopPct - stem : refTopPct + stem));
 
             return (
               <button
                 key={`${signal.game_id}-${signal.market}-${bar.date}-${bar.label}-${i}`}
+                ref={(el) => {
+                  barRefs.current[i] = el;
+                }}
                 type="button"
+                tabIndex={i === tabStop ? 0 : -1}
                 aria-label={`${bar.teamAbbr} ${bar.isHome ? 'vs' : '@'} ${bar.label} (${bar.date})`}
                 aria-describedby={isActive ? tooltipId : undefined}
                 aria-pressed={isActive}
@@ -248,6 +247,7 @@ export function MiniL10Bars({ signal, compact = false }: MiniL10BarsProps) {
                   }
                 }}
                 onFocus={(e) => {
+                  setTabIndexAt(i);
                   if (lastPointerTypeRef.current === 'touch') return;
                   activateBar(i, e.currentTarget, 'focus');
                 }}
@@ -273,18 +273,23 @@ export function MiniL10Bars({ signal, compact = false }: MiniL10BarsProps) {
                     activateBar(i, el, 'click');
                   }
                 }}
-                className="l10-bar-btn relative flex h-full w-full cursor-pointer items-stretch justify-center p-0"
+                data-outcome={bar.outcome}
+                className={`l10-bar-btn relative block h-full w-full cursor-pointer p-0 transition-opacity duration-150 ${
+                  dimmed ? 'opacity-55' : ''
+                }`}
               >
-                <span
+                <i
                   aria-hidden="true"
-                  className={`l10-bar-fill l10-bar-rise w-[72%] max-w-[26px] rounded-[3px] transition-opacity duration-150 ${barClass} ${
-                    isActive ? 'l10-bar-active' : dimmed ? 'opacity-55' : ''
-                  }`}
+                  className="l10-stem"
                   style={{
-                    ...posStyle,
-                    transformOrigin: isAbove ? 'bottom' : 'top',
-                    animationDelay: `${i * 18}ms`,
+                    top: `${Math.min(refTopPct, dotTop)}%`,
+                    height: `${isPush ? 0 : Math.abs(dotTop - refTopPct)}%`,
                   }}
+                />
+                <i
+                  aria-hidden="true"
+                  className={`l10-dot ${isActive ? 'l10-dot-active' : ''}`}
+                  style={{ top: `${isPush ? refTopPct : dotTop}%` }}
                 />
               </button>
             );
@@ -301,21 +306,14 @@ export function MiniL10Bars({ signal, compact = false }: MiniL10BarsProps) {
         {bars.map((bar, i) => (
           <span
             key={`lbl-${bar.date}-${i}`}
-            className={`mono-nums truncate text-center text-caption leading-none tracking-tight ${
-              active?.index === i ? 'font-bold text-[#F8FAFC]' : 'text-[#8B9BB8]'
+            className={`l10-opp ${
+              active?.index === i ? 'text-[var(--text-primary)]' : 'text-[var(--text-muted)]'
             }`}
           >
             {bar.label}
           </span>
         ))}
       </div>
-
-      {splitIndex !== undefined && leftLabel && rightLabel && (
-        <div className="mono-nums flex items-center justify-between pt-0.5 text-caption text-[#8B9BB8]">
-          <span>← {leftLabel}</span>
-          <span>{rightLabel} →</span>
-        </div>
-      )}
 
       {/* Portal-mounted CleanTooltip (never clipped by overflow-hidden Top 5 cards) */}
       <CleanTooltipSurface
