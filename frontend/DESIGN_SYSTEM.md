@@ -34,20 +34,21 @@ Definidos en `:root`, `:root[data-theme="light"]` y `@supports (color: light-dar
 | **Canvas / Superficie** | `--bg-canvas` | `#060A14` | `#EDF2F8` | `surface/canvas` |
 | | `--bg-surface` | `#10192E` | `#FFFFFF` | `surface/card` |
 | | `--bg-surface-hover` | `#162340` | `#F8FAFC` | `surface/card-hover` |
-| | `--card-inset` | `#0B1224` | `#F8FAFC` | `surface/inset` |
+| | `--card-inset` | `#141E36` | `#F8FAFC` | `surface/inset` |
+| | `--surface-raised` | `#18233F` | sin definir (usa `--bg-surface`) | `surface/raised` |
 | | `--seg-tray-bg` | `#0D1426` | `#E2E8F0` | `control/tray` |
 | **Texto** | `--text-primary` | `#F8FAFC` | `#0B1224` | `text/primary` |
 | | `--text-secondary` | `#CBD5E1` | `#334155` | `text/secondary` |
 | | `--text-muted` | `#8B9BB8` | `#475569` | `text/muted` |
 | **Marca** | `--accent-ink` / `--brand-check` | `#C8F135` | `#3F6212` / `#4D7C0F` | `brand/lime-ink` |
-| | CTA Primary Fill | `#C8F135` (`text-[#090A0D]`) | `#C8F135` + borde oliva | `brand/lime-fill` |
+| | CTA Primary Fill | `#C8F135` (`text-[#080C18]`) | `#C8F135` + borde oliva | `brand/lime-fill` |
 | **Semánticos** | `--chart-pos` (Teal / Ganancia) | `#2DD4BF` | `#0D9488` | `semantic/positive` |
 | | `--chart-neg` (Rose / Pérdida) | `#FB7185` | `#E11D48` | `semantic/negative` |
 | | Warning (Amber) | `#FDE68A` / `#FCD34D` | `#92400E` / `#D97706` | `semantic/warning` |
 | | Info / 1H (Sky) | `#38BDF8` | `#0369A1` | `semantic/info` |
 | | RLM / Sharp (Violet) | `#8B5CF6` / `#C4B5FD` | `#7C3AED` / `#6D28D9` | `semantic/sharp` |
-| **Bordes** | `--surface-border` | `rgba(148,163,184,0.15)` | `rgba(15,23,42,0.10)` | `border/subtle` |
-| | `--surface-border-strong` | `rgba(148,163,184,0.28)` | `rgba(15,23,42,0.22)` | `border/strong` |
+| **Bordes** | `--surface-border` | `rgb(255 255 255 / 0.13)` | `rgb(0 0 0 / 0.11)` | `border/subtle` |
+| | `--surface-border-strong` | `rgb(255 255 255 / 0.28)` | `rgb(0 0 0 / 0.24)` | `border/strong` |
 | **Heat Edge** | `--edge-heat-strong-*` | `rgba(200,241,53,0.22)` / `#D9F99D` | `rgba(132,204,22,0.28)` / `#2F4B0C` | `data/edge-strong` |
 | | `--edge-heat-mid-*` | `rgba(45,212,191,0.15)` / `#5EEAD4` | `rgba(13,148,136,0.14)` / `#0F766E` | `data/edge-mid` |
 | **L10 Bars** | `--l10-hit` / `--l10-miss` | `rgba(200,241,53,0.86)` / `rgba(251,113,133,0.56)` | `rgba(101,163,13,0.84)` / `rgba(225,29,72,0.42)` | `data/l10-*` |

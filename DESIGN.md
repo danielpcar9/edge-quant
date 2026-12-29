@@ -4,7 +4,7 @@ name: ODDSLOCK 利確
 description: Midnight-navy and lime design system for ODDSLOCK, a sports edge-and-CLV dashboard. Dark is the default theme, Light is fully supported.
 colors:
   primary: "#C8F135"
-  on-primary: "#090A0D"
+  on-primary: "#080C18"
   secondary: "#2DD4BF"
   tertiary: "#8B5CF6"
   neutral: "#060A14"
@@ -12,7 +12,8 @@ colors:
   dark-base: "#080C18"
   dark-surface: "#10192E"
   dark-surface-hover: "#162340"
-  dark-inset: "#0B1224"
+  dark-inset: "#141E36"
+  dark-raised: "#18233F"
   dark-text-primary: "#F8FAFC"
   dark-text-secondary: "#CBD5E1"
   dark-text-muted: "#8B9BB8"
@@ -32,7 +33,6 @@ colors:
   light-accent-ink: "#3F6212"
   light-accent-fill: "#C8F135"
   light-positive: "#0D9488"
-  light-positive-tint: "#CCFBF1"
   light-positive-ink: "#0F766E"
   light-negative: "#E11D48"
   light-warning: "#92400E"
@@ -43,58 +43,63 @@ typography:
     fontFamily: Barlow Condensed
     fontSize: 4.5rem
     fontWeight: 800
-    lineHeight: 0.95
-    letterSpacing: -0.01em
+    lineHeight: 0.92
+    letterSpacing: -0.025em
   display-section:
     fontFamily: Barlow Condensed
-    fontSize: 2rem
-    fontWeight: 700
-    lineHeight: 1
-    letterSpacing: 0em
+    fontSize: 1.75rem
+    fontWeight: 800
+    lineHeight: 2rem
+    letterSpacing: 0.015em
   heading-lg:
     fontFamily: Space Grotesk
     fontSize: 1.25rem
     fontWeight: 700
-    lineHeight: 1.3
+    lineHeight: 1.625rem
   heading-md:
     fontFamily: Space Grotesk
-    fontSize: 1rem
-    fontWeight: 600
-    lineHeight: 1.4
+    fontSize: 0.9375rem
+    fontWeight: 700
+    lineHeight: 1.375rem
   body-md:
     fontFamily: Space Grotesk
-    fontSize: 0.875rem
+    fontSize: 0.9375rem
     fontWeight: 400
-    lineHeight: 1.55
+    lineHeight: 1.375rem
   body-sm:
     fontFamily: Space Grotesk
-    fontSize: 0.75rem
+    fontSize: 0.8125rem
     fontWeight: 400
-    lineHeight: 1.5
+    lineHeight: 1.125rem
   label-ui:
     fontFamily: Space Grotesk
-    fontSize: 0.75rem
+    fontSize: 0.8125rem
     fontWeight: 600
-    lineHeight: 1.2
-    letterSpacing: 0.01em
+    lineHeight: 1.125rem
+  label-caption:
+    fontFamily: Space Grotesk
+    fontSize: 0.6875rem
+    fontWeight: 700
+    lineHeight: 1rem
+    fontFeature: "\"tnum\" 1"
+  label-kicker:
+    fontFamily: Space Grotesk
+    fontSize: 0.6875rem
+    fontWeight: 600
+    lineHeight: 1rem
+    letterSpacing: 0.14em
+    fontFeature: "\"tnum\" 1"
   mono-metric:
     fontFamily: JetBrains Mono
-    fontSize: 1.5rem
+    fontSize: 1.25rem
     fontWeight: 700
-    lineHeight: 1.1
+    lineHeight: 1.625rem
     fontFeature: "\"tnum\" 1"
   mono-table:
     fontFamily: JetBrains Mono
     fontSize: 0.8125rem
-    fontWeight: 500
-    lineHeight: 1.4
-    fontFeature: "\"tnum\" 1"
-  mono-label:
-    fontFamily: JetBrains Mono
-    fontSize: 0.6875rem
-    fontWeight: 600
-    lineHeight: 1.2
-    letterSpacing: 0.14em
+    fontWeight: 700
+    lineHeight: 1.125rem
     fontFeature: "\"tnum\" 1"
 rounded:
   sm: 0.5rem
@@ -129,8 +134,8 @@ components:
     backgroundColor: "{colors.dark-surface}"
     textColor: "{colors.dark-text-primary}"
     typography: "{typography.body-md}"
-    rounded: "{rounded.xl}"
-    padding: "{spacing.lg}"
+    rounded: "{rounded.lg}"
+    padding: "{spacing.md}"
   card-inset:
     backgroundColor: "{colors.dark-inset}"
     textColor: "{colors.dark-text-secondary}"
@@ -141,27 +146,38 @@ components:
     backgroundColor: "{colors.dark-surface}"
     textColor: "{colors.dark-text-muted}"
     typography: "{typography.body-sm}"
+  card-raised:
+    backgroundColor: "{colors.dark-raised}"
+    textColor: "{colors.dark-text-primary}"
+    typography: "{typography.body-md}"
+    rounded: "{rounded.xl}"
+    padding: "{spacing.md}"
   badge-pick:
+    backgroundColor: "{colors.primary}"
+    textColor: "{colors.on-primary}"
+    typography: "{typography.label-caption}"
+    rounded: "{rounded.full}"
+  badge-positive:
     backgroundColor: "{colors.dark-inset}"
     textColor: "{colors.dark-positive}"
-    typography: "{typography.mono-label}"
+    typography: "{typography.label-caption}"
     rounded: "{rounded.full}"
   badge-valor:
     backgroundColor: "{colors.dark-inset}"
     textColor: "{colors.dark-warning}"
-    typography: "{typography.mono-label}"
+    typography: "{typography.label-caption}"
     rounded: "{rounded.full}"
   badge-negative:
     backgroundColor: "{colors.dark-inset}"
     textColor: "{colors.dark-negative}"
-    typography: "{typography.mono-label}"
+    typography: "{typography.label-caption}"
     rounded: "{rounded.full}"
   surface-light-card:
     backgroundColor: "{colors.light-surface}"
     textColor: "{colors.light-text-primary}"
     typography: "{typography.body-md}"
-    rounded: "{rounded.xl}"
-    padding: "{spacing.lg}"
+    rounded: "{rounded.lg}"
+    padding: "{spacing.md}"
   text-muted-on-light-card:
     backgroundColor: "{colors.light-surface}"
     textColor: "{colors.light-text-muted}"
@@ -174,9 +190,17 @@ components:
     height: "{spacing.touch-target}"
     padding: "{spacing.md}"
   badge-pick-light:
-    backgroundColor: "{colors.light-positive-tint}"
+    backgroundColor: "{colors.light-accent-fill}"
+    textColor: "{colors.on-primary}"
+    typography: "{typography.label-caption}"
+    rounded: "{rounded.full}"
+  badge-positive-light:
+    backgroundColor: "{colors.light-surface}"
     textColor: "{colors.light-positive-ink}"
-    typography: "{typography.mono-label}"
+    typography: "{typography.label-caption}"
+    rounded: "{rounded.full}"
+  marker-positive-light:
+    backgroundColor: "{colors.light-positive}"
     rounded: "{rounded.full}"
   page-dark:
     backgroundColor: "{colors.neutral}"
@@ -194,17 +218,17 @@ components:
     backgroundColor: "{colors.dark-surface-hover}"
     textColor: "{colors.dark-text-primary}"
     typography: "{typography.body-md}"
-    rounded: "{rounded.xl}"
-    padding: "{spacing.lg}"
+    rounded: "{rounded.lg}"
+    padding: "{spacing.md}"
   badge-info:
     backgroundColor: "{colors.dark-inset}"
     textColor: "{colors.dark-info}"
-    typography: "{typography.mono-label}"
+    typography: "{typography.label-caption}"
     rounded: "{rounded.full}"
   badge-sharp:
     backgroundColor: "{colors.dark-inset}"
     textColor: "{colors.dark-sharp}"
-    typography: "{typography.mono-label}"
+    typography: "{typography.label-caption}"
     rounded: "{rounded.full}"
   page-light:
     backgroundColor: "{colors.light-canvas}"
@@ -214,8 +238,8 @@ components:
     backgroundColor: "{colors.light-surface-hover}"
     textColor: "{colors.light-text-secondary}"
     typography: "{typography.body-md}"
-    rounded: "{rounded.xl}"
-    padding: "{spacing.lg}"
+    rounded: "{rounded.lg}"
+    padding: "{spacing.md}"
   card-light-inset:
     backgroundColor: "{colors.light-inset}"
     textColor: "{colors.light-accent-ink}"
@@ -225,22 +249,22 @@ components:
   badge-negative-light:
     backgroundColor: "{colors.light-surface}"
     textColor: "{colors.light-negative}"
-    typography: "{typography.mono-label}"
+    typography: "{typography.label-caption}"
     rounded: "{rounded.full}"
   badge-valor-light:
     backgroundColor: "{colors.light-surface}"
     textColor: "{colors.light-warning}"
-    typography: "{typography.mono-label}"
+    typography: "{typography.label-caption}"
     rounded: "{rounded.full}"
   badge-info-light:
     backgroundColor: "{colors.light-surface}"
     textColor: "{colors.light-info}"
-    typography: "{typography.mono-label}"
+    typography: "{typography.label-caption}"
     rounded: "{rounded.full}"
   badge-sharp-light:
     backgroundColor: "{colors.light-surface}"
     textColor: "{colors.light-sharp}"
-    typography: "{typography.mono-label}"
+    typography: "{typography.label-caption}"
     rounded: "{rounded.full}"
 ---
 
@@ -258,12 +282,12 @@ Dark is the default theme; Light is a first-class theme with the same hierarchy.
 
 The palette is navy surfaces with a single lime accent. Lime is reserved for primary actions, the active nav item, the headline emphasis and positive-edge highlights.
 
-- **Primary (#C8F135):** Lime for CTAs, focus ring and key emphasis. Text on lime is always `on-primary` (#090A0D).
+- **Primary (#C8F135):** Lime for CTAs, focus ring and key emphasis. Text on lime is always `on-primary` (#080C18).
 - **Secondary (#2DD4BF):** Teal for gains, wins and positive deltas.
 - **Tertiary (#8B5CF6):** Violet for sharp-money and reverse-line-movement markers only.
-- **Neutral (#060A14):** The Dark canvas. Surfaces step up through `#080C18`, `#10192E`, `#162340`; inset wells use `#0B1224`.
+- **Neutral (#060A14):** The Dark canvas. Surfaces step up through `#080C18`, `#10192E`, `#162340`; inset wells use `#141E36` and raised layers (menus, dialogs, toasts, sheets) use `#18233F`.
 - **Semantic:** rose `#FB7185` loss, amber `#FDE68A` value/warning, sky `#38BDF8` first-half/info.
-- **Light theme:** canvas `#EDF2F8`, white surfaces, ink `#0B1224`. Lime becomes a fill with dark text (`#C8F135` / `#090A0D`) and an olive ink `#3F6212` for lime-colored text, because lime text on white fails contrast.
+- **Light theme:** canvas `#EDF2F8`, white surfaces, ink `#0B1224`. Lime becomes a fill with dark text (`#C8F135` / `#080C18`) and an olive ink `#3F6212` for lime-colored text, because lime text on white fails contrast.
 
 Every new color must be readable (WCAG AA) in both themes.
 
@@ -273,9 +297,10 @@ Three families, no exceptions. **Never use Inter** (or Roboto/Arial/system as a 
 
 - **Barlow Condensed:** hero and section headlines, uppercase, heavy weight, tight tracking.
 - **Space Grotesk:** all UI text, titles, buttons, body copy.
-- **JetBrains Mono:** every number that people compare: odds, probabilities, edge, money, tables, kickers. Always with tabular numerals (`.mono-nums`).
+- **JetBrains Mono:** only odds, lines and percentages, with the `.num` class (tabular numerals).
+- **Numbers in the UI font:** money, times, counts, labels and kickers stay in Space Grotesk with tabular numerals (`.mono-nums`). The large Edge readout in the table is the one figure set in Barlow Condensed (`.edge-giant-num`).
 
-Body text stays at 0.875rem or larger on mobile; inputs are 16px on mobile to prevent iOS zoom.
+Five sizes only, with 11px as the floor: `text-caption` 0.6875rem, `text-small` 0.8125rem, `text-body` 0.9375rem, `text-title` 1.25rem, `text-display` 1.75rem. Tailwind's default `text-*` sizes are disabled. Two exceptions: the landing H1 (46px, 64px from 640px, 72px from 1024px) and form fields on touch devices, which stay at 16px to prevent iOS zoom.
 
 ## Layout
 
@@ -283,11 +308,11 @@ Mobile-first at 360px: no horizontal overflow (`scrollWidth === innerWidth`), to
 
 ## Elevation & Depth
 
-Depth is layered far / mid / close: ambient grid and glow behind, cards in the middle, interactive chips and numbers in front. Cards use a navy surface, a 1px border (`rgba(148,163,184,0.15)`) and a soft shadow; inset wells sit below the card surface. `backdrop-filter` is used only from 640px up to keep 60fps on small phones. In Dark mode, raised layers (toasts, modals, drawer, popovers) get a lighter surface (`#18233F`) and an inner top highlight instead of drop shadows, which barely show on navy. Borders use alpha tokens (white alpha in Dark, black alpha in Light) so they adapt to both themes.
+Depth is layered far / mid / close: ambient grid and glow behind, cards in the middle, interactive chips and numbers in front. Cards use a navy surface and a 1px alpha border (`rgb(255 255 255 / 0.13)` in Dark, `rgb(0 0 0 / 0.11)` in Light). In Dark, depth comes from lighter surfaces, not shadows: canvas `#060A14`, card `#10192E`, inset well `#141E36`, raised layer `#18233F`, each with a faint inner top highlight. In Light, cards keep a soft drop shadow. `backdrop-filter` is used only from 640px up to keep 60fps on small phones. Raised layers in Light use the white card surface plus a shadow.
 
 ## Shapes
 
-Rounded but not bubbly: 0.5rem for chips and inputs, 0.75rem for inset wells, 1.5rem for cards, fully rounded pills for buttons, badges and segmented controls. Nested cards use concentric radii: inner radius = outer radius − padding (minimum 6px).
+Rounded but not bubbly: 0.5rem for chips and inputs, 0.75rem for inset wells, 1rem for cards, menus and popovers, 1.5rem for centered dialogs and for large section panels from 640px, fully rounded pills for buttons, badges and segmented controls. The market filter tray (0.75rem) and the Top 5 follow button (0.75rem) are the exceptions to the pill. Nested cards use concentric radii: inner radius = outer radius − padding (minimum 6px).
 
 ## Motion & Micro-interactions
 
@@ -297,7 +322,7 @@ Subtle and fast, every visual response starts immediately and finishes under 400
 
 Text before assets: team names, lines, totals and fair prices render immediately; team logos show an abbreviation badge in the team color until the image loads, never a blank gap. Undo, not confirm: unfollowing, removing a pick or ladder step, and changing a quiniela answer show a toast with "Deshacer"; confirmations are only for irreversible deletes. Tables highlight only what differs: only actionable edges get color. Buttons say what they do ("Seguir ATL +3.0", "Iniciar reto escalera"). Inputs show the expected format before any error (odds "-110", amounts with a "$" prefix and "$100" hint). Every focusable element shows a visible lime focus ring that is never clipped. Hover, disabled, placeholder and text over images keep at least 4.5:1 contrast in both themes. On mobile, wide tables keep their first column fixed.
 
-Mobile navigation is a floating dark pill centered above the bottom edge (12px gap plus safe area), never a full-width bar. It holds Partidos, Mis picks, Quiniela and Auditoría with neon line icons: a lime bolt with a ball, a cyan ticket with a check, a gold trophy, and a purple chart with a cyan magnifier. The active destination lights its icon and label in its neon color with a glowing underline; the others stay dimmed. The pill stays dark in Light mode so the neon keeps its contrast, and page content always has enough bottom space to scroll above it.
+Below 1024px, navigation is a floating dark pill centered above the bottom edge (12px gap plus safe area), never a full-width bar. It holds Partidos, Mis picks, Quiniela and Auditoría with neon line icons: a lime bolt with a ball, a cyan ticket with a check, a gold trophy, and a purple chart with a cyan magnifier. The active destination lights its icon and label in its neon color with a glowing underline; the others stay dimmed. The pill stays dark in Light mode so the neon keeps its contrast, and page content always has enough bottom space to scroll above it. From 1024px the same header becomes a left sidebar (72px, icons only; 232px with labels from 1440px): a lime bar marks the current view.
 
 ## Voice & Content Strategy
 
@@ -305,14 +330,14 @@ Spanish, short and plain. Say what the user can do with money: "Apuesta sugerida
 
 ## Components
 
-Tokens below back the component pairs checked by `design.md lint` (contrast): primary and secondary buttons, surface and inset cards, muted text on cards, verdict badges (Pick teal, Valor amber, negative rose) and their Light counterparts. Buttons are 44px tall pills. Signals live in a single Modelo vs Mercado table; a row (or a Top 5 card) opens one detail sheet, a bottom sheet on mobile and a right side panel from 1024px. The sheet starts with a summary (verdict, book and odds, stake, kickoff, signals, follow, share), then shows the seven detail tabs in a 4 + 3 grid. Focus is trapped while it is open and returns to the opener when it closes, and the rest of the page is inert and dimmed. The same component, as a centered dialog from 640px, holds settings that are already set (bankroll, stake calculator), so they stay off the page. Summary KPIs sit in two-column inset cells (four from 1024px). Top 5 cards show probability, value and line movement (opening, current, model) with the official shadcn/ui Chart on Recharts 3.8.0, tokenized for Dark and Light; the numbers are HTML and read first, the plots are decorative, static (no animation) and described by a caption, and negatives are hatched as well as colored, and a money amount is never truncated: if it does not fit, the target amount wraps to its own line. Third-party patterns (shadcn/ui, Aceternity) are rewritten from scratch onto these tokens; a new dependency needs its gzip weight justified. The JS budget is 561 KiB gzip (Daniel's decisions to adopt Recharts for the official chart and the official shadcn ToggleGroup, Popover and Dropdown Menu on Radix for the match filters). Match filters keep one clear hierarchy: the market is the primary choice (tray with the sliding lime pill); league and period are quieter secondary toggles (no tray, active option raised with an inset surface, ring and a 2px accent underline). Each filter group is a single-choice toggle group whose options are buttons with aria-pressed, never tabs. From 1024px league and period sit inline and the date sits apart on the right; below that, one scrolling row holds the market, a More filters popover with league and period, and the date menu. The date is a menu of the days the data has, not a calendar. `meta.json` is preloaded with the HTML and carries a per-day Pick/Value signal index, so the Top 5 can show its empty state without waiting for the five market files and never shows "no pick" before it knows (measured: mobile LCP with real throttling 6,982 → 4,770 ms on a day without picks).
+Tokens below back the component pairs checked by `design.md lint` (contrast): primary and secondary buttons, surface and inset cards, muted text on cards, verdict badges (Pick lime fill with dark text, Valor amber, negative rose), positive badges (teal) and their Light counterparts. Buttons are 44px tall pills; main follow and start actions grow to 48px below 640px. Signals live in a single Modelo vs Mercado table; a row (or a Top 5 card) opens one detail sheet, a bottom sheet on mobile and a right side panel from 1024px. The sheet starts with a summary (verdict, book and odds, stake, kickoff, signals, follow, share), then shows the seven detail tabs in a 4 + 3 grid. Focus is trapped while it is open and returns to the opener when it closes, and the rest of the page is inert and dimmed. The same component, as a centered dialog from 640px, holds settings that are already set (bankroll, stake calculator), so they stay off the page. Summary KPIs sit in two-column inset cells (four from 1024px). Top 5 cards show probability, value and line movement (opening, current, model) with the official shadcn/ui Chart on Recharts 3.8.0, tokenized for Dark and Light; the numbers are HTML and read first, the plots are decorative, static (no animation) and described by a caption, and negatives are hatched as well as colored, and a money amount is never truncated: if it does not fit, the target amount wraps to its own line. Third-party patterns (shadcn/ui, Aceternity) are rewritten from scratch onto these tokens; a new dependency needs its gzip weight justified. The JS budget is 575 KiB gzip (Daniel's decisions to adopt Recharts for the official chart and the official shadcn ToggleGroup, Popover and Dropdown Menu on Radix for the match filters). Match filters keep one clear hierarchy: the market is the primary choice (tray with the sliding lime pill); league and period are quieter secondary toggles (no tray, active option raised with an inset surface, ring and a 2px accent underline). Each filter group is a single-choice toggle group whose options are buttons with aria-pressed, never tabs. From 1024px the market, period, Simple/PRO switch and date share one 64px top bar and the league group lives in the sidebar; below that, one scrolling row holds the market, a More filters popover with league and period, and the date menu. The date is a menu of the days the data has, not a calendar. `meta.json` is preloaded with the HTML and carries a per-day Pick/Value signal index, so the Top 5 can show its empty state without waiting for the five market files and never shows "no pick" before it knows (measured: mobile LCP with real throttling 6,982 → 4,770 ms on a day without picks).
 
 ## Do's and Don'ts
 
 - Do keep navy surfaces with one lime accent; do document both Dark and Light values.
-- Do use `JetBrains Mono` with tabular numerals for every figure.
+- Do use `JetBrains Mono` (`.num`) for odds, lines and percentages, and `.mono-nums` for every other figure.
 - Do verify Dark, Light, 360px and 1280px before shipping UI changes.
-- Do keep localStorage keys unchanged (`edge_quant_theme`, `edge_quant_tracked_picks_v2`, `edge_quant_bankroll_v2`, `edge_quant_ladder_v1`, `edge_quant_welcome_dismissed_v2`).
+- Do keep localStorage keys unchanged (`edge_quant_theme`, `edge_quant_tracked_picks_v2`, `edge_quant_bankroll_v2`, `edge_quant_ladder_v1`, `edge_quant_quiniela_ballot_v1`, `edge_quant_view_mode_v1`, `edge_quant_welcome_dismissed_v2`).
 - Don't use Inter, cream/orange palettes, serif plus grotesk pairings, or purple-neon glow as the main look.
 - Don't use lime as text color on Light surfaces; use `#3F6212`.
 - Don't add fake dashboards, placeholder numbers or decorative stock imagery.
