@@ -168,7 +168,7 @@ function QuinielaCard({
       ? 'grid-cols-2'
       : options.length === 6 || options.length === 7
         ? 'grid-cols-2 sm:grid-cols-3'
-        : 'grid-cols-2 sm:grid-cols-5';
+        : 'grid-cols-2 sm:grid-cols-5 xl:grid-cols-3 min-[90rem]:grid-cols-5';
 
   return (
     <motion.article
@@ -905,7 +905,7 @@ export function QuinielaSection({
                 </span>
               )}
             </div>
-            <ol className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
+            <ol className="grid grid-cols-1 gap-2 sm:grid-cols-2 min-[90rem]:grid-cols-3">
               {resolvedRows.map((row, idx) => {
                 const away = row.game.away_team.split(' ').slice(-1)[0];
                 const home = row.game.home_team.split(' ').slice(-1)[0];

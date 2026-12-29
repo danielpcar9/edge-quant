@@ -1644,7 +1644,7 @@ export default function App() {
               </div>
             </div>
 
-            {/* Vistas (raya lima = vista). De 1024 a 1439 px solo icono, con el nombre como tooltip. */}
+            {/* Vistas (raya lima = vista). De 1024 a 1279 px solo icono, con el nombre como tooltip. */}
             <nav
               aria-label="Vistas principales"
               className="side-nav hidden lg:flex"

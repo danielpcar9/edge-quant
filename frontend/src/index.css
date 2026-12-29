@@ -1987,7 +1987,7 @@
 }
 
 /* Barra lateral (escritorio ≥ 1024 px): el mismo <header> pasa a columna fija. De 1024 a
-   1439 px, 72 px solo con iconos y el nombre como tooltip; desde 1440 px, 232 px con texto.
+   1279 px, 72 px solo con iconos y el nombre como tooltip; desde 1280 px, 232 px con texto.
    Raya lima = vista; pastilla = filtro. Por debajo de 1024 px nada de esto aplica. */
 .side-label { display: none; }
 .app-sidebar { --side-bg: #0B1224; }
@@ -2075,7 +2075,7 @@
   }
 }
 
-@media (min-width: 1024px) and (max-width: 1439px) {
+@media (min-width: 1024px) and (max-width: 1279px) {
   /* Tooltip: es la propia etiqueta del botón, así el nombre accesible no cambia. */
   .app-sidebar .side-label {
     position: absolute;
@@ -2100,7 +2100,7 @@
   .app-sidebar button:focus-visible > .side-label { opacity: 1; visibility: visible; }
 }
 
-@media (min-width: 1440px) {
+@media (min-width: 1280px) {
   .has-sidebar { --side-w: 232px; }
   .app-sidebar > div { padding-inline: 12px; }
   .app-sidebar .brand-word { display: inline-flex; }
