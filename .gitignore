@@ -32,3 +32,10 @@ reports/clv_report_*.csv
 
 # Local UI QA captures (never commit, see AGENTS.md)
 screenshots/
+
+# /design-sync (scratch, regenerated)
+.ds-sync/
+ds-bundle/
+.design-sync/.cache/
+.design-sync/learnings/
+.design-sync/node_modules

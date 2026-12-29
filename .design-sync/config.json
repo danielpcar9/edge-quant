@@ -1,0 +1,176 @@
+{
+  "pkg": "oddslock-ui",
+  "globalName": "Oddslock",
+  "shape": "package",
+  "buildCmd": "cd frontend && npm ci && cd .. && node .design-sync/build-lib.mjs",
+  "entry": "frontend/build/ds/index.js",
+  "srcDir": "../../src",
+  "cssEntry": "style.css",
+  "guidelinesGlob": [
+    "../../../DESIGN.md",
+    "../../DESIGN_SYSTEM.md"
+  ],
+  "componentSrcMap": {
+    "BrandLockup": "../../src/components/BrandMark.tsx",
+    "MatchupLogos": "../../src/components/TeamLogo.tsx",
+    "TopFiveLineChart": "../../src/components/TopFiveCharts.tsx",
+    "TopFiveProbChart": "../../src/components/TopFiveCharts.tsx",
+    "TopFiveValueChart": "../../src/components/TopFiveCharts.tsx",
+    "ToggleGroup": "../../src/components/ui/toggle-group.tsx",
+    "Popover": "../../src/components/ui/popover.tsx",
+    "DropdownMenu": "../../src/components/ui/dropdown-menu.tsx",
+    "ChartContainer": "../../src/components/ui/chart.tsx",
+    "ToggleGroupItem": null,
+    "PopoverTrigger": null,
+    "PopoverContent": null,
+    "DropdownMenuTrigger": null,
+    "DropdownMenuContent": null,
+    "DropdownMenuLabel": null,
+    "DropdownMenuRadioGroup": null,
+    "DropdownMenuRadioItem": null,
+    "Icons": null,
+    "Recharts": null
+  },
+  "docsMap": {
+    "BrandMark": "../../../.design-sync/docs/marca.md",
+    "BrandLockup": "../../../.design-sync/docs/marca.md",
+    "NeonNavIcon": "../../../.design-sync/docs/marca.md",
+    "AmbientGrid": "../../../.design-sync/docs/marca.md",
+    "ThemeToggle": "../../../.design-sync/docs/marca.md",
+    "ToggleGroup": "../../../.design-sync/docs/controles.md",
+    "Popover": "../../../.design-sync/docs/controles.md",
+    "DropdownMenu": "../../../.design-sync/docs/controles.md",
+    "DayFilterDropdown": "../../../.design-sync/docs/controles.md",
+    "CleanTooltip": "../../../.design-sync/docs/controles.md",
+    "FieldHint": "../../../.design-sync/docs/controles.md",
+    "MorphIcon": "../../../.design-sync/docs/controles.md",
+    "RubberScroll": "../../../.design-sync/docs/controles.md",
+    "TopFiveCard": "../../../.design-sync/docs/senales.md",
+    "TopFiveCarousel": "../../../.design-sync/docs/senales.md",
+    "HeroMetrics": "../../../.design-sync/docs/senales.md",
+    "TeamLogo": "../../../.design-sync/docs/senales.md",
+    "MatchupLogos": "../../../.design-sync/docs/senales.md",
+    "PillarDots": "../../../.design-sync/docs/senales.md",
+    "LineAxis": "../../../.design-sync/docs/senales.md",
+    "ProbabilityBridge": "../../../.design-sync/docs/senales.md",
+    "MoneySplitBar": "../../../.design-sync/docs/senales.md",
+    "MiniL10Bars": "../../../.design-sync/docs/senales.md",
+    "AnimatedNumber": "../../../.design-sync/docs/senales.md",
+    "ChartContainer": "../../../.design-sync/docs/graficas.md",
+    "TopFiveLineChart": "../../../.design-sync/docs/graficas.md",
+    "TopFiveProbChart": "../../../.design-sync/docs/graficas.md",
+    "TopFiveValueChart": "../../../.design-sync/docs/graficas.md",
+    "BankrollEquityChart": "../../../.design-sync/docs/graficas.md",
+    "CumulativeClvChart": "../../../.design-sync/docs/graficas.md",
+    "DetailHeader": "../../../.design-sync/docs/detalle.md",
+    "ReadScoreBar": "../../../.design-sync/docs/detalle.md",
+    "ReadDistribution": "../../../.design-sync/docs/detalle.md",
+    "MarginHistogram": "../../../.design-sync/docs/detalle.md",
+    "MatchupPanel": "../../../.design-sync/docs/detalle.md",
+    "ProjectedBoxScore": "../../../.design-sync/docs/detalle.md",
+    "AltLinePricer": "../../../.design-sync/docs/detalle.md",
+    "DetailSheet": "../../../.design-sync/docs/superficies.md",
+    "CloudNotice": "../../../.design-sync/docs/superficies.md",
+    "DashedTeaserCard": "../../../.design-sync/docs/superficies.md",
+    "LivePickScore": "../../../.design-sync/docs/superficies.md",
+    "LadderProgressTrack": "../../../.design-sync/docs/superficies.md"
+  },
+  "overrides": {
+    "Popover": {
+      "cardMode": "single",
+      "viewport": "420x360"
+    },
+    "DropdownMenu": {
+      "cardMode": "single",
+      "viewport": "360x360"
+    },
+    "DetailSheet": {
+      "cardMode": "single",
+      "viewport": "900x620"
+    },
+    "AmbientGrid": {
+      "cardMode": "single",
+      "viewport": "900x420"
+    },
+    "TopFiveCard": {
+      "cardMode": "column"
+    },
+    "TopFiveCarousel": {
+      "cardMode": "column"
+    },
+    "HeroMetrics": {
+      "cardMode": "column"
+    },
+    "LineAxis": {
+      "cardMode": "column"
+    },
+    "ProbabilityBridge": {
+      "cardMode": "column"
+    },
+    "MoneySplitBar": {
+      "cardMode": "column"
+    },
+    "MiniL10Bars": {
+      "cardMode": "column"
+    },
+    "ChartContainer": {
+      "cardMode": "column"
+    },
+    "TopFiveLineChart": {
+      "cardMode": "column"
+    },
+    "BankrollEquityChart": {
+      "cardMode": "column"
+    },
+    "CumulativeClvChart": {
+      "cardMode": "column"
+    },
+    "DetailHeader": {
+      "cardMode": "column"
+    },
+    "ReadScoreBar": {
+      "cardMode": "column"
+    },
+    "ReadDistribution": {
+      "cardMode": "column"
+    },
+    "MarginHistogram": {
+      "cardMode": "column"
+    },
+    "MatchupPanel": {
+      "cardMode": "column"
+    },
+    "ProjectedBoxScore": {
+      "cardMode": "column"
+    },
+    "AltLinePricer": {
+      "cardMode": "column"
+    },
+    "CloudNotice": {
+      "cardMode": "column"
+    },
+    "DashedTeaserCard": {
+      "cardMode": "column"
+    },
+    "LivePickScore": {
+      "cardMode": "column"
+    },
+    "LadderProgressTrack": {
+      "cardMode": "column"
+    },
+    "ToggleGroup": {
+      "cardMode": "column"
+    },
+    "NeonNavIcon": {
+      "cardMode": "column"
+    },
+    "RubberScroll": {
+      "cardMode": "column"
+    },
+    "CleanTooltip": {
+      "cardMode": "single",
+      "viewport": "460x220"
+    }
+  },
+  "readmeHeader": ".design-sync/conventions.md"
+}
