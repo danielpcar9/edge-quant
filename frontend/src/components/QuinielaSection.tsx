@@ -920,13 +920,13 @@ export function QuinielaSection({
                         ? { duration: 0 }
                         : { duration: 0.18, delay: rowStaggerDelay(idx), ease: EASE_STANDARD }
                     }
-                    className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-2 text-small ${
+                    className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-2 text-small lg:max-xl:flex-wrap ${
                       chosen
                         ? 'border-[#C8F135]/40 bg-[#C8F135]/10'
                         : 'border-white/[0.08] bg-[#090A0D]/60'
                     }`}
                   >
-                    <div className="min-w-0">
+                    <div className="min-w-0 lg:max-xl:flex-[1_0_9.5rem]">
                       <span className="mono-nums font-bold text-[#C8F135]">#{idx + 1}</span>{' '}
                       <span className="font-medium text-[#D1D5DB]">
                         {away} @ {home}

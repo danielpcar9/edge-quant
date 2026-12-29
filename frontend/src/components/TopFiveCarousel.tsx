@@ -302,7 +302,10 @@ export function TopFiveCarousel({
             </p>
           ) : (
             <p className="mono-nums text-small text-[#8B9BB8] sm:mt-0.5 lg:mt-0">
-              {totalGamesCount} {totalGamesCount === 1 ? 'partido' : 'partidos'} ·{' '}
+              {/* De 1024 a 1279 px el total ya está en «Todos» de la barra lateral. */}
+              <span className="lg:max-xl:hidden">
+                {totalGamesCount} {totalGamesCount === 1 ? 'partido' : 'partidos'} ·{' '}
+              </span>
               <strong className={actionableCount > 0 ? 'text-[#C8F135]' : 'text-[#CBD5E1]'}>
                 {actionableCount} {actionableCount === 1 ? 'accionable' : 'accionables'}
               </strong>

@@ -503,7 +503,7 @@ export function ProjectionsTable({
                     </button>
                   </th>
 
-                  <th scope="col" className="hidden px-2.5 py-2.5 sm:table-cell lg:px-3">
+                  <th scope="col" className="hidden px-2.5 py-2.5 sm:table-cell xl:px-3">
                     Lado
                   </th>
 
@@ -522,7 +522,7 @@ export function ProjectionsTable({
                       type="button"
                       aria-description="Ordenable"
                       onClick={() => handleSort('model', 'Modelo')}
-                      className="flex min-h-[44px] w-full items-center justify-end gap-1 px-1.5 py-2 text-right transition-colors hover:text-[#F8FAFC] sm:px-2.5 lg:px-3"
+                      className="flex min-h-[44px] w-full items-center justify-end gap-1 px-1.5 py-2 text-right transition-colors hover:text-[#F8FAFC] sm:px-2.5 xl:px-3"
                     >
                       <span className="sm:hidden">Mod.</span>
                       <span className="hidden sm:inline">Modelo</span>
@@ -545,7 +545,7 @@ export function ProjectionsTable({
                       type="button"
                       aria-description="Ordenable"
                       onClick={() => handleSort('market', 'Mercado')}
-                      className="flex min-h-[44px] w-full items-center justify-end gap-1 px-1.5 py-2 text-right transition-colors hover:text-[#F8FAFC] sm:px-2.5 lg:px-3"
+                      className="flex min-h-[44px] w-full items-center justify-end gap-1 px-1.5 py-2 text-right transition-colors hover:text-[#F8FAFC] sm:px-2.5 xl:px-3"
                     >
                       <span className="sm:hidden">Mkt.</span>
                       <span className="hidden sm:inline">Mercado</span>
@@ -590,14 +590,14 @@ export function ProjectionsTable({
                       type="button"
                       aria-description="Ordenable"
                       onClick={() => handleSort('ev', 'Valor est.')}
-                      className="flex min-h-[44px] w-full items-center justify-end gap-1 whitespace-nowrap px-2.5 py-2 text-right transition-colors hover:text-[#F8FAFC] lg:px-3"
+                      className="flex min-h-[44px] w-full items-center justify-end gap-1 whitespace-nowrap px-2.5 py-2 text-right transition-colors hover:text-[#F8FAFC] xl:px-3"
                     >
                       <span>Valor est.</span>
                       <ArrowDownUp className="sort-indicator h-3 w-3 shrink-0" aria-hidden="true" />
                     </button>
                   </th>
 
-                  <th scope="col" className="hidden px-2.5 py-2.5 text-right lg:table-cell lg:px-3.5">
+                  <th scope="col" className="hidden px-2.5 py-2.5 text-right xl:table-cell xl:px-3.5">
                     <span className="visually-hidden">Acción</span>
                   </th>
                 </tr>
@@ -692,10 +692,10 @@ export function ProjectionsTable({
                                   <span className="whitespace-nowrap sm:hidden">
                                     {awayAbbr} @ {homeAbbr}
                                   </span>
-                                  <span className="hidden sm:inline lg:hidden">
+                                  <span className="hidden sm:inline xl:hidden">
                                     {getShortTeamMascot(signal.away_team)} @ {getShortTeamMascot(signal.home_team)}
                                   </span>
-                                  <span className="hidden lg:inline">
+                                  <span className="hidden xl:inline">
                                     {signal.away_team} @ {signal.home_team}
                                   </span>
                                   {!isSkip && (
@@ -739,7 +739,7 @@ export function ProjectionsTable({
                         </th>
 
                         {/* Recommended side + explicit SKIP micro-tag (desktop/tablet) */}
-                        <td className="hidden whitespace-nowrap px-2 py-2.5 text-small font-semibold text-[#CBD5E1] sm:table-cell lg:px-2.5">
+                        <td className="hidden whitespace-nowrap px-2 py-2.5 text-small font-semibold text-[#CBD5E1] sm:table-cell xl:px-2.5">
                           <span className={`block ${isOpen ? 'lg:text-[#C8F135]' : ''}`}>
                             {formatted.sideCompact}
                           </span>
@@ -758,12 +758,12 @@ export function ProjectionsTable({
                         </td>
 
                         {/* Model column (strictly neutral) */}
-                        <td className="num whitespace-nowrap px-1.5 py-2.5 text-right text-small font-bold text-[#F8FAFC] sm:px-2 lg:px-2.5">
+                        <td className="num whitespace-nowrap px-1.5 py-2.5 text-right text-small font-bold text-[#F8FAFC] sm:px-2 xl:px-2.5">
                           {formatted.modelText}
                         </td>
 
                         {/* Market column (strictly neutral) */}
-                        <td className="num whitespace-nowrap px-1.5 py-2.5 text-right text-small text-[#CBD5E1] sm:px-2 lg:px-2.5">
+                        <td className="num whitespace-nowrap px-1.5 py-2.5 text-right text-small text-[#CBD5E1] sm:px-2 xl:px-2.5">
                           <span className="block sm:hidden">{formattedCompact.marketText}</span>
                           <span className="hidden sm:block">{formatted.marketText}</span>
                           {formatted.marketSub && (
@@ -791,21 +791,23 @@ export function ProjectionsTable({
                               <span className="visually-hidden sm:hidden"> {edgeParts.reference}</span>
                             )}
                           </span>
-                          <span className="mt-0.5 hidden text-caption font-medium opacity-85 sm:block">
+                          <span className="mt-0.5 hidden text-caption font-medium opacity-85 sm:block lg:max-xl:whitespace-normal">
                             {edgeParts.reference && `${edgeParts.reference} · `}
-                            {formatProbabilityBridgeGapBadge(bridge.gapPp, signal.push_prob_pct)}
+                            <span className="whitespace-nowrap">
+                              {formatProbabilityBridgeGapBadge(bridge.gapPp, signal.push_prob_pct)}
+                            </span>
                           </span>
                         </td>
 
                         {/* EV est. column (visible on md+ full-width table) */}
-                        <td className="num hidden whitespace-nowrap px-2.5 py-2.5 text-right text-small font-semibold text-[#CBD5E1] md:table-cell lg:px-3">
+                        <td className="num hidden whitespace-nowrap px-2.5 py-2.5 text-right text-small font-semibold text-[#CBD5E1] md:table-cell xl:px-3">
                           {signal.ev_pct >= 0
                             ? `+${signal.ev_pct.toFixed(1)}%`
                             : `−${Math.abs(signal.ev_pct).toFixed(1)}%`}
                         </td>
 
-                        {/* Quick action column (full-width desktop lg+: Seguir for PICK/VALOR, Detalle → for SKIP) */}
-                        <td className="hidden whitespace-nowrap px-2.5 py-2.5 text-right lg:table-cell lg:px-3.5">
+                        {/* Quick action column (full-width desktop xl+: Seguir for PICK/VALOR, Detalle → for SKIP) */}
+                        <td className="hidden whitespace-nowrap px-2.5 py-2.5 text-right xl:table-cell xl:px-3.5">
                           {!isSkip ? (
                             <button
                               type="button"

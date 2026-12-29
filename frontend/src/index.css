@@ -1365,6 +1365,11 @@
     }
   }
 
+  /* De 1024 a 1279 px, con la barra de 232 px, van dos tarjetas completas: al 43.5 % los momios se enciman. */
+  @media (min-width: 1024px) and (max-width: 1279px) {
+    .top5-slide { flex-basis: calc(50% - 0.375rem); }
+  }
+
   /* Cierre: la siguiente tarjeta se asoma; con una sola jugada la tarjeta ocupa el 100 %. */
   .top5-carousel-track[data-count="1"] .top5-slide {
     flex-basis: 100%;
@@ -2165,15 +2170,15 @@
   user-select: none;
 }
 
-/* Barra lateral (escritorio ≥ 1024 px): el mismo <header> pasa a columna fija. De 1024 a
-   1279 px, 72 px solo con iconos y el nombre como tooltip; desde 1280 px, 232 px con texto.
+/* Barra lateral (escritorio ≥ 1024 px): el mismo <header> pasa a columna fija, siempre
+   de 232 px y con nombres: no cambia de ancho con el tamaño de la ventana.
    Raya lima = vista; pastilla = filtro. Por debajo de 1024 px nada de esto aplica. */
 .side-label { display: none; }
 .app-sidebar { --side-bg: #0B1224; }
 :root[data-theme="light"] .app-sidebar { --side-bg: #F8FAFC; }
 
 @media (min-width: 1024px) {
-  .has-sidebar { --side-w: 72px; padding-left: var(--side-w); }
+  .has-sidebar { --side-w: 232px; padding-left: var(--side-w); }
 
   .app-sidebar {
     position: fixed;
@@ -2193,10 +2198,10 @@
     justify-content: flex-start;
     gap: 0;
     height: 100%;
-    padding: 0 13px 12px;
+    padding: 0 12px 12px;
   }
   .app-sidebar > div > :first-child { height: 64px; flex: none; }
-  .app-sidebar .brand-word { display: none; }
+  .app-sidebar .side-label { display: block; }
 
   .side-nav, .side-actions { flex-direction: column; align-items: stretch; gap: 4px; }
   .side-actions { margin-top: auto; padding-top: 8px; border-top: 1px solid var(--divider-subtle); }
@@ -2217,6 +2222,8 @@
   }
   .main-nav-item, .app-sidebar .theme-toggle-btn, .side-action, .side-account {
     background-color: transparent !important;
+    justify-content: flex-start;
+    padding-inline: 12px;
     color: var(--text-secondary);
     font-size: var(--text-small);
     font-weight: 500;
@@ -2228,73 +2235,34 @@
   .main-nav-item[aria-current="page"]::before {
     content: "";
     position: absolute;
-    left: -13px;
+    left: -12px;
     width: 3px;
     height: 24px;
     border-radius: 0 3px 3px 0;
     background: var(--accent-ink);
   }
-  .main-nav-item .filter-option-count { position: absolute; top: 4px; right: 4px; }
+  .main-nav-item .filter-option-count { margin-left: auto; }
   .side-login { border-radius: 12px; }
-  .side-dot { top: 8px; right: 6px; --tw-ring-shadow: 0 0 #0000; }
+  .side-dot { position: static; margin-inline: 4px; --tw-ring-shadow: 0 0 #0000; }
   .side-account-menu { background: var(--bg-surface); position: fixed; left: calc(var(--side-w) + 8px); right: auto; bottom: 12px; transform-origin: bottom left !important; }
 
-  .side-leagues .filter-group { display: flex; }
-  .side-leagues .filter-group-label--always.filter-group-label { display: none; }
-  .side-leagues .filter-seg { width: 100%; flex-direction: column; align-items: stretch; gap: 2px; }
-  .side-leagues .filter-seg-option {
-    flex-direction: column;
-    gap: 1px;
-    padding: 0;
-    font-family: inherit;
-    font-size: var(--text-caption);
-    line-height: 1.2;
-    letter-spacing: 0;
-    text-transform: none;
-  }
-}
-
-@media (min-width: 1024px) and (max-width: 1279px) {
-  /* Tooltip: es la propia etiqueta del botón, así el nombre accesible no cambia. */
-  .app-sidebar .side-label {
-    position: absolute;
-    left: calc(100% + 10px);
-    display: block;
-    max-width: 220px;
-    padding: 6px 10px;
-    border: 1px solid var(--surface-border-strong);
-    border-radius: 8px;
-    background-color: var(--bg-surface);
-    color: var(--text-primary);
-    font-size: var(--text-small);
-    font-weight: 500;
-    white-space: nowrap;
-    opacity: 0;
-    visibility: hidden;
-    pointer-events: none;
-  }
-  .side-account > :first-child { flex: none; }
-  .side-account > span:last-child { position: absolute; right: 2px; bottom: 2px; }
-  .app-sidebar button:hover:not([aria-expanded="true"]) > .side-label,
-  .app-sidebar button:focus-visible > .side-label { opacity: 1; visibility: visible; }
-}
-
-@media (min-width: 1280px) {
-  .has-sidebar { --side-w: 232px; }
-  .app-sidebar > div { padding-inline: 12px; }
-  .app-sidebar .brand-word { display: inline-flex; }
-  .app-sidebar .side-label { display: block; }
-  .main-nav-item, .app-sidebar .theme-toggle-btn, .side-action, .side-account { justify-content: flex-start; padding-inline: 12px; }
-  .main-nav-item[aria-current="page"]::before { left: -12px; }
-  .main-nav-item .filter-option-count { position: static; margin-left: auto; }
-  .side-dot { position: static; margin-inline: 4px; }
   .side-action > svg { order: 1; }
   .side-action > .side-label, .side-account > .side-label { flex: 1; text-align: left; }
   .side-account { padding-left: 8px; }
   .side-install:has(button) { display: grid; }
-  .side-leagues .filter-group { flex-direction: column; align-items: stretch; gap: 4px; }
+
+  .side-leagues .filter-group { display: flex; flex-direction: column; align-items: stretch; gap: 4px; }
   .side-leagues .filter-group-label--always.filter-group-label { display: block; padding-left: 12px; letter-spacing: 0; text-transform: none; }
-  .side-leagues .filter-seg-option { flex-direction: row; justify-content: space-between; padding-inline: 12px; font-size: var(--text-body); }
+  .side-leagues .filter-seg { width: 100%; flex-direction: column; align-items: stretch; gap: 2px; }
+  .side-leagues .filter-seg-option {
+    justify-content: space-between;
+    padding: 0 12px;
+    font-family: inherit;
+    font-size: var(--text-body);
+    line-height: 1.2;
+    letter-spacing: 0;
+    text-transform: none;
+  }
 }
 
 /* Ventanas bajas (portátil de 768 px con la barra del navegador): sin aire extra; si aun así
@@ -2411,6 +2379,12 @@
    (la regla de arriba es sin capa y ganaría a la utilidad lg:hidden). */
 @media (min-width: 1024px) {
   .filter-more { display: none; }
+}
+
+/* Con la barra lateral de 232 px, los rótulos «Mercado» y «Periodo» no caben hasta 1280 px;
+   cada grupo conserva su nombre accesible. */
+@media (min-width: 1024px) and (max-width: 1279px) {
+  .filter-bar .filter-group-label.filter-group-label { display: none; }
 }
 
 /* Barra de filtros: superficie de cromo con tokens (Dark/Light). */
@@ -4339,6 +4313,10 @@ body:has(.stage-modal-open) .stage-dimmable-chrome > * {
   mask-image: linear-gradient(to right, transparent 0, #000 var(--fade-s), #000 calc(100% - var(--fade-e)), transparent 100%);
 }
 .details-tablist.edge-fade { --fade-size: 28px; }
+/* De 1024 a 1279 px el Top 5 muestra dos tarjetas completas: nada que difuminar encima. */
+@media (min-width: 1024px) and (max-width: 1279px) {
+  .top5-carousel-track.edge-fade { --fade-size: 0px; }
+}
 .edge-fade[data-fade-start="true"] { --fade-s: var(--fade-size); }
 .edge-fade[data-fade-end="true"] { --fade-e: var(--fade-size); }
 @media (prefers-reduced-motion: no-preference) {

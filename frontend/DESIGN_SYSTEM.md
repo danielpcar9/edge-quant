@@ -247,11 +247,11 @@ Solo desde 1024 px (`lg`); por debajo siguen el encabezado de 56 px y el dock fl
 
 | Elemento | Especificación |
 |---|---|
-| Ancho | `--side-w`: 72 px de 1024 a 1279 px (solo iconos) y 232 px desde 1280 px. `.has-sidebar` (raíz, nunca en la portada) reserva el espacio. Fondo `--side-bg`, borde derecho `--surface-border`. |
+| Ancho | `--side-w`: siempre 232 px con nombres; no cambia con el ancho de la ventana (decisión de Daniel, 2026-12-29). `.has-sidebar` (raíz, nunca en la portada) reserva el espacio. Fondo `--side-bg`, borde derecho `--surface-border`. |
 | Vista | `.main-nav-item`: icono 22 px + Space Grotesk 15 px, 44 px de alto. La actual: `--text-primary` en negrita, icono `--accent-ink`, raya de 3 × 24 px al borde (`Highlight` en forced-colors) y `aria-current="page"`. |
-| Tooltip | De 1024 a 1279 px la propia etiqueta `.side-label` aparece a la derecha con hover o foco; el nombre accesible no cambia. |
+| De 1024 a 1279 px | El que se ajusta es el contenido: Top 5 con dos tarjetas completas; sin los rótulos «Mercado» y «Periodo»; la tabla usa nombres cortos y oculta la columna Seguir (sigue en el detalle, al hacer clic en la fila). |
 | Ligas | `.side-leagues`: el ToggleGroup de Liga de §6.5 en columna, solo en Partidos. Mismos estados y conteos. |
-| Acciones | Abajo: Instalar app (desde 1280 px y solo si el navegador lo ofrece), tema, frescura + actualizar, y cuenta o Iniciar sesión. El menú de cuenta abre a la derecha de la barra. |
+| Acciones | Abajo: Instalar app (solo si el navegador lo ofrece), tema, frescura + actualizar, y cuenta o Iniciar sesión. El menú de cuenta abre a la derecha de la barra. |
 | Barra superior | Una sola, de 64 px, `lg:top-0`: Mercado, Periodo, Simple/PRO y fecha (ancho reservado para que no salte). |
 | Partidos compacto | Desde 1024 px el lema queda en la portada, las cifras de auditoría van en la línea del título del Top 5, el vacío del Top 5 es una fila (`.dashed-teaser--row`) y «Modelo vs mercado» comparte fila con sus controles. |
 | Ventanas bajas | < 720 px de alto: sin aire extra. < 600 px: la barra se desplaza. |
