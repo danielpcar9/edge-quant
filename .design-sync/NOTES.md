@@ -26,11 +26,11 @@ La app no tiene build de librería ni Storybook. `.design-sync/build-lib.mjs` ge
 - `lib/index.ts`, `lib/icons.ts`, `docsMap` y `componentSrcMap` son listas a mano: un componente nuevo hay que agregarlo.
 - Los logos dependen de los CDN de cada liga; si fallan sale la insignia con siglas.
 
-## Dos sistemas de diseño
-- Este repo apunta a «ODDSLOCK 利確 (código)» (`artifact.json`).
+## Destino de la sincronización
+- Este repo no tiene destino: no hay `artifact.json`. El artefacto «ODDSLOCK 利確 (código)» se borró vacío el 2026-12-29 a pedido de Daniel. La próxima sincronización debe crear uno nuevo y grabar ahí su `artifact.json`.
 - «ODDSLOCK 利確» a secas (`https://claude.ai/artifact/JWLpztvxmsuFQ5EASgiRwv`) se llenó aparte desde GitHub con 26 componentes y guía propia. Daniel decidió (2026-12-28) no reemplazarlo: no sincronizar ahí sin preguntarle.
 
 ## Estado: preparado, sin publicar (2026-12-28)
-- El artefacto «(código)» existe pero está vacío. Todo quedó verificado con 42 componentes y 69 variantes, antes del rediseño de la tarjeta del Top 5: hay que volver a revisar `TopFiveCard`, `TopFiveCarousel`, `MiniL10Bars` y las tres `TopFive*Chart`. Daniel ya aprobó las vistas y que `DESIGN.md` y `DESIGN_SYSTEM.md` vayan completos.
+- Nunca se publicó nada. Todo quedó verificado con 42 componentes y 69 variantes, antes del rediseño de la tarjeta del Top 5: hay que volver a revisar `TopFiveCard`, `TopFiveCarousel`, `MiniL10Bars` y las tres `TopFive*Chart`. Daniel ya aprobó las vistas y que `DESIGN.md` y `DESIGN_SYSTEM.md` vayan completos.
 - No se publicó por costo: el plan es de 96 archivos y 4.1 MB, y leerlos antes de enviarlos son ~2.07 M de tokens (2.2 MB `bundle.js` sin minificar, 1.2 MB React 19).
 - Para abaratarlo (sin probar): `minify: true` en `build-lib.mjs` y usar el React 18 de la página en vez de incluir React 19. Repetir validación y capturas, y volver a preguntar con el número nuevo.
