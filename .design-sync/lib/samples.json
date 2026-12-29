@@ -1,0 +1,5832 @@
+{
+  "now": "2026-12-29T01:11:35.990837+00:00",
+  "signals": {
+    "pick": {
+      "game_id": "nba_an_295661",
+      "market": "spreads",
+      "edge_unit": "pts",
+      "sport": "NBA",
+      "home_team": "Phoenix Suns",
+      "away_team": "Golden State Warriors",
+      "commence_time": "2026-12-29T02:00:00+00:00",
+      "status": "scheduled",
+      "bookmaker": "consensus",
+      "opening_line": -8.5,
+      "current_line": -8.5,
+      "line_move": 0.0,
+      "prob_move_pct": 0.96,
+      "fair_line": -4.88,
+      "fair_total": 223.0,
+      "moneyline": {
+        "projected_home_pts": 114.0,
+        "projected_away_pts": 106.8,
+        "home_win_prob_pct": 71.2,
+        "away_win_prob_pct": 28.8,
+        "home_fair_odds": -247,
+        "away_fair_odds": 247,
+        "home_market_odds": -357.0,
+        "away_market_odds": 286.0,
+        "home_ev_pct": -8.86,
+        "away_ev_pct": 11.17,
+        "model_home_pts": 113.9,
+        "model_away_pts": 109.1,
+        "market_weight_pct": 65.0
+      },
+      "nhl_context": null,
+      "stat_edge": 3.62,
+      "recommended_side": "Golden State Warriors +8.5",
+      "recommended_team": "Golden State Warriors",
+      "side_key": "away",
+      "side_fair_line": 4.88,
+      "side_market_line": 8.5,
+      "side_odds": -105.0,
+      "odds_missing": false,
+      "side_opening_odds": -108.0,
+      "simulations": 10000,
+      "cover_prob_pct": 53.9,
+      "push_prob_pct": 0.0,
+      "implied_prob_pct": 51.2,
+      "ev_pct": 5.28,
+      "kelly_units": 1.39,
+      "confluence_score": 2,
+      "confluence_pillars": {
+        "fair_line": true,
+        "sharp_money": false,
+        "rlm": true
+      },
+      "confluence_label": "2/3 · Confianza Alta · EV+ (78%)",
+      "confidence_score": 78,
+      "confidence_tier": "high",
+      "confidence_label": "Confianza Alta · EV+",
+      "sides": [
+        {
+          "key": "away",
+          "team": "Golden State Warriors",
+          "label": "Golden State Warriors +8.5",
+          "market_line": 8.5,
+          "opening_line": 8.5,
+          "fair_line": 4.88,
+          "odds": -105.0,
+          "odds_missing": false,
+          "edge_pts": 3.62,
+          "bets_pct": 44.0,
+          "money_pct": 45.0,
+          "pillars": {
+            "fair_line": true,
+            "sharp_money": false,
+            "rlm": true
+          },
+          "score": 2,
+          "cover_prob_pct": 53.9,
+          "ev_pct": 5.28
+        },
+        {
+          "key": "home",
+          "team": "Phoenix Suns",
+          "label": "Phoenix Suns -8.5",
+          "market_line": -8.5,
+          "opening_line": -8.5,
+          "fair_line": -4.88,
+          "odds": -116.0,
+          "odds_missing": false,
+          "edge_pts": -3.62,
+          "bets_pct": 56.0,
+          "money_pct": 55.0,
+          "pillars": {
+            "fair_line": false,
+            "sharp_money": false,
+            "rlm": false
+          },
+          "score": 0,
+          "cover_prob_pct": 46.1,
+          "ev_pct": -14.2
+        }
+      ],
+      "verdict": "PICK",
+      "verdict_reason": "2 de 3 pilares (+5.3% EV, falta Sharp Money) · Revisar lesión antes de entrar (0.75u)",
+      "tier": 1,
+      "stake_units": 0.75,
+      "rlm_detected": true,
+      "rlm_side": "away",
+      "sharp_money_detected": false,
+      "sharp_side": null,
+      "money_diff_pct": 1.0,
+      "injury_shock": false,
+      "stale_consensus": false,
+      "key_number_crossed": null,
+      "home_bets_pct": 56.0,
+      "away_bets_pct": 44.0,
+      "home_money_pct": 55.0,
+      "away_money_pct": 45.0,
+      "home_rest_days": 1,
+      "away_rest_days": 0,
+      "rest_adjustment": 1.5,
+      "is_neutral": false,
+      "is_indoor": true,
+      "weather_condition": null,
+      "travel_adjustment": 0.0,
+      "weather_total_adjustment": 0.0,
+      "home_injury_flag": false,
+      "away_injury_flag": true,
+      "home_injury_impact": 1.2,
+      "away_injury_impact": 2.92,
+      "injury_adjustment": 1.72,
+      "home_injuries": [],
+      "away_injuries": [],
+      "home_defensive_context": [
+        {
+          "category": "vulnerability",
+          "metric_key": "opp_pts_2nd",
+          "rank": 1,
+          "value": 18.0,
+          "unit_label": "18.0 pts/p",
+          "label_es": "Permiten más puntos de segunda oportunidad"
+        },
+        {
+          "category": "vulnerability",
+          "metric_key": "opp_reb",
+          "rank": 7,
+          "value": 45.2,
+          "unit_label": "45.2 reb/p",
+          "label_es": "Permiten el 7° más de rebotes al rival"
+        }
+      ],
+      "away_defensive_context": [
+        {
+          "category": "vulnerability",
+          "metric_key": "opp_pts_fb",
+          "rank": 5,
+          "value": 15.9,
+          "unit_label": "15.9 pts/p",
+          "label_es": "Permiten el 5° más de puntos en contraataque"
+        },
+        {
+          "category": "vulnerability",
+          "metric_key": "opp_ast",
+          "rank": 6,
+          "value": 28.0,
+          "unit_label": "28.0 ast/p",
+          "label_es": "Permiten el 6° más de asistencias al rival"
+        }
+      ],
+      "home_matchup": {
+        "off": {
+          "ast_rate": [
+            0.6083,
+            10
+          ],
+          "efg_pct": [
+            0.5411,
+            55
+          ],
+          "fg2_pct": [
+            0.5396,
+            52
+          ],
+          "fg3_pct": [
+            0.3623,
+            66
+          ],
+          "fg3m_pg": [
+            12.5,
+            34
+          ],
+          "ft_rate": [
+            0.1977,
+            28
+          ],
+          "off_rtg": [
+            113.0668,
+            62
+          ],
+          "oreb_pct": [
+            0.2755,
+            52
+          ],
+          "pts_pg": [
+            111.9,
+            41
+          ],
+          "tov_pct": [
+            0.1344,
+            72
+          ],
+          "ts_pct": [
+            0.5752,
+            45
+          ]
+        },
+        "def": {
+          "ast_rate": [
+            0.6381,
+            76
+          ],
+          "efg_pct": [
+            0.5472,
+            28
+          ],
+          "fg2_pct": [
+            0.5358,
+            66
+          ],
+          "fg3_pct": [
+            0.3761,
+            7
+          ],
+          "fg3m_pg": [
+            13.2,
+            62
+          ],
+          "ft_rate": [
+            0.2166,
+            31
+          ],
+          "off_rtg": [
+            114.3587,
+            31
+          ],
+          "oreb_pct": [
+            0.3129,
+            0
+          ],
+          "pts_pg": [
+            113.7,
+            38
+          ],
+          "tov_pct": [
+            0.1519,
+            79
+          ],
+          "ts_pct": [
+            0.5823,
+            34
+          ]
+        },
+        "games": 31
+      },
+      "away_matchup": {
+        "off": {
+          "ast_rate": [
+            0.7172,
+            100
+          ],
+          "efg_pct": [
+            0.5377,
+            48
+          ],
+          "fg2_pct": [
+            0.5383,
+            48
+          ],
+          "fg3_pct": [
+            0.358,
+            55
+          ],
+          "fg3m_pg": [
+            15.0,
+            93
+          ],
+          "ft_rate": [
+            0.2135,
+            45
+          ],
+          "off_rtg": [
+            112.2433,
+            48
+          ],
+          "oreb_pct": [
+            0.3014,
+            86
+          ],
+          "pts_pg": [
+            112.8,
+            52
+          ],
+          "tov_pct": [
+            0.1572,
+            10
+          ],
+          "ts_pct": [
+            0.5761,
+            48
+          ]
+        },
+        "def": {
+          "ast_rate": [
+            0.6983,
+            0
+          ],
+          "efg_pct": [
+            0.5468,
+            31
+          ],
+          "fg2_pct": [
+            0.5601,
+            17
+          ],
+          "fg3_pct": [
+            0.3532,
+            59
+          ],
+          "fg3m_pg": [
+            13.6,
+            38
+          ],
+          "ft_rate": [
+            0.2021,
+            69
+          ],
+          "off_rtg": [
+            113.1605,
+            45
+          ],
+          "oreb_pct": [
+            0.2817,
+            34
+          ],
+          "pts_pg": [
+            113.5,
+            41
+          ],
+          "tov_pct": [
+            0.1476,
+            72
+          ],
+          "ts_pct": [
+            0.5821,
+            38
+          ]
+        },
+        "games": 32
+      },
+      "home_recent_games": [
+        {
+          "d": "12-06",
+          "opp": "HOU",
+          "h": 0,
+          "pf": 110,
+          "pa": 121,
+          "pf1": 51,
+          "pa1": 72
+        },
+        {
+          "d": "12-10",
+          "opp": "OKC",
+          "h": 1,
+          "pf": 104,
+          "pa": 123,
+          "pf1": 57,
+          "pa1": 59
+        },
+        {
+          "d": "12-12",
+          "opp": "MIN",
+          "h": 1,
+          "pf": 119,
+          "pa": 131,
+          "pf1": 48,
+          "pa1": 71
+        },
+        {
+          "d": "12-14",
+          "opp": "ATL",
+          "h": 1,
+          "pf": 124,
+          "pa": 106,
+          "pf1": 64,
+          "pa1": 58
+        },
+        {
+          "d": "12-16",
+          "opp": "DET",
+          "h": 0,
+          "pf": 120,
+          "pa": 108,
+          "pf1": 64,
+          "pa1": 48
+        },
+        {
+          "d": "12-18",
+          "opp": "MIL",
+          "h": 0,
+          "pf": 119,
+          "pa": 113,
+          "pf1": 60,
+          "pa1": 45
+        },
+        {
+          "d": "12-20",
+          "opp": "MEM",
+          "h": 0,
+          "pf": 105,
+          "pa": 96,
+          "pf1": 48,
+          "pa1": 49
+        },
+        {
+          "d": "12-21",
+          "opp": "MIN",
+          "h": 0,
+          "pf": 119,
+          "pa": 113,
+          "pf1": 65,
+          "pa1": 58
+        },
+        {
+          "d": "12-23",
+          "opp": "IND",
+          "h": 1,
+          "pf": 82,
+          "pa": 111,
+          "pf1": 49,
+          "pa1": 52
+        },
+        {
+          "d": "12-26",
+          "opp": "DAL",
+          "h": 0,
+          "pf": 109,
+          "pa": 117,
+          "pf1": 55,
+          "pa1": 52
+        }
+      ],
+      "away_recent_games": [
+        {
+          "d": "12-10",
+          "opp": "DEN",
+          "h": 1,
+          "pf": 142,
+          "pa": 117,
+          "pf1": 61,
+          "pa1": 55
+        },
+        {
+          "d": "12-12",
+          "opp": "CLE",
+          "h": 0,
+          "pf": 116,
+          "pa": 106,
+          "pf1": 51,
+          "pa1": 57
+        },
+        {
+          "d": "12-14",
+          "opp": "MEM",
+          "h": 0,
+          "pf": 129,
+          "pa": 135,
+          "pf1": 63,
+          "pa1": 67
+        },
+        {
+          "d": "12-16",
+          "opp": "IND",
+          "h": 0,
+          "pf": 106,
+          "pa": 129,
+          "pf1": 53,
+          "pa1": 63
+        },
+        {
+          "d": "12-18",
+          "opp": "TOR",
+          "h": 0,
+          "pf": 112,
+          "pa": 115,
+          "pf1": 49,
+          "pa1": 54
+        },
+        {
+          "d": "12-20",
+          "opp": "MIL",
+          "h": 0,
+          "pf": 116,
+          "pa": 101,
+          "pf1": 47,
+          "pa1": 53
+        },
+        {
+          "d": "12-22",
+          "opp": "DAL",
+          "h": 1,
+          "pf": 118,
+          "pa": 128,
+          "pf1": 58,
+          "pa1": 66
+        },
+        {
+          "d": "12-23",
+          "opp": "LAC",
+          "h": 0,
+          "pf": 109,
+          "pa": 114,
+          "pf1": 46,
+          "pa1": 58
+        },
+        {
+          "d": "12-25",
+          "opp": "DEN",
+          "h": 1,
+          "pf": 108,
+          "pa": 116,
+          "pf1": 59,
+          "pa1": 55
+        },
+        {
+          "d": "12-27",
+          "opp": "MIN",
+          "h": 1,
+          "pf": 105,
+          "pa": 104,
+          "pf1": 55,
+          "pa1": 48
+        }
+      ],
+      "notes": "RLM confirmed; Injury Flag on pick (net adj +1.7 pts)",
+      "sparkline": [
+        {
+          "timestamp": "2026-12-27T18:51:08.634530+00:00",
+          "home_line": -8.5,
+          "is_opening": true,
+          "is_closing": false
+        },
+        {
+          "timestamp": "2026-12-28T04:51:08.634530+00:00",
+          "home_line": -8.5,
+          "is_opening": false,
+          "is_closing": false
+        },
+        {
+          "timestamp": "2026-12-28T05:11:08.803114+00:00",
+          "home_line": -10.5,
+          "is_opening": false,
+          "is_closing": false
+        },
+        {
+          "timestamp": "2026-12-28T05:31:07.359140+00:00",
+          "home_line": -10.5,
+          "is_opening": false,
+          "is_closing": false
+        },
+        {
+          "timestamp": "2026-12-28T05:51:06.877357+00:00",
+          "home_line": -9.5,
+          "is_opening": false,
+          "is_closing": false
+        },
+        {
+          "timestamp": "2026-12-28T07:11:19.243001+00:00",
+          "home_line": -9.5,
+          "is_opening": false,
+          "is_closing": false
+        },
+        {
+          "timestamp": "2026-12-28T09:11:17.459364+00:00",
+          "home_line": -9.5,
+          "is_opening": false,
+          "is_closing": false
+        },
+        {
+          "timestamp": "2026-12-28T10:11:17.504406+00:00",
+          "home_line": -9.5,
+          "is_opening": false,
+          "is_closing": false
+        },
+        {
+          "timestamp": "2026-12-28T11:11:11.342070+00:00",
+          "home_line": -9.5,
+          "is_opening": false,
+          "is_closing": false
+        },
+        {
+          "timestamp": "2026-12-28T13:11:08.858106+00:00",
+          "home_line": -9.5,
+          "is_opening": false,
+          "is_closing": false
+        },
+        {
+          "timestamp": "2026-12-28T14:11:12.212417+00:00",
+          "home_line": -9.5,
+          "is_opening": false,
+          "is_closing": false
+        },
+        {
+          "timestamp": "2026-12-28T17:11:08.143667+00:00",
+          "home_line": -9.5,
+          "is_opening": false,
+          "is_closing": false
+        },
+        {
+          "timestamp": "2026-12-28T20:31:08.785391+00:00",
+          "home_line": -9.5,
+          "is_opening": false,
+          "is_closing": false
+        },
+        {
+          "timestamp": "2026-12-28T21:31:07.333810+00:00",
+          "home_line": -9.5,
+          "is_opening": false,
+          "is_closing": false
+        },
+        {
+          "timestamp": "2026-12-28T21:51:09.123066+00:00",
+          "home_line": -9.5,
+          "is_opening": false,
+          "is_closing": false
+        },
+        {
+          "timestamp": "2026-12-28T22:51:40.367575+00:00",
+          "home_line": -9.5,
+          "is_opening": false,
+          "is_closing": false
+        },
+        {
+          "timestamp": "2026-12-28T23:11:07.707234+00:00",
+          "home_line": -9.5,
+          "is_opening": false,
+          "is_closing": false
+        },
+        {
+          "timestamp": "2026-12-29T00:51:32.391997+00:00",
+          "home_line": -8.5,
+          "is_opening": false,
+          "is_closing": false
+        }
+      ]
+    },
+    "maybe": {
+      "game_id": "nba_an_295666",
+      "market": "spreads",
+      "edge_unit": "pts",
+      "sport": "NBA",
+      "home_team": "Memphis Grizzlies",
+      "away_team": "San Antonio Spurs",
+      "commence_time": "2026-12-30T01:00:00+00:00",
+      "status": "scheduled",
+      "bookmaker": "consensus",
+      "opening_line": 5.5,
+      "current_line": 5.5,
+      "line_move": 0.0,
+      "prob_move_pct": 1.82,
+      "fair_line": 1.23,
+      "fair_total": 219.5,
+      "moneyline": {
+        "projected_home_pts": 107.1,
+        "projected_away_pts": 111.1,
+        "home_win_prob_pct": 37.8,
+        "away_win_prob_pct": 62.2,
+        "home_fair_odds": 164,
+        "away_fair_odds": -164,
+        "home_market_odds": 163.0,
+        "away_market_odds": -195.0,
+        "home_ev_pct": -0.59,
+        "away_ev_pct": -5.9,
+        "model_home_pts": 109.1,
+        "model_away_pts": 110.4,
+        "market_weight_pct": 65.0
+      },
+      "nhl_context": null,
+      "stat_edge": 4.27,
+      "recommended_side": "Memphis Grizzlies +5.5",
+      "recommended_team": "Memphis Grizzlies",
+      "side_key": "home",
+      "side_fair_line": 1.23,
+      "side_market_line": 5.5,
+      "side_odds": -114.0,
+      "odds_missing": false,
+      "side_opening_odds": -105.0,
+      "simulations": 10000,
+      "cover_prob_pct": 54.6,
+      "push_prob_pct": 0.0,
+      "implied_prob_pct": 53.3,
+      "ev_pct": 2.54,
+      "kelly_units": 0.72,
+      "confluence_score": 1,
+      "confluence_pillars": {
+        "fair_line": true,
+        "sharp_money": false,
+        "rlm": false
+      },
+      "confluence_label": "1/3 · Hay valor · Media unidad (58%)",
+      "confidence_score": 58,
+      "confidence_tier": "medium",
+      "confidence_label": "Hay valor · 0.5u",
+      "sides": [
+        {
+          "key": "home",
+          "team": "Memphis Grizzlies",
+          "label": "Memphis Grizzlies +5.5",
+          "market_line": 5.5,
+          "opening_line": 5.5,
+          "fair_line": 1.23,
+          "odds": -114.0,
+          "odds_missing": false,
+          "edge_pts": 4.27,
+          "bets_pct": null,
+          "money_pct": null,
+          "pillars": {
+            "fair_line": true,
+            "sharp_money": false,
+            "rlm": false
+          },
+          "score": 1,
+          "cover_prob_pct": 54.6,
+          "ev_pct": 2.54
+        },
+        {
+          "key": "away",
+          "team": "San Antonio Spurs",
+          "label": "San Antonio Spurs -5.5",
+          "market_line": -5.5,
+          "opening_line": -5.5,
+          "fair_line": -1.23,
+          "odds": -108.0,
+          "odds_missing": false,
+          "edge_pts": -4.27,
+          "bets_pct": null,
+          "money_pct": null,
+          "pillars": {
+            "fair_line": false,
+            "sharp_money": false,
+            "rlm": false
+          },
+          "score": 0,
+          "cover_prob_pct": 45.4,
+          "ev_pct": -12.61
+        }
+      ],
+      "verdict": "MAYBE",
+      "verdict_reason": "Hay valor estadístico (+2.5% EV en Línea Real, sin RLM/Sharp) · Apuesta media unidad (0.5u)",
+      "tier": 2,
+      "stake_units": 0.5,
+      "rlm_detected": false,
+      "rlm_side": null,
+      "sharp_money_detected": false,
+      "sharp_side": null,
+      "money_diff_pct": null,
+      "injury_shock": false,
+      "stale_consensus": false,
+      "key_number_crossed": null,
+      "home_bets_pct": null,
+      "away_bets_pct": null,
+      "home_money_pct": null,
+      "away_money_pct": null,
+      "home_rest_days": 1,
+      "away_rest_days": 1,
+      "rest_adjustment": 0.0,
+      "is_neutral": false,
+      "is_indoor": true,
+      "weather_condition": null,
+      "travel_adjustment": 0.0,
+      "weather_total_adjustment": 0.0,
+      "home_injury_flag": false,
+      "away_injury_flag": true,
+      "home_injury_impact": 1.03,
+      "away_injury_impact": 2.56,
+      "injury_adjustment": 1.53,
+      "home_injuries": [],
+      "away_injuries": [],
+      "home_defensive_context": [
+        {
+          "category": "strength",
+          "metric_key": "low_opp_fg3m",
+          "rank": 3,
+          "value": 11.8,
+          "unit_label": "11.8 3PM/p",
+          "label_es": "Son #3 defendiendo el triple"
+        },
+        {
+          "category": "strength",
+          "metric_key": "low_opp_pts",
+          "rank": 6,
+          "value": 108.5,
+          "unit_label": "108.5 pts/p",
+          "label_es": "Son #6 permitiendo menos puntos"
+        }
+      ],
+      "away_defensive_context": [
+        {
+          "category": "strength",
+          "metric_key": "low_opp_pts",
+          "rank": 5,
+          "value": 106.8,
+          "unit_label": "106.8 pts/p",
+          "label_es": "Son #5 permitiendo menos puntos"
+        }
+      ],
+      "home_matchup": {
+        "off": {
+          "ast_rate": [
+            0.6439,
+            38
+          ],
+          "efg_pct": [
+            0.5504,
+            79
+          ],
+          "fg2_pct": [
+            0.5512,
+            72
+          ],
+          "fg3_pct": [
+            0.3662,
+            79
+          ],
+          "fg3m_pg": [
+            14.1,
+            64
+          ],
+          "ft_rate": [
+            0.2176,
+            62
+          ],
+          "off_rtg": [
+            115.0481,
+            90
+          ],
+          "oreb_pct": [
+            0.2993,
+            83
+          ],
+          "pts_pg": [
+            115.2,
+            76
+          ],
+          "tov_pct": [
+            0.1508,
+            31
+          ],
+          "ts_pct": [
+            0.5918,
+            90
+          ]
+        },
+        "def": {
+          "ast_rate": [
+            0.6289,
+            86
+          ],
+          "efg_pct": [
+            0.519,
+            86
+          ],
+          "fg2_pct": [
+            0.528,
+            76
+          ],
+          "fg3_pct": [
+            0.3379,
+            93
+          ],
+          "fg3m_pg": [
+            12.4,
+            86
+          ],
+          "ft_rate": [
+            0.2145,
+            38
+          ],
+          "off_rtg": [
+            109.5296,
+            83
+          ],
+          "oreb_pct": [
+            0.2711,
+            59
+          ],
+          "pts_pg": [
+            108.5,
+            81
+          ],
+          "tov_pct": [
+            0.1413,
+            52
+          ],
+          "ts_pct": [
+            0.5578,
+            83
+          ]
+        },
+        "games": 34
+      },
+      "away_matchup": {
+        "off": {
+          "ast_rate": [
+            0.6715,
+            62
+          ],
+          "efg_pct": [
+            0.5325,
+            38
+          ],
+          "fg2_pct": [
+            0.5465,
+            66
+          ],
+          "fg3_pct": [
+            0.3422,
+            21
+          ],
+          "fg3m_pg": [
+            12.9,
+            38
+          ],
+          "ft_rate": [
+            0.2284,
+            76
+          ],
+          "off_rtg": [
+            114.8167,
+            79
+          ],
+          "oreb_pct": [
+            0.2752,
+            48
+          ],
+          "pts_pg": [
+            115.4,
+            79
+          ],
+          "tov_pct": [
+            0.1214,
+            93
+          ],
+          "ts_pct": [
+            0.5735,
+            41
+          ]
+        },
+        "def": {
+          "ast_rate": [
+            0.6451,
+            62
+          ],
+          "efg_pct": [
+            0.5045,
+            100
+          ],
+          "fg2_pct": [
+            0.4963,
+            100
+          ],
+          "fg3_pct": [
+            0.3447,
+            79
+          ],
+          "fg3m_pg": [
+            12.1,
+            95
+          ],
+          "ft_rate": [
+            0.1774,
+            100
+          ],
+          "off_rtg": [
+            105.3467,
+            97
+          ],
+          "oreb_pct": [
+            0.2462,
+            93
+          ],
+          "pts_pg": [
+            104.9,
+            97
+          ],
+          "tov_pct": [
+            0.1356,
+            41
+          ],
+          "ts_pct": [
+            0.5381,
+            100
+          ]
+        },
+        "games": 34
+      },
+      "home_recent_games": [
+        {
+          "d": "12-08",
+          "opp": "SAS",
+          "h": 1,
+          "pf": 91,
+          "pa": 109,
+          "pf1": 49,
+          "pa1": 62
+        },
+        {
+          "d": "12-12",
+          "opp": "MIL",
+          "h": 1,
+          "pf": 136,
+          "pa": 103,
+          "pf1": 67,
+          "pa1": 43
+        },
+        {
+          "d": "12-14",
+          "opp": "GSW",
+          "h": 1,
+          "pf": 135,
+          "pa": 129,
+          "pf1": 67,
+          "pa1": 63
+        },
+        {
+          "d": "12-16",
+          "opp": "MIA",
+          "h": 1,
+          "pf": 113,
+          "pa": 106,
+          "pf1": 57,
+          "pa1": 59
+        },
+        {
+          "d": "12-18",
+          "opp": "HOU",
+          "h": 1,
+          "pf": 104,
+          "pa": 131,
+          "pf1": 49,
+          "pa1": 67
+        },
+        {
+          "d": "12-20",
+          "opp": "PHX",
+          "h": 1,
+          "pf": 96,
+          "pa": 105,
+          "pf1": 49,
+          "pa1": 48
+        },
+        {
+          "d": "12-21",
+          "opp": "NOP",
+          "h": 0,
+          "pf": 102,
+          "pa": 90,
+          "pf1": 52,
+          "pa1": 43
+        },
+        {
+          "d": "12-23",
+          "opp": "TOR",
+          "h": 1,
+          "pf": 141,
+          "pa": 104,
+          "pf1": 75,
+          "pa1": 52
+        },
+        {
+          "d": "12-26",
+          "opp": "LAC",
+          "h": 0,
+          "pf": 122,
+          "pa": 100,
+          "pf1": 68,
+          "pa1": 47
+        },
+        {
+          "d": "12-27",
+          "opp": "LAL",
+          "h": 0,
+          "pf": 98,
+          "pa": 110,
+          "pf1": 57,
+          "pa1": 49
+        }
+      ],
+      "away_recent_games": [
+        {
+          "d": "12-11",
+          "opp": "BOS",
+          "h": 0,
+          "pf": 84,
+          "pa": 94,
+          "pf1": 40,
+          "pa1": 53
+        },
+        {
+          "d": "12-13",
+          "opp": "LAC",
+          "h": 1,
+          "pf": 111,
+          "pa": 106,
+          "pf1": 44,
+          "pa1": 62
+        },
+        {
+          "d": "12-15",
+          "opp": "CLE",
+          "h": 0,
+          "pf": 117,
+          "pa": 113,
+          "pf1": 65,
+          "pa1": 59
+        },
+        {
+          "d": "12-16",
+          "opp": "TOR",
+          "h": 0,
+          "pf": 106,
+          "pa": 93,
+          "pf1": 56,
+          "pa1": 50
+        },
+        {
+          "d": "12-18",
+          "opp": "CHI",
+          "h": 1,
+          "pf": 107,
+          "pa": 111,
+          "pf1": 50,
+          "pa1": 46
+        },
+        {
+          "d": "12-20",
+          "opp": "NOP",
+          "h": 0,
+          "pf": 109,
+          "pa": 96,
+          "pf1": 53,
+          "pa1": 47
+        },
+        {
+          "d": "12-21",
+          "opp": "MIL",
+          "h": 1,
+          "pf": 118,
+          "pa": 103,
+          "pf1": 50,
+          "pa1": 47
+        },
+        {
+          "d": "12-23",
+          "opp": "BKN",
+          "h": 0,
+          "pf": 94,
+          "pa": 90,
+          "pf1": 44,
+          "pa1": 36
+        },
+        {
+          "d": "12-25",
+          "opp": "NYK",
+          "h": 0,
+          "pf": 93,
+          "pa": 91,
+          "pf1": 54,
+          "pa1": 42
+        },
+        {
+          "d": "12-27",
+          "opp": "ATL",
+          "h": 1,
+          "pf": 132,
+          "pa": 96,
+          "pf1": 65,
+          "pa1": 41
+        }
+      ],
+      "notes": "Pure Statistical Edge (no adverse market move); Opponent Injury Flag (net adj +1.5 pts)",
+      "sparkline": [
+        {
+          "timestamp": "2026-12-28T14:31:06.234372+00:00",
+          "home_line": 5.5,
+          "is_opening": true,
+          "is_closing": false
+        },
+        {
+          "timestamp": "2026-12-29T00:51:32.853186+00:00",
+          "home_line": 5.5,
+          "is_opening": false,
+          "is_closing": false
+        },
+        {
+          "timestamp": "2026-12-29T01:11:12.404224+00:00",
+          "home_line": 5.5,
+          "is_opening": false,
+          "is_closing": false
+        }
+      ]
+    },
+    "skip": {
+      "game_id": "nfl_an_291080",
+      "market": "spreads",
+      "edge_unit": "pts",
+      "sport": "NFL",
+      "home_team": "New England Patriots",
+      "away_team": "Denver Broncos",
+      "commence_time": "2027-01-04T01:20:00+00:00",
+      "status": "scheduled",
+      "bookmaker": "consensus",
+      "opening_line": -2.5,
+      "current_line": 3.0,
+      "line_move": 5.5,
+      "prob_move_pct": null,
+      "fair_line": -0.03,
+      "fair_total": 44.8,
+      "moneyline": {
+        "projected_home_pts": 19.7,
+        "projected_away_pts": 21.5,
+        "home_win_prob_pct": 43.6,
+        "away_win_prob_pct": 56.4,
+        "home_fair_odds": 129,
+        "away_fair_odds": -129,
+        "home_market_odds": 135.0,
+        "away_market_odds": -165.0,
+        "home_ev_pct": 2.46,
+        "away_ev_pct": -9.42,
+        "model_home_pts": 22.4,
+        "model_away_pts": 22.4,
+        "market_weight_pct": 65.0
+      },
+      "nhl_context": null,
+      "stat_edge": 3.03,
+      "recommended_side": "New England Patriots +3.0",
+      "recommended_team": "New England Patriots",
+      "side_key": "home",
+      "side_fair_line": -0.03,
+      "side_market_line": 3.0,
+      "side_odds": -110.0,
+      "odds_missing": false,
+      "side_opening_odds": -110.0,
+      "simulations": 10000,
+      "cover_prob_pct": 51.9,
+      "push_prob_pct": 3.3,
+      "implied_prob_pct": 52.4,
+      "ev_pct": 2.28,
+      "kelly_units": 0.0,
+      "confluence_score": 2,
+      "confluence_pillars": {
+        "fair_line": true,
+        "sharp_money": true,
+        "rlm": false
+      },
+      "confluence_label": "2/3 · Pasar",
+      "confidence_score": 32,
+      "confidence_tier": "low",
+      "confidence_label": "Pasar",
+      "sides": [
+        {
+          "key": "home",
+          "team": "New England Patriots",
+          "label": "New England Patriots +3.0",
+          "market_line": 3.0,
+          "opening_line": -2.5,
+          "fair_line": -0.03,
+          "odds": -110.0,
+          "odds_missing": false,
+          "edge_pts": 3.03,
+          "bets_pct": 45.0,
+          "money_pct": 61.0,
+          "pillars": {
+            "fair_line": true,
+            "sharp_money": true,
+            "rlm": false
+          },
+          "score": 2,
+          "cover_prob_pct": 51.9,
+          "ev_pct": 2.28
+        },
+        {
+          "key": "away",
+          "team": "Denver Broncos",
+          "label": "Denver Broncos -3.0",
+          "market_line": -3.0,
+          "opening_line": 2.5,
+          "fair_line": 0.03,
+          "odds": -108.0,
+          "odds_missing": false,
+          "edge_pts": -3.03,
+          "bets_pct": 55.0,
+          "money_pct": 39.0,
+          "pillars": {
+            "fair_line": false,
+            "sharp_money": false,
+            "rlm": false
+          },
+          "score": 0,
+          "cover_prob_pct": 44.9,
+          "ev_pct": -10.32
+        }
+      ],
+      "verdict": "SKIP",
+      "verdict_reason": "Conflicto: movimiento adverso de mercado a favor de Denver Broncos",
+      "tier": 0,
+      "stake_units": 0.0,
+      "rlm_detected": false,
+      "rlm_side": null,
+      "sharp_money_detected": true,
+      "sharp_side": "home",
+      "money_diff_pct": 16.0,
+      "injury_shock": false,
+      "stale_consensus": false,
+      "key_number_crossed": 3.0,
+      "home_bets_pct": 45.0,
+      "away_bets_pct": 55.0,
+      "home_money_pct": 61.0,
+      "away_money_pct": 39.0,
+      "home_rest_days": 6,
+      "away_rest_days": 9,
+      "rest_adjustment": 0.0,
+      "is_neutral": false,
+      "is_indoor": false,
+      "weather_condition": "Windy (29°F · 6 mph · gusts 33 mph)",
+      "travel_adjustment": 0.0,
+      "weather_total_adjustment": 0.0,
+      "home_injury_flag": false,
+      "away_injury_flag": true,
+      "home_injury_impact": 1.3,
+      "away_injury_impact": 1.3,
+      "injury_adjustment": 0.0,
+      "home_injuries": [],
+      "away_injuries": [],
+      "home_defensive_context": [
+        {
+          "category": "vulnerability",
+          "metric_key": "wr_rec_tds",
+          "rank": 2,
+          "value": 1.27,
+          "unit_label": "1.27 TD/p",
+          "label_es": "Permiten el 2° más de TDs por recepción a WR"
+        },
+        {
+          "category": "vulnerability",
+          "metric_key": "wr_rec_yds",
+          "rank": 8,
+          "value": 160.3,
+          "unit_label": "160.3 yds/p",
+          "label_es": "Permiten el 8° más de yardas por recepción a WR"
+        }
+      ],
+      "away_defensive_context": [
+        {
+          "category": "vulnerability",
+          "metric_key": "rb_rec_yds",
+          "rank": 1,
+          "value": 44.4,
+          "unit_label": "44.4 yds/p",
+          "label_es": "Permiten más yardas por recepción a RB"
+        },
+        {
+          "category": "vulnerability",
+          "metric_key": "qb_rush_yds",
+          "rank": 4,
+          "value": 21.7,
+          "unit_label": "21.7 yds/p",
+          "label_es": "Permiten el 4° más de yardas terrestres a QB"
+        },
+        {
+          "category": "vulnerability",
+          "metric_key": "te_rec",
+          "rank": 4,
+          "value": 6.3,
+          "unit_label": "6.3 rec/p",
+          "label_es": "Permiten el 4° más de recepciones a TE"
+        },
+        {
+          "category": "vulnerability",
+          "metric_key": "te_rec_yds",
+          "rank": 4,
+          "value": 65.4,
+          "unit_label": "65.4 yds/p",
+          "label_es": "Permiten el 4° más de yardas por recepción a TE"
+        },
+        {
+          "category": "strength",
+          "metric_key": "sacks",
+          "rank": 4,
+          "value": 3.1,
+          "unit_label": "3.1 sacks/p",
+          "label_es": "Son #4 en capturas (sacks)"
+        },
+        {
+          "category": "vulnerability",
+          "metric_key": "te_rec_tds",
+          "rank": 7,
+          "value": 0.6,
+          "unit_label": "0.60 TD/p",
+          "label_es": "Permiten el 7° más de TDs por recepción a TE"
+        }
+      ],
+      "home_matchup": {
+        "off": {
+          "epa_carry": [
+            -0.08,
+            26
+          ],
+          "epa_dropback": [
+            0.0587,
+            55
+          ],
+          "epa_play": [
+            0.0021,
+            45
+          ],
+          "explosive_rate": [
+            0.1003,
+            77
+          ],
+          "int_rate": [
+            0.0311,
+            10
+          ],
+          "pass_success_rate": [
+            0.4759,
+            68
+          ],
+          "pass_yards_pg": [
+            226.5333,
+            48
+          ],
+          "penalty_yards_pg": [
+            25.0667,
+            74
+          ],
+          "points_per_drive": [
+            1.9308,
+            35
+          ],
+          "points_pg": [
+            20.9333,
+            32
+          ],
+          "rush_success_rate": [
+            0.3994,
+            23
+          ],
+          "rush_yards_pg": [
+            93.5333,
+            39
+          ],
+          "rz_td_rate": [
+            0.6731,
+            74
+          ],
+          "sack_rate": [
+            0.0829,
+            16
+          ],
+          "st_epa_pg": [
+            0.0491,
+            58
+          ],
+          "stuff_rate": [
+            0.1788,
+            45
+          ],
+          "success_rate": [
+            0.4447,
+            61
+          ],
+          "third_down_rate": [
+            0.3978,
+            55
+          ],
+          "turnovers_pg": [
+            1.6,
+            13
+          ],
+          "yards_per_carry": [
+            3.9218,
+            32
+          ],
+          "yards_per_dropback": [
+            6.5665,
+            61
+          ],
+          "yards_per_play": [
+            5.4869,
+            55
+          ]
+        },
+        "def": {
+          "epa_carry": [
+            -0.0481,
+            74
+          ],
+          "epa_dropback": [
+            0.0765,
+            26
+          ],
+          "epa_play": [
+            0.0238,
+            35
+          ],
+          "explosive_rate": [
+            0.1057,
+            23
+          ],
+          "int_rate": [
+            0.0215,
+            48
+          ],
+          "pass_success_rate": [
+            0.4692,
+            32
+          ],
+          "pass_yards_pg": [
+            242.2,
+            32
+          ],
+          "penalty_yards_pg": [
+            28.3333,
+            35
+          ],
+          "points_per_drive": [
+            2.1195,
+            48
+          ],
+          "points_pg": [
+            22.6667,
+            45
+          ],
+          "rush_success_rate": [
+            0.4158,
+            65
+          ],
+          "rush_yards_pg": [
+            105.4,
+            48
+          ],
+          "rz_td_rate": [
+            0.6441,
+            42
+          ],
+          "sack_rate": [
+            0.0654,
+            55
+          ],
+          "st_epa_pg": [
+            0.0491,
+            58
+          ],
+          "stuff_rate": [
+            0.1837,
+            52
+          ],
+          "success_rate": [
+            0.4466,
+            45
+          ],
+          "third_down_rate": [
+            0.3791,
+            61
+          ],
+          "turnovers_pg": [
+            1.2,
+            48
+          ],
+          "yards_per_carry": [
+            4.0383,
+            52
+          ],
+          "yards_per_dropback": [
+            6.6897,
+            23
+          ],
+          "yards_per_play": [
+            5.5685,
+            39
+          ]
+        },
+        "games": 15
+      },
+      "away_matchup": {
+        "off": {
+          "epa_carry": [
+            -0.0274,
+            61
+          ],
+          "epa_dropback": [
+            0.0338,
+            45
+          ],
+          "epa_play": [
+            0.0097,
+            52
+          ],
+          "explosive_rate": [
+            0.0792,
+            10
+          ],
+          "int_rate": [
+            0.0185,
+            68
+          ],
+          "pass_success_rate": [
+            0.4211,
+            19
+          ],
+          "pass_yards_pg": [
+            223.1333,
+            39
+          ],
+          "penalty_yards_pg": [
+            24.8,
+            81
+          ],
+          "points_per_drive": [
+            2.1313,
+            55
+          ],
+          "points_pg": [
+            23.8,
+            68
+          ],
+          "rush_success_rate": [
+            0.4134,
+            35
+          ],
+          "rush_yards_pg": [
+            84.6667,
+            16
+          ],
+          "rz_td_rate": [
+            0.6316,
+            52
+          ],
+          "sack_rate": [
+            0.0345,
+            97
+          ],
+          "st_epa_pg": [
+            1.0521,
+            81
+          ],
+          "stuff_rate": [
+            0.1564,
+            71
+          ],
+          "success_rate": [
+            0.418,
+            19
+          ],
+          "third_down_rate": [
+            0.3617,
+            23
+          ],
+          "turnovers_pg": [
+            0.9333,
+            79
+          ],
+          "yards_per_carry": [
+            3.5587,
+            10
+          ],
+          "yards_per_dropback": [
+            6.0508,
+            32
+          ],
+          "yards_per_play": [
+            5.0693,
+            32
+          ]
+        },
+        "def": {
+          "epa_carry": [
+            -0.038,
+            58
+          ],
+          "epa_dropback": [
+            0.0175,
+            61
+          ],
+          "epa_play": [
+            -0.0039,
+            61
+          ],
+          "explosive_rate": [
+            0.0937,
+            48
+          ],
+          "int_rate": [
+            0.0178,
+            35
+          ],
+          "pass_success_rate": [
+            0.4247,
+            77
+          ],
+          "pass_yards_pg": [
+            233.7333,
+            61
+          ],
+          "penalty_yards_pg": [
+            26.6,
+            39
+          ],
+          "points_per_drive": [
+            1.8957,
+            81
+          ],
+          "points_pg": [
+            21.5333,
+            68
+          ],
+          "rush_success_rate": [
+            0.373,
+            97
+          ],
+          "rush_yards_pg": [
+            103.4667,
+            55
+          ],
+          "rz_td_rate": [
+            0.5714,
+            74
+          ],
+          "sack_rate": [
+            0.0778,
+            84
+          ],
+          "st_epa_pg": [
+            1.0521,
+            81
+          ],
+          "stuff_rate": [
+            0.1811,
+            48
+          ],
+          "success_rate": [
+            0.4048,
+            94
+          ],
+          "third_down_rate": [
+            0.4019,
+            48
+          ],
+          "turnovers_pg": [
+            1.0667,
+            35
+          ],
+          "yards_per_carry": [
+            4.1946,
+            42
+          ],
+          "yards_per_dropback": [
+            5.9036,
+            74
+          ],
+          "yards_per_play": [
+            5.2456,
+            61
+          ]
+        },
+        "games": 15
+      },
+      "home_recent_games": [
+        {
+          "d": "10-18",
+          "opp": "NYJ",
+          "h": 1,
+          "pf": 26,
+          "pa": 19
+        },
+        {
+          "d": "10-22",
+          "opp": "CHI",
+          "h": 0,
+          "pf": 24,
+          "pa": 30
+        },
+        {
+          "d": "11-01",
+          "opp": "MIA",
+          "h": 0,
+          "pf": 24,
+          "pa": 19
+        },
+        {
+          "d": "11-08",
+          "opp": "GB",
+          "h": 1,
+          "pf": 27,
+          "pa": 45
+        },
+        {
+          "d": "11-15",
+          "opp": "DET",
+          "h": 0,
+          "pf": 10,
+          "pa": 35
+        },
+        {
+          "d": "11-29",
+          "opp": "LAC",
+          "h": 0,
+          "pf": 35,
+          "pa": 10,
+          "pf1": 21,
+          "pa1": 7
+        },
+        {
+          "d": "12-06",
+          "opp": "BUF",
+          "h": 1,
+          "pf": 26,
+          "pa": 24,
+          "pf1": 20,
+          "pa1": 10
+        },
+        {
+          "d": "12-10",
+          "opp": "MIN",
+          "h": 1,
+          "pf": 9,
+          "pa": 10,
+          "pf1": 3,
+          "pa1": 0
+        },
+        {
+          "d": "12-21",
+          "opp": "KC",
+          "h": 0,
+          "pf": 23,
+          "pa": 20,
+          "pf1": 13,
+          "pa1": 14
+        },
+        {
+          "d": "12-27",
+          "opp": "NYJ",
+          "h": 0,
+          "pf": 0,
+          "pa": 34,
+          "pf1": 0,
+          "pa1": 17
+        }
+      ],
+      "away_recent_games": [
+        {
+          "d": "10-15",
+          "opp": "SEA",
+          "h": 1,
+          "pf": 17,
+          "pa": 14
+        },
+        {
+          "d": "10-25",
+          "opp": "ARI",
+          "h": 0,
+          "pf": 30,
+          "pa": 16
+        },
+        {
+          "d": "11-01",
+          "opp": "KC",
+          "h": 1,
+          "pf": 28,
+          "pa": 24
+        },
+        {
+          "d": "11-08",
+          "opp": "CAR",
+          "h": 0,
+          "pf": 26,
+          "pa": 21
+        },
+        {
+          "d": "11-22",
+          "opp": "LV",
+          "h": 1,
+          "pf": 38,
+          "pa": 24
+        },
+        {
+          "d": "11-27",
+          "opp": "PIT",
+          "h": 0,
+          "pf": 5,
+          "pa": 27,
+          "pf1": 5,
+          "pa1": 24
+        },
+        {
+          "d": "12-06",
+          "opp": "MIA",
+          "h": 1,
+          "pf": 41,
+          "pa": 10,
+          "pf1": 20,
+          "pa1": 3
+        },
+        {
+          "d": "12-13",
+          "opp": "NYJ",
+          "h": 0,
+          "pf": 24,
+          "pa": 22,
+          "pf1": 10,
+          "pa1": 9
+        },
+        {
+          "d": "12-20",
+          "opp": "LV",
+          "h": 0,
+          "pf": 31,
+          "pa": 30,
+          "pf1": 17,
+          "pa1": 20
+        },
+        {
+          "d": "12-25",
+          "opp": "BUF",
+          "h": 1,
+          "pf": 20,
+          "pa": 24,
+          "pf1": 6,
+          "pa1": 10
+        }
+      ],
+      "notes": "Conflicto: movimiento adverso de mercado a favor de Denver Broncos",
+      "sparkline": [
+        {
+          "timestamp": "2026-12-26T21:31:08.990838+00:00",
+          "home_line": -2.5,
+          "is_opening": true,
+          "is_closing": false
+        },
+        {
+          "timestamp": "2026-12-27T21:31:08.990838+00:00",
+          "home_line": 3.0,
+          "is_opening": false,
+          "is_closing": false
+        },
+        {
+          "timestamp": "2026-12-27T22:51:08.739574+00:00",
+          "home_line": 3.5,
+          "is_opening": false,
+          "is_closing": false
+        },
+        {
+          "timestamp": "2026-12-27T23:11:10.516144+00:00",
+          "home_line": 3.5,
+          "is_opening": false,
+          "is_closing": false
+        },
+        {
+          "timestamp": "2026-12-27T23:31:07.686458+00:00",
+          "home_line": 3.5,
+          "is_opening": false,
+          "is_closing": false
+        },
+        {
+          "timestamp": "2026-12-28T00:11:20.990209+00:00",
+          "home_line": 3.5,
+          "is_opening": false,
+          "is_closing": false
+        },
+        {
+          "timestamp": "2026-12-28T00:51:11.148996+00:00",
+          "home_line": 3.5,
+          "is_opening": false,
+          "is_closing": false
+        },
+        {
+          "timestamp": "2026-12-28T01:51:12.422991+00:00",
+          "home_line": 3.5,
+          "is_opening": false,
+          "is_closing": false
+        },
+        {
+          "timestamp": "2026-12-28T02:31:08.599445+00:00",
+          "home_line": 3.5,
+          "is_opening": false,
+          "is_closing": false
+        },
+        {
+          "timestamp": "2026-12-28T03:11:09.702827+00:00",
+          "home_line": 3.5,
+          "is_opening": false,
+          "is_closing": false
+        },
+        {
+          "timestamp": "2026-12-28T03:51:10.257867+00:00",
+          "home_line": 3.5,
+          "is_opening": false,
+          "is_closing": false
+        },
+        {
+          "timestamp": "2026-12-28T04:11:07.168294+00:00",
+          "home_line": 3.5,
+          "is_opening": false,
+          "is_closing": false
+        },
+        {
+          "timestamp": "2026-12-28T06:11:08.644488+00:00",
+          "home_line": 3.0,
+          "is_opening": false,
+          "is_closing": false
+        },
+        {
+          "timestamp": "2026-12-28T09:11:16.770063+00:00",
+          "home_line": 3.0,
+          "is_opening": false,
+          "is_closing": false
+        },
+        {
+          "timestamp": "2026-12-28T10:11:17.047935+00:00",
+          "home_line": 3.0,
+          "is_opening": false,
+          "is_closing": false
+        },
+        {
+          "timestamp": "2026-12-28T11:11:11.220113+00:00",
+          "home_line": 3.0,
+          "is_opening": false,
+          "is_closing": false
+        },
+        {
+          "timestamp": "2026-12-28T13:11:08.579548+00:00",
+          "home_line": 3.0,
+          "is_opening": false,
+          "is_closing": false
+        },
+        {
+          "timestamp": "2026-12-28T14:11:11.896465+00:00",
+          "home_line": 3.0,
+          "is_opening": false,
+          "is_closing": false
+        },
+        {
+          "timestamp": "2026-12-28T15:11:08.359521+00:00",
+          "home_line": 3.0,
+          "is_opening": false,
+          "is_closing": false
+        },
+        {
+          "timestamp": "2026-12-28T15:51:10.308401+00:00",
+          "home_line": 3.0,
+          "is_opening": false,
+          "is_closing": false
+        }
+      ]
+    },
+    "total": {
+      "game_id": "nfl_an_291077",
+      "market": "totals",
+      "edge_unit": "pts",
+      "sport": "NFL",
+      "home_team": "Tampa Bay Buccaneers",
+      "away_team": "Los Angeles Rams",
+      "commence_time": "2027-01-03T18:00:00+00:00",
+      "status": "scheduled",
+      "bookmaker": "consensus",
+      "opening_line": 48.5,
+      "current_line": 40.5,
+      "line_move": -8.0,
+      "prob_move_pct": null,
+      "fair_line": 42.6,
+      "fair_total": 42.6,
+      "moneyline": {
+        "projected_home_pts": 19.2,
+        "projected_away_pts": 22.4,
+        "home_win_prob_pct": 38.3,
+        "away_win_prob_pct": 61.7,
+        "home_fair_odds": 161,
+        "away_fair_odds": -161,
+        "home_market_odds": 164.0,
+        "away_market_odds": -200.0,
+        "home_ev_pct": 1.11,
+        "away_ev_pct": -7.45,
+        "model_home_pts": 19.4,
+        "model_away_pts": 23.2,
+        "market_weight_pct": 65.0
+      },
+      "nhl_context": null,
+      "stat_edge": 2.1,
+      "recommended_side": "OVER 40.5",
+      "recommended_team": "OVER",
+      "side_key": "over",
+      "side_fair_line": 42.6,
+      "side_market_line": 40.5,
+      "side_odds": -108.0,
+      "odds_missing": false,
+      "side_opening_odds": -110.0,
+      "simulations": 10000,
+      "cover_prob_pct": 52.4,
+      "push_prob_pct": 0.0,
+      "implied_prob_pct": 51.9,
+      "ev_pct": 0.87,
+      "kelly_units": 0.24,
+      "confluence_score": 2,
+      "confluence_pillars": {
+        "fair_line": true,
+        "sharp_money": true,
+        "rlm": false
+      },
+      "confluence_label": "2/3 · Confianza Alta · EV+ (75%)",
+      "confidence_score": 75,
+      "confidence_tier": "high",
+      "confidence_label": "Confianza Alta · EV+",
+      "sides": [
+        {
+          "key": "over",
+          "team": "OVER",
+          "label": "OVER 40.5",
+          "market_line": 40.5,
+          "fair_line": 42.6,
+          "odds": -108.0,
+          "odds_missing": false,
+          "edge_pts": 2.1,
+          "bets_pct": 30.0,
+          "money_pct": 57.0,
+          "pillars": {
+            "fair_line": true,
+            "sharp_money": true,
+            "rlm": false
+          },
+          "score": 2,
+          "cover_prob_pct": 52.4,
+          "ev_pct": 0.87
+        },
+        {
+          "key": "under",
+          "team": "UNDER",
+          "label": "UNDER 40.5",
+          "market_line": 40.5,
+          "fair_line": 42.6,
+          "odds": -110.0,
+          "odds_missing": false,
+          "edge_pts": -2.1,
+          "bets_pct": 70.0,
+          "money_pct": 43.0,
+          "pillars": {
+            "fair_line": false,
+            "sharp_money": false,
+            "rlm": false
+          },
+          "score": 0,
+          "cover_prob_pct": 47.6,
+          "ev_pct": -9.08
+        }
+      ],
+      "verdict": "PICK",
+      "verdict_reason": "2 de 3 pilares (+0.9% EV, falta RLM) · Revisar lesión antes de entrar (0.75u)",
+      "tier": 1,
+      "stake_units": 0.75,
+      "rlm_detected": false,
+      "rlm_side": null,
+      "sharp_money_detected": true,
+      "sharp_side": "over",
+      "money_diff_pct": 27.0,
+      "injury_shock": false,
+      "stale_consensus": false,
+      "key_number_crossed": null,
+      "home_bets_pct": 30.0,
+      "away_bets_pct": 70.0,
+      "home_money_pct": 57.0,
+      "away_money_pct": 43.0,
+      "home_rest_days": 7,
+      "away_rest_days": 9,
+      "rest_adjustment": 0.0,
+      "is_neutral": false,
+      "is_indoor": false,
+      "weather_condition": "Cloudy (71°F · 10 mph)",
+      "travel_adjustment": 0.0,
+      "weather_total_adjustment": 0.0,
+      "home_injury_flag": true,
+      "away_injury_flag": true,
+      "home_injury_impact": 3.1,
+      "away_injury_impact": 1.5,
+      "injury_adjustment": -0.8,
+      "home_injuries": [],
+      "away_injuries": [],
+      "home_defensive_context": [
+        {
+          "category": "strength",
+          "metric_key": "interceptions",
+          "rank": 1,
+          "value": 1.4,
+          "unit_label": "1.40 INT/p",
+          "label_es": "Son #1 en intercepciones"
+        },
+        {
+          "category": "vulnerability",
+          "metric_key": "te_rec_yds",
+          "rank": 6,
+          "value": 61.9,
+          "unit_label": "61.9 yds/p",
+          "label_es": "Permiten el 6° más de yardas por recepción a TE"
+        },
+        {
+          "category": "vulnerability",
+          "metric_key": "te_rec",
+          "rank": 8,
+          "value": 5.7,
+          "unit_label": "5.7 rec/p",
+          "label_es": "Permiten el 8° más de recepciones a TE"
+        }
+      ],
+      "away_defensive_context": [
+        {
+          "category": "vulnerability",
+          "metric_key": "fg_allowed",
+          "rank": 2,
+          "value": 2.33,
+          "unit_label": "2.33 FG/p",
+          "label_es": "Permiten el 2° más de goles de campo"
+        },
+        {
+          "category": "vulnerability",
+          "metric_key": "qb_rush_yds",
+          "rank": 3,
+          "value": 21.9,
+          "unit_label": "21.9 yds/p",
+          "label_es": "Permiten el 3° más de yardas terrestres a QB"
+        },
+        {
+          "category": "vulnerability",
+          "metric_key": "rb_rec_yds",
+          "rank": 3,
+          "value": 40.5,
+          "unit_label": "40.5 yds/p",
+          "label_es": "Permiten el 3° más de yardas por recepción a RB"
+        }
+      ],
+      "home_matchup": {
+        "off": {
+          "epa_carry": [
+            0.0127,
+            74
+          ],
+          "epa_dropback": [
+            -0.0613,
+            23
+          ],
+          "epa_play": [
+            -0.0293,
+            26
+          ],
+          "explosive_rate": [
+            0.0888,
+            42
+          ],
+          "int_rate": [
+            0.0279,
+            19
+          ],
+          "pass_success_rate": [
+            0.4393,
+            32
+          ],
+          "pass_yards_pg": [
+            190.1333,
+            6
+          ],
+          "penalty_yards_pg": [
+            29.4,
+            40
+          ],
+          "points_per_drive": [
+            1.9814,
+            42
+          ],
+          "points_pg": [
+            22.8,
+            55
+          ],
+          "rush_success_rate": [
+            0.4189,
+            52
+          ],
+          "rush_yards_pg": [
+            128.2,
+            94
+          ],
+          "rz_td_rate": [
+            0.5789,
+            26
+          ],
+          "sack_rate": [
+            0.0864,
+            13
+          ],
+          "st_epa_pg": [
+            0.1238,
+            61
+          ],
+          "stuff_rate": [
+            0.1525,
+            84
+          ],
+          "success_rate": [
+            0.4305,
+            39
+          ],
+          "third_down_rate": [
+            0.4178,
+            68
+          ],
+          "turnovers_pg": [
+            1.4667,
+            23
+          ],
+          "yards_per_carry": [
+            4.661,
+            94
+          ],
+          "yards_per_dropback": [
+            5.2831,
+            6
+          ],
+          "yards_per_play": [
+            5.0146,
+            23
+          ]
+        },
+        "def": {
+          "epa_carry": [
+            -0.0292,
+            48
+          ],
+          "epa_dropback": [
+            -0.0651,
+            90
+          ],
+          "epa_play": [
+            -0.052,
+            84
+          ],
+          "explosive_rate": [
+            0.0829,
+            71
+          ],
+          "int_rate": [
+            0.0405,
+            100
+          ],
+          "pass_success_rate": [
+            0.4347,
+            71
+          ],
+          "pass_yards_pg": [
+            236.8,
+            48
+          ],
+          "penalty_yards_pg": [
+            19.4,
+            87
+          ],
+          "points_per_drive": [
+            1.9682,
+            65
+          ],
+          "points_pg": [
+            22.1333,
+            58
+          ],
+          "rush_success_rate": [
+            0.3864,
+            81
+          ],
+          "rush_yards_pg": [
+            82.8667,
+            84
+          ],
+          "rz_td_rate": [
+            0.6154,
+            53
+          ],
+          "sack_rate": [
+            0.0578,
+            26
+          ],
+          "st_epa_pg": [
+            0.1238,
+            61
+          ],
+          "stuff_rate": [
+            0.2175,
+            94
+          ],
+          "success_rate": [
+            0.4171,
+            71
+          ],
+          "third_down_rate": [
+            0.3799,
+            58
+          ],
+          "turnovers_pg": [
+            1.7333,
+            98
+          ],
+          "yards_per_carry": [
+            4.0357,
+            55
+          ],
+          "yards_per_dropback": [
+            6.5187,
+            35
+          ],
+          "yards_per_play": [
+            5.6126,
+            32
+          ]
+        },
+        "games": 15
+      },
+      "away_matchup": {
+        "off": {
+          "epa_carry": [
+            0.0574,
+            100
+          ],
+          "epa_dropback": [
+            0.0507,
+            48
+          ],
+          "epa_play": [
+            0.0536,
+            74
+          ],
+          "explosive_rate": [
+            0.0839,
+            23
+          ],
+          "int_rate": [
+            0.0276,
+            23
+          ],
+          "pass_success_rate": [
+            0.4846,
+            77
+          ],
+          "pass_yards_pg": [
+            233.9333,
+            55
+          ],
+          "penalty_yards_pg": [
+            27.3333,
+            58
+          ],
+          "points_per_drive": [
+            2.26,
+            68
+          ],
+          "points_pg": [
+            22.6,
+            48
+          ],
+          "rush_success_rate": [
+            0.5121,
+            100
+          ],
+          "rush_yards_pg": [
+            137.2,
+            100
+          ],
+          "rz_td_rate": [
+            0.6094,
+            39
+          ],
+          "sack_rate": [
+            0.0417,
+            90
+          ],
+          "st_epa_pg": [
+            -1.6559,
+            13
+          ],
+          "stuff_rate": [
+            0.1087,
+            100
+          ],
+          "success_rate": [
+            0.4964,
+            94
+          ],
+          "third_down_rate": [
+            0.431,
+            81
+          ],
+          "turnovers_pg": [
+            1.3333,
+            37
+          ],
+          "yards_per_carry": [
+            4.971,
+            100
+          ],
+          "yards_per_dropback": [
+            6.1234,
+            39
+          ],
+          "yards_per_play": [
+            5.629,
+            74
+          ]
+        },
+        "def": {
+          "epa_carry": [
+            -0.0695,
+            84
+          ],
+          "epa_dropback": [
+            -0.0218,
+            81
+          ],
+          "epa_play": [
+            -0.0408,
+            81
+          ],
+          "explosive_rate": [
+            0.0821,
+            74
+          ],
+          "int_rate": [
+            0.0266,
+            74
+          ],
+          "pass_success_rate": [
+            0.4415,
+            65
+          ],
+          "pass_yards_pg": [
+            204.9333,
+            90
+          ],
+          "penalty_yards_pg": [
+            25.7333,
+            50
+          ],
+          "points_per_drive": [
+            1.9048,
+            77
+          ],
+          "points_pg": [
+            19.1333,
+            84
+          ],
+          "rush_success_rate": [
+            0.4128,
+            68
+          ],
+          "rush_yards_pg": [
+            82.9333,
+            81
+          ],
+          "rz_td_rate": [
+            0.5435,
+            84
+          ],
+          "sack_rate": [
+            0.0518,
+            13
+          ],
+          "st_epa_pg": [
+            -1.6559,
+            13
+          ],
+          "stuff_rate": [
+            0.189,
+            58
+          ],
+          "success_rate": [
+            0.4301,
+            68
+          ],
+          "third_down_rate": [
+            0.3591,
+            77
+          ],
+          "turnovers_pg": [
+            1.2,
+            48
+          ],
+          "yards_per_carry": [
+            3.6163,
+            81
+          ],
+          "yards_per_dropback": [
+            6.1536,
+            58
+          ],
+          "yards_per_play": [
+            5.1445,
+            71
+          ]
+        },
+        "games": 15
+      },
+      "home_recent_games": [
+        {
+          "d": "10-18",
+          "opp": "PIT",
+          "h": 1,
+          "pf": 19,
+          "pa": 26
+        },
+        {
+          "d": "10-25",
+          "opp": "CAR",
+          "h": 0,
+          "pf": 43,
+          "pa": 13
+        },
+        {
+          "d": "11-01",
+          "opp": "ATL",
+          "h": 1,
+          "pf": 16,
+          "pa": 0
+        },
+        {
+          "d": "11-08",
+          "opp": "CHI",
+          "h": 0,
+          "pf": 24,
+          "pa": 27
+        },
+        {
+          "d": "11-22",
+          "opp": "DET",
+          "h": 0,
+          "pf": 21,
+          "pa": 31
+        },
+        {
+          "d": "11-30",
+          "opp": "CAR",
+          "h": 1,
+          "pf": 20,
+          "pa": 38,
+          "pf1": 7,
+          "pa1": 17
+        },
+        {
+          "d": "12-06",
+          "opp": "LAC",
+          "h": 1,
+          "pf": 20,
+          "pa": 12,
+          "pf1": 13,
+          "pa1": 3
+        },
+        {
+          "d": "12-13",
+          "opp": "BAL",
+          "h": 0,
+          "pf": 33,
+          "pa": 32,
+          "pf1": 14,
+          "pa1": 16
+        },
+        {
+          "d": "12-20",
+          "opp": "NO",
+          "h": 1,
+          "pf": 20,
+          "pa": 32,
+          "pf1": 10,
+          "pa1": 3
+        },
+        {
+          "d": "12-27",
+          "opp": "ATL",
+          "h": 0,
+          "pf": 26,
+          "pa": 9,
+          "pf1": 20,
+          "pa1": 6
+        }
+      ],
+      "away_recent_games": [
+        {
+          "d": "10-18",
+          "opp": "ARI",
+          "h": 1,
+          "pf": 16,
+          "pa": 18
+        },
+        {
+          "d": "10-25",
+          "opp": "LV",
+          "h": 0,
+          "pf": 35,
+          "pa": 21
+        },
+        {
+          "d": "11-01",
+          "opp": "LAC",
+          "h": 1,
+          "pf": 24,
+          "pa": 9
+        },
+        {
+          "d": "11-08",
+          "opp": "WAS",
+          "h": 0,
+          "pf": 20,
+          "pa": 13
+        },
+        {
+          "d": "11-15",
+          "opp": "ARI",
+          "h": 0,
+          "pf": 34,
+          "pa": 6
+        },
+        {
+          "d": "11-25",
+          "opp": "GB",
+          "h": 1,
+          "pf": 26,
+          "pa": 13,
+          "pf1": 13,
+          "pa1": 13
+        },
+        {
+          "d": "12-03",
+          "opp": "KC",
+          "h": 1,
+          "pf": 10,
+          "pa": 17,
+          "pf1": 7,
+          "pa1": 9
+        },
+        {
+          "d": "12-13",
+          "opp": "SF",
+          "h": 0,
+          "pf": 12,
+          "pa": 27,
+          "pf1": 6,
+          "pa1": 17
+        },
+        {
+          "d": "12-20",
+          "opp": "DAL",
+          "h": 1,
+          "pf": 30,
+          "pa": 23,
+          "pf1": 7,
+          "pa1": 13
+        },
+        {
+          "d": "12-25",
+          "opp": "SEA",
+          "h": 0,
+          "pf": 13,
+          "pa": 20,
+          "pf1": 10,
+          "pa1": 10
+        }
+      ],
+      "notes": "Total 2/3: Apostar con más cuidado",
+      "sparkline": [
+        {
+          "timestamp": "2026-12-26T21:31:08.990838+00:00",
+          "home_line": 48.5,
+          "is_opening": true,
+          "is_closing": false
+        },
+        {
+          "timestamp": "2026-12-27T21:31:08.990838+00:00",
+          "home_line": 41.5,
+          "is_opening": false,
+          "is_closing": false
+        },
+        {
+          "timestamp": "2026-12-27T22:51:08.739574+00:00",
+          "home_line": 40.5,
+          "is_opening": false,
+          "is_closing": false
+        },
+        {
+          "timestamp": "2026-12-27T23:31:07.686458+00:00",
+          "home_line": 40.5,
+          "is_opening": false,
+          "is_closing": false
+        },
+        {
+          "timestamp": "2026-12-28T01:51:12.422991+00:00",
+          "home_line": 40.5,
+          "is_opening": false,
+          "is_closing": false
+        },
+        {
+          "timestamp": "2026-12-28T07:11:19.149550+00:00",
+          "home_line": 40.5,
+          "is_opening": false,
+          "is_closing": false
+        },
+        {
+          "timestamp": "2026-12-28T15:11:08.359521+00:00",
+          "home_line": 40.5,
+          "is_opening": false,
+          "is_closing": false
+        },
+        {
+          "timestamp": "2026-12-28T15:51:10.308401+00:00",
+          "home_line": 40.5,
+          "is_opening": false,
+          "is_closing": false
+        },
+        {
+          "timestamp": "2026-12-28T17:31:09.478146+00:00",
+          "home_line": 40.5,
+          "is_opening": false,
+          "is_closing": false
+        },
+        {
+          "timestamp": "2026-12-28T19:31:09.471671+00:00",
+          "home_line": 40.5,
+          "is_opening": false,
+          "is_closing": false
+        }
+      ]
+    },
+    "nhl": {
+      "game_id": "nhl_an_293930",
+      "market": "totals",
+      "edge_unit": "goals",
+      "sport": "NHL",
+      "home_team": "Chicago Blackhawks",
+      "away_team": "Vegas Golden Knights",
+      "commence_time": "2026-12-30T01:00:00+00:00",
+      "status": "scheduled",
+      "bookmaker": "consensus",
+      "opening_line": 6.5,
+      "current_line": 6.5,
+      "line_move": 0.0,
+      "prob_move_pct": -4.79,
+      "fair_line": 5.93,
+      "fair_total": 5.93,
+      "moneyline": {
+        "projected_home_pts": 2.86,
+        "projected_away_pts": 3.41,
+        "home_win_prob_pct": 40.8,
+        "away_win_prob_pct": 59.2,
+        "home_fair_odds": 145,
+        "away_fair_odds": -145,
+        "home_market_odds": 150.0,
+        "away_market_odds": -182.0,
+        "home_ev_pct": 2.0,
+        "away_ev_pct": -8.27,
+        "model_home_pts": 2.84,
+        "model_away_pts": 3.08,
+        "market_weight_pct": 60.0
+      },
+      "nhl_context": {
+        "home_goalie": "Spencer Knight",
+        "away_goalie": "Carter Hart",
+        "home_goalie_confirmed": false,
+        "away_goalie_confirmed": false,
+        "home_goalie_gsax": -0.148,
+        "away_goalie_gsax": -0.065,
+        "lambda_home": 2.698,
+        "lambda_away": 2.941,
+        "projected_home_goals": 2.86,
+        "projected_away_goals": 3.41
+      },
+      "stat_edge": 0.57,
+      "recommended_side": "UNDER 6.5",
+      "recommended_team": "UNDER",
+      "side_key": "under",
+      "side_fair_line": 5.93,
+      "side_market_line": 6.5,
+      "side_odds": -116.0,
+      "odds_missing": false,
+      "side_opening_odds": 105.0,
+      "simulations": 0,
+      "cover_prob_pct": 55.2,
+      "push_prob_pct": 0.0,
+      "implied_prob_pct": 53.7,
+      "ev_pct": 2.8,
+      "kelly_units": 0.81,
+      "confluence_score": 1,
+      "confluence_pillars": {
+        "fair_line": true,
+        "sharp_money": false,
+        "rlm": false
+      },
+      "confluence_label": "1/3 · Hay valor · Media unidad (59%)",
+      "confidence_score": 59,
+      "confidence_tier": "medium",
+      "confidence_label": "Hay valor · 0.5u",
+      "sides": [
+        {
+          "key": "under",
+          "team": "UNDER",
+          "label": "UNDER 6.5",
+          "market_line": 6.5,
+          "fair_line": 5.93,
+          "odds": -116.0,
+          "odds_missing": false,
+          "edge_pts": 0.57,
+          "bets_pct": null,
+          "money_pct": null,
+          "pillars": {
+            "fair_line": true,
+            "sharp_money": false,
+            "rlm": false
+          },
+          "score": 1,
+          "cover_prob_pct": 55.2,
+          "ev_pct": 2.8
+        },
+        {
+          "key": "over",
+          "team": "OVER",
+          "label": "OVER 6.5",
+          "market_line": 6.5,
+          "fair_line": 5.93,
+          "odds": -102.0,
+          "odds_missing": false,
+          "edge_pts": -0.57,
+          "bets_pct": null,
+          "money_pct": null,
+          "pillars": {
+            "fair_line": false,
+            "sharp_money": false,
+            "rlm": false
+          },
+          "score": 0,
+          "cover_prob_pct": 44.8,
+          "ev_pct": -11.29
+        }
+      ],
+      "verdict": "MAYBE",
+      "verdict_reason": "Hay valor estadístico (+2.8% EV en Línea Real, sin RLM/Sharp) · Apuesta media unidad (0.5u)",
+      "tier": 2,
+      "stake_units": 0.5,
+      "rlm_detected": false,
+      "rlm_side": null,
+      "sharp_money_detected": false,
+      "sharp_side": null,
+      "money_diff_pct": null,
+      "injury_shock": false,
+      "stale_consensus": false,
+      "key_number_crossed": null,
+      "home_bets_pct": null,
+      "away_bets_pct": null,
+      "home_money_pct": null,
+      "away_money_pct": null,
+      "home_rest_days": 1,
+      "away_rest_days": 0,
+      "rest_adjustment": 0.32,
+      "is_neutral": false,
+      "is_indoor": true,
+      "weather_condition": null,
+      "travel_adjustment": 0.0,
+      "weather_total_adjustment": 0.0,
+      "home_injury_flag": false,
+      "away_injury_flag": true,
+      "home_injury_impact": 0.13,
+      "away_injury_impact": 0.29,
+      "injury_adjustment": 0.16,
+      "home_injuries": [],
+      "away_injuries": [],
+      "home_defensive_context": [
+        {
+          "category": "vulnerability",
+          "metric_key": "nhl_ga",
+          "rank": 2,
+          "value": 3.7,
+          "unit_label": "3.70 g/p",
+          "label_es": "Permiten el 2° más de goles por partido"
+        },
+        {
+          "category": "vulnerability",
+          "metric_key": "nhl_xga",
+          "rank": 3,
+          "value": 3.35,
+          "unit_label": "3.35 xGA/60",
+          "label_es": "Permiten el 3° más de goles esperados en contra (xGA)"
+        },
+        {
+          "category": "vulnerability",
+          "metric_key": "nhl_sa",
+          "rank": 4,
+          "value": 29.6,
+          "unit_label": "29.6 tiros/p",
+          "label_es": "Permiten el 4° más de tiros a puerta al rival"
+        }
+      ],
+      "away_defensive_context": [
+        {
+          "category": "strength",
+          "metric_key": "nhl_low_sa",
+          "rank": 6,
+          "value": 25.3,
+          "unit_label": "25.3 tiros/p",
+          "label_es": "Son #6 limitando tiros a puerta"
+        }
+      ],
+      "home_matchup": {
+        "off": {
+          "cf60_5v5": [
+            47.197,
+            3
+          ],
+          "gf60": [
+            2.4943,
+            3
+          ],
+          "gf60_5v5": [
+            1.9076,
+            6
+          ],
+          "hd_shots60": [
+            1.9847,
+            13
+          ],
+          "hdxg60_5v5": [
+            0.3516,
+            6
+          ],
+          "pp_pct": [
+            0.2059,
+            35
+          ],
+          "pp_xgf60": [
+            6.4938,
+            19
+          ],
+          "shooting_pct": [
+            0.1092,
+            35
+          ],
+          "sog60": [
+            22.851,
+            0
+          ],
+          "xgf60": [
+            2.7199,
+            6
+          ],
+          "xgf60_5v5": [
+            2.1875,
+            6
+          ]
+        },
+        "def": {
+          "cf60_5v5": [
+            56.8996,
+            23
+          ],
+          "gf60": [
+            3.7012,
+            3
+          ],
+          "gf60_5v5": [
+            3.0588,
+            3
+          ],
+          "hd_shots60": [
+            2.5479,
+            39
+          ],
+          "hdxg60_5v5": [
+            0.4848,
+            39
+          ],
+          "pp_pct": [
+            0.181,
+            77
+          ],
+          "pp_xgf60": [
+            7.7841,
+            48
+          ],
+          "shooting_pct": [
+            0.1252,
+            16
+          ],
+          "sog60": [
+            29.5561,
+            10
+          ],
+          "xgf60": [
+            3.4277,
+            6
+          ],
+          "xgf60_5v5": [
+            2.7424,
+            13
+          ]
+        },
+        "games": 37
+      },
+      "away_matchup": {
+        "off": {
+          "cf60_5v5": [
+            53.2421,
+            42
+          ],
+          "gf60": [
+            3.2584,
+            65
+          ],
+          "gf60_5v5": [
+            2.3413,
+            39
+          ],
+          "hd_shots60": [
+            2.6068,
+            65
+          ],
+          "hdxg60_5v5": [
+            0.3521,
+            10
+          ],
+          "pp_pct": [
+            0.2857,
+            94
+          ],
+          "pp_xgf60": [
+            9.3428,
+            90
+          ],
+          "shooting_pct": [
+            0.1147,
+            61
+          ],
+          "sog60": [
+            28.3986,
+            81
+          ],
+          "xgf60": [
+            3.3677,
+            84
+          ],
+          "xgf60_5v5": [
+            2.4909,
+            48
+          ]
+        },
+        "def": {
+          "cf60_5v5": [
+            51.5697,
+            84
+          ],
+          "gf60": [
+            2.8073,
+            74
+          ],
+          "gf60_5v5": [
+            2.3717,
+            71
+          ],
+          "hd_shots60": [
+            2.2558,
+            68
+          ],
+          "hdxg60_5v5": [
+            0.4719,
+            48
+          ],
+          "pp_pct": [
+            0.2,
+            65
+          ],
+          "pp_xgf60": [
+            7.7294,
+            55
+          ],
+          "shooting_pct": [
+            0.1108,
+            58
+          ],
+          "sog60": [
+            25.3406,
+            84
+          ],
+          "xgf60": [
+            2.9186,
+            74
+          ],
+          "xgf60_5v5": [
+            2.2702,
+            84
+          ]
+        },
+        "games": 39
+      },
+      "home_recent_games": [
+        {
+          "d": "11-30",
+          "opp": "WPG",
+          "h": 0,
+          "pf": 3,
+          "pa": 2,
+          "pf1": 2,
+          "pa1": 2
+        },
+        {
+          "d": "12-03",
+          "opp": "NSH",
+          "h": 0,
+          "pf": 0,
+          "pa": 6,
+          "pf1": 0,
+          "pa1": 5
+        },
+        {
+          "d": "12-04",
+          "opp": "STL",
+          "h": 0,
+          "pf": 0,
+          "pa": 3,
+          "pf1": 0,
+          "pa1": 2
+        },
+        {
+          "d": "12-06",
+          "opp": "EDM",
+          "h": 1,
+          "pf": 2,
+          "pa": 4,
+          "pf1": 2,
+          "pa1": 3
+        },
+        {
+          "d": "12-08",
+          "opp": "PIT",
+          "h": 0,
+          "pf": 3,
+          "pa": 5,
+          "pf1": 0,
+          "pa1": 3
+        },
+        {
+          "d": "12-10",
+          "opp": "WPG",
+          "h": 0,
+          "pf": 2,
+          "pa": 5,
+          "pf1": 2,
+          "pa1": 2
+        },
+        {
+          "d": "12-12",
+          "opp": "UTA",
+          "h": 1,
+          "pf": 1,
+          "pa": 7,
+          "pf1": 1,
+          "pa1": 4
+        },
+        {
+          "d": "12-18",
+          "opp": "OTT",
+          "h": 0,
+          "pf": 5,
+          "pa": 1,
+          "pf1": 1,
+          "pa1": 0
+        },
+        {
+          "d": "12-20",
+          "opp": "OTT",
+          "h": 1,
+          "pf": 2,
+          "pa": 5,
+          "pf1": 0,
+          "pa1": 3
+        },
+        {
+          "d": "12-27",
+          "opp": "PHI",
+          "h": 1,
+          "pf": 3,
+          "pa": 1,
+          "pf1": 0,
+          "pa1": 0
+        }
+      ],
+      "away_recent_games": [
+        {
+          "d": "12-03",
+          "opp": "UTA",
+          "h": 1,
+          "pf": 6,
+          "pa": 1,
+          "pf1": 3,
+          "pa1": 1
+        },
+        {
+          "d": "12-05",
+          "opp": "WPG",
+          "h": 1,
+          "pf": 3,
+          "pa": 2,
+          "pf1": 1,
+          "pa1": 2
+        },
+        {
+          "d": "12-08",
+          "opp": "MTL",
+          "h": 0,
+          "pf": 5,
+          "pa": 3,
+          "pf1": 3,
+          "pa1": 2
+        },
+        {
+          "d": "12-10",
+          "opp": "OTT",
+          "h": 0,
+          "pf": 2,
+          "pa": 5,
+          "pf1": 2,
+          "pa1": 3
+        },
+        {
+          "d": "12-12",
+          "opp": "TOR",
+          "h": 0,
+          "pf": 3,
+          "pa": 4,
+          "pf1": 2,
+          "pa1": 2
+        },
+        {
+          "d": "12-16",
+          "opp": "SJS",
+          "h": 1,
+          "pf": 3,
+          "pa": 4,
+          "pf1": 3,
+          "pa1": 2
+        },
+        {
+          "d": "12-18",
+          "opp": "NYI",
+          "h": 1,
+          "pf": 2,
+          "pa": 3,
+          "pf1": 0,
+          "pa1": 1
+        },
+        {
+          "d": "12-21",
+          "opp": "CAR",
+          "h": 1,
+          "pf": 4,
+          "pa": 1,
+          "pf1": 3,
+          "pa1": 0
+        },
+        {
+          "d": "12-22",
+          "opp": "ANA",
+          "h": 0,
+          "pf": 1,
+          "pa": 3,
+          "pf1": 1,
+          "pa1": 2
+        },
+        {
+          "d": "12-26",
+          "opp": "SJS",
+          "h": 0,
+          "pf": 3,
+          "pa": 4,
+          "pf1": 3,
+          "pa1": 2
+        }
+      ],
+      "notes": "Total Tier 2 (1/3): Solo Línea Real estadística",
+      "sparkline": [
+        {
+          "timestamp": "2026-12-28T01:11:12.010772+00:00",
+          "home_line": 6.5,
+          "is_opening": true,
+          "is_closing": false
+        },
+        {
+          "timestamp": "2026-12-28T15:31:11.153549+00:00",
+          "home_line": 6.5,
+          "is_opening": false,
+          "is_closing": false
+        },
+        {
+          "timestamp": "2026-12-28T17:11:08.647862+00:00",
+          "home_line": 6.5,
+          "is_opening": false,
+          "is_closing": false
+        },
+        {
+          "timestamp": "2026-12-28T17:31:10.060235+00:00",
+          "home_line": 6.5,
+          "is_opening": false,
+          "is_closing": false
+        },
+        {
+          "timestamp": "2026-12-28T17:59:53.833913+00:00",
+          "home_line": 6.5,
+          "is_opening": false,
+          "is_closing": false
+        },
+        {
+          "timestamp": "2026-12-28T18:11:08.375621+00:00",
+          "home_line": 6.5,
+          "is_opening": false,
+          "is_closing": false
+        },
+        {
+          "timestamp": "2026-12-28T19:51:11.616439+00:00",
+          "home_line": 6.5,
+          "is_opening": false,
+          "is_closing": false
+        },
+        {
+          "timestamp": "2026-12-28T20:51:11.904210+00:00",
+          "home_line": 6.5,
+          "is_opening": false,
+          "is_closing": false
+        },
+        {
+          "timestamp": "2026-12-28T21:11:13.772813+00:00",
+          "home_line": 6.5,
+          "is_opening": false,
+          "is_closing": false
+        },
+        {
+          "timestamp": "2026-12-29T00:31:07.158320+00:00",
+          "home_line": 6.5,
+          "is_opening": false,
+          "is_closing": false
+        }
+      ]
+    },
+    "siblingTotal": {
+      "game_id": "nba_an_295661",
+      "market": "totals",
+      "edge_unit": "pts",
+      "sport": "NBA",
+      "home_team": "Phoenix Suns",
+      "away_team": "Golden State Warriors",
+      "commence_time": "2026-12-29T02:00:00+00:00",
+      "status": "scheduled",
+      "bookmaker": "consensus",
+      "opening_line": 218.5,
+      "current_line": 219.5,
+      "line_move": 1.0,
+      "prob_move_pct": null,
+      "fair_line": 223.0,
+      "fair_total": 223.0,
+      "moneyline": {
+        "projected_home_pts": 114.0,
+        "projected_away_pts": 106.8,
+        "home_win_prob_pct": 71.2,
+        "away_win_prob_pct": 28.8,
+        "home_fair_odds": -247,
+        "away_fair_odds": 247,
+        "home_market_odds": -357.0,
+        "away_market_odds": 286.0,
+        "home_ev_pct": -8.86,
+        "away_ev_pct": 11.17,
+        "model_home_pts": 113.9,
+        "model_away_pts": 109.1,
+        "market_weight_pct": 65.0
+      },
+      "nhl_context": null,
+      "stat_edge": 3.5,
+      "recommended_side": "OVER 219.5",
+      "recommended_team": "OVER",
+      "side_key": "over",
+      "side_fair_line": 223.0,
+      "side_market_line": 219.5,
+      "side_odds": -110.0,
+      "odds_missing": false,
+      "side_opening_odds": -108.0,
+      "simulations": 10000,
+      "cover_prob_pct": 52.7,
+      "push_prob_pct": 0.0,
+      "implied_prob_pct": 52.4,
+      "ev_pct": 0.58,
+      "kelly_units": 0.0,
+      "confluence_score": 1,
+      "confluence_pillars": {
+        "fair_line": true,
+        "sharp_money": false,
+        "rlm": false
+      },
+      "confluence_label": "1/3 · Pasar",
+      "confidence_score": 42,
+      "confidence_tier": "low",
+      "confidence_label": "Pasar",
+      "sides": [
+        {
+          "key": "over",
+          "team": "OVER",
+          "label": "OVER 219.5",
+          "market_line": 219.5,
+          "fair_line": 223.0,
+          "odds": -110.0,
+          "odds_missing": false,
+          "edge_pts": 3.5,
+          "bets_pct": 67.0,
+          "money_pct": 68.0,
+          "pillars": {
+            "fair_line": true,
+            "sharp_money": false,
+            "rlm": false
+          },
+          "score": 1,
+          "cover_prob_pct": 52.7,
+          "ev_pct": 0.58
+        },
+        {
+          "key": "under",
+          "team": "UNDER",
+          "label": "UNDER 219.5",
+          "market_line": 219.5,
+          "fair_line": 223.0,
+          "odds": -109.0,
+          "odds_missing": false,
+          "edge_pts": -3.5,
+          "bets_pct": 33.0,
+          "money_pct": 32.0,
+          "pillars": {
+            "fair_line": false,
+            "sharp_money": false,
+            "rlm": false
+          },
+          "score": 0,
+          "cover_prob_pct": 47.3,
+          "ev_pct": -9.28
+        }
+      ],
+      "verdict": "SKIP",
+      "verdict_reason": "Totales NBA requieren confirmación de mercado (RLM o Sharp Money)",
+      "tier": 0,
+      "stake_units": 0.0,
+      "rlm_detected": false,
+      "rlm_side": null,
+      "sharp_money_detected": false,
+      "sharp_side": null,
+      "money_diff_pct": 1.0,
+      "injury_shock": false,
+      "stale_consensus": false,
+      "key_number_crossed": null,
+      "home_bets_pct": 67.0,
+      "away_bets_pct": 33.0,
+      "home_money_pct": 68.0,
+      "away_money_pct": 32.0,
+      "home_rest_days": 1,
+      "away_rest_days": 0,
+      "rest_adjustment": 1.5,
+      "is_neutral": false,
+      "is_indoor": true,
+      "weather_condition": null,
+      "travel_adjustment": 0.0,
+      "weather_total_adjustment": 0.0,
+      "home_injury_flag": false,
+      "away_injury_flag": true,
+      "home_injury_impact": 1.2,
+      "away_injury_impact": 2.92,
+      "injury_adjustment": 1.72,
+      "home_injuries": [],
+      "away_injuries": [],
+      "home_defensive_context": [
+        {
+          "category": "vulnerability",
+          "metric_key": "opp_pts_2nd",
+          "rank": 1,
+          "value": 18.0,
+          "unit_label": "18.0 pts/p",
+          "label_es": "Permiten más puntos de segunda oportunidad"
+        },
+        {
+          "category": "vulnerability",
+          "metric_key": "opp_reb",
+          "rank": 7,
+          "value": 45.2,
+          "unit_label": "45.2 reb/p",
+          "label_es": "Permiten el 7° más de rebotes al rival"
+        }
+      ],
+      "away_defensive_context": [
+        {
+          "category": "vulnerability",
+          "metric_key": "opp_pts_fb",
+          "rank": 5,
+          "value": 15.9,
+          "unit_label": "15.9 pts/p",
+          "label_es": "Permiten el 5° más de puntos en contraataque"
+        },
+        {
+          "category": "vulnerability",
+          "metric_key": "opp_ast",
+          "rank": 6,
+          "value": 28.0,
+          "unit_label": "28.0 ast/p",
+          "label_es": "Permiten el 6° más de asistencias al rival"
+        }
+      ],
+      "home_matchup": {
+        "off": {
+          "ast_rate": [
+            0.6083,
+            10
+          ],
+          "efg_pct": [
+            0.5411,
+            55
+          ],
+          "fg2_pct": [
+            0.5396,
+            52
+          ],
+          "fg3_pct": [
+            0.3623,
+            66
+          ],
+          "fg3m_pg": [
+            12.5,
+            34
+          ],
+          "ft_rate": [
+            0.1977,
+            28
+          ],
+          "off_rtg": [
+            113.0668,
+            62
+          ],
+          "oreb_pct": [
+            0.2755,
+            52
+          ],
+          "pts_pg": [
+            111.9,
+            41
+          ],
+          "tov_pct": [
+            0.1344,
+            72
+          ],
+          "ts_pct": [
+            0.5752,
+            45
+          ]
+        },
+        "def": {
+          "ast_rate": [
+            0.6381,
+            76
+          ],
+          "efg_pct": [
+            0.5472,
+            28
+          ],
+          "fg2_pct": [
+            0.5358,
+            66
+          ],
+          "fg3_pct": [
+            0.3761,
+            7
+          ],
+          "fg3m_pg": [
+            13.2,
+            62
+          ],
+          "ft_rate": [
+            0.2166,
+            31
+          ],
+          "off_rtg": [
+            114.3587,
+            31
+          ],
+          "oreb_pct": [
+            0.3129,
+            0
+          ],
+          "pts_pg": [
+            113.7,
+            38
+          ],
+          "tov_pct": [
+            0.1519,
+            79
+          ],
+          "ts_pct": [
+            0.5823,
+            34
+          ]
+        },
+        "games": 31
+      },
+      "away_matchup": {
+        "off": {
+          "ast_rate": [
+            0.7172,
+            100
+          ],
+          "efg_pct": [
+            0.5377,
+            48
+          ],
+          "fg2_pct": [
+            0.5383,
+            48
+          ],
+          "fg3_pct": [
+            0.358,
+            55
+          ],
+          "fg3m_pg": [
+            15.0,
+            93
+          ],
+          "ft_rate": [
+            0.2135,
+            45
+          ],
+          "off_rtg": [
+            112.2433,
+            48
+          ],
+          "oreb_pct": [
+            0.3014,
+            86
+          ],
+          "pts_pg": [
+            112.8,
+            52
+          ],
+          "tov_pct": [
+            0.1572,
+            10
+          ],
+          "ts_pct": [
+            0.5761,
+            48
+          ]
+        },
+        "def": {
+          "ast_rate": [
+            0.6983,
+            0
+          ],
+          "efg_pct": [
+            0.5468,
+            31
+          ],
+          "fg2_pct": [
+            0.5601,
+            17
+          ],
+          "fg3_pct": [
+            0.3532,
+            59
+          ],
+          "fg3m_pg": [
+            13.6,
+            38
+          ],
+          "ft_rate": [
+            0.2021,
+            69
+          ],
+          "off_rtg": [
+            113.1605,
+            45
+          ],
+          "oreb_pct": [
+            0.2817,
+            34
+          ],
+          "pts_pg": [
+            113.5,
+            41
+          ],
+          "tov_pct": [
+            0.1476,
+            72
+          ],
+          "ts_pct": [
+            0.5821,
+            38
+          ]
+        },
+        "games": 32
+      },
+      "home_recent_games": [
+        {
+          "d": "12-06",
+          "opp": "HOU",
+          "h": 0,
+          "pf": 110,
+          "pa": 121,
+          "pf1": 51,
+          "pa1": 72
+        },
+        {
+          "d": "12-10",
+          "opp": "OKC",
+          "h": 1,
+          "pf": 104,
+          "pa": 123,
+          "pf1": 57,
+          "pa1": 59
+        },
+        {
+          "d": "12-12",
+          "opp": "MIN",
+          "h": 1,
+          "pf": 119,
+          "pa": 131,
+          "pf1": 48,
+          "pa1": 71
+        },
+        {
+          "d": "12-14",
+          "opp": "ATL",
+          "h": 1,
+          "pf": 124,
+          "pa": 106,
+          "pf1": 64,
+          "pa1": 58
+        },
+        {
+          "d": "12-16",
+          "opp": "DET",
+          "h": 0,
+          "pf": 120,
+          "pa": 108,
+          "pf1": 64,
+          "pa1": 48
+        },
+        {
+          "d": "12-18",
+          "opp": "MIL",
+          "h": 0,
+          "pf": 119,
+          "pa": 113,
+          "pf1": 60,
+          "pa1": 45
+        },
+        {
+          "d": "12-20",
+          "opp": "MEM",
+          "h": 0,
+          "pf": 105,
+          "pa": 96,
+          "pf1": 48,
+          "pa1": 49
+        },
+        {
+          "d": "12-21",
+          "opp": "MIN",
+          "h": 0,
+          "pf": 119,
+          "pa": 113,
+          "pf1": 65,
+          "pa1": 58
+        },
+        {
+          "d": "12-23",
+          "opp": "IND",
+          "h": 1,
+          "pf": 82,
+          "pa": 111,
+          "pf1": 49,
+          "pa1": 52
+        },
+        {
+          "d": "12-26",
+          "opp": "DAL",
+          "h": 0,
+          "pf": 109,
+          "pa": 117,
+          "pf1": 55,
+          "pa1": 52
+        }
+      ],
+      "away_recent_games": [
+        {
+          "d": "12-10",
+          "opp": "DEN",
+          "h": 1,
+          "pf": 142,
+          "pa": 117,
+          "pf1": 61,
+          "pa1": 55
+        },
+        {
+          "d": "12-12",
+          "opp": "CLE",
+          "h": 0,
+          "pf": 116,
+          "pa": 106,
+          "pf1": 51,
+          "pa1": 57
+        },
+        {
+          "d": "12-14",
+          "opp": "MEM",
+          "h": 0,
+          "pf": 129,
+          "pa": 135,
+          "pf1": 63,
+          "pa1": 67
+        },
+        {
+          "d": "12-16",
+          "opp": "IND",
+          "h": 0,
+          "pf": 106,
+          "pa": 129,
+          "pf1": 53,
+          "pa1": 63
+        },
+        {
+          "d": "12-18",
+          "opp": "TOR",
+          "h": 0,
+          "pf": 112,
+          "pa": 115,
+          "pf1": 49,
+          "pa1": 54
+        },
+        {
+          "d": "12-20",
+          "opp": "MIL",
+          "h": 0,
+          "pf": 116,
+          "pa": 101,
+          "pf1": 47,
+          "pa1": 53
+        },
+        {
+          "d": "12-22",
+          "opp": "DAL",
+          "h": 1,
+          "pf": 118,
+          "pa": 128,
+          "pf1": 58,
+          "pa1": 66
+        },
+        {
+          "d": "12-23",
+          "opp": "LAC",
+          "h": 0,
+          "pf": 109,
+          "pa": 114,
+          "pf1": 46,
+          "pa1": 58
+        },
+        {
+          "d": "12-25",
+          "opp": "DEN",
+          "h": 1,
+          "pf": 108,
+          "pa": 116,
+          "pf1": 59,
+          "pa1": 55
+        },
+        {
+          "d": "12-27",
+          "opp": "MIN",
+          "h": 1,
+          "pf": 105,
+          "pa": 104,
+          "pf1": 55,
+          "pa1": 48
+        }
+      ],
+      "notes": "Totales NBA requieren confirmación de mercado (RLM o Sharp Money)",
+      "sparkline": [
+        {
+          "timestamp": "2026-12-27T18:51:08.634530+00:00",
+          "home_line": 218.5,
+          "is_opening": true,
+          "is_closing": false
+        },
+        {
+          "timestamp": "2026-12-28T04:51:08.634530+00:00",
+          "home_line": 218.5,
+          "is_opening": false,
+          "is_closing": false
+        },
+        {
+          "timestamp": "2026-12-28T08:11:11.095704+00:00",
+          "home_line": 218.5,
+          "is_opening": false,
+          "is_closing": false
+        },
+        {
+          "timestamp": "2026-12-28T09:11:17.459364+00:00",
+          "home_line": 218.5,
+          "is_opening": false,
+          "is_closing": false
+        },
+        {
+          "timestamp": "2026-12-28T10:11:17.504406+00:00",
+          "home_line": 218.5,
+          "is_opening": false,
+          "is_closing": false
+        },
+        {
+          "timestamp": "2026-12-28T11:11:11.342070+00:00",
+          "home_line": 218.5,
+          "is_opening": false,
+          "is_closing": false
+        },
+        {
+          "timestamp": "2026-12-28T13:11:08.858106+00:00",
+          "home_line": 218.5,
+          "is_opening": false,
+          "is_closing": false
+        },
+        {
+          "timestamp": "2026-12-28T14:11:12.212417+00:00",
+          "home_line": 219.5,
+          "is_opening": false,
+          "is_closing": false
+        },
+        {
+          "timestamp": "2026-12-28T17:11:08.143667+00:00",
+          "home_line": 219.5,
+          "is_opening": false,
+          "is_closing": false
+        },
+        {
+          "timestamp": "2026-12-28T19:51:10.912880+00:00",
+          "home_line": 219.5,
+          "is_opening": false,
+          "is_closing": false
+        },
+        {
+          "timestamp": "2026-12-28T21:31:07.333810+00:00",
+          "home_line": 219.5,
+          "is_opening": false,
+          "is_closing": false
+        },
+        {
+          "timestamp": "2026-12-28T23:31:11.010460+00:00",
+          "home_line": 219.5,
+          "is_opening": false,
+          "is_closing": false
+        },
+        {
+          "timestamp": "2026-12-29T00:11:11.699045+00:00",
+          "home_line": 219.5,
+          "is_opening": false,
+          "is_closing": false
+        },
+        {
+          "timestamp": "2026-12-29T01:11:11.546648+00:00",
+          "home_line": 219.5,
+          "is_opening": false,
+          "is_closing": false
+        }
+      ]
+    },
+    "siblingMoneyline": {
+      "game_id": "nba_an_295661",
+      "market": "moneyline",
+      "edge_unit": "prob_pct",
+      "sport": "NBA",
+      "home_team": "Phoenix Suns",
+      "away_team": "Golden State Warriors",
+      "commence_time": "2026-12-29T02:00:00+00:00",
+      "status": "scheduled",
+      "bookmaker": "consensus",
+      "opening_line": 75.61,
+      "current_line": 75.1,
+      "line_move": -0.51,
+      "prob_move_pct": -0.51,
+      "fair_line": 71.2,
+      "fair_total": 223.0,
+      "moneyline": {
+        "projected_home_pts": 114.0,
+        "projected_away_pts": 106.8,
+        "home_win_prob_pct": 71.2,
+        "away_win_prob_pct": 28.8,
+        "home_fair_odds": -247,
+        "away_fair_odds": 247,
+        "home_market_odds": -357.0,
+        "away_market_odds": 286.0,
+        "home_ev_pct": -8.86,
+        "away_ev_pct": 11.17,
+        "model_home_pts": 113.9,
+        "model_away_pts": 109.1,
+        "market_weight_pct": 65.0
+      },
+      "nhl_context": null,
+      "stat_edge": 3.9,
+      "recommended_side": "Golden State Warriors ML (+286)",
+      "recommended_team": "Golden State Warriors",
+      "side_key": "away",
+      "side_fair_line": 28.8,
+      "side_market_line": 24.9,
+      "side_odds": 286.0,
+      "odds_missing": false,
+      "side_opening_odds": 295.0,
+      "simulations": 10000,
+      "cover_prob_pct": 28.8,
+      "push_prob_pct": 0.0,
+      "implied_prob_pct": 25.9,
+      "ev_pct": 11.17,
+      "kelly_units": 0.0,
+      "confluence_score": 1,
+      "confluence_pillars": {
+        "fair_line": true,
+        "sharp_money": false,
+        "rlm": false
+      },
+      "confluence_label": "1/3 · Pasar",
+      "confidence_score": 42,
+      "confidence_tier": "low",
+      "confidence_label": "Pasar",
+      "sides": [
+        {
+          "key": "away",
+          "team": "Golden State Warriors",
+          "label": "Golden State Warriors ML (+286)",
+          "market_line": 24.9,
+          "opening_line": 24.4,
+          "fair_line": 28.8,
+          "market_prob": 24.9,
+          "opening_prob": 24.4,
+          "fair_prob": 28.8,
+          "odds": 286.0,
+          "edge_pts": 3.9,
+          "bets_pct": 20.0,
+          "money_pct": 31.0,
+          "pillars": {
+            "fair_line": true,
+            "sharp_money": false,
+            "rlm": false
+          },
+          "score": 1,
+          "cover_prob_pct": 28.8,
+          "ev_pct": 11.17,
+          "odds_missing": false,
+          "market_against": false,
+          "injury_shock": false
+        },
+        {
+          "key": "home",
+          "team": "Phoenix Suns",
+          "label": "Phoenix Suns ML (-357)",
+          "market_line": 75.1,
+          "opening_line": 75.6,
+          "fair_line": 71.2,
+          "market_prob": 75.1,
+          "opening_prob": 75.6,
+          "fair_prob": 71.2,
+          "odds": -357.0,
+          "edge_pts": -3.9,
+          "bets_pct": 80.0,
+          "money_pct": 69.0,
+          "pillars": {
+            "fair_line": false,
+            "sharp_money": false,
+            "rlm": false
+          },
+          "score": 0,
+          "cover_prob_pct": 71.2,
+          "ev_pct": -8.86,
+          "odds_missing": false,
+          "market_against": false,
+          "injury_shock": false
+        }
+      ],
+      "verdict": "SKIP",
+      "verdict_reason": "Sin confluencia suficiente o ventaja demasiado pequeña",
+      "tier": 0,
+      "stake_units": 0.0,
+      "rlm_detected": false,
+      "rlm_side": null,
+      "sharp_money_detected": false,
+      "sharp_side": null,
+      "money_diff_pct": 11.0,
+      "injury_shock": false,
+      "stale_consensus": false,
+      "key_number_crossed": null,
+      "home_bets_pct": 80.0,
+      "away_bets_pct": 20.0,
+      "home_money_pct": 69.0,
+      "away_money_pct": 31.0,
+      "home_rest_days": 1,
+      "away_rest_days": 0,
+      "rest_adjustment": 1.5,
+      "is_neutral": false,
+      "is_indoor": true,
+      "weather_condition": null,
+      "travel_adjustment": 0.0,
+      "weather_total_adjustment": 0.0,
+      "home_injury_flag": false,
+      "away_injury_flag": true,
+      "home_injury_impact": 1.2,
+      "away_injury_impact": 2.92,
+      "injury_adjustment": 1.72,
+      "home_injuries": [],
+      "away_injuries": [],
+      "home_defensive_context": [
+        {
+          "category": "vulnerability",
+          "metric_key": "opp_pts_2nd",
+          "rank": 1,
+          "value": 18.0,
+          "unit_label": "18.0 pts/p",
+          "label_es": "Permiten más puntos de segunda oportunidad"
+        },
+        {
+          "category": "vulnerability",
+          "metric_key": "opp_reb",
+          "rank": 7,
+          "value": 45.2,
+          "unit_label": "45.2 reb/p",
+          "label_es": "Permiten el 7° más de rebotes al rival"
+        }
+      ],
+      "away_defensive_context": [
+        {
+          "category": "vulnerability",
+          "metric_key": "opp_pts_fb",
+          "rank": 5,
+          "value": 15.9,
+          "unit_label": "15.9 pts/p",
+          "label_es": "Permiten el 5° más de puntos en contraataque"
+        },
+        {
+          "category": "vulnerability",
+          "metric_key": "opp_ast",
+          "rank": 6,
+          "value": 28.0,
+          "unit_label": "28.0 ast/p",
+          "label_es": "Permiten el 6° más de asistencias al rival"
+        }
+      ],
+      "home_matchup": {
+        "off": {
+          "ast_rate": [
+            0.6083,
+            10
+          ],
+          "efg_pct": [
+            0.5411,
+            55
+          ],
+          "fg2_pct": [
+            0.5396,
+            52
+          ],
+          "fg3_pct": [
+            0.3623,
+            66
+          ],
+          "fg3m_pg": [
+            12.5,
+            34
+          ],
+          "ft_rate": [
+            0.1977,
+            28
+          ],
+          "off_rtg": [
+            113.0668,
+            62
+          ],
+          "oreb_pct": [
+            0.2755,
+            52
+          ],
+          "pts_pg": [
+            111.9,
+            41
+          ],
+          "tov_pct": [
+            0.1344,
+            72
+          ],
+          "ts_pct": [
+            0.5752,
+            45
+          ]
+        },
+        "def": {
+          "ast_rate": [
+            0.6381,
+            76
+          ],
+          "efg_pct": [
+            0.5472,
+            28
+          ],
+          "fg2_pct": [
+            0.5358,
+            66
+          ],
+          "fg3_pct": [
+            0.3761,
+            7
+          ],
+          "fg3m_pg": [
+            13.2,
+            62
+          ],
+          "ft_rate": [
+            0.2166,
+            31
+          ],
+          "off_rtg": [
+            114.3587,
+            31
+          ],
+          "oreb_pct": [
+            0.3129,
+            0
+          ],
+          "pts_pg": [
+            113.7,
+            38
+          ],
+          "tov_pct": [
+            0.1519,
+            79
+          ],
+          "ts_pct": [
+            0.5823,
+            34
+          ]
+        },
+        "games": 31
+      },
+      "away_matchup": {
+        "off": {
+          "ast_rate": [
+            0.7172,
+            100
+          ],
+          "efg_pct": [
+            0.5377,
+            48
+          ],
+          "fg2_pct": [
+            0.5383,
+            48
+          ],
+          "fg3_pct": [
+            0.358,
+            55
+          ],
+          "fg3m_pg": [
+            15.0,
+            93
+          ],
+          "ft_rate": [
+            0.2135,
+            45
+          ],
+          "off_rtg": [
+            112.2433,
+            48
+          ],
+          "oreb_pct": [
+            0.3014,
+            86
+          ],
+          "pts_pg": [
+            112.8,
+            52
+          ],
+          "tov_pct": [
+            0.1572,
+            10
+          ],
+          "ts_pct": [
+            0.5761,
+            48
+          ]
+        },
+        "def": {
+          "ast_rate": [
+            0.6983,
+            0
+          ],
+          "efg_pct": [
+            0.5468,
+            31
+          ],
+          "fg2_pct": [
+            0.5601,
+            17
+          ],
+          "fg3_pct": [
+            0.3532,
+            59
+          ],
+          "fg3m_pg": [
+            13.6,
+            38
+          ],
+          "ft_rate": [
+            0.2021,
+            69
+          ],
+          "off_rtg": [
+            113.1605,
+            45
+          ],
+          "oreb_pct": [
+            0.2817,
+            34
+          ],
+          "pts_pg": [
+            113.5,
+            41
+          ],
+          "tov_pct": [
+            0.1476,
+            72
+          ],
+          "ts_pct": [
+            0.5821,
+            38
+          ]
+        },
+        "games": 32
+      },
+      "home_recent_games": [
+        {
+          "d": "12-06",
+          "opp": "HOU",
+          "h": 0,
+          "pf": 110,
+          "pa": 121,
+          "pf1": 51,
+          "pa1": 72
+        },
+        {
+          "d": "12-10",
+          "opp": "OKC",
+          "h": 1,
+          "pf": 104,
+          "pa": 123,
+          "pf1": 57,
+          "pa1": 59
+        },
+        {
+          "d": "12-12",
+          "opp": "MIN",
+          "h": 1,
+          "pf": 119,
+          "pa": 131,
+          "pf1": 48,
+          "pa1": 71
+        },
+        {
+          "d": "12-14",
+          "opp": "ATL",
+          "h": 1,
+          "pf": 124,
+          "pa": 106,
+          "pf1": 64,
+          "pa1": 58
+        },
+        {
+          "d": "12-16",
+          "opp": "DET",
+          "h": 0,
+          "pf": 120,
+          "pa": 108,
+          "pf1": 64,
+          "pa1": 48
+        },
+        {
+          "d": "12-18",
+          "opp": "MIL",
+          "h": 0,
+          "pf": 119,
+          "pa": 113,
+          "pf1": 60,
+          "pa1": 45
+        },
+        {
+          "d": "12-20",
+          "opp": "MEM",
+          "h": 0,
+          "pf": 105,
+          "pa": 96,
+          "pf1": 48,
+          "pa1": 49
+        },
+        {
+          "d": "12-21",
+          "opp": "MIN",
+          "h": 0,
+          "pf": 119,
+          "pa": 113,
+          "pf1": 65,
+          "pa1": 58
+        },
+        {
+          "d": "12-23",
+          "opp": "IND",
+          "h": 1,
+          "pf": 82,
+          "pa": 111,
+          "pf1": 49,
+          "pa1": 52
+        },
+        {
+          "d": "12-26",
+          "opp": "DAL",
+          "h": 0,
+          "pf": 109,
+          "pa": 117,
+          "pf1": 55,
+          "pa1": 52
+        }
+      ],
+      "away_recent_games": [
+        {
+          "d": "12-10",
+          "opp": "DEN",
+          "h": 1,
+          "pf": 142,
+          "pa": 117,
+          "pf1": 61,
+          "pa1": 55
+        },
+        {
+          "d": "12-12",
+          "opp": "CLE",
+          "h": 0,
+          "pf": 116,
+          "pa": 106,
+          "pf1": 51,
+          "pa1": 57
+        },
+        {
+          "d": "12-14",
+          "opp": "MEM",
+          "h": 0,
+          "pf": 129,
+          "pa": 135,
+          "pf1": 63,
+          "pa1": 67
+        },
+        {
+          "d": "12-16",
+          "opp": "IND",
+          "h": 0,
+          "pf": 106,
+          "pa": 129,
+          "pf1": 53,
+          "pa1": 63
+        },
+        {
+          "d": "12-18",
+          "opp": "TOR",
+          "h": 0,
+          "pf": 112,
+          "pa": 115,
+          "pf1": 49,
+          "pa1": 54
+        },
+        {
+          "d": "12-20",
+          "opp": "MIL",
+          "h": 0,
+          "pf": 116,
+          "pa": 101,
+          "pf1": 47,
+          "pa1": 53
+        },
+        {
+          "d": "12-22",
+          "opp": "DAL",
+          "h": 1,
+          "pf": 118,
+          "pa": 128,
+          "pf1": 58,
+          "pa1": 66
+        },
+        {
+          "d": "12-23",
+          "opp": "LAC",
+          "h": 0,
+          "pf": 109,
+          "pa": 114,
+          "pf1": 46,
+          "pa1": 58
+        },
+        {
+          "d": "12-25",
+          "opp": "DEN",
+          "h": 1,
+          "pf": 108,
+          "pa": 116,
+          "pf1": 59,
+          "pa1": 55
+        },
+        {
+          "d": "12-27",
+          "opp": "MIN",
+          "h": 1,
+          "pf": 105,
+          "pa": 104,
+          "pf1": 55,
+          "pa1": 48
+        }
+      ],
+      "notes": "Sin confluencia suficiente o ventaja demasiado pequeña",
+      "sparkline": [
+        {
+          "timestamp": "2026-12-27T18:51:08.634530+00:00",
+          "home_line": 75.61,
+          "is_opening": true,
+          "is_closing": false
+        },
+        {
+          "timestamp": "2026-12-28T04:51:08.634530+00:00",
+          "home_line": 76.27,
+          "is_opening": false,
+          "is_closing": false
+        },
+        {
+          "timestamp": "2026-12-28T05:11:08.803114+00:00",
+          "home_line": 77.11,
+          "is_opening": false,
+          "is_closing": false
+        },
+        {
+          "timestamp": "2026-12-28T05:31:07.359140+00:00",
+          "home_line": 76.91,
+          "is_opening": false,
+          "is_closing": false
+        },
+        {
+          "timestamp": "2026-12-28T05:51:06.877357+00:00",
+          "home_line": 76.95,
+          "is_opening": false,
+          "is_closing": false
+        },
+        {
+          "timestamp": "2026-12-28T07:11:19.243001+00:00",
+          "home_line": 76.95,
+          "is_opening": false,
+          "is_closing": false
+        },
+        {
+          "timestamp": "2026-12-28T10:11:17.504406+00:00",
+          "home_line": 77.08,
+          "is_opening": false,
+          "is_closing": false
+        },
+        {
+          "timestamp": "2026-12-28T11:11:11.342070+00:00",
+          "home_line": 77.02,
+          "is_opening": false,
+          "is_closing": false
+        },
+        {
+          "timestamp": "2026-12-28T13:11:08.858106+00:00",
+          "home_line": 75.84,
+          "is_opening": false,
+          "is_closing": false
+        },
+        {
+          "timestamp": "2026-12-28T14:11:12.212417+00:00",
+          "home_line": 75.54,
+          "is_opening": false,
+          "is_closing": false
+        },
+        {
+          "timestamp": "2026-12-28T17:11:08.143667+00:00",
+          "home_line": 75.66,
+          "is_opening": false,
+          "is_closing": false
+        },
+        {
+          "timestamp": "2026-12-28T17:51:18.417195+00:00",
+          "home_line": 75.75,
+          "is_opening": false,
+          "is_closing": false
+        },
+        {
+          "timestamp": "2026-12-28T20:31:08.785391+00:00",
+          "home_line": 75.7,
+          "is_opening": false,
+          "is_closing": false
+        },
+        {
+          "timestamp": "2026-12-28T22:51:40.367575+00:00",
+          "home_line": 75.62,
+          "is_opening": false,
+          "is_closing": false
+        },
+        {
+          "timestamp": "2026-12-28T23:51:08.399666+00:00",
+          "home_line": 75.68,
+          "is_opening": false,
+          "is_closing": false
+        },
+        {
+          "timestamp": "2026-12-29T00:11:11.699045+00:00",
+          "home_line": 75.37,
+          "is_opening": false,
+          "is_closing": false
+        },
+        {
+          "timestamp": "2026-12-29T00:51:32.391997+00:00",
+          "home_line": 75.13,
+          "is_opening": false,
+          "is_closing": false
+        },
+        {
+          "timestamp": "2026-12-29T01:11:11.546648+00:00",
+          "home_line": 75.1,
+          "is_opening": false,
+          "is_closing": false
+        }
+      ]
+    }
+  },
+  "audit": [
+    {
+      "clv_unit": "pts",
+      "side_odds": -111.0,
+      "taken_novig_prob": null,
+      "closing_novig_prob": null,
+      "clv_method": "line_novig_sym_v2",
+      "model_version": "v1_cloud_ridge_live_anchor|inj:v6_official_pdf_single_040",
+      "quality_flag": null,
+      "id": 478,
+      "sport": "NBA",
+      "market": "spreads",
+      "game_id": "nba_an_295657",
+      "matchup": "Memphis Grizzlies @ Los Angeles Lakers",
+      "recommended_side": "Memphis Grizzlies +2.5",
+      "fair_line": -0.84,
+      "market_line_at_signal": 2.5,
+      "closing_line": 1.7,
+      "clv_points": 0.77,
+      "rlm_detected": false,
+      "sharp_money_detected": true,
+      "tier": 1,
+      "stake_units": 0.75,
+      "bookmaker": "consensus",
+      "home_score": 110,
+      "away_score": 98,
+      "outcome": "loss",
+      "profit_units": -0.75,
+      "odds_missing": false,
+      "commence_time": "2026-12-28T02:00:00+00:00",
+      "timestamp": "2026-12-27T13:11:24.338001+00:00",
+      "at_start": {
+        "state": "skip"
+      }
+    },
+    {
+      "clv_unit": "pts",
+      "side_odds": -112.0,
+      "taken_novig_prob": null,
+      "closing_novig_prob": null,
+      "clv_method": "line_novig_sym_v2",
+      "model_version": "v1_cloud_ridge_live_anchor|inj:v6_official_pdf_single_040",
+      "quality_flag": null,
+      "id": 468,
+      "sport": "NBA",
+      "market": "spreads",
+      "game_id": "nba_an_295658",
+      "matchup": "Philadelphia 76ers @ Los Angeles Clippers",
+      "recommended_side": "Los Angeles Clippers +8.5",
+      "fair_line": 4.3,
+      "market_line_at_signal": 8.5,
+      "closing_line": 11.16,
+      "clv_points": -2.9,
+      "rlm_detected": false,
+      "sharp_money_detected": false,
+      "tier": 2,
+      "stake_units": 0.5,
+      "bookmaker": "consensus",
+      "home_score": 117,
+      "away_score": 119,
+      "outcome": "win",
+      "profit_units": 0.45,
+      "odds_missing": false,
+      "commence_time": "2026-12-28T02:00:00+00:00",
+      "timestamp": "2026-12-27T05:11:31.522695+00:00",
+      "at_start": {
+        "state": "skip"
+      }
+    },
+    {
+      "clv_unit": "pts",
+      "side_odds": -111.0,
+      "taken_novig_prob": null,
+      "closing_novig_prob": null,
+      "clv_method": "line_novig_sym_v2",
+      "model_version": "v1_cloud_ridge_live_anchor|inj:v6_official_pdf_single_040",
+      "quality_flag": null,
+      "id": 464,
+      "sport": "NBA",
+      "market": "spreads",
+      "game_id": "nba_an_295655",
+      "matchup": "Indiana Pacers @ Denver Nuggets",
+      "recommended_side": "Indiana Pacers +8.5",
+      "fair_line": 1.73,
+      "market_line_at_signal": 8.5,
+      "closing_line": 12.2,
+      "clv_points": -3.7,
+      "rlm_detected": false,
+      "sharp_money_detected": false,
+      "tier": 2,
+      "stake_units": 0.5,
+      "bookmaker": "consensus",
+      "home_score": 125,
+      "away_score": 102,
+      "outcome": "loss",
+      "profit_units": -0.5,
+      "odds_missing": false,
+      "commence_time": "2026-12-28T01:00:00+00:00",
+      "timestamp": "2026-12-27T01:51:21.252830+00:00",
+      "at_start": {
+        "state": "skip"
+      }
+    },
+    {
+      "clv_unit": "pts",
+      "side_odds": -111.0,
+      "taken_novig_prob": null,
+      "closing_novig_prob": null,
+      "clv_method": "line_novig_sym_v2",
+      "model_version": "v1_cloud_ridge_live_anchor|inj:v6_official_pdf_single_040",
+      "quality_flag": null,
+      "id": 476,
+      "sport": "NBA",
+      "market": "spreads",
+      "game_id": "nba_an_295654",
+      "matchup": "Portland Trail Blazers @ Detroit Pistons",
+      "recommended_side": "Portland Trail Blazers +3.5",
+      "fair_line": 0.81,
+      "market_line_at_signal": 3.5,
+      "closing_line": 1.7,
+      "clv_points": 1.7,
+      "rlm_detected": false,
+      "sharp_money_detected": true,
+      "tier": 1,
+      "stake_units": 0.75,
+      "bookmaker": "consensus",
+      "home_score": 104,
+      "away_score": 97,
+      "outcome": "loss",
+      "profit_units": -0.75,
+      "odds_missing": false,
+      "commence_time": "2026-12-28T00:00:00+00:00",
+      "timestamp": "2026-12-27T12:11:29.518675+00:00",
+      "at_start": {
+        "state": "skip"
+      }
+    },
+    {
+      "clv_unit": "pts",
+      "side_odds": -108.0,
+      "taken_novig_prob": null,
+      "closing_novig_prob": null,
+      "clv_method": "line_novig_sym_v2",
+      "model_version": "v1_cloud_ridge_live_anchor|inj:v6_official_pdf_single_040",
+      "quality_flag": null,
+      "id": 474,
+      "sport": "NBA",
+      "market": "spreads",
+      "game_id": "nba_an_295648",
+      "matchup": "Charlotte Hornets @ Miami Heat",
+      "recommended_side": "Charlotte Hornets +9.5",
+      "fair_line": 5.3,
+      "market_line_at_signal": 9.5,
+      "closing_line": 10.26,
+      "clv_points": -0.69,
+      "rlm_detected": false,
+      "sharp_money_detected": false,
+      "tier": 2,
+      "stake_units": 0.5,
+      "bookmaker": "consensus",
+      "home_score": 123,
+      "away_score": 129,
+      "outcome": "win",
+      "profit_units": 0.46,
+      "odds_missing": false,
+      "commence_time": "2026-12-27T23:00:00+00:00",
+      "timestamp": "2026-12-27T11:11:41.677717+00:00",
+      "at_start": {
+        "state": "skip"
+      }
+    },
+    {
+      "clv_unit": "pts",
+      "side_odds": -112.0,
+      "taken_novig_prob": null,
+      "closing_novig_prob": null,
+      "clv_method": "line_novig_sym_v2",
+      "model_version": "v1_cloud_ridge_live_anchor|inj:v6_official_pdf_single_040",
+      "quality_flag": null,
+      "id": 467,
+      "sport": "NBA",
+      "market": "spreads",
+      "game_id": "nba_an_295650",
+      "matchup": "Washington Wizards @ Cleveland Cavaliers",
+      "recommended_side": "Washington Wizards +11.5",
+      "fair_line": 7.03,
+      "market_line_at_signal": 11.5,
+      "closing_line": 10.16,
+      "clv_points": 1.2,
+      "rlm_detected": false,
+      "sharp_money_detected": false,
+      "tier": 2,
+      "stake_units": 0.5,
+      "bookmaker": "consensus",
+      "home_score": 123,
+      "away_score": 104,
+      "outcome": "loss",
+      "profit_units": -0.5,
+      "odds_missing": false,
+      "commence_time": "2026-12-27T23:00:00+00:00",
+      "timestamp": "2026-12-27T05:11:31.395269+00:00",
+      "at_start": {
+        "state": "skip"
+      }
+    },
+    {
+      "clv_unit": "pts",
+      "side_odds": -115.0,
+      "taken_novig_prob": null,
+      "closing_novig_prob": null,
+      "clv_method": "line_novig_sym_v2",
+      "model_version": "v1_cloud_ridge_live_anchor|inj:v6_official_pdf_single_040",
+      "quality_flag": null,
+      "id": 462,
+      "sport": "NBA",
+      "market": "spreads",
+      "game_id": "nba_an_295649",
+      "matchup": "Brooklyn Nets @ New York Knicks",
+      "recommended_side": "Brooklyn Nets +10.5",
+      "fair_line": 5.79,
+      "market_line_at_signal": 10.5,
+      "closing_line": 10.63,
+      "clv_points": -0.4,
+      "rlm_detected": false,
+      "sharp_money_detected": false,
+      "tier": 2,
+      "stake_units": 0.5,
+      "bookmaker": "consensus",
+      "home_score": 115,
+      "away_score": 106,
+      "outcome": "win",
+      "profit_units": 0.43,
+      "odds_missing": false,
+      "commence_time": "2026-12-27T23:00:00+00:00",
+      "timestamp": "2026-12-27T01:11:20.517864+00:00",
+      "at_start": {
+        "state": "same",
+        "side": "Brooklyn Nets +10.5",
+        "outcome": "win"
+      }
+    },
+    {
+      "clv_unit": "pts",
+      "side_odds": -110.0,
+      "taken_novig_prob": null,
+      "closing_novig_prob": null,
+      "clv_method": "line_novig_sym_v2",
+      "model_version": "v1_cloud_ridge_live_anchor|inj:v6_official_pdf_single_040",
+      "quality_flag": null,
+      "id": 463,
+      "sport": "NBA",
+      "market": "spreads",
+      "game_id": "nba_an_295647",
+      "matchup": "Oklahoma City Thunder @ Houston Rockets",
+      "recommended_side": "Houston Rockets -14.5",
+      "fair_line": -9.8,
+      "market_line_at_signal": -14.5,
+      "closing_line": -17.6,
+      "clv_points": 3.03,
+      "rlm_detected": true,
+      "sharp_money_detected": true,
+      "tier": 2,
+      "stake_units": 0.5,
+      "bookmaker": "consensus",
+      "home_score": 102,
+      "away_score": 119,
+      "outcome": "loss",
+      "profit_units": -0.5,
+      "odds_missing": false,
+      "commence_time": "2026-12-27T20:30:00+00:00",
+      "timestamp": "2026-12-27T01:51:21.109048+00:00",
+      "at_start": {
+        "state": "skip"
+      }
+    },
+    {
+      "clv_unit": "pts",
+      "side_odds": -106.0,
+      "taken_novig_prob": null,
+      "closing_novig_prob": null,
+      "clv_method": "line_novig_sym_v2",
+      "model_version": "v1_cloud_ridge_live_anchor|inj:v6_official_pdf_single_040",
+      "quality_flag": null,
+      "id": 458,
+      "sport": "NBA",
+      "market": "spreads",
+      "game_id": "nba_an_295644",
+      "matchup": "Detroit Pistons @ Chicago Bulls",
+      "recommended_side": "Chicago Bulls +3.5",
+      "fair_line": 1.1,
+      "market_line_at_signal": 3.5,
+      "closing_line": 4.5,
+      "clv_points": -0.7,
+      "rlm_detected": false,
+      "sharp_money_detected": true,
+      "tier": 1,
+      "stake_units": 0.75,
+      "bookmaker": "consensus",
+      "home_score": 106,
+      "away_score": 115,
+      "outcome": "loss",
+      "profit_units": -0.75,
+      "odds_missing": false,
+      "commence_time": "2026-12-27T01:00:00+00:00",
+      "timestamp": "2026-12-26T14:11:21.348289+00:00",
+      "at_start": {
+        "state": "skip"
+      }
+    },
+    {
+      "clv_unit": "pts",
+      "side_odds": -107.0,
+      "taken_novig_prob": null,
+      "closing_novig_prob": null,
+      "clv_method": "line_novig_sym_v2",
+      "model_version": "v1_cloud_ridge_live_anchor|inj:v6_official_pdf_single_040",
+      "quality_flag": null,
+      "id": 460,
+      "sport": "NBA",
+      "market": "spreads",
+      "game_id": "nba_an_295642",
+      "matchup": "New Orleans Pelicans @ Brooklyn Nets",
+      "recommended_side": "New Orleans Pelicans +1.5",
+      "fair_line": 3.44,
+      "market_line_at_signal": 1.5,
+      "closing_line": 2.36,
+      "clv_points": -0.66,
+      "rlm_detected": true,
+      "sharp_money_detected": true,
+      "tier": 2,
+      "stake_units": 0.5,
+      "bookmaker": "consensus",
+      "home_score": 113,
+      "away_score": 110,
+      "outcome": "loss",
+      "profit_units": -0.5,
+      "odds_missing": false,
+      "commence_time": "2026-12-26T23:00:00+00:00",
+      "timestamp": "2026-12-26T20:31:28.673568+00:00",
+      "at_start": {
+        "state": "skip"
+      }
+    },
+    {
+      "clv_unit": "pts",
+      "side_odds": -104.0,
+      "taken_novig_prob": null,
+      "closing_novig_prob": null,
+      "clv_method": "line_novig_sym_v2",
+      "model_version": "v1_cloud_ridge_live_anchor|inj:v6_official_pdf_single_040",
+      "quality_flag": null,
+      "id": 459,
+      "sport": "NBA",
+      "market": "spreads",
+      "game_id": "nba_an_295641",
+      "matchup": "Indiana Pacers @ Utah Jazz",
+      "recommended_side": "Utah Jazz +2.5",
+      "fair_line": 5.74,
+      "market_line_at_signal": 2.5,
+      "closing_line": 2.23,
+      "clv_points": 0.74,
+      "rlm_detected": true,
+      "sharp_money_detected": true,
+      "tier": 2,
+      "stake_units": 0.5,
+      "bookmaker": "consensus",
+      "home_score": 114,
+      "away_score": 118,
+      "outcome": "loss",
+      "profit_units": -0.5,
+      "odds_missing": false,
+      "commence_time": "2026-12-26T22:00:00+00:00",
+      "timestamp": "2026-12-26T15:51:26.132143+00:00",
+      "at_start": {
+        "state": "same",
+        "side": "Utah Jazz +2.5",
+        "outcome": "loss"
+      }
+    },
+    {
+      "clv_unit": "pts",
+      "side_odds": -113.0,
+      "taken_novig_prob": null,
+      "closing_novig_prob": null,
+      "clv_method": "line_novig_sym_v2",
+      "model_version": "v1_cloud_ridge_live_anchor|inj:v6_official_pdf_single_040",
+      "quality_flag": null,
+      "id": 452,
+      "sport": "NBA",
+      "market": "spreads",
+      "game_id": "nba_an_295147",
+      "matchup": "Philadelphia 76ers @ Los Angeles Lakers",
+      "recommended_side": "Los Angeles Lakers -4.5",
+      "fair_line": -9.49,
+      "market_line_at_signal": -4.5,
+      "closing_line": -1.84,
+      "clv_points": -2.86,
+      "rlm_detected": true,
+      "sharp_money_detected": false,
+      "tier": 1,
+      "stake_units": 0.75,
+      "bookmaker": "consensus",
+      "home_score": 104,
+      "away_score": 126,
+      "outcome": "loss",
+      "profit_units": -0.75,
+      "odds_missing": false,
+      "commence_time": "2026-12-25T22:00:00+00:00",
+      "timestamp": "2026-12-24T05:11:24.303920+00:00",
+      "at_start": null
+    },
+    {
+      "clv_unit": "pts",
+      "side_odds": -105.0,
+      "taken_novig_prob": null,
+      "closing_novig_prob": null,
+      "clv_method": "line_novig_sym_v2",
+      "model_version": null,
+      "quality_flag": null,
+      "id": 415,
+      "sport": "NFL",
+      "market": "spreads",
+      "game_id": "nfl_an_291054",
+      "matchup": "Green Bay Packers @ Chicago Bears",
+      "recommended_side": "Chicago Bears -4.5",
+      "fair_line": -1.92,
+      "market_line_at_signal": -4.5,
+      "closing_line": -3.18,
+      "clv_points": -1.1,
+      "rlm_detected": true,
+      "sharp_money_detected": true,
+      "tier": 2,
+      "stake_units": 0.5,
+      "bookmaker": "consensus",
+      "home_score": 21,
+      "away_score": 19,
+      "outcome": "loss",
+      "profit_units": -0.5,
+      "odds_missing": false,
+      "commence_time": "2026-12-25T18:00:00+00:00",
+      "timestamp": "2026-12-21T01:31:26.882741+00:00",
+      "at_start": null
+    },
+    {
+      "clv_unit": "pts",
+      "side_odds": -109.0,
+      "taken_novig_prob": null,
+      "closing_novig_prob": null,
+      "clv_method": "line_novig_sym_v2",
+      "model_version": "v1_cloud_ridge_live_anchor|inj:v6_official_pdf_single_040",
+      "quality_flag": null,
+      "id": 450,
+      "sport": "NBA",
+      "market": "spreads",
+      "game_id": "nba_an_295636",
+      "matchup": "Denver Nuggets @ Los Angeles Lakers",
+      "recommended_side": "Denver Nuggets +3.5",
+      "fair_line": 5.6,
+      "market_line_at_signal": 3.5,
+      "closing_line": 3.23,
+      "clv_points": 0.44,
+      "rlm_detected": true,
+      "sharp_money_detected": true,
+      "tier": 2,
+      "stake_units": 0.5,
+      "bookmaker": "consensus",
+      "home_score": 110,
+      "away_score": 132,
+      "outcome": "win",
+      "profit_units": 0.46,
+      "odds_missing": false,
+      "commence_time": "2026-12-24T03:00:00+00:00",
+      "timestamp": "2026-12-24T00:51:24.682914+00:00",
+      "at_start": null
+    },
+    {
+      "clv_unit": "pts",
+      "side_odds": -114.0,
+      "taken_novig_prob": null,
+      "closing_novig_prob": null,
+      "clv_method": "line_novig_sym_v2",
+      "model_version": "v1_cloud_ridge_live_anchor|inj:v6_official_pdf_single_040",
+      "quality_flag": null,
+      "id": 441,
+      "sport": "NBA",
+      "market": "spreads",
+      "game_id": "nba_an_295634",
+      "matchup": "Oklahoma City Thunder @ New Orleans Pelicans",
+      "recommended_side": "Oklahoma City Thunder +1.5",
+      "fair_line": -2.71,
+      "market_line_at_signal": 1.5,
+      "closing_line": -2.3,
+      "clv_points": 3.53,
+      "rlm_detected": false,
+      "sharp_money_detected": false,
+      "tier": 2,
+      "stake_units": 0.5,
+      "bookmaker": "consensus",
+      "home_score": 98,
+      "away_score": 108,
+      "outcome": "win",
+      "profit_units": 0.44,
+      "odds_missing": false,
+      "commence_time": "2026-12-24T01:00:00+00:00",
+      "timestamp": "2026-12-23T05:11:25.287003+00:00",
+      "at_start": null
+    },
+    {
+      "clv_unit": "pts",
+      "side_odds": -111.0,
+      "taken_novig_prob": null,
+      "closing_novig_prob": null,
+      "clv_method": "line_novig_sym_v2",
+      "model_version": "v1_cloud_ridge_live_anchor|inj:v6_official_pdf_single_040",
+      "quality_flag": null,
+      "id": 446,
+      "sport": "NBA",
+      "market": "spreads",
+      "game_id": "nba_an_295630",
+      "matchup": "San Antonio Spurs @ Brooklyn Nets",
+      "recommended_side": "Brooklyn Nets +11.5",
+      "fair_line": 9.31,
+      "market_line_at_signal": 11.5,
+      "closing_line": 11.26,
+      "clv_points": 0.21,
+      "rlm_detected": false,
+      "sharp_money_detected": true,
+      "tier": 1,
+      "stake_units": 0.75,
+      "bookmaker": "consensus",
+      "home_score": 90,
+      "away_score": 94,
+      "outcome": "win",
+      "profit_units": 0.68,
+      "odds_missing": false,
+      "commence_time": "2026-12-24T00:30:00+00:00",
+      "timestamp": "2026-12-23T16:51:21.967855+00:00",
+      "at_start": null
+    },
+    {
+      "clv_unit": "pts",
+      "side_odds": -108.0,
+      "taken_novig_prob": null,
+      "closing_novig_prob": null,
+      "clv_method": "line_novig_sym_v2",
+      "model_version": "v1_cloud_ridge_live_anchor|inj:v6_official_pdf_single_040",
+      "quality_flag": null,
+      "id": 438,
+      "sport": "NBA",
+      "market": "spreads",
+      "game_id": "nba_an_295627",
+      "matchup": "Utah Jazz @ New York Knicks",
+      "recommended_side": "Utah Jazz +8.5",
+      "fair_line": 5.42,
+      "market_line_at_signal": 8.5,
+      "closing_line": 8.2,
+      "clv_points": 0.37,
+      "rlm_detected": false,
+      "sharp_money_detected": true,
+      "tier": 1,
+      "stake_units": 0.75,
+      "bookmaker": "consensus",
+      "home_score": 114,
+      "away_score": 127,
+      "outcome": "win",
+      "profit_units": 0.69,
+      "odds_missing": false,
+      "commence_time": "2026-12-24T00:30:00+00:00",
+      "timestamp": "2026-12-23T02:51:17.570855+00:00",
+      "at_start": null
+    },
+    {
+      "clv_unit": "pts",
+      "side_odds": -110.0,
+      "taken_novig_prob": null,
+      "closing_novig_prob": null,
+      "clv_method": "line_novig_sym_v2",
+      "model_version": "v1_cloud_ridge_live_anchor|inj:v6_official_pdf_single_040",
+      "quality_flag": null,
+      "id": 439,
+      "sport": "NBA",
+      "market": "spreads",
+      "game_id": "nba_an_295624",
+      "matchup": "Cleveland Cavaliers @ Washington Wizards",
+      "recommended_side": "Washington Wizards +7.5",
+      "fair_line": 1.77,
+      "market_line_at_signal": 7.5,
+      "closing_line": 10.43,
+      "clv_points": -2.93,
+      "rlm_detected": false,
+      "sharp_money_detected": false,
+      "tier": 2,
+      "stake_units": 0.5,
+      "bookmaker": "consensus",
+      "home_score": 112,
+      "away_score": 125,
+      "outcome": "loss",
+      "profit_units": -0.5,
+      "odds_missing": false,
+      "commence_time": "2026-12-24T00:00:00+00:00",
+      "timestamp": "2026-12-23T03:51:38.110723+00:00",
+      "at_start": null
+    },
+    {
+      "clv_unit": "pts",
+      "side_odds": -112.0,
+      "taken_novig_prob": null,
+      "closing_novig_prob": null,
+      "clv_method": "line_novig_sym_v2",
+      "model_version": "v1_cloud_ridge_live_anchor|inj:v6_official_pdf_single_040",
+      "quality_flag": null,
+      "id": 431,
+      "sport": "NBA",
+      "market": "spreads",
+      "game_id": "nba_an_295623",
+      "matchup": "Dallas Mavericks @ Golden State Warriors",
+      "recommended_side": "Dallas Mavericks +3.5",
+      "fair_line": -0.58,
+      "market_line_at_signal": 3.5,
+      "closing_line": -3.33,
+      "clv_points": 6.83,
+      "rlm_detected": false,
+      "sharp_money_detected": false,
+      "tier": 2,
+      "stake_units": 0.5,
+      "bookmaker": "consensus",
+      "home_score": 118,
+      "away_score": 128,
+      "outcome": "win",
+      "profit_units": 0.45,
+      "odds_missing": false,
+      "commence_time": "2026-12-23T03:30:00+00:00",
+      "timestamp": "2026-12-22T05:11:22.063334+00:00",
+      "at_start": null
+    },
+    {
+      "clv_unit": "pts",
+      "side_odds": -112.0,
+      "taken_novig_prob": null,
+      "closing_novig_prob": null,
+      "clv_method": "line_novig_sym_v2",
+      "model_version": null,
+      "quality_flag": null,
+      "id": 416,
+      "sport": "NBA",
+      "market": "spreads",
+      "game_id": "nba_an_295620",
+      "matchup": "Denver Nuggets @ Los Angeles Clippers",
+      "recommended_side": "Los Angeles Clippers +9.5",
+      "fair_line": 4.71,
+      "market_line_at_signal": 9.5,
+      "closing_line": 10.36,
+      "clv_points": -1.0,
+      "rlm_detected": false,
+      "sharp_money_detected": false,
+      "tier": 2,
+      "stake_units": 0.5,
+      "bookmaker": "consensus",
+      "home_score": 88,
+      "away_score": 126,
+      "outcome": "loss",
+      "profit_units": -0.5,
+      "odds_missing": false,
+      "commence_time": "2026-12-22T03:30:00+00:00",
+      "timestamp": "2026-12-21T05:11:27.033191+00:00",
+      "at_start": null
+    },
+    {
+      "clv_unit": "pts",
+      "side_odds": -115.0,
+      "taken_novig_prob": null,
+      "closing_novig_prob": null,
+      "clv_method": "line_novig_sym_v2",
+      "model_version": null,
+      "quality_flag": null,
+      "id": 426,
+      "sport": "NBA",
+      "market": "spreads",
+      "game_id": "nba_an_295619",
+      "matchup": "Indiana Pacers @ Los Angeles Lakers",
+      "recommended_side": "Indiana Pacers +10.5",
+      "fair_line": 6.75,
+      "market_line_at_signal": 10.5,
+      "closing_line": 10.26,
+      "clv_points": -0.14,
+      "rlm_detected": false,
+      "sharp_money_detected": true,
+      "tier": 1,
+      "stake_units": 0.75,
+      "bookmaker": "consensus",
+      "home_score": 109,
+      "away_score": 108,
+      "outcome": "win",
+      "profit_units": 0.65,
+      "odds_missing": false,
+      "commence_time": "2026-12-22T03:00:00+00:00",
+      "timestamp": "2026-12-21T13:11:27.083559+00:00",
+      "at_start": null
+    },
+    {
+      "clv_unit": "pts",
+      "side_odds": -112.0,
+      "taken_novig_prob": null,
+      "closing_novig_prob": null,
+      "clv_method": "line_novig_sym_v2",
+      "model_version": null,
+      "quality_flag": null,
+      "id": 423,
+      "sport": "NBA",
+      "market": "spreads",
+      "game_id": "nba_an_295617",
+      "matchup": "Milwaukee Bucks @ San Antonio Spurs",
+      "recommended_side": "San Antonio Spurs -14.5",
+      "fair_line": -18.73,
+      "market_line_at_signal": -14.5,
+      "closing_line": -12.44,
+      "clv_points": -2.3,
+      "rlm_detected": false,
+      "sharp_money_detected": false,
+      "tier": 2,
+      "stake_units": 0.5,
+      "bookmaker": "consensus",
+      "home_score": 118,
+      "away_score": 103,
+      "outcome": "win",
+      "profit_units": 0.45,
+      "odds_missing": false,
+      "commence_time": "2026-12-22T01:00:00+00:00",
+      "timestamp": "2026-12-21T11:11:42.697529+00:00",
+      "at_start": null
+    },
+    {
+      "clv_unit": "pts",
+      "side_odds": -107.0,
+      "taken_novig_prob": null,
+      "closing_novig_prob": null,
+      "clv_method": "line_novig_sym_v2",
+      "model_version": null,
+      "quality_flag": null,
+      "id": 417,
+      "sport": "NBA",
+      "market": "spreads",
+      "game_id": "nba_an_295616",
+      "matchup": "Phoenix Suns @ Minnesota Timberwolves",
+      "recommended_side": "Minnesota Timberwolves -9.5",
+      "fair_line": -6.79,
+      "market_line_at_signal": -9.5,
+      "closing_line": -8.33,
+      "clv_points": -1.0,
+      "rlm_detected": true,
+      "sharp_money_detected": true,
+      "tier": 2,
+      "stake_units": 0.5,
+      "bookmaker": "consensus",
+      "home_score": 113,
+      "away_score": 119,
+      "outcome": "loss",
+      "profit_units": -0.5,
+      "odds_missing": false,
+      "commence_time": "2026-12-22T01:00:00+00:00",
+      "timestamp": "2026-12-21T05:51:27.154099+00:00",
+      "at_start": null
+    },
+    {
+      "clv_unit": "pts",
+      "side_odds": -118.0,
+      "taken_novig_prob": null,
+      "closing_novig_prob": null,
+      "clv_method": "line_novig_sym_v2",
+      "model_version": null,
+      "quality_flag": null,
+      "id": 414,
+      "sport": "NBA",
+      "market": "spreads",
+      "game_id": "nba_an_295613",
+      "matchup": "Philadelphia 76ers @ Charlotte Hornets",
+      "recommended_side": "Charlotte Hornets +0.5",
+      "fair_line": -3.68,
+      "market_line_at_signal": 0.5,
+      "closing_line": 1.7,
+      "clv_points": -1.71,
+      "rlm_detected": false,
+      "sharp_money_detected": false,
+      "tier": 2,
+      "stake_units": 0.5,
+      "bookmaker": "consensus",
+      "home_score": 107,
+      "away_score": 96,
+      "outcome": "win",
+      "profit_units": 0.42,
+      "odds_missing": false,
+      "commence_time": "2026-12-22T00:00:00+00:00",
+      "timestamp": "2026-12-21T00:51:22.826148+00:00",
+      "at_start": null
+    },
+    {
+      "clv_unit": "pts",
+      "side_odds": -108.0,
+      "taken_novig_prob": null,
+      "closing_novig_prob": null,
+      "clv_method": "line_novig_sym_v2",
+      "model_version": null,
+      "quality_flag": null,
+      "id": 367,
+      "sport": "NFL",
+      "market": "spreads",
+      "game_id": "nfl_an_291042",
+      "matchup": "Cincinnati Bengals @ Carolina Panthers",
+      "recommended_side": "Carolina Panthers +3.5",
+      "fair_line": 1.89,
+      "market_line_at_signal": 3.5,
+      "closing_line": 3.45,
+      "clv_points": 0.1,
+      "rlm_detected": false,
+      "sharp_money_detected": true,
+      "tier": 1,
+      "stake_units": 0.75,
+      "bookmaker": "consensus",
+      "home_score": 45,
+      "away_score": 20,
+      "outcome": "win",
+      "profit_units": 0.69,
+      "odds_missing": false,
+      "commence_time": "2026-12-20T18:00:00+00:00",
+      "timestamp": "2026-12-15T23:31:20.879688+00:00",
+      "at_start": null
+    },
+    {
+      "clv_unit": "pts",
+      "side_odds": -105.0,
+      "taken_novig_prob": null,
+      "closing_novig_prob": null,
+      "clv_method": "line_novig_sym_v2",
+      "model_version": null,
+      "quality_flag": null,
+      "id": 397,
+      "sport": "NBA",
+      "market": "spreads",
+      "game_id": "nba_an_295600",
+      "matchup": "Los Angeles Lakers @ Denver Nuggets",
+      "recommended_side": "Los Angeles Lakers +2.5",
+      "fair_line": -1.88,
+      "market_line_at_signal": 2.5,
+      "closing_line": 6.5,
+      "clv_points": -3.76,
+      "rlm_detected": false,
+      "sharp_money_detected": false,
+      "tier": 2,
+      "stake_units": 0.5,
+      "bookmaker": "consensus",
+      "home_score": 106,
+      "away_score": 114,
+      "outcome": "win",
+      "profit_units": 0.48,
+      "odds_missing": false,
+      "commence_time": "2026-12-20T02:00:00+00:00",
+      "timestamp": "2026-12-19T04:31:20.152819+00:00",
+      "at_start": null
+    },
+    {
+      "clv_unit": "pts",
+      "side_odds": -101.0,
+      "taken_novig_prob": null,
+      "closing_novig_prob": null,
+      "clv_method": "line_novig_sym_v2",
+      "model_version": null,
+      "quality_flag": null,
+      "id": 396,
+      "sport": "NFL",
+      "market": "spreads",
+      "game_id": "nfl_an_291039",
+      "matchup": "Chicago Bears @ Buffalo Bills",
+      "recommended_side": "Buffalo Bills -3.5",
+      "fair_line": -5.25,
+      "market_line_at_signal": -3.5,
+      "closing_line": -3.07,
+      "clv_points": 0.0,
+      "rlm_detected": true,
+      "sharp_money_detected": false,
+      "tier": 1,
+      "stake_units": 0.75,
+      "bookmaker": "consensus",
+      "home_score": 34,
+      "away_score": 28,
+      "outcome": "win",
+      "profit_units": 0.74,
+      "odds_missing": false,
+      "commence_time": "2026-12-20T01:20:00+00:00",
+      "timestamp": "2026-12-19T01:11:23.534361+00:00",
+      "at_start": null
+    },
+    {
+      "clv_unit": "pts",
+      "side_odds": -108.0,
+      "taken_novig_prob": null,
+      "closing_novig_prob": null,
+      "clv_method": "line_novig_sym_v2",
+      "model_version": null,
+      "quality_flag": null,
+      "id": 400,
+      "sport": "NBA",
+      "market": "spreads",
+      "game_id": "nba_an_295597",
+      "matchup": "Portland Trail Blazers @ Charlotte Hornets",
+      "recommended_side": "Charlotte Hornets +4.5",
+      "fair_line": 1.71,
+      "market_line_at_signal": 4.5,
+      "closing_line": 3.7,
+      "clv_points": 0.94,
+      "rlm_detected": true,
+      "sharp_money_detected": false,
+      "tier": 1,
+      "stake_units": 0.75,
+      "bookmaker": "consensus",
+      "home_score": 108,
+      "away_score": 119,
+      "outcome": "loss",
+      "profit_units": -0.75,
+      "odds_missing": false,
+      "commence_time": "2026-12-19T23:00:00+00:00",
+      "timestamp": "2026-12-19T10:11:22.345621+00:00",
+      "at_start": null
+    },
+    {
+      "clv_unit": "pts",
+      "side_odds": -116.0,
+      "taken_novig_prob": null,
+      "closing_novig_prob": null,
+      "clv_method": "line_novig_sym_v2",
+      "model_version": null,
+      "quality_flag": null,
+      "id": 394,
+      "sport": "NBA",
+      "market": "spreads",
+      "game_id": "nba_an_295593",
+      "matchup": "Chicago Bulls @ San Antonio Spurs",
+      "recommended_side": "Chicago Bulls +13.5",
+      "fair_line": 11.33,
+      "market_line_at_signal": 13.5,
+      "closing_line": 12.87,
+      "clv_points": 0.26,
+      "rlm_detected": false,
+      "sharp_money_detected": true,
+      "tier": 1,
+      "stake_units": 0.75,
+      "bookmaker": "consensus",
+      "home_score": 107,
+      "away_score": 111,
+      "outcome": "win",
+      "profit_units": 0.65,
+      "odds_missing": false,
+      "commence_time": "2026-12-19T01:00:00+00:00",
+      "timestamp": "2026-12-18T16:51:22.875079+00:00",
+      "at_start": null
+    },
+    {
+      "clv_unit": "pts",
+      "side_odds": -105.0,
+      "taken_novig_prob": null,
+      "closing_novig_prob": null,
+      "clv_method": "line_novig_sym_v2",
+      "model_version": null,
+      "quality_flag": null,
+      "id": 391,
+      "sport": "NBA",
+      "market": "spreads",
+      "game_id": "nba_an_295596",
+      "matchup": "Los Angeles Lakers @ Minnesota Timberwolves",
+      "recommended_side": "Minnesota Timberwolves -2.5",
+      "fair_line": -1.79,
+      "market_line_at_signal": -2.5,
+      "closing_line": -1.13,
+      "clv_points": -1.03,
+      "rlm_detected": true,
+      "sharp_money_detected": true,
+      "tier": 2,
+      "stake_units": 0.5,
+      "bookmaker": "consensus",
+      "home_score": 116,
+      "away_score": 131,
+      "outcome": "loss",
+      "profit_units": -0.5,
+      "odds_missing": false,
+      "commence_time": "2026-12-19T01:00:00+00:00",
+      "timestamp": "2026-12-18T04:51:29.834213+00:00",
+      "at_start": null
+    }
+  ],
+  "clv": {
+    "market": "spreads",
+    "overall": {
+      "count": 159,
+      "clv_unit": "mixed",
+      "positive_clv_pct": 48.4,
+      "avg_clv_points": 0.11,
+      "avg_clv_prob_pct": -0.31,
+      "win_rate_pct": 57.3,
+      "roi_pct": 12.7,
+      "net_units": 12.68,
+      "graded_odds_missing": 0,
+      "mae_vs_opening": 3.99,
+      "mae_vs_closing": 4.03
+    },
+    "by_sport": {
+      "NFL": {
+        "count": 19,
+        "clv_unit": "pts",
+        "positive_clv_pct": 36.8,
+        "avg_clv_points": -0.14,
+        "avg_clv_prob_pct": null,
+        "win_rate_pct": 72.2,
+        "roi_pct": 44.4,
+        "net_units": 6.22,
+        "graded_odds_missing": 0,
+        "mae_vs_opening": 3.21,
+        "mae_vs_closing": 3.35
+      },
+      "NBA": {
+        "count": 100,
+        "clv_unit": "pts",
+        "positive_clv_pct": 50.0,
+        "avg_clv_points": 0.16,
+        "avg_clv_prob_pct": null,
+        "win_rate_pct": 60.0,
+        "roi_pct": 14.6,
+        "net_units": 9.28,
+        "graded_odds_missing": 0,
+        "mae_vs_opening": 4.14,
+        "mae_vs_closing": 4.16
+      },
+      "NHL": {
+        "count": 40,
+        "clv_unit": "pp",
+        "positive_clv_pct": 50.0,
+        "avg_clv_points": -0.31,
+        "avg_clv_prob_pct": -0.31,
+        "win_rate_pct": 43.6,
+        "roi_pct": -13.0,
+        "net_units": -2.82,
+        "graded_odds_missing": 0,
+        "mae_vs_opening": 0.0,
+        "mae_vs_closing": 0.0
+      }
+    },
+    "breakdown": {
+      "stats_only": {
+        "count": 92,
+        "clv_unit": "mixed",
+        "positive_clv_pct": 44.6,
+        "avg_clv_points": -0.04,
+        "avg_clv_prob_pct": -0.45,
+        "win_rate_pct": 59.3,
+        "roi_pct": 11.0,
+        "net_units": 5.01,
+        "graded_odds_missing": 0,
+        "mae_vs_opening": 5.01,
+        "mae_vs_closing": 5.11
+      },
+      "stats_plus_market": {
+        "count": 67,
+        "clv_unit": "mixed",
+        "positive_clv_pct": 53.7,
+        "avg_clv_points": 0.31,
+        "avg_clv_prob_pct": -0.06,
+        "win_rate_pct": 54.5,
+        "roi_pct": 14.2,
+        "net_units": 7.66,
+        "graded_odds_missing": 0,
+        "mae_vs_opening": 2.67,
+        "mae_vs_closing": 2.64
+      }
+    },
+    "targets": {
+      "min_sample_size": 150,
+      "positive_clv_pct_target": 55.0,
+      "nfl_avg_clv_target": 0.5,
+      "nba_avg_clv_target": 0.7,
+      "nhl_avg_clv_target": 1.0
+    }
+  }
+}
