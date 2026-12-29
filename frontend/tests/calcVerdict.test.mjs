@@ -94,6 +94,13 @@ describe('Calc. MX verdict rules match the API guards', () => {
     assert.equal(cv.calcMxVerdict({ ...fairOnly, sport: 'NFL', sharp: true }).verdict, 'Pick');
   });
 
+  it('2/3 market-only (sharp + rlm, fair off) returns «Solo mercado» with stake 0.5', () => {
+    const mktOnly = cv.calcMxVerdict({ ...base, edge: 0.5, sharp: true, rlm: true, evPct: -10 });
+    assert.equal(mktOnly.verdict, 'Solo mercado');
+    assert.equal(mktOnly.stake, 0.5);
+    assert.equal(cv.calcMxVerdict({ ...base, edge: 3.0, sharp: true, rlm: false, evPct: 5 }).verdict, 'Pick');
+  });
+
   it('sp_adverse_crash: full-game NFL/NBA spread moved >= 1.5 against without RLM needs 3/3', () => {
     const twoOfThree = { ...base, sharp: true, lineMove: 1.5 };
     assert.equal(cv.calcMxVerdict(twoOfThree).verdict, 'Skip');

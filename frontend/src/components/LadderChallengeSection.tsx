@@ -18,6 +18,7 @@ import {
 import type { ActiveSignal } from '../types';
 import { peekMotionIntensity, primeSuccessPulse } from '../utils/motionFrequency';
 import { UNDO_DURATION_MS, UNDO_LABEL, type Notify } from '../utils/notify';
+import { isMarketOnlyPick } from '../utils/signalSummary';
 import { FieldHint, ODDS_FORMAT_ERROR, ODDS_FORMAT_HINT } from './FieldHint';
 import { MorphIcon } from './MorphIcon';
 import {
@@ -914,7 +915,11 @@ export function LadderChallengeSection({
                                 : 'border-amber-300/45 bg-amber-400/14 text-amber-200'
                             }`}
                           >
-                            {s.verdict === 'PICK' ? `PICK T${s.tier}` : 'SOLO MODELO'}
+                            {s.verdict === 'PICK'
+                              ? isMarketOnlyPick(s)
+                                ? `SOLO MERCADO T${s.tier}`
+                                : `PICK T${s.tier}`
+                              : 'SOLO MODELO'}
                           </span>
                           <span className="mono-nums rounded-md border border-white/[0.12] bg-white/[0.04] px-1.5 py-0.5 text-caption font-semibold text-[#D1D5DB]">
                             {s.sport} · {cand.marketLabel}

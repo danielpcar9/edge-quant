@@ -12,6 +12,7 @@ import {
   getEdgeUnit,
   getShortTeamMascot,
   getSignalAxisValues,
+  isMarketOnlyPick,
 } from '../utils/signalSummary';
 import { EASE_STANDARD } from '../utils/motion';
 import { getTeamBranding } from '../utils/teamLogos';
@@ -122,6 +123,7 @@ export function TopFiveCard({
   const inputId = staticRender ? `top5-share-units-${id}-${reactId}` : `top5-units-${id}`;
 
   const isPick = signal.verdict === 'PICK';
+  const isMarketOnly = isMarketOnlyPick(signal);
   const isSkip = signal.verdict === 'SKIP';
   const isLeadPick = isLead && isPick;
   const isTracked = trackedIds.has(id);
@@ -243,7 +245,7 @@ export function TopFiveCard({
           </p>
         </div>
         <span className="t5-verdict" data-verdict={signal.verdict}>
-          {isPick ? 'Pick' : signal.verdict === 'MAYBE' ? 'Solo modelo' : 'Skip'}
+          {isPick ? (isMarketOnly ? 'Solo mercado' : 'Pick') : signal.verdict === 'MAYBE' ? 'Solo modelo' : 'Skip'}
         </span>
       </div>
 

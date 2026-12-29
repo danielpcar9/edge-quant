@@ -11,6 +11,7 @@ import {
   getSignalAxisValues,
   computeProbabilityBridgeMetrics,
   isActionableSignal,
+  isMarketOnlyPick,
   displayBookName,
 } from '../utils/signalSummary';
 import { EASE_STANDARD, rowStaggerDelay } from '../utils/motion';
@@ -634,6 +635,7 @@ export function ProjectionsTable({
                   const isTracked = trackedIds.has(id);
                   const isSkip = signal.verdict === 'SKIP';
                   const isPick = signal.verdict === 'PICK';
+                  const isMarketOnly = isMarketOnlyPick(signal);
                   const skipReason = isSkip ? getSkipReason(signal) : null;
                   const isFirstHalf =
                     signal.market === 'spreads_1h' || signal.market === 'totals_1h';
@@ -704,7 +706,7 @@ export function ProjectionsTable({
                                           : 'border border-teal-400/35 bg-teal-500/12 text-teal-300'
                                       }`}
                                     >
-                                      {isPick ? 'PICK' : 'SOLO MODELO'}
+                                      {isPick ? (isMarketOnly ? 'SOLO MERCADO' : 'PICK') : 'SOLO MODELO'}
                                     </span>
                                   )}
                                 </p>
@@ -873,6 +875,7 @@ export function ProjectionsTable({
           const sTracked = trackedIds.has(sId);
           const sSkip = s.verdict === 'SKIP';
           const sPick = s.verdict === 'PICK';
+          const sMarketOnly = isMarketOnlyPick(s);
           const sFirstHalf = s.market === 'spreads_1h' || s.market === 'totals_1h';
           const sSched = formatGameSchedule(s.commence_time, nowMs);
           const sUnits = s.stake_units > 0 ? s.stake_units : 0.5;
@@ -892,7 +895,7 @@ export function ProjectionsTable({
                           : 'border border-teal-400/40 bg-teal-500/15 text-teal-300'
                     }`}
                   >
-                    {sPick ? 'Pick' : sSkip ? 'Sin valor' : 'Solo modelo'}
+                    {sPick ? (sMarketOnly ? 'Solo mercado' : 'Pick') : sSkip ? 'Sin valor' : 'Solo modelo'}
                   </span>
                   {sFirstHalf && (
                     <span className="inline-flex items-center rounded-full border border-sky-400/45 bg-sky-500/14 px-1.5 py-0.5 text-caption font-bold text-sky-300">

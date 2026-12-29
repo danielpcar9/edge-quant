@@ -37,7 +37,7 @@ export function noVigImpliedPct(
   return (customImpliedPct * 100) / (a + b);
 }
 
-export type CalcVerdict = 'Pick' | 'Solo modelo' | 'Skip';
+export type CalcVerdict = 'Pick' | 'Solo mercado' | 'Solo modelo' | 'Skip';
 
 export interface CalcVerdictInput {
   sport: Sport;
@@ -113,7 +113,7 @@ export function calcMxVerdict(p: CalcVerdictInput): CalcVerdictResult {
     stake = p.evPct > 0 ? Math.min(1.0, p.rawQuarterKelly) : 0;
   } else if (score === 2) {
     if (!fairOk) {
-      verdict = 'Pick';
+      verdict = 'Solo mercado';
       stake = 0.5;
     } else if (p.evPct > 0) {
       verdict = 'Pick';

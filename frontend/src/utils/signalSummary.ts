@@ -60,6 +60,18 @@ export function isActionableSignal(signal: Pick<ActiveSignal, 'verdict' | 'injur
   return !signal.injury_shock && (signal.verdict === 'PICK' || signal.verdict === 'MAYBE');
 }
 
+/**
+ * PICK de solo mercado: veredicto PICK con el pilar de línea justa apagado y al menos un pilar
+ * de mercado encendido (dinero pro o RLM). Solo cambia la insignia visible («SOLO MERCADO»);
+ * el veredicto interno, los umbrales y los stakes siguen intactos.
+ */
+export function isMarketOnlyPick(
+  signal: Pick<ActiveSignal, 'verdict' | 'confluence_pillars'>
+): boolean {
+  const p = signal.confluence_pillars;
+  return signal.verdict === 'PICK' && !!p && !p.fair_line && (p.sharp_money || p.rlm);
+}
+
 export function getEdgeUnit(signal: Pick<ActiveSignal, 'sport' | 'market' | 'edge_unit'>): EdgeUnit {
   if (signal.edge_unit) return signal.edge_unit;
   if (signal.market === 'moneyline') return 'prob_pct';

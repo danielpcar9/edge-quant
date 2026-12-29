@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import type { ActiveSignal } from '../types';
 import { EASE_STANDARD, PANEL_CLOSE_S, rowStaggerDelay } from '../utils/motion';
+import { isMarketOnlyPick } from '../utils/signalSummary';
 import {
   normalizeLadderState,
   type LadderState,
@@ -249,7 +250,7 @@ export function MyPicksSection({
       if (!map.has(`pick:${s.market}:${s.game_id}`)) {
         map.set(k, {
           key: k,
-          label: `${s.recommended_side} (${formatSimpleOdds(s.side_odds || -110)} · ${s.verdict === 'MAYBE' ? 'Solo modelo' : 'Pick'} · ${s.sport})`,
+          label: `${s.recommended_side} (${formatSimpleOdds(s.side_odds || -110)} · ${s.verdict === 'MAYBE' ? 'Solo modelo' : isMarketOnlyPick(s) ? 'Solo mercado' : 'Pick'} · ${s.sport})`,
           probPct: s.cover_prob_pct,
           pushPct: s.push_prob_pct ?? 0,
           odds: s.side_odds || -110,

@@ -13,6 +13,7 @@ import {
   type MarketNarrative,
   type SignalSummaryContext,
   displayBookName,
+  isMarketOnlyPick,
 } from './signalSummary';
 import { fetchStaticGameHistory } from './staticFallback';
 import { getTeamBranding } from './teamLogos';
@@ -1101,8 +1102,14 @@ function drawFullSignalCardLayout(
 
     const leftMaxW = contentX + contentW - rightReserve - lx;
 
+    const isMarketOnly = isMarketOnlyPick(signal);
     const verdictSpec = isPick
-      ? { text: 'Pick', bg: pal.limeSolidBg, border: pal.limeSolidBorder, color: pal.limeSolidText }
+      ? {
+          text: isMarketOnly ? 'Solo mercado' : 'Pick',
+          bg: pal.limeSolidBg,
+          border: pal.limeSolidBorder,
+          color: pal.limeSolidText,
+        }
       : signal.verdict === 'MAYBE'
         ? { text: 'Solo modelo', bg: pal.amber.bg, border: pal.amber.border, color: pal.amber.text }
         : { text: 'Skip', bg: pal.neutral.bg, border: pal.neutral.border, color: pal.neutral.text };

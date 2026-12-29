@@ -1752,7 +1752,7 @@ export function SignalDetailsPanel({
                         <p className="text-[#9CA3AF]">Monto sugerido</p>
                         <p
                           className={`mono-nums font-bold ${
-                            customVerdict === 'Pick'
+                            customVerdict === 'Pick' || customVerdict === 'Solo mercado'
                               ? 'text-teal-300'
                               : customVerdict === 'Solo modelo'
                                 ? 'text-amber-200'

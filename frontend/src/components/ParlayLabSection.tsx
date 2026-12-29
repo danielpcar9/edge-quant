@@ -2,6 +2,7 @@ import { useEffect, useId, useMemo, useState } from 'react';
 import { AlertTriangle, Layers, Minus, Pencil, Plus, Ticket, Trash2 } from 'lucide-react';
 import type { ActiveSignal } from '../types';
 import { UNDO_DURATION_MS, UNDO_LABEL, type Notify } from '../utils/notify';
+import { isMarketOnlyPick } from '../utils/signalSummary';
 import {
   AUTO_HORIZON_H,
   AUTO_SIZES,
@@ -644,7 +645,13 @@ export function ParlayLabSection({
                                   isPickSide(s, sd.key) ? 'border-[#C8F135]/45 text-[#C8F135]' : 'border-white/[0.14] read-tm'
                                 }`}
                               >
-                                {isPickSide(s, sd.key) ? (s.verdict === 'MAYBE' ? 'Solo modelo' : 'Pick') : 'Sin valor'}
+                                {isPickSide(s, sd.key)
+                                  ? s.verdict === 'MAYBE'
+                                    ? 'Solo modelo'
+                                    : isMarketOnlyPick(s)
+                                      ? 'Solo mercado'
+                                      : 'Pick'
+                                  : 'Sin valor'}
                               </span>
                             )}
                           </p>

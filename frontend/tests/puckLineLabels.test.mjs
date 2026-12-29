@@ -349,4 +349,39 @@ describe('NHL puck line & probability axis labeling (implícito vs sin vig vs mo
     });
     assert.doesNotMatch(probDust.srText, /empate/);
   });
+
+  it('isMarketOnlyPick solo marca PICK con pilar fair_line apagado y dinero pro o RLM activos', () => {
+    assert.equal(
+      summary.isMarketOnlyPick({ verdict: 'PICK', confluence_pillars: { fair_line: false, sharp_money: true, rlm: true } }),
+      true
+    );
+    assert.equal(
+      summary.isMarketOnlyPick({ verdict: 'PICK', confluence_pillars: { fair_line: false, sharp_money: true, rlm: false } }),
+      true
+    );
+    assert.equal(
+      summary.isMarketOnlyPick({ verdict: 'PICK', confluence_pillars: { fair_line: false, sharp_money: false, rlm: true } }),
+      true
+    );
+    for (const sharp_money of [false, true]) {
+      for (const rlm of [false, true]) {
+        assert.equal(
+          summary.isMarketOnlyPick({ verdict: 'PICK', confluence_pillars: { fair_line: true, sharp_money, rlm } }),
+          false
+        );
+      }
+    }
+    assert.equal(
+      summary.isMarketOnlyPick({ verdict: 'MAYBE', confluence_pillars: { fair_line: false, sharp_money: true, rlm: true } }),
+      false
+    );
+    assert.equal(
+      summary.isMarketOnlyPick({ verdict: 'SKIP', confluence_pillars: { fair_line: false, sharp_money: true, rlm: true } }),
+      false
+    );
+    assert.equal(
+      summary.isMarketOnlyPick({ verdict: 'PICK', confluence_pillars: { fair_line: false, sharp_money: false, rlm: false } }),
+      false
+    );
+  });
 });
