@@ -243,7 +243,7 @@ export function TopFiveCard({
           </p>
         </div>
         <span className="t5-verdict" data-verdict={signal.verdict}>
-          {isPick ? 'Pick' : signal.verdict === 'MAYBE' ? 'Valor' : 'Skip'}
+          {isPick ? 'Pick' : signal.verdict === 'MAYBE' ? 'Solo modelo' : 'Skip'}
         </span>
       </div>
 

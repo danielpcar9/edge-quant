@@ -249,6 +249,11 @@ export function cleanVerdictReason(reason: string): string {
       .replace(/Línea Real \+ Sharp \+ RLM/g, 'modelo + dinero pro + línea')
       .replace(/Sharp Money \+ RLM/g, 'Dinero pro + línea')
       .replace(/RLM \+ Sharp Money/g, 'línea + dinero pro')
+      .replace(
+        /^Hay valor estadístico\s*\(\+(\d+(?:\.\d+)?)% EV en Línea Real,\s*sin RLM\/Sharp\)/i,
+        'Solo modelo (+$1%, sin apoyo del mercado)'
+      )
+      .replace(/^Hay valor estadístico\b/i, 'Solo modelo')
       .replace(/sin RLM\/Sharp/g, 'sin apoyo del mercado')
       .replace(/\+(\d+(?:\.\d+)?)% EV en Línea Real/g, '+$1% según el modelo')
       .replace(/sin ventaja en Línea Real/g, 'sin ventaja del modelo')

@@ -422,7 +422,7 @@ export function ProjectionsTable({
         <DashedTeaserCard
           previewVariant="table"
           eyebrow="Tabla Modelo vs Mercado"
-          title="Sin Picks ni jugadas de Valor para este filtro."
+          title="Sin Picks ni jugadas Solo modelo para este filtro."
           description="Puedes ver todos los partidos proyectados del mercado para comparar modelo vs mercado, revisar señales o compartir cualquier encuentro."
           primaryAction={{
             label: `Ver los ${signals.length} partidos`,
@@ -704,7 +704,7 @@ export function ProjectionsTable({
                                           : 'border border-teal-400/35 bg-teal-500/12 text-teal-300'
                                       }`}
                                     >
-                                      {isPick ? 'PICK' : 'VALOR'}
+                                      {isPick ? 'PICK' : 'SOLO MODELO'}
                                     </span>
                                   )}
                                 </p>
@@ -892,7 +892,7 @@ export function ProjectionsTable({
                           : 'border border-teal-400/40 bg-teal-500/15 text-teal-300'
                     }`}
                   >
-                    {sPick ? 'Pick' : sSkip ? 'Sin valor' : 'Valor'}
+                    {sPick ? 'Pick' : sSkip ? 'Sin valor' : 'Solo modelo'}
                   </span>
                   {sFirstHalf && (
                     <span className="inline-flex items-center rounded-full border border-sky-400/45 bg-sky-500/14 px-1.5 py-0.5 text-caption font-bold text-sky-300">

@@ -644,7 +644,7 @@ export function ParlayLabSection({
                                   isPickSide(s, sd.key) ? 'border-[#C8F135]/45 text-[#C8F135]' : 'border-white/[0.14] read-tm'
                                 }`}
                               >
-                                {isPickSide(s, sd.key) ? (s.verdict === 'MAYBE' ? 'Valor' : 'Pick') : 'Sin valor'}
+                                {isPickSide(s, sd.key) ? (s.verdict === 'MAYBE' ? 'Solo modelo' : 'Pick') : 'Sin valor'}
                               </span>
                             )}
                           </p>

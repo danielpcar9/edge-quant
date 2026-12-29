@@ -558,7 +558,7 @@ export function ClvAuditSection({
           </div>
           <p className="mt-2 text-small text-[#9CA3AF]">
             {isLast
-              ? 'El Pick o Valor que mostraba la tarjeta justo antes de empezar.'
+              ? 'El Pick o Solo modelo que mostraba la tarjeta justo antes de empezar.'
               : 'La primera señal que salió de cada partido. No cambia aunque la tarjeta cambie después.'}
           </p>
         </div>

@@ -363,7 +363,7 @@ export function TopFiveCarousel({
           previewVariant="top5"
           eyebrow="Top 5 · Filtro actual"
           title="Hoy no hay pick en este filtro. No apostar también es resultado."
-          description="No hay jugadas PICK ni VALOR activas en esta combinación de liga, periodo y día."
+          description="No hay jugadas PICK ni SOLO MODELO activas en esta combinación de liga, periodo y día."
           compact
           className="dashed-teaser--row"
           primaryAction={

@@ -22,12 +22,12 @@ const STEPS = [
   {
     num: '03',
     title: 'Ventaja contra el momio y 3 señales',
-    body: 'Comparamos la probabilidad del modelo contra la que necesitas para no perder dinero con ese momio. Luego revisamos si el dinero profesional y el movimiento de la línea están de acuerdo, y clasificamos en PICK, VALOR o SKIP.',
+    body: 'Comparamos la probabilidad del modelo contra la que necesitas para no perder dinero con ese momio. Luego revisamos si el dinero profesional y el movimiento de la línea están de acuerdo, y clasificamos en PICK, SOLO MODELO o SKIP.',
   },
   {
     num: '04',
     title: 'Monto sugerido con límite de riesgo',
-    body: 'Cada apuesta sugerida usa solo una parte pequeña de tu banca: como máximo 2.5% en PICK y 1.0% en VALOR. Así aguantas las rachas malas normales sin poner en riesgo tu dinero.',
+    body: 'Cada apuesta sugerida usa solo una parte pequeña de tu banca: como máximo 2.5% en PICK y 1.0% en SOLO MODELO. Así aguantas las rachas malas normales sin poner en riesgo tu dinero.',
   },
 ];
 

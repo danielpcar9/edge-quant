@@ -1754,7 +1754,7 @@ export function SignalDetailsPanel({
                           className={`mono-nums font-bold ${
                             customVerdict === 'Pick'
                               ? 'text-teal-300'
-                              : customVerdict === 'Valor'
+                              : customVerdict === 'Solo modelo'
                                 ? 'text-amber-200'
                                 : 'text-[#9CA3AF]'
                           }`}

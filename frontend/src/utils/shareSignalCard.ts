@@ -1104,7 +1104,7 @@ function drawFullSignalCardLayout(
     const verdictSpec = isPick
       ? { text: 'Pick', bg: pal.limeSolidBg, border: pal.limeSolidBorder, color: pal.limeSolidText }
       : signal.verdict === 'MAYBE'
-        ? { text: 'Valor', bg: pal.amber.bg, border: pal.amber.border, color: pal.amber.text }
+        ? { text: 'Solo modelo', bg: pal.amber.bg, border: pal.amber.border, color: pal.amber.text }
         : { text: 'Skip', bg: pal.neutral.bg, border: pal.neutral.border, color: pal.neutral.text };
 
     ctx.font = `700 10px ${MONO_FONT}`;

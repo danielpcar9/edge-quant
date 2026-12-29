@@ -914,7 +914,7 @@ export function LadderChallengeSection({
                                 : 'border-amber-300/45 bg-amber-400/14 text-amber-200'
                             }`}
                           >
-                            {s.verdict === 'PICK' ? `PICK T${s.tier}` : 'VALOR'}
+                            {s.verdict === 'PICK' ? `PICK T${s.tier}` : 'SOLO MODELO'}
                           </span>
                           <span className="mono-nums rounded-md border border-white/[0.12] bg-white/[0.04] px-1.5 py-0.5 text-caption font-semibold text-[#D1D5DB]">
                             {s.sport} · {cand.marketLabel}

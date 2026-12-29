@@ -37,7 +37,7 @@ export function noVigImpliedPct(
   return (customImpliedPct * 100) / (a + b);
 }
 
-export type CalcVerdict = 'Pick' | 'Valor' | 'Skip';
+export type CalcVerdict = 'Pick' | 'Solo modelo' | 'Skip';
 
 export interface CalcVerdictInput {
   sport: Sport;
@@ -109,7 +109,7 @@ export function calcMxVerdict(p: CalcVerdictInput): CalcVerdictResult {
     stake = 0;
     blockReason = 'Sin apuesta: la línea se mueve en contra sin apoyo de dinero profesional.';
   } else if (score === 3) {
-    verdict = p.evPct > 0 ? 'Pick' : 'Valor';
+    verdict = p.evPct > 0 ? 'Pick' : 'Solo modelo';
     stake = p.evPct > 0 ? Math.min(1.0, p.rawQuarterKelly) : 0;
   } else if (score === 2) {
     if (!fairOk) {
@@ -119,11 +119,11 @@ export function calcMxVerdict(p: CalcVerdictInput): CalcVerdictResult {
       verdict = 'Pick';
       stake = Math.min(0.75, p.rawQuarterKelly);
     } else {
-      verdict = 'Valor';
+      verdict = 'Solo modelo';
       stake = 0;
     }
   } else if (fairOnlyAllowed && fairOk && p.edge >= p.tier2EdgeMin && !tier2MarketAgainst && p.evPct > 0) {
-    verdict = 'Valor';
+    verdict = 'Solo modelo';
     stake = Math.min(0.5, p.rawQuarterKelly);
   } else {
     verdict = 'Skip';

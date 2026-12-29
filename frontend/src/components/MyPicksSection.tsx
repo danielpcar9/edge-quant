@@ -235,7 +235,7 @@ export function MyPicksSection({
       if (typeof p.cover_prob_pct === 'number' && p.cover_prob_pct > 0) {
         map.set(`pick:${p.id}`, {
           key: `pick:${p.id}`,
-          label: `${p.recommended_side} (${formatSimpleOdds(p.side_odds)} · ${p.verdict === 'MAYBE' ? 'Valor' : 'Pick'} · Mis picks)`,
+          label: `${p.recommended_side} (${formatSimpleOdds(p.side_odds)} · ${p.verdict === 'MAYBE' ? 'Solo modelo' : 'Pick'} · Mis picks)`,
           probPct: p.cover_prob_pct,
           pushPct: p.push_prob_pct ?? 0,
           odds: p.side_odds,
@@ -249,7 +249,7 @@ export function MyPicksSection({
       if (!map.has(`pick:${s.market}:${s.game_id}`)) {
         map.set(k, {
           key: k,
-          label: `${s.recommended_side} (${formatSimpleOdds(s.side_odds || -110)} · ${s.verdict === 'MAYBE' ? 'Valor' : 'Pick'} · ${s.sport})`,
+          label: `${s.recommended_side} (${formatSimpleOdds(s.side_odds || -110)} · ${s.verdict === 'MAYBE' ? 'Solo modelo' : 'Pick'} · ${s.sport})`,
           probPct: s.cover_prob_pct,
           pushPct: s.push_prob_pct ?? 0,
           odds: s.side_odds || -110,
@@ -744,7 +744,7 @@ export function MyPicksSection({
             <strong className="text-amber-200">
               {formatMxn(roundMoney(summary.currentBankrollMxn * MAX_KELLY_MAYBE_CAP))}
             </strong>{' '}
-            Valor
+            Solo modelo
           </p>
           <div className="grid shrink-0 grid-cols-1 gap-2 min-[400px]:grid-cols-2">
             <button
@@ -1055,7 +1055,7 @@ export function MyPicksSection({
                               (Nivel {activeLevelMeta.label} · cuota {oddsStr} · si ganas +
                               {formatMxn(suggestion.potentialProfitMxn)}
                               {suggestion.isCapped
-                                ? ` · tope ${suggestion.capPct}%${pick.verdict === 'MAYBE' ? ' Valor' : ''}`
+                                ? ` · tope ${suggestion.capPct}%${pick.verdict === 'MAYBE' ? ' Solo modelo' : ''}`
                                 : ''}
                               )
                             </span>
@@ -1344,7 +1344,7 @@ export function MyPicksSection({
             previewVariant="picks"
             eyebrow="Tu registro en pesos"
             title="Aquí verás tus picks y cuánto llevas ganado."
-            description="Toca Seguir en cualquier partido para recibir el monto sugerido en pesos (máx. 2.5% Pick / 1.0% Valor) y ver si ganaste al cierre."
+            description="Toca Seguir en cualquier partido para recibir el monto sugerido en pesos (máx. 2.5% Pick / 1.0% Solo modelo) y ver si ganaste al cierre."
             primaryAction={
               onGoToSignals
                 ? {
@@ -1457,7 +1457,7 @@ export function MyPicksSection({
               <strong className="text-amber-200">
                 máx. {formatMxn(roundMoney(summary.currentBankrollMxn * MAX_KELLY_MAYBE_CAP))}
               </strong>{' '}
-              en Valor (1%).
+              en Solo modelo (1%).
             </p>
           </div>
         </div>
@@ -1468,7 +1468,7 @@ export function MyPicksSection({
         open={openDialog === 'calculator'}
         onClose={() => setOpenDialog(null)}
         title="¿Cuánto apostar?"
-        subtitle="Calculadora en pesos · Máx. 2.5% Pick · 1% Valor"
+        subtitle="Calculadora en pesos · Máx. 2.5% Pick · 1% Solo modelo"
       >
         <div className="space-y-4">
             <p className="text-small text-[#9CA3AF]">
@@ -1627,7 +1627,7 @@ export function MyPicksSection({
                 <p className="mono-nums text-caption text-[#9CA3AF]">
                   Nivel {activeLevelMeta.label}
                   {simSuggestion.isCapped
-                    ? ` · Tope ${simSuggestion.capPct}%${selectedCandidate?.verdict === 'MAYBE' ? ' Valor' : ''}`
+                    ? ` · Tope ${simSuggestion.capPct}%${selectedCandidate?.verdict === 'MAYBE' ? ' Solo modelo' : ''}`
                     : ' · dentro del límite'}
                 </p>
               </>
@@ -1695,7 +1695,7 @@ export function MyPicksSection({
           </table>
         </div>
         <p className="mt-2 text-caption text-[#9CA3AF]">
-          Cuando la cuota es más alta (+200, +300), es más difícil acertar; por eso bajamos el monto para cuidar tu dinero (Máx. = límite de seguridad: 2.5% Pick / 1% Valor). Toca cualquier fila para probar esa cuota.
+          Cuando la cuota es más alta (+200, +300), es más difícil acertar; por eso bajamos el monto para cuidar tu dinero (Máx. = límite de seguridad: 2.5% Pick / 1% Solo modelo). Toca cualquier fila para probar esa cuota.
         </p>
         </div>
       </DetailSheet>

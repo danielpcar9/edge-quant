@@ -77,14 +77,14 @@ describe('Calc. MX no-vig edge parity with the API', () => {
 describe('Calc. MX verdict rules match the API guards', () => {
   it('fair-only 1/3 is SKIP for NFL/NHL sides and NBA totals, allowed for NBA sides and NFL/NHL totals', () => {
     const fairOnly = { ...base, edge: 5.0 };
-    assert.equal(cv.calcMxVerdict({ ...fairOnly, sport: 'NBA' }).verdict, 'Valor');
+    assert.equal(cv.calcMxVerdict({ ...fairOnly, sport: 'NBA' }).verdict, 'Solo modelo');
     for (const sport of ['NFL', 'NHL']) {
       const r = cv.calcMxVerdict({ ...fairOnly, sport });
       assert.equal(r.verdict, 'Skip');
       assert.match(r.skipReason, /confirmación de mercado/);
       assert.equal(cv.calcMxVerdict({ ...fairOnly, sport, isMoneyline: true }).verdict, 'Skip');
       assert.equal(cv.calcMxVerdict({ ...fairOnly, sport, isFirstHalf: true }).verdict, 'Skip');
-      assert.equal(cv.calcMxVerdict({ ...fairOnly, sport, isTotals: true, calcKey: 'over' }).verdict, 'Valor');
+      assert.equal(cv.calcMxVerdict({ ...fairOnly, sport, isTotals: true, calcKey: 'over' }).verdict, 'Solo modelo');
     }
     const nbaTot = cv.calcMxVerdict({ ...fairOnly, isTotals: true, calcKey: 'over' });
     assert.equal(nbaTot.verdict, 'Skip');
