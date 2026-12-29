@@ -26,7 +26,7 @@ Tailwind v4 ya compilado: **solo existen las clases que están en `components/bu
 | Acento | `--color-accent-lime` de relleno con texto `--color-bg-base`; `--accent-ink` para texto lima (en claro pasa a oliva) |
 | Ganancia / pérdida | `--chart-pos` / `--chart-neg` |
 
-Lima solo para la acción principal, lo activo y la ventaja. Violeta solo para dinero profesional. Radios: 24 px tarjeta, 12 px hueco, píldora en botones. Todo control mide 44 px o más; un ícono chico lleva `icon-button`.
+Lima solo para la acción principal, lo activo y la ventaja. Violeta solo para dinero profesional. Radios: 16 px tarjeta (24 px solo en paneles grandes desde 640 px y diálogos centrados), 12 px hueco, píldora en botones. Todo control mide 44 px o más; un ícono chico lleva `icon-button`.
 
 ## Piezas compuestas
 
