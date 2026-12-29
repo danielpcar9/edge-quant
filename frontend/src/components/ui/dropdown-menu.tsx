@@ -4,12 +4,11 @@
  *
  * Se trae solo lo que usa ODDSLOCK: Root, Trigger, Content, Label y el grupo de opciones
  * únicas (RadioGroup / RadioItem). Adaptado a nuestros tokens: superficie `.ui-floating`,
- * opciones `.ui-menu-item` (≥ 44 px, `text-small`, acento `--accent-ink` en Dark y Light),
- * sin `dark:` y sin animación con `prefers-reduced-motion`.
+ * opciones `.ui-menu-item` (≥ 44 px, letra condensada `text-title`; la elegida lleva peso y un
+ * punto `--accent-ink` en Dark y Light), sin `dark:` y sin animación con `prefers-reduced-motion`.
  */
 import type { ComponentProps } from 'react';
 import * as DropdownMenuPrimitive from '@radix-ui/react-dropdown-menu';
-import { Check } from 'lucide-react';
 import { cn } from './utils';
 
 export function DropdownMenu(props: ComponentProps<typeof DropdownMenuPrimitive.Root>) {
@@ -32,7 +31,7 @@ export function DropdownMenuContent({
         data-slot="dropdown-menu-content"
         sideOffset={sideOffset}
         collisionPadding={collisionPadding}
-        className={cn('ui-floating z-[60] rounded-2xl p-1.5 outline-hidden', className)}
+        className={cn('ui-floating z-[60] rounded-2xl px-2.5 py-2 outline-hidden', className)}
         {...props}
       />
     </DropdownMenuPrimitive.Portal>
@@ -65,17 +64,15 @@ export function DropdownMenuRadioItem({
     <DropdownMenuPrimitive.RadioItem
       data-slot="dropdown-menu-radio-item"
       className={cn(
-        'ui-menu-item flex min-h-[44px] w-full cursor-default items-center justify-between gap-2 rounded-xl px-2.5 py-2 text-left text-small outline-hidden select-none',
+        'ui-menu-item flex min-h-[44px] w-full cursor-default items-center gap-2 rounded-md px-2.5 text-left select-none',
         className,
       )}
       {...props}
     >
-      {children}
-      <span className="inline-flex h-3.5 w-3.5 shrink-0 items-center justify-center" aria-hidden="true">
-        <DropdownMenuPrimitive.ItemIndicator>
-          <Check className="h-3.5 w-3.5" />
-        </DropdownMenuPrimitive.ItemIndicator>
+      <span className="inline-flex h-1.5 w-1.5 shrink-0" aria-hidden="true">
+        <DropdownMenuPrimitive.ItemIndicator className="ui-menu-dot h-1.5 w-1.5 rounded-full" />
       </span>
+      {children}
     </DropdownMenuPrimitive.RadioItem>
   );
 }

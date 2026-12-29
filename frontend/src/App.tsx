@@ -1945,7 +1945,7 @@ export default function App() {
                       aria-label="Más filtros: liga y periodo"
                       className="filter-popover w-max max-w-[calc(100vw-24px)]"
                     >
-                      <div className="flex flex-col gap-3">{secondaryFilters}</div>
+                      <div className="filter-popover-bar">{secondaryFilters}</div>
                     </PopoverContent>
                   </Popover>
                   </>
