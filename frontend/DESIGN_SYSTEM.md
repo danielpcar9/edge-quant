@@ -60,7 +60,7 @@ Definidos en `:root`, `:root[data-theme="light"]` y `@supports (color: light-dar
 - **UI & Títulos:** `Space Grotesk` (`400–700`).
 - **Titulares Hero / Impacto:** `Barlow Condensed` (`600–800`, `.hero-landing-title` en `uppercase`).
 - **`JetBrains Mono` solo para cuotas, líneas y porcentajes** (`+1.5`, `-115`, `55.6%`, `+2.4 pts`) con la clase `.num`. Etiquetas, horas, conteos y montos en pesos usan `.mono-nums` = `Space Grotesk` + `tabular-nums` (columnas alineadas, sin mono). Nunca `font-mono` en texto.
-- **Escala de 5 pasos (únicos tamaños permitidos, mínimo 11px):** `text-caption` 11 · `text-small` 13 · `text-body` 15 · `text-title` 20 · `text-display` 28. Los `text-xs…text-9xl` de Tailwind están desactivados (`--text-*: initial`), así que no compilan. Texto SVG dentro de un `viewBox` escalable usa `useSvgPxScale` para medir 11px reales. Excepciones: inputs a 16px en dispositivos táctiles (`pointer: coarse`) para que iOS no haga zoom, y el H1 de la Landing (`.landing-hero-title`, 46 / 64 / 72px), reservado solo para ese titular.
+- **Escala de 5 pasos (únicos tamaños permitidos, mínimo 11px):** `text-caption` 11 · `text-small` 13 · `text-body` 15 · `text-title` 20 · `text-display` 28. Los `text-xs…text-9xl` de Tailwind están desactivados (`--text-*: initial`), así que no compilan. Texto SVG dentro de un `viewBox` escalable usa `useSvgPxScale` para medir 11px reales. Excepciones: inputs a 16px en dispositivos táctiles (`pointer: coarse`) para que iOS no haga zoom, y el nombre en la portada (`.landing-hero-title`: 72 / 96 / 88 desde 1024 / 128px desde 1280), reservado solo para ese titular.
 - **Área táctil:** todo control (`button`, `a[href]` fuera de texto corrido, `[role=tab|option|menuitem|switch]`, inputs, `select`, `summary`) mide ≥ 44×44 px en todas las resoluciones (`--target-size`). Íconos chicos usan `.icon-button`, cuyo `::after` centra un área de ≥ 44×44 sin cambiar el tamaño visual. No usar `min-h-[<44px]` en controles.
 
 ### 1.4 Invariantes de Tema y Persistencia
@@ -256,6 +256,14 @@ Solo desde 1024 px (`lg`); por debajo siguen el encabezado de 56 px y el dock fl
 | Partidos compacto | Desde 1024 px el lema queda en la portada, las cifras de auditoría van en la línea del título del Top 5, el vacío del Top 5 es una fila (`.dashed-teaser--row`) y «Modelo vs mercado» comparte fila con sus controles. |
 | Ventanas bajas | < 720 px de alto: sin aire extra. < 600 px: la barra se desplaza. |
 | Sin saltos | `main` mide al menos `100svh` desde `lg`: el pie no entra y sale al cargar. |
+
+## 6.6.1 Portada (`LandingPage.tsx`, `LandingMosaic.tsx`, clases `.landing-mosaic*`)
+
+| Elemento | Especificación |
+|---|---|
+| Composición | Nombre ODDSLOCK 利確 y lema a la izquierda; mosaico de 4 bloques a la derecha (la portada del sistema de diseño). Desde 1024 px el mosaico sangra arriba y hasta el borde derecho; por debajo va después de los botones, con todas las esquinas a 24 px. |
+| Bloques | Lima: últimos 10 partidos de la primera jugada contra su línea. Claro (`--text-primary`, se invierte con el tema): acierto. Violeta: partidos con dinero profesional. Teal: rendimiento (`#FB7185` si es negativo). |
+| Reglas | Cada bloque dice un dato real; sin dato, «—». Lima, violeta y teal no cambian con el tema y llevan tinta `--color-bg-base`. El rendimiento siempre va con su muestra («33 de 150 picks auditados»). Solo se usa en la portada. |
 
 ## 6.7 Hoja de detalle, diálogo y resúmenes (propuesta · rama `claude/redesign-aceternity`, no aplicada a main)
 

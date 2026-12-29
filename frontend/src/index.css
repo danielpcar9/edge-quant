@@ -3509,98 +3509,61 @@ th[aria-sort="descending"] .sort-indicator {
     border-color: rgba(13, 148, 136, 0.30);
   }
 
-  /* Landing 3D Scene Light Mode polish (keeps crisp obsidian 3D hero contrast) */
-  .landing-3d-stage {
-    box-shadow: 0 26px 60px rgba(15, 23, 42, 0.22), 0 8px 20px rgba(15, 23, 42, 0.12);
-  }
 }
 
-/* Landing Page 3D Perspective Depth (figma-3d-transforms + ux-motion #10: perspective on outer container only!) */
-.landing-3d-scene {
-  perspective: 1100px;
+/* Portada: mosaico del sistema de diseño (LandingMosaic). Los bloques llevan color de marca fijo en
+   los dos temas y tinta oscura; el bloque claro usa --text-primary y se invierte con el tema. */
+.landing-mosaic {
+  --mosaic-ink: var(--color-bg-base);
+  display: grid;
+  grid-template-columns: 2fr 3fr;
+  gap: 16px;
 }
-
-.landing-3d-stage {
-  transform-style: preserve-3d;
-  will-change: transform;
+.landing-mosaic > * {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  min-width: 0;
+  margin: 0;
+  padding: 20px;
+  border-radius: 24px;
+  color: var(--mosaic-ink);
 }
+.landing-mosaic > p { gap: 6px; min-height: 128px; font-size: var(--text-small); line-height: 1.35; font-weight: 500; }
+.landing-mosaic > p > strong { font-family: var(--font-condensed); font-size: var(--text-display); line-height: 1; font-weight: 800; }
+.landing-mosaic-slab { grid-column: 1 / -1; min-height: 320px; gap: 20px; background: var(--color-accent-lime); }
+.landing-mosaic > .landing-mosaic-win { background: var(--text-primary); color: var(--bg-canvas); }
+.landing-mosaic-sharp { background: var(--color-accent-violet); }
+.landing-mosaic-roi { grid-column: 1 / -1; background: #2DD4BF; }
+.landing-mosaic-roi[data-negative="true"] { background: #FB7185; }
 
-/* Preserve crisp dark obsidian showcase surface + high-contrast ink even in Light Mode */
-.landing-obsidian-stage {
-  background-color: #0B1224 !important;
-  border-color: rgba(148, 163, 184, 0.24) !important;
-  color: #F8FAFC !important;
+.landing-mosaic-plot {
+  position: relative;
+  display: grid;
+  flex: 1;
+  grid-template-columns: repeat(10, minmax(0, 1fr));
+  column-gap: 8px;
+  min-height: 0;
 }
+.landing-mosaic-plot > i { display: block; justify-self: center; width: min(100%, 28px); border-radius: 6px; background: var(--mosaic-ink); }
+.landing-mosaic-plot > i:not([data-outcome="hit"]) { opacity: 0.5; }
+.landing-mosaic-plot > b { grid-area: 2 / 1 / 3 / -1; align-self: start; height: 0; border-top: 2px dashed var(--mosaic-ink); }
 
-:root[data-theme="light"] .landing-obsidian-stage {
-  box-shadow: 0 28px 64px rgba(11, 18, 36, 0.24), 0 8px 20px rgba(11, 18, 36, 0.14);
+@media (min-width: 640px) {
+  .landing-mosaic { grid-template-columns: 5fr 2fr 2.5fr; grid-template-rows: 3fr 2fr; }
+  .landing-mosaic-slab { grid-area: 1 / 1 / 3 / 2; min-height: 400px; }
+  .landing-mosaic-roi { grid-column: 2 / -1; }
 }
-
-.landing-obsidian-stage .landing-obsidian-panel {
-  background-color: rgba(11, 18, 36, 0.92) !important;
-  border-color: rgba(148, 163, 184, 0.20) !important;
+/* Escritorio: sangra arriba (bajo el encabezado) y hasta el borde derecho, como en la portada. */
+@media (min-width: 1024px) {
+  .landing-mosaic { height: 100%; min-height: 560px; margin-right: calc((100vw - min(100vw, 80rem)) / -2 - 2rem); }
+  .landing-mosaic > * { padding: 24px 20px; }
+  .landing-mosaic-slab, .landing-mosaic > .landing-mosaic-win, .landing-mosaic-sharp { border-top-left-radius: 0; border-top-right-radius: 0; }
+  .landing-mosaic-sharp, .landing-mosaic-roi { border-top-right-radius: 0; border-bottom-right-radius: 0; }
 }
-
-.landing-obsidian-stage .landing-obsidian-chip {
-  background-color: rgba(6, 10, 20, 0.88) !important;
-}
-
-.landing-obsidian-stage .landing-obsidian-footer {
-  background-color: rgba(6, 10, 20, 0.72) !important;
-  border-color: rgba(148, 163, 184, 0.16) !important;
-}
-
-.landing-obsidian-stage .landing-obsidian-row:hover {
-  background-color: rgba(255, 255, 255, 0.06) !important;
-}
-
-.landing-obsidian-stage .landing-ink-primary {
-  color: #F8FAFC !important;
-}
-
-.landing-obsidian-stage .landing-ink-secondary {
-  color: #CBD5E1 !important;
-}
-
-.landing-obsidian-stage .landing-ink-muted {
-  color: #94A3B8 !important;
-}
-
-.landing-obsidian-stage .landing-ink-lime {
-  color: #C8F135 !important;
-}
-
-.landing-obsidian-stage .landing-ink-teal {
-  color: #5EEAD4 !important;
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  .landing-3d-stage {
-    transition: transform 220ms var(--ease-standard);
-  }
-
-  .landing-3d-layer-mid {
-    transform: translateZ(20px);
-  }
-
-  .landing-3d-layer-front {
-    transform: translateZ(36px);
-  }
-}
-
-@media (max-width: 1023px) {
-  .landing-3d-stage {
-    transform: none !important;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .landing-3d-stage,
-  .landing-3d-layer-mid,
-  .landing-3d-layer-front {
-    transform: none !important;
-    transition: none !important;
-  }
+@media (forced-colors: active) {
+  .landing-mosaic > * { border: 1px solid CanvasText; }
+  .landing-mosaic-plot > i { forced-color-adjust: none; background: CanvasText; }
 }
 
 /* High contrast / prefers-contrast reinforcement */
@@ -3700,22 +3663,11 @@ th[aria-sort="descending"] .sort-indicator {
   scroll-padding-inline: 0.25rem;
 }
 
-/* Landing hero H1 only: the one size outside the 5-step scale (approved). 46 / 64 / 72px. */
-.landing-hero-title {
-  font-size: 2.875rem;
-}
-
-@media (min-width: 640px) {
-  .landing-hero-title {
-    font-size: 4rem;
-  }
-}
-
-@media (min-width: 1024px) {
-  .landing-hero-title {
-    font-size: 4.5rem;
-  }
-}
+/* Portada: el nombre es lo único fuera de la escala de 5 pasos. 72 / 96 / 88 (columna de 1024) / 128 px. */
+.landing-hero-title { font-size: 4.5rem; }
+@media (min-width: 640px) { .landing-hero-title { font-size: 6rem; } }
+@media (min-width: 1024px) { .landing-hero-title { font-size: 5.5rem; } }
+@media (min-width: 1280px) { .landing-hero-title { font-size: 8rem; } }
 
 /* Stabilize offscreen DOM clone during html-to-image share capture */
 [data-share-capturing="true"],

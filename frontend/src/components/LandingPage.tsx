@@ -1,34 +1,28 @@
-import { useMemo, useRef, useState } from 'react';
-import { motion, useReducedMotion } from 'framer-motion';
+import { useMemo, useState } from 'react';
 import {
   ArrowRight,
   BookmarkCheck,
   Calculator,
-  Hourglass,
-  Cloud,
   Flame,
   Lock,
   Radar,
   ShieldCheck,
-  Sparkles,
   TrendingUp,
 } from 'lucide-react';
 import type { ActiveSignal, ClvValidationResponse } from '../types';
-import { EASE_STANDARD } from '../utils/motion';
 import {
-  formatAxisEdgeLabel,
   formatCondensedPickHeadline,
   getEdgeUnit,
-  getShortTeamMascot,
   getSignalAxisValues,
 } from '../utils/signalSummary';
 import { formatGameSchedule } from '../utils/timeFormat';
 import { pickStorageId } from '../utils/trackedPicks';
 import { BrandLockup } from './BrandMark';
+import { LandingMosaic } from './LandingMosaic';
 import { LineAxis } from './LineAxis';
 import { MiniL10Bars } from './MiniL10Bars';
 import { PillarDots } from './PillarDots';
-import { MatchupLogos, TeamLogo } from './TeamLogo';
+import { TeamLogo } from './TeamLogo';
 import { ThemeToggle } from './ThemeToggle';
 
 interface LandingPageProps {
@@ -127,9 +121,6 @@ export function LandingPage({
   onOpenLogin,
   onExploreGuest,
 }: LandingPageProps) {
-  const prefersReducedMotion = useReducedMotion();
-  const stageRef = useRef<HTMLDivElement | null>(null);
-  const [tilt, setTilt] = useState<{ rx: number; ry: number }>({ rx: 4, ry: -6 });
   const [selectedDemoId, setSelectedDemoId] = useState<string | null>(null);
 
   const showcaseSignals = useMemo(() => {
@@ -165,33 +156,6 @@ export function LandingPage({
     return showcaseSignals[0];
   }, [showcaseSignals, selectedDemoId]);
 
-  const overall = clv?.overall;
-  const winRate = overall?.win_rate_pct ?? 62.7;
-  const roi = overall?.roi_pct ?? 16.4;
-  const posClv = overall?.positive_clv_pct ?? 55.7;
-  const sampleN = overall?.count ?? 70;
-  const sampleTarget = clv?.targets?.min_sample_size ?? 150;
-  const sampleComplete = sampleN >= sampleTarget;
-
-  // Interactive 3D tilt (figma-3d-transforms + ux-motion #10: perspective on outer container, tilt on inner preserve-3d wrapper)
-  const handleStageMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (prefersReducedMotion || e.pointerType !== 'mouse') return;
-    const el = stageRef.current;
-    if (!el) return;
-    const rect = el.getBoundingClientRect();
-    if (rect.width <= 0 || rect.height <= 0) return;
-    const nx = (e.clientX - rect.left) / rect.width - 0.5;
-    const ny = (e.clientY - rect.top) / rect.height - 0.5;
-    setTilt({
-      rx: Math.max(-8, Math.min(8, -ny * 12)),
-      ry: Math.max(-10, Math.min(10, nx * 14)),
-    });
-  };
-
-  const handleStageLeave = () => {
-    setTilt({ rx: 4, ry: -6 });
-  };
-
   return (
     <div className="relative min-h-dvh overflow-x-clip text-[#F8FAFC]">
       {/* Sticky Minimalist Landing Nav */}
@@ -224,272 +188,49 @@ export function LandingPage({
       </header>
 
       <main id="main-content" tabIndex={-1} className="mx-auto max-w-7xl px-4 pb-20 sm:px-8">
-        {/* SECTION 1: 3D PERSPECTIVE SPLIT HERO */}
+        {/* SECTION 1: PORTADA (marca a la izquierda, mosaico con datos reales a la derecha) */}
         <section
           aria-label="Presentación ODDSLOCK"
-          className="relative grid grid-cols-1 items-center gap-10 pt-8 pb-12 sm:pt-12 lg:grid-cols-12 lg:gap-8 lg:pt-16 lg:pb-16"
+          className="landing-hero grid grid-cols-1 gap-10 pt-10 pb-12 lg:grid-cols-12 lg:gap-12 lg:pt-0 lg:pb-16"
         >
-          {/* Left Column: Staggered Editorial Display + CTAs */}
-          <div className="space-y-5 lg:col-span-6">
-            <motion.div
-              initial={prefersReducedMotion ? false : { opacity: 0, y: 10 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={
-                prefersReducedMotion
-                  ? { duration: 0 }
-                  : { duration: 0.24, ease: EASE_STANDARD }
-              }
-              className="mono-nums inline-flex items-center gap-2 rounded-full border border-[#C8F135]/35 bg-[#C8F135]/10 px-3 py-1 text-caption font-bold text-[#C8F135]"
-            >
-              <span className="h-2 w-2 rounded-full bg-[#C8F135]" aria-hidden="true" />
-              <span>NFL · NBA · NHL · Auditoría pública</span>
-            </motion.div>
-
-            {/* TextStagger-inspired stacked headline */}
-            <h1 className="font-display-condensed landing-hero-title leading-[0.92] font-extrabold tracking-tight text-[#F8FAFC]">
-              <motion.span
-                className="block"
-                initial={prefersReducedMotion ? false : { opacity: 0, y: 14 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={
-                  prefersReducedMotion
-                    ? { duration: 0 }
-                    : { duration: 0.26, delay: 0.04, ease: EASE_STANDARD }
-                }
-              >
-                LÍNEAS CON VENTAJA
-              </motion.span>
-              <motion.span
-                className="block text-[#C8F135]"
-                initial={prefersReducedMotion ? false : { opacity: 0, y: 14 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={
-                  prefersReducedMotion
-                    ? { duration: 0 }
-                    : { duration: 0.26, delay: 0.09, ease: EASE_STANDARD }
-                }
-              >
-                ANTES DEL CIERRE.
-              </motion.span>
-            </h1>
-
-            <motion.p
-              initial={prefersReducedMotion ? false : { opacity: 0, y: 10 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={
-                prefersReducedMotion
-                  ? { duration: 0 }
-                  : { duration: 0.26, delay: 0.14, ease: EASE_STANDARD }
-              }
-              className="max-w-[54ch] text-body leading-relaxed text-[#CBD5E1]"
-            >
-              <strong className="text-[#F8FAFC]">Modelo estadístico propio, bajas confirmadas y dinero profesional</strong>{' '}
-              en un solo tablero. Calcula tu momio en casas de México, controla tu banca en la nube y
-              audita cada pick contra el cierre real del mercado.
-            </motion.p>
-
-            {/* Primary CTA Cluster */}
-            <motion.div
-              initial={prefersReducedMotion ? false : { opacity: 0, y: 10 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={
-                prefersReducedMotion
-                  ? { duration: 0 }
-                  : { duration: 0.26, delay: 0.19, ease: EASE_STANDARD }
-              }
-              className="flex flex-wrap items-center gap-3 pt-1"
-            >
-              <button
-                type="button"
-                onClick={onOpenSignUp}
-                className="btn-overshoot cta-close-shadow inline-flex min-h-[48px] items-center justify-center gap-2 rounded-xl bg-[#C8F135] px-6 text-body font-extrabold tracking-wide text-[#080C18] uppercase transition-opacity hover:opacity-90"
-              >
-                <span>Crear cuenta gratis</span>
-                <ArrowRight className="h-4 w-4" aria-hidden="true" />
-              </button>
-
-              <button
-                type="button"
-                onClick={onOpenLogin}
-                className="inline-flex min-h-[48px] items-center justify-center rounded-xl border border-white/[0.16] bg-white/[0.04] px-5 text-body font-bold text-[#F8FAFC] transition-colors hover:border-[#C8F135]/50 hover:text-[#C8F135]"
-              >
-                Iniciar sesión
-              </button>
-            </motion.div>
-
-            {/* Discrete Guest Link + Free Tier Assurance */}
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-small">
-              <button
-                type="button"
-                onClick={onExploreGuest}
-                className="inline-flex min-h-[44px] items-center gap-1 font-semibold text-[#8B9BB8] underline-offset-4 transition-colors hover:text-[#C8F135] hover:underline"
-              >
-                <span>Explorar sin cuenta</span>
-                <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
-              </button>
-              <span className="mono-nums text-caption text-[#8B9BB8]">
-                Gratis · Sin tarjeta · Sync en la nube (Plan Spark $0/mes)
-              </span>
+          <div className="flex flex-col justify-end gap-6 lg:col-span-5 lg:pt-16 xl:col-span-6">
+            <div>
+              <h1 className="font-display-condensed landing-hero-title leading-[0.95] font-extrabold text-[#F8FAFC]">
+                ODDSLOCK <span lang="ja" className="block">利確</span>
+              </h1>
+              <p className="mt-5 text-title font-semibold text-[#F8FAFC]">
+                Líneas con ventaja antes de que cierre el mercado.
+              </p>
+              <p className="mt-2 max-w-[54ch] text-body leading-relaxed text-[#8B9BB8]">
+                Modelo estadístico propio, bajas confirmadas y dinero profesional de NFL, NBA y NHL en un solo
+                tablero. Cada pick se audita contra el cierre real del mercado.
+              </p>
             </div>
 
-            {/* Verified OOS Trust Bar */}
-            <div className="navy-inset mono-nums flex flex-wrap items-center gap-x-4 gap-y-1.5 rounded-2xl px-4 py-3 text-small">
-              <span className="inline-flex items-center gap-1.5 font-bold text-teal-300">
-                <Hourglass className="h-4 w-4 shrink-0" aria-hidden="true" />
-                <span>{sampleComplete ? 'Auditoría completa' : 'En auditoría'}</span>
-              </span>
-              <span className="whitespace-nowrap text-[#CBD5E1]">
-                {sampleComplete
-                  ? `${sampleN} picks auditados`
-                  : `${sampleN} de ${sampleTarget} picks auditados`}
-              </span>
-              <span className="inline-flex items-center gap-x-3 whitespace-nowrap">
-                <span>
-                  <strong className="num text-[#F8FAFC]">{winRate.toFixed(1)}%</strong>{' '}
-                  <span className="text-[#8B9BB8]">Acierto</span>
-                </span>
-                <span className="text-white/20" aria-hidden="true">·</span>
-                <span>
-                  <strong className="num text-[#C8F135]">+{roi.toFixed(1)}%</strong>{' '}
-                  <span className="text-[#8B9BB8]">Rendimiento</span>
-                </span>
-                <span className="text-white/20" aria-hidden="true">·</span>
-                <span>
-                  <strong className="num text-teal-300">{posClv.toFixed(1)}%</strong>{' '}
-                  <span className="text-[#8B9BB8]">Ganan al cierre</span>
-                </span>
-              </span>
+            <div>
+              <div className="flex flex-wrap items-center gap-3">
+                <button
+                  type="button"
+                  onClick={onOpenSignUp}
+                  className="btn-overshoot cta-close-shadow inline-flex min-h-[48px] items-center justify-center gap-2 rounded-xl bg-[#C8F135] px-6 text-body font-extrabold tracking-wide text-[#080C18] uppercase transition-opacity hover:opacity-90"
+                >
+                  <span>Crear cuenta gratis</span>
+                  <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  onClick={onExploreGuest}
+                  className="inline-flex min-h-[48px] items-center justify-center rounded-xl border border-white/[0.16] bg-white/[0.04] px-5 text-body font-bold text-[#F8FAFC] transition-colors hover:border-[#C8F135]/50 hover:text-[#C8F135]"
+                >
+                  Explorar sin cuenta
+                </button>
+              </div>
+              <p className="mono-nums mt-3 text-caption text-[#8B9BB8]">Gratis · Sin tarjeta · Se guarda en la nube</p>
             </div>
           </div>
 
-          {/* Right Column: True 3D Perspective Stage (scene3d on outer container, preserve-3d on inner stage) */}
-          <div
-            ref={stageRef}
-            onPointerMove={handleStageMove}
-            onPointerLeave={handleStageLeave}
-            className="landing-3d-scene relative lg:col-span-6"
-          >
-            <div
-              className="landing-3d-stage landing-obsidian-stage relative rounded-3xl border border-white/[0.12] bg-[#0B1224] p-4 shadow-2xl sm:p-5"
-              style={
-                prefersReducedMotion
-                  ? undefined
-                  : {
-                      transform: `rotateX(${tilt.rx.toFixed(2)}deg) rotateY(${tilt.ry.toFixed(2)}deg)`,
-                    }
-              }
-            >
-              {/* Bespoke 3D Generated Artwork Backdrop */}
-              <div
-                aria-hidden="true"
-                className="pointer-events-none absolute inset-0 overflow-hidden rounded-3xl"
-              >
-                <img
-                  src="/images/landing-hero-3d.jpg"
-                  alt=""
-                  width={1280}
-                  height={720}
-                  decoding="async"
-                  fetchPriority="high"
-                  className="h-full w-full object-cover opacity-55 mix-blend-screen"
-                />
-                <div className="absolute inset-0 bg-gradient-to-tr from-[#060A14]/92 via-[#0B1224]/65 to-transparent" />
-              </div>
-
-              {/* Specular Top Edge Highlight (Solid Drawing 3D) */}
-              <div
-                aria-hidden="true"
-                className="pointer-events-none absolute inset-x-6 top-0 h-px bg-gradient-to-r from-transparent via-[#C8F135]/65 to-transparent"
-              />
-
-              {/* Floating Front Badge 1 (translateZ(36px)) */}
-              <div className="landing-3d-layer-front relative z-20 mb-3 flex flex-wrap items-center justify-between gap-2">
-                <span className="landing-obsidian-chip landing-ink-lime mono-nums inline-flex items-center gap-1.5 rounded-full border border-[#C8F135]/45 bg-[#060A14]/85 px-3 py-1 text-caption font-bold text-[#C8F135] shadow-lg backdrop-blur-md">
-                  <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>PIZARRA EN VIVO · MODELO VS MERCADO</span>
-                </span>
-                <span className="landing-obsidian-chip landing-ink-teal mono-nums inline-flex items-center gap-1 rounded-full border border-teal-400/40 bg-[#060A14]/85 px-2.5 py-1 text-caption font-bold text-teal-300 shadow-lg backdrop-blur-md">
-                  <Cloud className="h-3 w-3" aria-hidden="true" />
-                  <span>Sync Nube</span>
-                </span>
-              </div>
-
-              {/* Mid-Plane Interactive Heat Matrix Card (translateZ(20px)) */}
-              <div className="landing-3d-layer-mid landing-obsidian-panel relative z-10 overflow-hidden rounded-2xl border border-white/[0.12] bg-[#0B1224]/92 shadow-xl backdrop-blur-md">
-                <div className="flex items-center justify-between border-b border-white/[0.10] px-3.5 py-2.5">
-                  <span className="landing-ink-muted mono-nums text-caption font-bold tracking-wider text-[#8B9BB8] uppercase">
-                    Ventaja detectada hoy
-                  </span>
-                  <span className="landing-ink-teal mono-nums text-caption font-semibold text-teal-300">
-                    Valor · Señales
-                  </span>
-                </div>
-
-                <div className="divide-y divide-white/[0.08]">
-                  {showcaseSignals.slice(0, 4).map((sig, i) => {
-                    const unit = getEdgeUnit(sig);
-                    const isPick = sig.verdict === 'PICK';
-                    return (
-                      <button
-                        key={pickStorageId(sig)}
-                        type="button"
-                        onClick={() => setSelectedDemoId(pickStorageId(sig))}
-                        className="landing-obsidian-row flex w-full items-center justify-between gap-2.5 px-3.5 py-2.5 text-left transition-colors hover:bg-white/[0.05]"
-                      >
-                        <div className="flex min-w-0 items-center gap-2.5">
-                          <MatchupLogos
-                            sport={sig.sport}
-                            awayTeam={sig.away_team}
-                            homeTeam={sig.home_team}
-                            size={20}
-                          />
-                          <div className="min-w-0">
-                            <p className="landing-ink-primary truncate text-small font-bold text-[#F8FAFC]">
-                              {sig.recommended_side}
-                            </p>
-                            <p className="landing-ink-muted mono-nums truncate text-caption text-[#8B9BB8]">
-                              {sig.sport} · {getShortTeamMascot(sig.away_team)} @{' '}
-                              {getShortTeamMascot(sig.home_team)}
-                            </p>
-                          </div>
-                        </div>
-
-                        <div className="mono-nums flex shrink-0 items-center gap-2">
-                          <span
-                            className={`rounded-lg px-2 py-1 text-caption font-extrabold ${
-                              isPick || i === 0
-                                ? 'landing-ink-lime bg-[#C8F135]/20 text-[#C8F135] ring-1 ring-[#C8F135]/40'
-                                : 'landing-ink-teal bg-teal-500/16 text-teal-300 ring-1 ring-teal-400/35'
-                            }`}
-                          >
-                            {formatAxisEdgeLabel(
-                              sig.stat_edge,
-                              unit,
-                              getSignalAxisValues(sig).currentIsNoVig
-                            )}
-                          </span>
-                          <span className="landing-ink-secondary hidden text-caption font-bold text-[#CBD5E1] sm:inline">
-                            {sig.ev_pct >= 0 ? `+${sig.ev_pct.toFixed(1)}%` : `${sig.ev_pct.toFixed(1)}%`}
-                          </span>
-                        </div>
-                      </button>
-                    );
-                  })}
-
-                  {showcaseSignals.length === 0 && (
-                    <div className="landing-ink-muted px-4 py-6 text-center text-small text-[#8B9BB8]">
-                      Cargando señales en vivo del modelo...
-                    </div>
-                  )}
-                </div>
-
-                {/* Bottom Heat Legend */}
-                <div className="landing-obsidian-footer landing-ink-muted mono-nums flex items-center justify-between border-t border-white/[0.08] bg-[#060A14]/65 px-3.5 py-2 text-caption text-[#8B9BB8]">
-                  <span>Más ventaja = más diferencia con el mercado</span>
-                  <span className="landing-ink-lime font-bold text-[#C8F135]">Monto sugerido listo</span>
-                </div>
-              </div>
-            </div>
+          <div className="lg:col-span-7 xl:col-span-6">
+            <LandingMosaic signals={showcaseSignals} pool={signals} clv={clv} nowMs={nowMs} />
           </div>
         </section>
 
