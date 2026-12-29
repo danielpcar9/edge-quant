@@ -1677,9 +1677,14 @@ async function inlineImagesInClone(clone: HTMLElement, theme: ThemeMode): Promis
         if (resolvedDataUrl) break;
       }
 
+      // Si el logo no había cargado (siempre en la tarjeta fuera de pantalla, `deferLoad`), TeamLogo
+      // pinta la insignia con siglas y deja el <img> en opacity 0: aquí se queda uno solo de los dos.
+      img.parentElement?.querySelector('.team-logo-badge')?.remove();
+
       if (resolvedDataUrl) {
         img.removeAttribute('loading');
         img.removeAttribute('decoding');
+        img.dataset.loaded = 'true';
         img.src = resolvedDataUrl;
         await img.decode().catch(() => {});
         return;

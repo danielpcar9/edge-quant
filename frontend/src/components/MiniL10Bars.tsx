@@ -113,15 +113,36 @@ export function MiniL10Bars({ signal, compact = false }: MiniL10BarsProps) {
   const line = signal.side_market_line;
   const periodTag = signal.market.endsWith('_1h') ? ' 1H' : '';
   const isTotals = signal.market === 'totals' || signal.market === 'totals_1h';
-  const verb = isTotals
-    ? `${signal.side_key === 'over' ? 'pasó' : 'quedó bajo'} ${line.toFixed(1)}`
-    : signal.market === 'moneyline'
-      ? 'ganó'
-      : `cubrió ${formatSpread(line).replace('-', '−')}`;
+  const verb = isTotals ? (
+    <>
+      {signal.side_key === 'over' ? (
+        'pasó'
+      ) : (
+        <>
+          <span className="hidden sm:inline">quedó </span>bajo
+        </>
+      )}{' '}
+      {line.toFixed(1)}
+    </>
+  ) : signal.market === 'moneyline' ? (
+    'ganó'
+  ) : (
+    `cubrió ${formatSpread(line).replace('-', '−')}`
+  );
+  // Totales: a 360 px solo caben las siglas; el divisor ya separa los partidos de cada equipo.
   const who =
-    splitIndex !== undefined
-      ? `${splitIndex} de ${leftLabel} · ${total - splitIndex} de ${rightLabel}`
-      : `Últimos ${total} de ${bars[0].teamAbbr}`;
+    splitIndex !== undefined ? (
+      <>
+        <span className="sm:hidden">
+          {leftLabel} · {rightLabel}
+        </span>
+        <span className="hidden sm:inline">
+          {splitIndex} de {leftLabel} · {total - splitIndex} de {rightLabel}
+        </span>
+      </>
+    ) : (
+      `Últimos ${total} de ${bars[0].teamAbbr}`
+    );
   const pushNote = pushes > 0 ? ` · ${pushes} ${pushes === 1 ? 'empate' : 'empates'}` : '';
   const tabStop = Math.min(tabIndexAt ?? bars.length - 1, bars.length - 1);
 

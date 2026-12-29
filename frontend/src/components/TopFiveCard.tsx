@@ -305,132 +305,137 @@ export function TopFiveCard({
         ))}
       </ul>
 
-      {/* Unidades (Kelly por defecto) + Seguir en una sola cápsula, y debajo las acciones */}
-      <div className="mt-auto">
-        <div className="t5-capsule flex items-stretch">
-          <div className="relative w-[84px] shrink-0">
-            <label
-              htmlFor={inputId}
-              className="pointer-events-none absolute top-2 left-3 text-caption leading-none font-medium text-[var(--text-muted)]"
-            >
-              Unidades
-            </label>
-            <input
-              id={inputId}
-              type="text"
-              inputMode="decimal"
-              autoComplete="off"
-              spellCheck={false}
-              readOnly={staticRender}
-              placeholder={String(kellyUnitsVal)}
-              aria-label={`Unidades a apostar en ${signal.recommended_side}`}
-              value={inputDisplayVal}
-              onFocus={staticRender ? undefined : (e) => e.currentTarget.select()}
-              onChange={
-                staticRender
-                  ? undefined
-                  : (e) => {
-                      const raw = e.target.value.replace(/[^0-9.,]/g, '');
-                      onUnitDraftChange?.(raw);
-                      const parsed = Number.parseFloat(raw.replace(',', '.'));
-                      if (
-                        isTracked &&
-                        onUpdateTrackedUnits &&
-                        Number.isFinite(parsed) &&
-                        parsed > 0 &&
-                        parsed <= 1000
-                      ) {
-                        onUpdateTrackedUnits(signal, roundUnits(parsed));
-                      }
-                    }
-              }
-              onBlur={
-                staticRender
-                  ? undefined
-                  : () => {
-                      const parsed = Number.parseFloat(inputDisplayVal.replace(',', '.'));
-                      if (!Number.isFinite(parsed) || parsed <= 0) {
-                        onUnitDraftBlur?.(null);
-                      } else {
-                        const clamped = roundUnits(Math.min(1000, Math.max(0.01, parsed)));
-                        onUnitDraftBlur?.(clamped);
-                      }
-                    }
-              }
-              className="t5-units num h-[48px] w-full rounded-xl pt-4 pr-6 pl-3 text-left text-base leading-none font-bold text-[var(--text-primary)] sm:text-body"
-            />
-            <span
-              aria-hidden="true"
-              className="num pointer-events-none absolute right-3 bottom-2 text-caption text-[var(--text-muted)]"
-            >
-              u
-            </span>
-          </div>
-          <button
-            type="button"
-            onClick={
-              staticRender || !onFollowClick
-                ? undefined
-                : () => onFollowClick(signal, chosenUnits)
-            }
-            aria-pressed={isTracked}
-            className={`btn-overshoot mi-thumb-cta mono-nums inline-flex min-h-[48px] min-w-0 flex-1 items-center justify-center gap-2 rounded-2xl px-2 py-1 text-small font-bold transition-colors sm:rounded-xl sm:px-3 ${
-              isPoppingFollow ? 'btn-overshoot-pop' : ''
-            } ${
-              isTracked
-                ? 'border border-[#C8F135]/60 bg-[#C8F135]/15 text-[#C8F135]'
-                : isLeadPick
-                  ? 'bg-[#C8F135] text-[#080C18] hover:opacity-90'
-                  : 'top5-cta-secondary'
-            }`}
-          >
-            <span className={isTracked ? 'inline-flex' : 'hidden sm:inline-flex'}>
-              {staticRender ? (
-                <span className="inline-flex items-center">
-                  {isTracked ? (
-                    <BookmarkCheck className="h-4 w-4 shrink-0" aria-hidden="true" />
+      {/* Unidades (Kelly por defecto) + Seguir en una sola cápsula, y debajo las acciones. Una SKIP
+          (solo llega aquí al compartir desde la tabla) no lleva cápsula: nadie debe leerla como apuesta. */}
+      {(!isSkip || utilityActions) && (
+        <div className="mt-auto">
+          {!isSkip && (
+            <div className="t5-capsule flex items-stretch">
+              <div className="relative w-[84px] shrink-0">
+                <label
+                  htmlFor={inputId}
+                  className="pointer-events-none absolute top-2 left-3 text-caption leading-none font-medium text-[var(--text-muted)]"
+                >
+                  Unidades
+                </label>
+                <input
+                  id={inputId}
+                  type="text"
+                  inputMode="decimal"
+                  autoComplete="off"
+                  spellCheck={false}
+                  readOnly={staticRender}
+                  placeholder={String(kellyUnitsVal)}
+                  aria-label={`Unidades a apostar en ${signal.recommended_side}`}
+                  value={inputDisplayVal}
+                  onFocus={staticRender ? undefined : (e) => e.currentTarget.select()}
+                  onChange={
+                    staticRender
+                      ? undefined
+                      : (e) => {
+                          const raw = e.target.value.replace(/[^0-9.,]/g, '');
+                          onUnitDraftChange?.(raw);
+                          const parsed = Number.parseFloat(raw.replace(',', '.'));
+                          if (
+                            isTracked &&
+                            onUpdateTrackedUnits &&
+                            Number.isFinite(parsed) &&
+                            parsed > 0 &&
+                            parsed <= 1000
+                          ) {
+                            onUpdateTrackedUnits(signal, roundUnits(parsed));
+                          }
+                        }
+                  }
+                  onBlur={
+                    staticRender
+                      ? undefined
+                      : () => {
+                          const parsed = Number.parseFloat(inputDisplayVal.replace(',', '.'));
+                          if (!Number.isFinite(parsed) || parsed <= 0) {
+                            onUnitDraftBlur?.(null);
+                          } else {
+                            const clamped = roundUnits(Math.min(1000, Math.max(0.01, parsed)));
+                            onUnitDraftBlur?.(clamped);
+                          }
+                        }
+                  }
+                  className="t5-units num h-[48px] w-full rounded-xl pt-4 pr-6 pl-3 text-left text-base leading-none font-bold text-[var(--text-primary)] sm:text-body"
+                />
+                <span
+                  aria-hidden="true"
+                  className="num pointer-events-none absolute right-3 bottom-2 text-caption text-[var(--text-muted)]"
+                >
+                  u
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={
+                  staticRender || !onFollowClick
+                    ? undefined
+                    : () => onFollowClick(signal, chosenUnits)
+                }
+                aria-pressed={isTracked}
+                className={`btn-overshoot mi-thumb-cta mono-nums inline-flex min-h-[48px] min-w-0 flex-1 items-center justify-center gap-2 rounded-2xl px-2 py-1 text-small font-bold transition-colors sm:rounded-xl sm:px-3 ${
+                  isPoppingFollow ? 'btn-overshoot-pop' : ''
+                } ${
+                  isTracked
+                    ? 'border border-[#C8F135]/60 bg-[#C8F135]/15 text-[#C8F135]'
+                    : isLeadPick
+                      ? 'bg-[#C8F135] text-[#080C18] hover:opacity-90'
+                      : 'top5-cta-secondary'
+                }`}
+              >
+                <span className={isTracked ? 'inline-flex' : 'hidden sm:inline-flex'}>
+                  {staticRender ? (
+                    <span className="inline-flex items-center">
+                      {isTracked ? (
+                        <BookmarkCheck className="h-4 w-4 shrink-0" aria-hidden="true" />
+                      ) : (
+                        <Bookmark className="h-4 w-4 shrink-0" aria-hidden="true" />
+                      )}
+                    </span>
                   ) : (
-                    <Bookmark className="h-4 w-4 shrink-0" aria-hidden="true" />
+                    <MorphIcon stateKey={isTracked ? 'tracked' : 'untracked'} intensity={peekMotionIntensity('follow')}>
+                      {isTracked ? (
+                        <BookmarkCheck className="h-4 w-4 shrink-0" aria-hidden="true" />
+                      ) : (
+                        <Bookmark className="h-4 w-4 shrink-0" aria-hidden="true" />
+                      )}
+                    </MorphIcon>
                   )}
                 </span>
-              ) : (
-                <MorphIcon stateKey={isTracked ? 'tracked' : 'untracked'} intensity={peekMotionIntensity('follow')}>
-                  {isTracked ? (
-                    <BookmarkCheck className="h-4 w-4 shrink-0" aria-hidden="true" />
-                  ) : (
-                    <Bookmark className="h-4 w-4 shrink-0" aria-hidden="true" />
-                  )}
-                </MorphIcon>
-              )}
-            </span>
-            {/* Si no cabe a 360 px, el monto baja completo a otra línea; nunca se trunca */}
-            <span className="flex min-w-0 flex-wrap items-center justify-center gap-x-1 leading-tight">
-              <span className="whitespace-nowrap">{followLabel}</span>
-              <span className="whitespace-nowrap">
-                <span className={followLabel.length > 18 ? 'hidden sm:inline' : undefined}>· </span>
-                {stakeMxnPreview > 0 ? formatMxn(stakeMxnPreview) : stakeStr}
-              </span>
-            </span>
-          </button>
+                {/* Si no cabe a 360 px, el monto baja completo a otra línea; nunca se trunca */}
+                <span className="flex min-w-0 flex-wrap items-center justify-center gap-x-1 leading-tight">
+                  <span className="whitespace-nowrap">{followLabel}</span>
+                  <span className="whitespace-nowrap">
+                    <span className={followLabel.length > 18 ? 'hidden sm:inline' : undefined}>· </span>
+                    {stakeMxnPreview > 0 ? formatMxn(stakeMxnPreview) : stakeStr}
+                  </span>
+                </span>
+              </button>
+            </div>
+          )}
+
+          {!isSkip && !staticRender && differsFromKelly && (
+            <button
+              type="button"
+              data-share-exclude="true"
+              onClick={() => onCommitUnits?.(kellyUnitsVal)}
+              className="num inline-flex min-h-[44px] items-center text-caption font-bold text-[#C8F135] underline decoration-[#C8F135]/40 underline-offset-2 hover:decoration-[#C8F135]"
+            >
+              Usar sugerido ({formatUnitPresetLabel(kellyUnitsVal)})
+            </button>
+          )}
+
+          {utilityActions && (
+            <div data-share-exclude="true" className="t5-actions flex items-center justify-between">
+              {utilityActions}
+            </div>
+          )}
         </div>
-
-        {!staticRender && differsFromKelly && (
-          <button
-            type="button"
-            data-share-exclude="true"
-            onClick={() => onCommitUnits?.(kellyUnitsVal)}
-            className="num inline-flex min-h-[44px] items-center text-caption font-bold text-[#C8F135] underline decoration-[#C8F135]/40 underline-offset-2 hover:decoration-[#C8F135]"
-          >
-            Usar sugerido ({formatUnitPresetLabel(kellyUnitsVal)})
-          </button>
-        )}
-
-        {utilityActions && (
-          <div data-share-exclude="true" className="t5-actions flex items-center justify-between">
-            {utilityActions}
-          </div>
-        )}
-      </div>
+      )}
     </>
   );
 
