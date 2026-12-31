@@ -298,7 +298,7 @@ Three families, no exceptions. **Never use Inter** (or Roboto/Arial/system as a 
 - **Barlow Condensed:** hero and section headlines, uppercase, heavy weight, tight tracking.
 - **Space Grotesk:** all UI text, titles, buttons, body copy.
 - **JetBrains Mono:** only odds, lines and percentages, with the `.num` class (tabular numerals).
-- **Numbers in the UI font:** money, times, counts, labels and kickers stay in Space Grotesk with tabular numerals (`.mono-nums`). The large Edge readout in the table is the one figure set in Barlow Condensed (`.edge-giant-num`).
+- **Numbers in the UI font:** money, times, counts, labels and kickers stay in Space Grotesk with tabular numerals (`.mono-nums`). Figures that lead a block are set in Barlow Condensed: the edge on an actionable card and the Auditoría blocks (`.audit-figure`).
 
 Five sizes only, with 11px as the floor: `text-caption` 0.6875rem, `text-small` 0.8125rem, `text-body` 0.9375rem, `text-title` 1.25rem, `text-display` 1.75rem. Tailwind's default `text-*` sizes are disabled. Two exceptions: the brand name on the landing page (72px, 96px from 640px, 88px from 1024px, 128px from 1280px) and form fields on touch devices, which stay at 16px to prevent iOS zoom.
 

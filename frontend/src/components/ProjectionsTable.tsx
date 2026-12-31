@@ -1,21 +1,20 @@
-import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { motion, useReducedMotion } from 'framer-motion';
-import { ArrowDownUp, Bookmark, BookmarkCheck, ChevronRight, Clock } from 'lucide-react';
-import type { ActiveSignal, EdgeUnit, MarketFilter } from '../types';
+import { ArrowDownUp, Bookmark, BookmarkCheck, Clock } from 'lucide-react';
+import type { ActiveSignal, EdgeUnit } from '../types';
 import {
+  formatCompactEdgeValue,
+  formatCondensedPickHeadline,
   formatMarketLine,
   formatOdds,
-  formatProbabilityBridgeGapBadge,
   getEdgeUnit,
-  getShortTeamMascot,
   getSignalAxisValues,
-  computeProbabilityBridgeMetrics,
   isActionableSignal,
   isMarketOnlyPick,
   displayBookName,
 } from '../utils/signalSummary';
 import { EASE_STANDARD, rowStaggerDelay } from '../utils/motion';
-import { getTeamBranding } from '../utils/teamLogos';
+import { buildReason, teamName } from '../utils/pickReason';
 import { formatGameSchedule } from '../utils/timeFormat';
 import { peekMotionIntensity, primeSuccessPulse } from '../utils/motionFrequency';
 import { followButtonLabel } from '../utils/followLabel';
@@ -32,13 +31,14 @@ import { PillarDots } from './PillarDots';
 import { ShareSignalButton } from './ShareSignalButton';
 import { SignalDetailsPanel, type DetailTabId } from './SignalDetailsPanel';
 import { DetailSheet } from './DetailSheet';
-import { MatchupLogos } from './TeamLogo';
+import { EdgeAxis } from './EdgeAxis';
+import { MatchupLogos, TeamLogo } from './TeamLogo';
+import { ToggleGroup, ToggleGroupItem } from './ui/toggle-group';
 
 interface ProjectionsTableProps {
   /** Título del tablero: fila propia bajo 1024 px y, desde ahí, en la misma fila que los controles. */
   heading?: React.ReactNode;
   signals: ActiveSignal[];
-  marketFilter: MarketFilter;
   nowMs: number;
   lastUpdatedAt?: string | null;
   apiBaseUrl: string;
@@ -56,43 +56,9 @@ interface ProjectionsTableProps {
 
 type SortKey = 'edge' | 'matchup' | 'model' | 'market' | 'ev' | 'time';
 type SortDir = 'asc' | 'desc';
-type EdgeHeatTier = 'strong' | 'mid' | 'low' | 'none' | 'neg';
 
 function formatStakeUnits(units: number): string {
   return units % 1 === 0 ? `${units.toFixed(1)}u` : `${units}u`;
-}
-
-/**
- * Cifra de Ventaja: número + unidad corta (`pts` / `%` / `g`) en un hueco de ancho fijo, para que
- * todas las cifras de la columna queden en la misma vertical. La referencia de la probabilidad
- * («vs sin vig» / «vs impl.») va en la línea pequeña de abajo, no pegada a la cifra.
- */
-function formatEdgeDisplayParts(
-  val: number,
-  unit: EdgeUnit,
-  currentIsNoVig = true
-): { number: string; unit: string; reference: string | null } {
-  const sign = val >= 0 ? '+' : '−';
-  const abs = Math.abs(val);
-  if (unit === 'prob_pct') {
-    return {
-      number: `${sign}${abs.toFixed(1)}`,
-      unit: '%',
-      reference: currentIsNoVig ? 'vs sin vig' : 'vs impl.',
-    };
-  }
-  if (unit === 'goals') {
-    return {
-      number: `${sign}${abs.toFixed(2).replace(/0$/, '')}`,
-      unit: 'g',
-      reference: null,
-    };
-  }
-  return {
-    number: `${sign}${abs.toFixed(1)}`,
-    unit: 'pts',
-    reference: null,
-  };
 }
 
 function getSkipReason(signal: ActiveSignal): string {
@@ -111,99 +77,45 @@ function getSkipReason(signal: ActiveSignal): string {
   return '0/3 señales';
 }
 
-function getEdgeHeatTier(signal: ActiveSignal): EdgeHeatTier {
-  const unit = getEdgeUnit(signal);
-  const edge = signal.stat_edge;
-  if (edge < -0.05) return 'neg';
-  if (edge <= 0.05) return 'none';
-
-  const isTotals = signal.market === 'totals' || signal.market === 'totals_1h';
-  const is1H = signal.market === 'spreads_1h' || signal.market === 'totals_1h';
-  const strongThreshold =
-    unit === 'prob_pct'
-      ? 5.0
-      : unit === 'goals'
-        ? 0.35
-        : isTotals
-          ? is1H
-            ? 2.0
-            : 3.5
-          : is1H
-            ? 1.5
-            : 2.5;
-
-  if (edge >= strongThreshold) return 'strong';
-  if (signal.confluence_pillars.fair_line) return 'mid';
-  return 'low';
+/** Motivos que cambian la lectura de la fila; «0/3 señales» no aporta nada y no se escribe. */
+function informativeSkipReason(signal: ActiveSignal): string | null {
+  const reason = getSkipReason(signal);
+  return /^\d\/3/.test(reason) || reason === 'Sin ventaja' ? null : reason;
 }
 
-/**
- * Resalta solo las diferencias: el fondo de color se reserva para las jugadas
- * accionables (PICK/VALOR) con ventaja fuerte o confirmada por la línea justa.
- * SKIP, ventajas bajas y negativas quedan sin fondo, para que el ojo vaya directo
- * a lo que cambia entre opciones y no a cada fila.
- */
-function getEdgeHeatClass(tier: EdgeHeatTier, isSkip: boolean): string {
-  if (isSkip) return 'edge-heat-cell edge-heat-plain';
-  if (tier === 'strong') return 'edge-heat-cell edge-heat-strong';
-  if (tier === 'mid') return 'edge-heat-cell edge-heat-mid';
-  if (tier === 'low') return 'edge-heat-cell edge-heat-low';
-  if (tier === 'neg') return 'edge-heat-cell edge-heat-neg';
-  return 'edge-heat-cell edge-heat-none';
-}
-
-function formatModelAndMarketCell(signal: ActiveSignal, compact = false): {
-  modelText: string;
-  marketText: string;
-  marketSub?: string;
-  sideCompact: string;
-  sideFull: string;
-} {
-  const unit = getEdgeUnit(signal);
-  const isMoneyline = signal.market === 'moneyline';
+function formatModelAndMarket(signal: ActiveSignal): { model: string; market: string } {
   const isTotals = signal.market === 'totals' || signal.market === 'totals_1h';
   const axis = getSignalAxisValues(signal);
-
-  const sideCompact = isTotals
-    ? `${signal.side_key === 'over' ? 'Over' : 'Under'} ${signal.side_market_line.toFixed(1)}`
-    : isMoneyline
-      ? `${getShortTeamMascot(signal.recommended_team)} ML`
-      : `${getShortTeamMascot(signal.recommended_team)} ${formatMarketLine(signal.side_market_line, false, false)}`;
-
-  const sideFull = signal.recommended_side;
-
-  if (unit === 'prob_pct') {
-    const modelText = `${axis.modelVal.toFixed(1)}%`;
-    const marketText = `${axis.currentVal.toFixed(1)}%`;
-    const marketLabeled = `${marketText} ${axis.currentIsNoVig ? 'sin vig' : 'impl.'}`;
-    const oddsStr = formatOdds(signal.side_odds);
-    return {
-      modelText,
-      marketText: compact ? marketText : oddsStr,
-      marketSub: compact ? oddsStr : marketLabeled,
-      sideCompact,
-      sideFull,
-    };
+  if (getEdgeUnit(signal) === 'prob_pct') {
+    return { model: `${axis.modelVal.toFixed(1)}%`, market: `${axis.currentVal.toFixed(1)}%` };
   }
-
-  const fmtVal = (val: number) =>
-    signal.sport === 'NHL' && isTotals
-      ? val.toFixed(2).replace(/0$/, '')
-      : formatMarketLine(val, isTotals, false);
-
-  return {
-    modelText: fmtVal(signal.side_fair_line),
-    marketText: fmtVal(signal.side_market_line),
-    marketSub: formatOdds(signal.side_odds),
-    sideCompact,
-    sideFull,
-  };
+  const fmt = (val: number) =>
+    signal.sport === 'NHL' && isTotals ? val.toFixed(2).replace(/0$/, '') : formatMarketLine(val, isTotals, false);
+  return { model: fmt(signal.side_fair_line), market: fmt(signal.side_market_line) };
 }
+
+function sideLabel(signal: ActiveSignal): string {
+  if (signal.market === 'totals' || signal.market === 'totals_1h') {
+    return `${signal.side_key === 'over' ? 'Over' : 'Under'} ${signal.side_market_line.toFixed(1)}`;
+  }
+  const team = teamName(signal.recommended_team);
+  return signal.market === 'moneyline'
+    ? `${team} ML`
+    : `${team} ${formatMarketLine(signal.side_market_line, false, false)}`;
+}
+
+const formatEv = (ev: number) => `${ev >= 0 ? '+' : '−'}${Math.abs(ev).toFixed(1)}%`;
+
+const UNIT_TEXT: Record<EdgeUnit, string> = {
+  pts: 'en puntos',
+  goals: 'en goles',
+  prob_pct: 'en probabilidad',
+};
+const LEAGUES = ['NBA', 'NFL', 'NHL'] as const;
 
 export function ProjectionsTable({
   heading,
   signals,
-  marketFilter,
   nowMs,
   lastUpdatedAt = null,
   apiBaseUrl,
@@ -222,7 +134,6 @@ export function ProjectionsTable({
   const prefersReducedMotion = useReducedMotion();
   const [sortKey, setSortKey] = useState<SortKey>('edge');
   const [sortDir, setSortDir] = useState<SortDir>('desc');
-  const [valueOnly, setValueOnly] = useState(false);
   const [sortAnnouncement, setSortAnnouncement] = useState('');
   const [openRowKey, setOpenRowKey] = useState<string | null>(null);
   const [inspectorTab, setInspectorTab] = useState<DetailTabId>('lectura');
@@ -247,19 +158,9 @@ export function ProjectionsTable({
     []
   );
 
-  const actionableCount = useMemo(
-    () => signals.filter(isActionableSignal).length,
-    [signals]
-  );
-
-  const visibleSignals = useMemo(
-    () => (valueOnly ? signals.filter(isActionableSignal) : signals),
-    [signals, valueOnly]
-  );
-
   const sortedSignals = useMemo(() => {
     const dir = sortDir === 'asc' ? 1 : -1;
-    return [...visibleSignals].sort((a, b) => {
+    return [...signals].sort((a, b) => {
       let cmp = 0;
       if (sortKey === 'matchup') {
         cmp = collator.compare(
@@ -282,12 +183,17 @@ export function ProjectionsTable({
       if (Math.abs(b.ev_pct - a.ev_pct) > 1e-6) return b.ev_pct - a.ev_pct;
       return new Date(a.commence_time).getTime() - new Date(b.commence_time).getTime();
     });
-  }, [visibleSignals, sortKey, sortDir, collator]);
+  }, [signals, sortKey, sortDir, collator]);
 
   const activeSignal = useMemo(() => {
     if (!openRowKey || sortedSignals.length === 0) return null;
     return sortedSignals.find((s) => `${s.market}:${s.game_id}` === openRowKey) ?? null;
   }, [sortedSignals, openRowKey]);
+
+  const announceSort = (label: string, dir: SortDir) =>
+    setSortAnnouncement(
+      `Ordenado por ${label}, ${dir === 'desc' ? 'descendente' : 'ascendente'}, ${signals.length} partidos`
+    );
 
   const handleSort = (key: SortKey, label: string) => {
     const nextDir: SortDir =
@@ -300,9 +206,7 @@ export function ProjectionsTable({
           : 'desc';
     setSortKey(key);
     setSortDir(nextDir);
-    setSortAnnouncement(
-      `Ordenado por ${label}, ${nextDir === 'desc' ? 'descendente' : 'ascendente'}, ${visibleSignals.length} filas`
-    );
+    announceSort(label, nextDir);
   };
 
   const handleFollowClick = (signal: ActiveSignal) => {
@@ -321,77 +225,6 @@ export function ProjectionsTable({
     // Optimista: el estado local cambia en este mismo tick; el sync con Firebase va después.
     onToggleTrack(signal);
   };
-
-  const marketBaseLabel =
-    marketFilter === 'moneyline'
-      ? 'Moneyline'
-      : marketFilter === 'totals'
-        ? 'Over / Under'
-        : marketFilter === 'totals_1h'
-          ? 'Over / Under 1H'
-          : marketFilter === 'spreads_1h'
-            ? 'Spread 1H'
-            : 'Spreads y Puck Line';
-
-  const marketSortSummary =
-    sortKey === 'time'
-      ? `ordenado por hora de inicio (${sortDir === 'asc' ? 'más cercanos' : 'más lejanos'}).`
-      : 'ordenado de mayor a menor ventaja.';
-
-  const marketSubtitle = `${marketBaseLabel} · ${marketSortSummary}`;
-
-  const controlsBar = signals.length > 0 && (
-    <div className="flex flex-wrap items-center justify-between gap-2">
-      <div className="w-full pb-1 lg:mr-auto lg:w-auto lg:pb-0">{heading}</div>
-      <div
-        role="group"
-        aria-label="Filtrar filas accionables"
-        className="seg-tray inline-flex rounded-full p-0.5"
-      >
-        <button
-          type="button"
-          onClick={() => setValueOnly(false)}
-          aria-pressed={!valueOnly}
-          className={`inline-flex min-h-[44px] items-center rounded-full px-3 text-small font-bold transition-colors ${
-            !valueOnly
-              ? 'seg-pill-active seg-btn-active'
-              : 'text-[#CBD5E1] hover:text-[#F8FAFC]'
-          }`}
-        >
-          Todos ({signals.length})
-        </button>
-        <button
-          type="button"
-          onClick={() => setValueOnly(true)}
-          aria-pressed={valueOnly}
-          className={`inline-flex min-h-[44px] items-center rounded-full px-3 text-small font-bold transition-colors ${
-            valueOnly
-              ? 'seg-pill-active seg-btn-active'
-              : 'text-[#CBD5E1] hover:text-[#F8FAFC]'
-          }`}
-        >
-          Accionables ({actionableCount})
-        </button>
-      </div>
-
-      <button
-        type="button"
-        onClick={() => handleSort('time', 'Hora de inicio')}
-        aria-pressed={sortKey === 'time'}
-        className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-full px-3 text-small font-bold transition-colors ${
-          sortKey === 'time' ? 'filter-chip-active' : 'filter-chip-secondary'
-        }`}
-      >
-        <Clock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-        <span>Hora</span>
-        {sortKey === 'time' && (
-          <span className="mono-nums text-caption" aria-hidden="true">
-            {sortDir === 'asc' ? '↑' : '↓'}
-          </span>
-        )}
-      </button>
-    </div>
-  );
 
   if (signals.length === 0) {
     return (
@@ -416,453 +249,318 @@ export function ProjectionsTable({
     );
   }
 
-  if (sortedSignals.length === 0) {
-    return (
-      <div className="space-y-2.5">
-        {controlsBar}
-        <DashedTeaserCard
-          previewVariant="table"
-          eyebrow="Tabla Modelo vs Mercado"
-          title="Sin Picks ni jugadas Solo modelo para este filtro."
-          description="Puedes ver todos los partidos proyectados del mercado para comparar modelo vs mercado, revisar señales o compartir cualquier encuentro."
-          primaryAction={{
-            label: `Ver los ${signals.length} partidos`,
-            onClick: () => setValueOnly(false),
-            variant: 'primary',
-          }}
-        />
-      </div>
-    );
-  }
-
-  const handleRowSelect = (rowKey: string, openCalc = false) => {
-    if (openCalc) {
-      setOpenRowKey(rowKey);
-      setInspectorTab('calc');
-      setInspectorTabNonce((n) => n + 1);
-      return;
-    }
+  const handleRowSelect = (rowKey: string) => {
     setInspectorTab('lectura');
     setInspectorTabNonce((n) => n + 1);
     setOpenRowKey((prev) => (prev === rowKey ? null : rowKey));
   };
 
+  const actionable = sortedSignals.filter(isActionableSignal);
+  const rest = sortedSignals.filter((s) => !isActionableSignal(s));
+  // Una sola escala por liga y unidad: la barra de una tarjeta y la de una fila se pueden comparar.
+  const edgeRange = (sport: string, unit: EdgeUnit) => {
+    const edges = signals.filter((s) => s.sport === sport && getEdgeUnit(s) === unit).map((s) => s.stat_edge);
+    return { pos: Math.max(0.1, ...edges), neg: Math.max(0, ...edges.map((e) => -e)) };
+  };
+
+  const startLabel = (signal: ActiveSignal) => {
+    const sched = formatGameSchedule(signal.commence_time, nowMs);
+    return {
+      isLive: sched.isLive,
+      text: sched.isLive
+        ? 'En curso'
+        : sched.relativeDay === 'today'
+          ? sched.timeLabel
+          : `${sched.dayTag} ${sched.timeLabel}`,
+    };
+  };
+
+  const sortHeader = (key: SortKey, label: string, numeric: boolean, className = '') => (
+    <th
+      scope="col"
+      aria-sort={sortKey === key ? (sortDir === 'asc' ? 'ascending' : 'descending') : undefined}
+      className={`${numeric ? 'text-right' : ''} ${className}`}
+    >
+      <button
+        type="button"
+        aria-description="Ordenable"
+        onClick={() => handleSort(key, label)}
+        className={`inline-flex min-h-[44px] items-center gap-1 hover:text-[var(--text-primary)] ${numeric ? 'justify-end' : ''}`}
+      >
+        <span>{label}</span>
+        <ArrowDownUp className="sort-indicator h-3 w-3 shrink-0" aria-hidden="true" />
+      </button>
+    </th>
+  );
+
   return (
-    <div className="space-y-2.5">
-      <div className="stage-dimmable space-y-2">
-        {controlsBar}
-        <h3 id={headingId} className="visually-hidden">
-          Comparativa modelo vs mercado ordenada por ventaja
-        </h3>
-        <p className="text-small text-[#8B9BB8] lg:hidden">
-          {marketSubtitle}{' '}
-          <span className="hidden sm:inline">
-            Solo se colorea la ventaja de las jugadas accionables; haz clic en cualquier partido para abrir el Detalle de la tabla y Calc. MX.
-          </span>
-        </p>
+    <div className="flat-screen">
+      <div className="stage-dimmable flex flex-wrap items-center justify-between gap-3">
+        {heading}
+        <ToggleGroup
+          variant="plain"
+          aria-label="Orden de los partidos"
+          value={sortKey === 'edge' || sortKey === 'time' ? sortKey : ''}
+          onValueChange={(v) => {
+            const byTime = v === 'time';
+            setSortKey(byTime ? 'time' : 'edge');
+            setSortDir(byTime ? 'asc' : 'desc');
+            announceSort(byTime ? 'Hora de inicio' : 'Ventaja', byTime ? 'asc' : 'desc');
+          }}
+        >
+          <ToggleGroupItem value="edge">Por ventaja</ToggleGroupItem>
+          <ToggleGroupItem value="time">Por hora</ToggleGroupItem>
+        </ToggleGroup>
       </div>
 
-      {/* Live region for screen readers when sort order changes (never aria-live on <table>) */}
+      {/* Región viva para el cambio de orden (nunca aria-live en la tabla). */}
       <p role="status" className="visually-hidden">
         {sortAnnouncement}
       </p>
 
-      {/* Full-Width Modelo vs Mercado Table (on-demand slide-over drawer opens on row click in Desktop lg+) */}
-      <div className="min-w-0 space-y-2">
-          <div
-            tabIndex={0}
-            role="region"
-            aria-labelledby={headingId}
-            className="projections-table-wrapper rounded-2xl"
-          >
-            <table className="projections-table w-full table-fixed border-collapse text-left text-small sm:table-auto">
-              <caption className="visually-hidden">
-                Comparativa de proyecciones del modelo frente al mercado ordenada por ventaja
-              </caption>
-              <thead className="stage-dimmable">
-                <tr className="text-caption font-semibold text-[#8B9BB8]">
-                  <th
-                    scope="col"
-                    aria-sort={
-                      sortKey === 'matchup'
-                        ? sortDir === 'asc'
-                          ? 'ascending'
-                          : 'descending'
-                        : undefined
-                    }
-                    className="w-[42%] sm:w-auto sm:min-w-[200px]"
-                  >
-                    <button
-                      type="button"
-                      aria-description="Ordenable"
-                      onClick={() => handleSort('matchup', 'Partido')}
-                      className="flex min-h-[44px] w-full items-center gap-1 px-2.5 py-2 text-left transition-colors hover:text-[#F8FAFC] sm:px-3.5"
+      <section aria-labelledby={headingId} className="space-y-3">
+        <div className="stage-dimmable flex flex-wrap items-baseline gap-x-3 gap-y-1">
+          <h3 id={headingId} className="flat-title">
+            Accionables
+          </h3>
+          <p className="text-small text-[var(--text-muted)]">
+            {actionable.length > 0
+              ? `${actionable.length} de ${signals.length} ${signals.length === 1 ? 'partido' : 'partidos'}`
+              : `Ninguno de los ${signals.length} partidos de este filtro tiene jugada.`}
+          </p>
+        </div>
+
+        {actionable.length > 0 && (
+          <ul className="stage-dimmable grid gap-4 lg:grid-cols-2">
+            {actionable.map((signal, idx) => {
+              const rowKey = `${signal.market}:${signal.game_id}`;
+              const id = pickStorageId(signal);
+              const isTracked = trackedIds.has(id);
+              const isOpen = activeSignal !== null && openRowKey === rowKey;
+              const isTotals = signal.market === 'totals' || signal.market === 'totals_1h';
+              const unit = getEdgeUnit(signal);
+              const range = edgeRange(signal.sport, unit);
+              const headline = formatCondensedPickHeadline(signal);
+              const values = formatModelAndMarket(signal);
+              const inFavor = signal.stat_edge >= 0;
+              const span = (Math.abs(signal.stat_edge) / Math.max(range.pos, range.neg)) * 100;
+              const start = startLabel(signal);
+              const is1H = signal.market === 'spreads_1h' || signal.market === 'totals_1h';
+              const kind = signal.verdict !== 'PICK' ? 'Solo modelo' : isMarketOnlyPick(signal) ? 'Solo mercado' : 'Pick';
+              const marks = [
+                <span key="market" data-mark="market">
+                  Mercado <strong className="num">{values.market}</strong>
+                </span>,
+                <span key="model" data-mark="model">
+                  Modelo <strong className="num">{values.model}</strong>
+                </span>,
+              ];
+              return (
+                <motion.li
+                  key={rowKey}
+                  layout={prefersReducedMotion ? false : 'position'}
+                  initial={prefersReducedMotion ? false : { opacity: 0, y: 8 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={
+                    prefersReducedMotion
+                      ? { duration: 0 }
+                      : { duration: 0.2, delay: rowStaggerDelay(idx), ease: EASE_STANDARD }
+                  }
+                  className={`gap-card ${newlySyncedPickIds?.has(id) ? 'pick-row-pop-in' : ''}`}
+                >
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="flex min-w-0 items-center gap-2.5">
+                      {isTotals ? (
+                        <MatchupLogos sport={signal.sport} awayTeam={signal.away_team} homeTeam={signal.home_team} size={28} />
+                      ) : (
+                        <TeamLogo sport={signal.sport} team={signal.recommended_team} size={32} />
+                      )}
+                      <h4 className="font-display-condensed min-w-0 text-title leading-none sm:text-display font-extrabold text-[var(--text-primary)]">
+                        {headline.accent}
+                        {is1H && ' 1H'}
+                      </h4>
+                    </div>
+                    <p
+                      className={`font-display-condensed shrink-0 text-title leading-none sm:text-display font-extrabold whitespace-nowrap ${
+                        inFavor ? 'text-[var(--accent-ink)]' : 'text-rose-300'
+                      }`}
                     >
-                      <span>Partido</span>
-                      <ArrowDownUp className="sort-indicator h-3 w-3 shrink-0" aria-hidden="true" />
-                    </button>
-                  </th>
+                      <span className="visually-hidden">Ventaja </span>
+                      {formatCompactEdgeValue(signal.stat_edge, unit)}
+                    </p>
+                  </div>
 
-                  <th scope="col" className="hidden px-2.5 py-2.5 sm:table-cell xl:px-3">
-                    Lado
-                  </th>
+                  <div className="gapline" data-against={!inFavor || undefined}>
+                    <div className="gapline-key">{inFavor ? marks : [...marks].reverse()}</div>
+                    <div className="gapline-track" aria-hidden="true">
+                      <i style={{ width: `${span}%` }} />
+                      <u data-mark={inFavor ? 'market' : 'model'} style={{ left: 0 }} />
+                      <u data-mark={inFavor ? 'model' : 'market'} style={{ left: `${span}%` }} />
+                    </div>
+                  </div>
 
-                  <th
-                    scope="col"
-                    aria-sort={
-                      sortKey === 'model'
-                        ? sortDir === 'asc'
-                          ? 'ascending'
-                          : 'descending'
-                        : undefined
-                    }
-                    className="w-[17%] text-right sm:w-auto"
-                  >
-                    <button
-                      type="button"
-                      aria-description="Ordenable"
-                      onClick={() => handleSort('model', 'Modelo')}
-                      className="flex min-h-[44px] w-full items-center justify-end gap-1 px-1.5 py-2 text-right transition-colors hover:text-[#F8FAFC] sm:px-2.5 xl:px-3"
-                    >
-                      <span className="sm:hidden">Mod.</span>
-                      <span className="hidden sm:inline">Modelo</span>
-                      <ArrowDownUp className="sort-indicator h-3 w-3 shrink-0" aria-hidden="true" />
-                    </button>
-                  </th>
+                  <p className="text-small text-[var(--text-secondary)]">
+                    <strong className="text-[var(--text-primary)]">{kind}.</strong> {buildReason(signal)}
+                  </p>
 
-                  <th
-                    scope="col"
-                    aria-sort={
-                      sortKey === 'market'
-                        ? sortDir === 'asc'
-                          ? 'ascending'
-                          : 'descending'
-                        : undefined
-                    }
-                    className="w-[17%] text-right sm:w-auto"
-                  >
-                    <button
-                      type="button"
-                      aria-description="Ordenable"
-                      onClick={() => handleSort('market', 'Mercado')}
-                      className="flex min-h-[44px] w-full items-center justify-end gap-1 px-1.5 py-2 text-right transition-colors hover:text-[#F8FAFC] sm:px-2.5 xl:px-3"
-                    >
-                      <span className="sm:hidden">Mkt.</span>
-                      <span className="hidden sm:inline">Mercado</span>
-                      <ArrowDownUp className="sort-indicator h-3 w-3 shrink-0" aria-hidden="true" />
-                    </button>
-                  </th>
+                  <div className="mt-auto flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
+                    <p className="text-small text-[var(--text-muted)]">
+                      {teamName(signal.away_team)} @ {teamName(signal.home_team)},{' '}
+                      <span className={start.isLive ? 'text-amber-300' : undefined}>{start.text}</span>
+                      <br />
+                      {displayBookName(signal.bookmaker) === 'promedio' ? 'Momio promedio' : displayBookName(signal.bookmaker)}{' '}
+                      {formatOdds(signal.side_odds)}, valor {formatEv(signal.ev_pct)}
+                    </p>
+                    <div className="flex gap-2 max-sm:w-full">
+                      <button
+                        type="button"
+                        aria-haspopup="dialog"
+                        aria-expanded={isOpen}
+                        aria-label={`Detalle de ${signal.recommended_side}`}
+                        onClick={() => handleRowSelect(rowKey)}
+                        className="flat-btn"
+                      >
+                        Detalle
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleFollowClick(signal)}
+                        aria-pressed={isTracked}
+                        aria-label={`${isTracked ? 'Dejar de seguir' : 'Seguir'} ${signal.recommended_side}`}
+                        className={`flat-btn max-sm:flex-1 ${isTracked || !inFavor ? '' : 'flat-btn--primary'} ${
+                          poppingFollowId === id ? 'btn-overshoot-pop' : ''
+                        }`}
+                      >
+                        <MorphIcon stateKey={isTracked ? 'on' : 'off'} intensity={peekMotionIntensity('follow')}>
+                          {isTracked ? (
+                            <BookmarkCheck className="h-4 w-4 shrink-0" aria-hidden="true" />
+                          ) : (
+                            <Bookmark className="h-4 w-4 shrink-0" aria-hidden="true" />
+                          )}
+                        </MorphIcon>
+                        <span>{followButtonLabel(signal, isTracked)}</span>
+                      </button>
+                    </div>
+                  </div>
+                </motion.li>
+              );
+            })}
+          </ul>
+        )}
+      </section>
 
-                  <th
-                    scope="col"
-                    aria-sort={
-                      sortKey === 'edge'
-                        ? sortDir === 'asc'
-                          ? 'ascending'
-                          : 'descending'
-                        : undefined
-                    }
-                    className="w-[24%] text-right sm:w-auto"
-                  >
-                    <button
-                      type="button"
-                      aria-description="Ordenable"
-                      onClick={() => handleSort('edge', 'Ventaja')}
-                      className="flex min-h-[44px] w-full items-center justify-end gap-1 px-2 py-2 text-right transition-colors hover:text-[#F8FAFC] sm:px-3"
-                    >
-                      <span>Ventaja</span>
-                      <ArrowDownUp className="sort-indicator h-3 w-3 shrink-0" aria-hidden="true" />
-                    </button>
+      {LEAGUES.map((sport) => {
+        const rows = rest.filter((s) => s.sport === sport);
+        if (rows.length === 0) return null;
+        const unit = getEdgeUnit(rows[0]);
+        const range = edgeRange(sport, unit);
+        // El cero solo se corre a la derecha si alguna fila de esta tabla está en contra.
+        const rowsNeg = Math.max(0, ...rows.map((s) => -s.stat_edge));
+        const zero = (rowsNeg / (rowsNeg + range.pos)) * 100;
+        const captionId = `${headingId}-${sport}`;
+        return (
+          <section key={sport} aria-labelledby={captionId} className="stage-dimmable">
+            <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+              <h3 id={captionId} className="flat-title">
+                {sport}
+              </h3>
+              <p className="text-small text-[var(--text-muted)]">
+                {rows.length} {rows.length === 1 ? 'partido' : 'partidos'} sin jugada, {UNIT_TEXT[unit]}
+              </p>
+            </div>
+            <table aria-labelledby={captionId} className="flat-table flat-table--games">
+              <thead>
+                <tr>
+                  {sortHeader('matchup', 'Partido', false)}
+                  {sortHeader('time', 'Hora', true)}
+                  <th scope="col">Lado</th>
+                  {sortHeader('model', 'Modelo', true)}
+                  {sortHeader('market', 'Mercado', true)}
+                  {sortHeader('edge', 'Ventaja', false)}
+                  <th scope="col">
+                    <span className="visually-hidden">Ventaja en cifras</span>
                   </th>
-
-                  <th
-                    scope="col"
-                    aria-sort={
-                      sortKey === 'ev'
-                        ? sortDir === 'asc'
-                          ? 'ascending'
-                          : 'descending'
-                        : undefined
-                    }
-                    className="hidden whitespace-nowrap text-right md:table-cell"
-                  >
-                    <button
-                      type="button"
-                      aria-description="Ordenable"
-                      onClick={() => handleSort('ev', 'Valor est.')}
-                      className="flex min-h-[44px] w-full items-center justify-end gap-1 whitespace-nowrap px-2.5 py-2 text-right transition-colors hover:text-[#F8FAFC] xl:px-3"
-                    >
-                      <span>Valor est.</span>
-                      <ArrowDownUp className="sort-indicator h-3 w-3 shrink-0" aria-hidden="true" />
-                    </button>
-                  </th>
-
-                  <th scope="col" className="hidden px-2.5 py-2.5 text-right xl:table-cell xl:px-3.5">
-                    <span className="visually-hidden">Acción</span>
-                  </th>
+                  {sortHeader('ev', 'Valor est.', true, 'games-ev')}
                 </tr>
               </thead>
-
               <tbody>
-                {sortedSignals.map((signal, idx) => {
+                {rows.map((signal) => {
                   const rowKey = `${signal.market}:${signal.game_id}`;
-                  const isOpen = activeSignal !== null && openRowKey === rowKey;
-                  const sched = formatGameSchedule(signal.commence_time, nowMs);
-                  const unit = getEdgeUnit(signal);
-                  const axis = getSignalAxisValues(signal);
-                  const edgeParts = formatEdgeDisplayParts(
-                    signal.stat_edge,
-                    unit,
-                    axis.currentIsNoVig
-                  );
-                  const heatTier = getEdgeHeatTier(signal);
-                  const heatClass = getEdgeHeatClass(heatTier, signal.verdict === 'SKIP');
-                  const formatted = formatModelAndMarketCell(signal);
-                  const formattedCompact = formatModelAndMarketCell(signal, true);
-                  const bridge = computeProbabilityBridgeMetrics({
-                    modelProbPct: signal.cover_prob_pct,
-                    impliedProbPct: signal.implied_prob_pct,
-                    pushProbPct: signal.push_prob_pct,
-                    sideOdds: signal.side_odds,
-                  });
-                  const awayAbbr =
-                    getTeamBranding(signal.sport, signal.away_team)?.abbr ??
-                    getShortTeamMascot(signal.away_team).slice(0, 3);
-                  const homeAbbr =
-                    getTeamBranding(signal.sport, signal.home_team)?.abbr ??
-                    getShortTeamMascot(signal.home_team).slice(0, 3);
                   const id = pickStorageId(signal);
-                  const isTracked = trackedIds.has(id);
-                  const isSkip = signal.verdict === 'SKIP';
-                  const isPick = signal.verdict === 'PICK';
-                  const isMarketOnly = isMarketOnlyPick(signal);
-                  const skipReason = isSkip ? getSkipReason(signal) : null;
-                  const isFirstHalf =
-                    signal.market === 'spreads_1h' || signal.market === 'totals_1h';
-                  const isNewlySynced = newlySyncedPickIds?.has(id) ?? false;
-
+                  const isOpen = activeSignal !== null && openRowKey === rowKey;
+                  const values = formatModelAndMarket(signal);
+                  const start = startLabel(signal);
+                  const reason = informativeSkipReason(signal);
                   return (
-                    <Fragment key={rowKey}>
-                      <motion.tr
-                        layout={prefersReducedMotion ? false : 'position'}
-                        initial={prefersReducedMotion ? false : { opacity: 0, y: 8 }}
-                        animate={{ opacity: 1, y: 0 }}
-                        transition={
-                          prefersReducedMotion
-                            ? { duration: 0 }
-                            : {
-                                duration: 0.2,
-                                delay: rowStaggerDelay(idx),
-                                ease: EASE_STANDARD,
-                                layout: { duration: 0.22, ease: EASE_STANDARD },
-                              }
-                        }
-                        onClick={() => handleRowSelect(rowKey)}
-                        aria-selected={isOpen}
-                        className={`stage-dimmable proj-data-row cursor-pointer transition-colors ${
-                          isOpen ? 'bg-white/[0.04]' : ''
-                        } ${
-                          isOpen
-                            ? 'lg:bg-[#C8F135]/[0.07] lg:shadow-[inset_3px_0_0_0_#C8F135]'
-                            : ''
-                        } ${isNewlySynced ? 'pick-row-pop-in' : ''}`}
-                      >
-                        <th scope="row" className="px-2.5 py-2.5 sm:px-3">
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              handleRowSelect(rowKey);
-                            }}
-                            aria-haspopup="dialog"
-                            aria-expanded={isOpen}
-                            className="flex min-h-[44px] w-full items-center justify-between gap-1.5 text-left"
-                          >
-                            <div className="proj-row-shift sm:max-w-[265px] lg:max-w-[315px]">
-                              <span className="hidden shrink-0 sm:inline-flex">
-                                <MatchupLogos
-                                  sport={signal.sport}
-                                  awayTeam={signal.away_team}
-                                  homeTeam={signal.home_team}
-                                  size={20}
-                                />
-                              </span>
-                              <div className="min-w-0">
-                                <p className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-small font-semibold text-[#F8FAFC]">
-                                  <span className="whitespace-nowrap sm:hidden">
-                                    {awayAbbr} @ {homeAbbr}
-                                  </span>
-                                  <span className="hidden sm:inline xl:hidden">
-                                    {getShortTeamMascot(signal.away_team)} @ {getShortTeamMascot(signal.home_team)}
-                                  </span>
-                                  <span className="hidden xl:inline">
-                                    {signal.away_team} @ {signal.home_team}
-                                  </span>
-                                  {!isSkip && (
-                                    <span
-                                      className={`mono-nums shrink-0 rounded px-1 py-0.5 text-caption font-bold ${
-                                        isPick
-                                          ? 'bg-[#C8F135]/16 text-[#C8F135] border border-[#C8F135]/40'
-                                          : 'border border-teal-400/35 bg-teal-500/12 text-teal-300'
-                                      }`}
-                                    >
-                                      {isPick ? (isMarketOnly ? 'SOLO MERCADO' : 'PICK') : 'SOLO MODELO'}
-                                    </span>
-                                  )}
-                                </p>
-                                <p className="mono-nums text-caption font-medium break-words text-[#CBD5E1] sm:hidden">
-                                  {formattedCompact.sideCompact}
-                                  {skipReason && (
-                                    <span className="ml-1.5 inline-block whitespace-nowrap text-[#8B9BB8]">· {skipReason}</span>
-                                  )}
-                                </p>
-                                <p
-                                  className={`mono-nums text-caption font-normal ${
-                                    sched.isLive ? 'text-amber-300' : 'text-[#8B9BB8]'
-                                  }`}
-                                >
-                                  {signal.sport}
-                                  {isFirstHalf ? ' · 1H' : ''} ·{' '}
-                                  {sched.isLive
-                                    ? `${sched.dayTag} · en curso`
-                                    : sched.relativeDay === 'today'
-                                      ? sched.timeLabel
-                                      : `${sched.dayTag} ${sched.timeLabel}`}
-                                </p>
-                              </div>
-                            </div>
-                            <ChevronRight
-                              className="h-3.5 w-3.5 shrink-0 text-[#8B9BB8] lg:hidden"
-                              aria-hidden="true"
-                            />
-                          </button>
-                        </th>
-
-                        {/* Recommended side + explicit SKIP micro-tag (desktop/tablet) */}
-                        <td className="hidden whitespace-nowrap px-2 py-2.5 text-small font-semibold text-[#CBD5E1] sm:table-cell xl:px-2.5">
-                          <span className={`block ${isOpen ? 'lg:text-[#C8F135]' : ''}`}>
-                            {formatted.sideCompact}
-                          </span>
-                          {skipReason ? (
-                            <span
-                              title={`SKIP: ${skipReason}`}
-                              className="mono-nums mt-0.5 inline-block rounded-full border border-white/[0.12] bg-white/[0.04] px-1.5 py-0.5 text-caption font-medium text-[#8B9BB8]"
-                            >
-                              {skipReason}
-                            </span>
-                          ) : isTracked ? (
-                            <span className="mono-nums mt-0.5 inline-block rounded-full border border-[#C8F135]/45 bg-[#C8F135]/12 px-1.5 py-0.5 text-caption font-bold text-[#C8F135]">
-                              ✓ Siguiendo
-                            </span>
-                          ) : null}
-                        </td>
-
-                        {/* Model column (strictly neutral) */}
-                        <td className="num whitespace-nowrap px-1.5 py-2.5 text-right text-small font-bold text-[#F8FAFC] sm:px-2 xl:px-2.5">
-                          {formatted.modelText}
-                        </td>
-
-                        {/* Market column (strictly neutral) */}
-                        <td className="num whitespace-nowrap px-1.5 py-2.5 text-right text-small text-[#CBD5E1] sm:px-2 xl:px-2.5">
-                          <span className="block sm:hidden">{formattedCompact.marketText}</span>
-                          <span className="hidden sm:block">{formatted.marketText}</span>
-                          {formatted.marketSub && (
-                            <span className="hidden text-caption font-normal text-[#8B9BB8] sm:block">
-                              {formatted.marketSub}
-                            </span>
-                          )}
-                        </td>
-
-                        {/* Edge column (ONLY cell with discrete heat tint + condensed giant readout) */}
-                        <td
-                          className={`mono-nums whitespace-nowrap px-2 py-2 text-right sm:px-2.5 sm:py-2.5 ${heatClass}`}
+                    <motion.tr
+                      key={rowKey}
+                      layout={prefersReducedMotion ? false : 'position'}
+                      transition={{ layout: { duration: 0.22, ease: EASE_STANDARD } }}
+                      onClick={() => handleRowSelect(rowKey)}
+                      data-open={isOpen || undefined}
+                      className={newlySyncedPickIds?.has(id) ? 'pick-row-pop-in' : undefined}
+                    >
+                      <th scope="row" data-cell="main">
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleRowSelect(rowKey);
+                          }}
+                          aria-haspopup="dialog"
+                          aria-expanded={isOpen}
+                          className="flex min-h-[44px] w-full min-w-0 items-center gap-2.5 text-left text-small font-semibold"
                         >
-                          <span className="inline-flex items-baseline justify-end gap-0.5 sm:gap-1">
-                            {heatTier === 'strong' && signal.verdict !== 'SKIP' && (
-                              <span aria-hidden="true" className="self-center text-caption leading-none">
-                                ▲
-                              </span>
-                            )}
-                            <span className="edge-giant-num">{edgeParts.number}</span>
-                            <span className="edge-giant-unit inline-block w-[3ch] text-left">
-                              {edgeParts.unit}
-                            </span>
-                            {edgeParts.reference && (
-                              <span className="visually-hidden sm:hidden"> {edgeParts.reference}</span>
-                            )}
+                          <MatchupLogos sport={signal.sport} awayTeam={signal.away_team} homeTeam={signal.home_team} size={24} />
+                          <span className="min-w-0">
+                            {teamName(signal.away_team)} @ {teamName(signal.home_team)}
                           </span>
-                          <span className="mt-0.5 hidden text-caption font-medium opacity-85 sm:block lg:max-xl:whitespace-normal">
-                            {edgeParts.reference && `${edgeParts.reference} · `}
-                            <span className="whitespace-nowrap">
-                              {formatProbabilityBridgeGapBadge(bridge.gapPp, signal.push_prob_pct)}
-                            </span>
-                          </span>
-                        </td>
-
-                        {/* EV est. column (visible on md+ full-width table) */}
-                        <td className="num hidden whitespace-nowrap px-2.5 py-2.5 text-right text-small font-semibold text-[#CBD5E1] md:table-cell xl:px-3">
-                          {signal.ev_pct >= 0
-                            ? `+${signal.ev_pct.toFixed(1)}%`
-                            : `−${Math.abs(signal.ev_pct).toFixed(1)}%`}
-                        </td>
-
-                        {/* Quick action column (full-width desktop xl+: Seguir for PICK/VALOR, Detalle → for SKIP) */}
-                        <td className="hidden whitespace-nowrap px-2.5 py-2.5 text-right xl:table-cell xl:px-3.5">
-                          {!isSkip ? (
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                handleFollowClick(signal);
-                              }}
-                              aria-pressed={isTracked}
-                              aria-label={
-                                isTracked
-                                  ? `Dejar de seguir ${signal.recommended_side}`
-                                  : `Seguir ${signal.recommended_side}`
-                              }
-                              data-always-visible="true"
-                              className={`btn-overshoot inline-flex min-h-[44px] items-center justify-center gap-1 rounded-full px-3 text-caption font-bold transition-colors ${
-                                poppingFollowId === id ? 'btn-overshoot-pop' : ''
-                              } ${
-                                isTracked
-                                  ? 'border border-[#C8F135]/60 bg-[#C8F135]/15 text-[#C8F135]'
-                                  : 'cta-close-shadow bg-[#C8F135] text-[#080C18] hover:opacity-90'
-                              }`}
-                            >
-                              <MorphIcon stateKey={isTracked ? 'on' : 'off'} intensity={peekMotionIntensity('follow')}>
-                                {isTracked ? (
-                                  <BookmarkCheck className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                                ) : (
-                                  <Bookmark className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                                )}
-                              </MorphIcon>
-                              <span>{followButtonLabel(signal, isTracked)}</span>
-                            </button>
-                          ) : (
-                            <span className="mono-nums inline-flex items-center gap-1 text-caption font-semibold text-[#8B9BB8]">
-                              Ver detalle →
-                            </span>
-                          )}
-                        </td>
-                      </motion.tr>
-
-                    </Fragment>
+                        </button>
+                      </th>
+                      <td data-cell="time" className={`num text-right ${start.isLive ? 'text-amber-300' : 'text-[var(--text-muted)]'}`}>
+                        {start.text}
+                      </td>
+                      <td data-cell="side">
+                        {sideLabel(signal)}
+                        {trackedIds.has(id) && <span className="font-semibold text-[var(--accent-ink)]"> Siguiendo</span>}
+                        {reason && <span className="block text-caption text-[var(--text-muted)]">{reason}</span>}
+                      </td>
+                      <td data-cell="model" className="num text-right">
+                        <span className="games-key">Modelo </span>
+                        {values.model}
+                      </td>
+                      <td data-cell="market" className="num text-right">
+                        <span className="games-key">Mercado </span>
+                        {values.market}
+                      </td>
+                      <td data-cell="axis">
+                        <EdgeAxis
+                          value={signal.stat_edge}
+                          scale={signal.stat_edge >= 0 ? range.pos : rowsNeg}
+                          zero={zero}
+                          tone="neutral"
+                        />
+                      </td>
+                      <td data-cell="value" className="num text-right font-bold">
+                        {formatCompactEdgeValue(signal.stat_edge, unit).replace(/ pts$/, '')}
+                      </td>
+                      <td data-cell="ev" className="games-ev num text-right text-[var(--text-secondary)]">
+                        {formatEv(signal.ev_pct)}
+                      </td>
+                    </motion.tr>
                   );
                 })}
               </tbody>
             </table>
-          </div>
+          </section>
+        );
+      })}
 
-          <p className="stage-dimmable mono-nums text-caption text-[#8B9BB8]">
-            <span className="lg:hidden">
-              Toca cualquier partido para ver el monto sugerido, las señales, compartir y Calc. MX.
-            </span>
-            <span className="hidden lg:inline">
-              Haz clic en cualquier fila para abrir el Detalle de la tabla con Puente de Probabilidad, bajas y Calc. MX.
-            </span>
-          </p>
-      </div>
+      {rest.length > 0 && (
+        <p className="stage-dimmable text-small text-[var(--text-muted)]">
+          Toca un partido para ver sus señales, las bajas y el monto sugerido.
+        </p>
+      )}
 
       {/* Detalle: la misma hoja que el Top 5 (inferior en móvil, lateral en >= 1024 px). */}
       <DetailSheet

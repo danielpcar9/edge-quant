@@ -1,15 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { motion, useReducedMotion } from 'framer-motion';
-import {
-  Check,
-  Copy,
-  Plus,
-  RotateCcw,
-  SlidersHorizontal,
-  Sparkles,
-  Trash2,
-  Trophy,
-} from 'lucide-react';
+import { Check, Copy } from 'lucide-react';
 import type { QuinielaGame, QuinielaQuestionValidation, QuinielaResponse } from '../types';
 import {
   buildDefaultBallot,
@@ -24,9 +15,11 @@ import {
   solveQuinielaQuestion,
   type QuinielaBallotItem,
   type QuinielaCutoffs,
+  type QuinielaOptionResult,
   type QuinielaQuestionType,
 } from '../utils/quinielaSolver';
 import { EASE_STANDARD, rowStaggerDelay } from '../utils/motion';
+import { getTeamBranding } from '../utils/teamLogos';
 import { formatGameSchedule } from '../utils/timeFormat';
 import { peekMotionIntensity, primeSuccessPulse } from '../utils/motionFrequency';
 import { UNDO_DURATION_MS, UNDO_LABEL, type Notify } from '../utils/notify';
@@ -45,6 +38,8 @@ interface QuinielaSectionProps {
       | ((prevItems: QuinielaBallotItem[]) => QuinielaBallotItem[])
   ) => void;
   onOpenHowItWorks?: () => void;
+  /** Sin sesión: ofrece guardar la boleta en la nube. */
+  onSignup?: () => void;
   /** Toast compartido: cambiar/quitar respuesta, quitar pregunta o restaurar semana se deshacen. */
   onNotify?: Notify;
 }
@@ -94,6 +89,9 @@ interface QuinielaCardProps {
   index: number;
   game: QuinielaGame;
   games: QuinielaGame[];
+  options: QuinielaOptionResult[];
+  /** Probabilidad más alta de toda la boleta: así las barras se comparan entre preguntas. */
+  maxProb: number;
   nowMs: number;
   canDelete: boolean;
   onChangeGame: (gameId: string) => void;
@@ -103,11 +101,31 @@ interface QuinielaCardProps {
   onRemove: () => void;
 }
 
+const nickname = (team: string) => team.split(' ').slice(-1)[0];
+const abbr = (team: string) => getTeamBranding('NFL', team)?.abbr ?? nickname(team);
+
+/** «Chiefs POR 10+» → «Chiefs 10+». Las claves y las etiquetas del modelo no cambian. */
+function readableLabel(raw: string, away: string, home: string): string {
+  const label = raw.replaceAll(nickname(away).toUpperCase(), away).replaceAll(nickname(home).toUpperCase(), home);
+  if (label === 'OTROS') return 'Otros';
+  if (label === 'EMPATE') return 'Empate';
+  return label
+    .replace(' POR ', ' ')
+    .replace(/([^\d\s])-([^\d\s])/, '$1 / $2')
+    .replace(/(\d)-(\d)/, '$1–$2');
+}
+
+/** El margen se lee como distribución: visita por mucho … por poco | local por poco … por mucho. */
+const MARGIN_ORDER = ['a3', 'a2', 'a1', 'tie', 'h1', 'h2', 'h3'];
+const BAR_MAX_PX = 84;
+
 function QuinielaCard({
   item,
   index,
   game,
   games,
+  options,
+  maxProb,
   nowMs,
   canDelete,
   onChangeGame,
@@ -118,7 +136,7 @@ function QuinielaCard({
 }: QuinielaCardProps) {
   const prefersReducedMotion = useReducedMotion();
   const idBase = useId();
-  const gameSelectId = `${idBase}-game`;
+  const [editing, setEditing] = useState(false);
   // Pulso de éxito al votar: la MISMA opción crece y vuelve; el voto se guarda al instante.
   const [pulsingKey, setPulsingKey] = useState<string | null>(null);
   const pulseTimerRef = useRef<number | null>(null);
@@ -140,21 +158,39 @@ function QuinielaCard({
     }
     onSelectOption(optionKey);
   };
-  const typeSelectId = `${idBase}-type`;
 
   const template =
     QUINIELA_TEMPLATES.find((t) => t.type === item.questionType) ?? QUINIELA_TEMPLATES[0];
-  const options = useMemo(
-    () => solveQuinielaQuestion(game, item.questionType, item.cutoffs),
-    [game, item.questionType, item.cutoffs]
-  );
-  const bestOption = options.find((o) => o.isBest) ?? options[0] ?? null;
-  const selectedOption = options.find((o) => o.key === item.selectedOptionKey) ?? null;
+  const ranked = [...options].sort((a, b) => b.prob - a.prob);
+  const best = options.find((o) => o.isBest) ?? ranked[0] ?? null;
+  const second = ranked.find((o) => o.key !== best?.key) ?? null;
+  const selected = options.find((o) => o.key === item.selectedOptionKey) ?? null;
+  const ordered =
+    item.questionType === 'winning_margin'
+      ? [...options].sort((a, b) => MARGIN_ORDER.indexOf(a.key) - MARGIN_ORDER.indexOf(b.key))
+      : options;
   const lineMoveNotice = getQuinielaLineMoveNotice(game.params);
   const sched = formatGameSchedule(game.commence_time, nowMs);
 
-  const awayShort = game.away_team.split(' ').slice(-1)[0];
-  const homeShort = game.home_team.split(' ').slice(-1)[0];
+  const awayShort = nickname(game.away_team);
+  const homeShort = nickname(game.home_team);
+  const fullLabel = (label: string) => readableLabel(label, game.away_team, game.home_team);
+  const shortLabel = (label: string) =>
+    fullLabel(label).replaceAll(game.away_team, abbr(game.away_team)).replaceAll(game.home_team, abbr(game.home_team));
+  const nickLabel = (label: string) =>
+    fullLabel(label).replaceAll(game.away_team, awayShort).replaceAll(game.home_team, homeShort);
+
+  const note = !best
+    ? ''
+    : !selected
+      ? `Sin responder. La más probable: ${nickLabel(best.label)}`
+      : selected.key !== best.key
+        ? `El modelo prefiere ${nickLabel(best.label)}`
+        : second && best.prob - second.prob < 2
+          ? `Casi empatada con ${nickLabel(second.label)}`
+          : second
+            ? `${nickLabel(second.label)} le sigue, con ${second.prob.toFixed(1)}%`
+            : '';
 
   const marginCuts = item.cutoffs?.marginCuts ?? DEFAULT_MARGIN_CUTS;
   const includeTie = Boolean(item.cutoffs?.includeTie);
@@ -163,15 +199,9 @@ function QuinielaCard({
   const tdBounds = item.cutoffs?.tdBounds ?? DEFAULT_TD_BOUNDS;
   const fgBounds = item.cutoffs?.fgBounds ?? DEFAULT_FG_BOUNDS;
 
-  const gridColsClass =
-    options.length === 2
-      ? 'grid-cols-2'
-      : options.length === 6 || options.length === 7
-        ? 'grid-cols-2 sm:grid-cols-3'
-        : 'grid-cols-2 sm:grid-cols-5 xl:grid-cols-3 min-[90rem]:grid-cols-5';
-
   return (
     <motion.article
+      aria-labelledby={`${idBase}-ask`}
       initial={prefersReducedMotion ? false : { opacity: 0, y: 8 }}
       animate={{ opacity: 1, y: 0 }}
       transition={
@@ -179,226 +209,124 @@ function QuinielaCard({
           ? { duration: 0 }
           : { duration: 0.2, delay: rowStaggerDelay(index), ease: EASE_STANDARD }
       }
-      className="mi-reveal elevated-card flex flex-col justify-between rounded-2xl p-4 sm:p-5"
+      className="border-b border-[var(--line-1)] py-4"
     >
-      <div>
-        {/* Card top bar: slot number + logos + matchup + kickoff + remove */}
-        <div className="flex items-start justify-between gap-2">
+      <div className="grid gap-x-8 gap-y-3 lg:grid-cols-[minmax(0,340px)_minmax(0,1fr)] lg:items-end">
+        <div className="flex min-w-0 flex-col gap-1.5 self-stretch">
+          <h3 id={`${idBase}-ask`} className="text-body leading-snug font-bold text-balance text-[var(--text-primary)]">
+            {template.questionEs}
+          </h3>
           <div className="flex min-w-0 items-center gap-2.5">
-            <span className="mono-nums inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-[#C8F135]/40 bg-[#C8F135]/12 text-small font-bold text-[#C8F135]">
-              #{index + 1}
-            </span>
-            <MatchupLogos
-              sport="NFL"
-              awayTeam={game.away_team}
-              homeTeam={game.home_team}
-              size={28}
-            />
+            <MatchupLogos sport="NFL" awayTeam={game.away_team} homeTeam={game.home_team} size={28} />
             <div className="min-w-0">
-              <p className="truncate text-body font-bold text-[#F3F4F6]">
-                {game.away_team} @ {game.home_team}
+              <p className="text-small text-[var(--text-secondary)]" title={`${game.away_team} @ ${game.home_team}`}>
+                {awayShort} @ {homeShort}
               </p>
-              <time
-                dateTime={game.commence_time}
-                className="mono-nums block text-small text-[#9CA3AF]"
-              >
-                {sched.fullLabel}
+              <time dateTime={game.commence_time} className="block text-caption text-[var(--text-muted)]">
+                {sched.dateLabel.replace(' · ', ', ')}
               </time>
             </div>
           </div>
-
-          {canDelete && (
+          {lineMoveNotice && (
+            <p className="text-small font-semibold text-amber-200">{lineMoveNotice}</p>
+          )}
+          <div className="mt-auto flex items-center justify-between gap-3">
+            <p className="text-small text-[var(--text-secondary)]">{note}</p>
             <button
               type="button"
-              onClick={onRemove}
-              aria-label={`Quitar pregunta #${index + 1}`}
-              className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-full border border-white/[0.10] bg-white/[0.03] text-[#9CA3AF] transition-colors hover:border-rose-400/45 hover:text-rose-300"
+              aria-expanded={editing}
+              aria-controls={`${idBase}-edit`}
+              aria-label={`${editing ? 'Cerrar' : 'Cambiar'} la pregunta ${index + 1}: ${template.shortTitle}`}
+              onClick={() => setEditing((prev) => !prev)}
+              className="inline-flex min-h-[44px] shrink-0 items-center rounded-lg pl-2 text-small font-semibold text-[var(--accent-ink)] hover:underline"
             >
-              <Trash2 className="h-4 w-4" aria-hidden="true" />
+              {editing ? 'Cerrar' : 'Cambiar'}
             </button>
-          )}
-        </div>
-
-        {/* Selectors: Matchup + Question Type (visible stacked labels per forms guide) */}
-        <div className="mt-3 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-          <div>
-            <label htmlFor={gameSelectId} className="block text-small font-medium text-[#9CA3AF]">
-              Partido NFL
-            </label>
-            <select
-              id={gameSelectId}
-              name={`game-${index}`}
-              value={game.game_id}
-              onChange={(e) => onChangeGame(e.target.value)}
-              className="mt-1 min-h-[44px] w-full rounded-xl border border-white/[0.14] bg-[#090A0D]/85 px-3 py-2 text-body text-[#F3F4F6] sm:text-small"
-            >
-              {games.map((g) => (
-                <option key={g.game_id} value={g.game_id}>
-                  {g.away_team.split(' ').slice(-1)[0]} @ {g.home_team.split(' ').slice(-1)[0]} (
-                  {formatSpreadSigned(g.params.eff_home_spread)} · O/U {g.params.eff_total.toFixed(1)})
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div>
-            <label htmlFor={typeSelectId} className="block text-small font-medium text-[#9CA3AF]">
-              Pregunta de la semana
-            </label>
-            <select
-              id={typeSelectId}
-              name={`type-${index}`}
-              value={item.questionType}
-              onChange={(e) => onChangeType(e.target.value as QuinielaQuestionType)}
-              className="mt-1 min-h-[44px] w-full rounded-xl border border-white/[0.14] bg-[#090A0D]/85 px-3 py-2 text-body text-[#F3F4F6] sm:text-small"
-            >
-              {QUINIELA_TEMPLATES.map((tpl) => (
-                <option key={tpl.type} value={tpl.type}>
-                  {tpl.shortTitle}
-                </option>
-              ))}
-            </select>
           </div>
         </div>
 
-        {/* Question title + model anchor metrics */}
-        <div className="mt-3.5 border-t border-white/[0.08] pt-3">
-          <div className="flex flex-wrap items-start justify-between gap-2">
-            <h3 className="text-body leading-snug font-bold text-[#F3F4F6]">
-              {template.questionEs}
-            </h3>
-            <div className="flex flex-wrap items-center gap-1.5">
-              {selectedOption && (
-                <span className="mono-nums inline-flex shrink-0 items-center gap-1 rounded-full border border-[#C8F135]/55 bg-[#C8F135]/15 px-2.5 py-0.5 text-small font-bold text-[#C8F135]">
-                  <Check className="h-3 w-3" aria-hidden="true" />
-                  <span>Tu respuesta: {selectedOption.label}</span>
-                </span>
-              )}
-              {bestOption && (
-                <span className="mono-nums inline-flex shrink-0 items-center gap-1 rounded-full bg-teal-500/18 px-2.5 py-0.5 text-small font-bold text-teal-300 ring-1 ring-teal-400/45">
-                  <Sparkles className="h-3 w-3" aria-hidden="true" />
-                  {bestOption.label} ({bestOption.prob.toFixed(1)}%)
-                </span>
-              )}
-            </div>
-          </div>
-
-          <p className="mono-nums mt-1 text-small text-[#9CA3AF]">
-            {game.params.market_home_spread !== undefined
-              ? `Mkt ${formatSpreadSigned(game.params.market_home_spread)} · `
-              : ''}
-            Proy. {awayShort} {game.params.projected_away_pts.toFixed(0)}–
-            {game.params.projected_home_pts.toFixed(0)} {homeShort} · Total{' '}
-            {game.params.eff_total.toFixed(1)} · 1H {game.params.eff_total_1h.toFixed(1)} ·{' '}
-            {item.questionType === 'total_fgs' && game.params.expected_total_fgs !== undefined
-              ? `${game.params.expected_total_fgs.toFixed(1)} FGs est.`
-              : `${game.params.expected_total_tds.toFixed(1)} TDs est.`}
-          </p>
-          {lineMoveNotice && (
-            <p className="mono-nums mt-1.5 inline-flex max-w-full items-start gap-1.5 rounded-lg border border-amber-300/40 bg-amber-400/12 px-2.5 py-1 text-caption font-semibold text-amber-200">
-              <span className="mt-1 h-1.5 w-1.5 shrink-0 rounded-full bg-amber-300" aria-hidden="true" />
-              <span>{lineMoveNotice}</span>
-            </p>
-          )}
-        </div>
-
-        {/* Interactive Noviquiniela answer buttons with probability bars */}
         <div
           role="group"
-          aria-label={`Opciones para ${template.questionEs}`}
-          className={`mt-3 grid gap-2 ${gridColsClass}`}
+          aria-labelledby={`${idBase}-ask`}
+          className="grid items-end gap-1"
+          style={{ gridTemplateColumns: `repeat(${ordered.length}, minmax(0, 1fr))` }}
         >
-          {options.map((opt) => {
-            const barWidth = Math.max(4, Math.min(100, opt.prob));
-            const isFullWidthTie = options.length === 7 && opt.key === 'tie';
+          {ordered.map((opt) => {
             const isSelected = item.selectedOptionKey === opt.key;
             return (
               <button
                 key={opt.key}
                 type="button"
                 aria-pressed={isSelected}
+                aria-label={`${fullLabel(opt.label)}, ${opt.prob.toFixed(1)}%${opt.isBest ? ', la más probable' : ''}`}
+                data-best={(opt.isBest && !isSelected) || undefined}
                 onClick={() => handleVote(opt.key)}
-                className={`relative flex min-h-[44px] cursor-pointer ${pulsingKey === opt.key ? 'mi-pulse' : ''} flex-col items-center justify-between overflow-hidden rounded-xl border px-2.5 py-2.5 text-center transition-colors ${
-                  isFullWidthTie ? 'col-span-2 sm:col-span-3' : ''
-                } ${
-                  isSelected
-                    ? 'quiniela-option-selected border-[#C8F135] bg-[#C8F135]/15 text-[#F3F4F6] ring-1 ring-[#C8F135]/40'
-                    : opt.isBest
-                      ? 'border-teal-400/75 bg-teal-500/16 text-[#F3F4F6] ring-1 ring-teal-400/35 hover:border-[#C8F135]/50'
-                      : opt.isRunnerUp
-                        ? 'border-white/[0.18] bg-white/[0.05] text-[#E5E7EB] hover:border-white/30'
-                        : 'border-white/[0.08] bg-[#090A0D]/55 text-[#D1D5DB] hover:border-white/25'
-                }`}
+                className={`q-opt ${pulsingKey === opt.key ? 'mi-pulse' : ''}`}
               >
-                <span className="text-small leading-tight font-bold tracking-tight">
-                  {opt.label}
-                </span>
-                <span
-                  className={`num mt-1.5 text-body font-bold ${
-                    isSelected
-                      ? 'text-[#C8F135]'
-                      : opt.isBest
-                        ? 'text-teal-300'
-                        : opt.isRunnerUp
-                          ? 'text-[#F3F4F6]'
-                          : 'text-[#9CA3AF]'
-                  }`}
-                >
-                  {opt.prob.toFixed(1)}%
-                </span>
-                {isSelected ? (
-                  <span className="mono-nums mt-0.5 inline-flex items-center justify-center gap-0.5 text-caption font-bold text-[#C8F135] uppercase">
+                <span className="q-opt-value num">
+                  {isSelected && (
                     <MorphIcon stateKey="sel" intensity={peekMotionIntensity('vote')}>
                       <Check className="h-3 w-3 shrink-0" aria-hidden="true" />
                     </MorphIcon>
-                    <span>{opt.isBest ? 'Elegida · ★' : 'Elegida'}</span>
-                  </span>
-                ) : opt.isBest ? (
-                  <span className="mono-nums mt-0.5 text-caption font-semibold text-teal-300 uppercase">
-                    ★ Mejor
-                  </span>
-                ) : null}
-                {/* Visual probability bar at bottom */}
-                <span
-                  aria-hidden="true"
-                  className="pointer-events-none absolute inset-x-0 bottom-0 h-1 bg-white/[0.06]"
-                >
-                  <span
-                    className={`block h-full ${
-                      isSelected
-                        ? 'bg-[#C8F135]'
-                        : opt.isBest
-                          ? 'bg-teal-400'
-                          : opt.isRunnerUp
-                            ? 'bg-[#C8F135]/65'
-                            : 'bg-white/25'
-                    }`}
-                    style={{ width: `${barWidth}%` }}
-                  />
+                  )}
+                  {opt.prob.toFixed(1)}%
+                </span>
+                <i aria-hidden="true" style={{ height: Math.max(3, (opt.prob / maxProb) * BAR_MAX_PX) }} />
+                <span className="q-opt-label">
+                  <span className="sm:hidden">{shortLabel(opt.label)}</span>
+                  <span className="hidden sm:inline">{nickLabel(opt.label)}</span>
                 </span>
               </button>
             );
           })}
         </div>
-        <p className="mt-2 text-caption text-[#9CA3AF]">
-          {selectedOption
-            ? 'Toca otra opción para cambiar tu respuesta o vuelve a tocarla para desmarcar.'
-            : 'Toca una opción para marcar y sincronizar tu respuesta en esta pregunta.'}
-        </p>
       </div>
 
-      {/* Footer note + optional native <details> range editor */}
-      <div className="mt-3 space-y-2">
-        <p className="text-small leading-snug text-[#9CA3AF]">{template.helperEs}</p>
+      {editing && (
+        <div id={`${idBase}-edit`} className="mt-3 space-y-4 rounded-2xl bg-[var(--bg-surface)] p-4">
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div>
+              <label htmlFor={`${idBase}-game`} className="block text-small text-[var(--text-secondary)]">
+                Partido
+              </label>
+              <select
+                id={`${idBase}-game`}
+                name={`game-${index}`}
+                value={game.game_id}
+                onChange={(e) => onChangeGame(e.target.value)}
+                className="flat-field"
+              >
+                {games.map((g) => (
+                  <option key={g.game_id} value={g.game_id}>
+                    {nickname(g.away_team)} @ {nickname(g.home_team)} ({formatSpreadSigned(g.params.eff_home_spread)}, O/U{' '}
+                    {g.params.eff_total.toFixed(1)})
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label htmlFor={`${idBase}-type`} className="block text-small text-[var(--text-secondary)]">
+                Pregunta
+              </label>
+              <select
+                id={`${idBase}-type`}
+                name={`type-${index}`}
+                value={item.questionType}
+                onChange={(e) => onChangeType(e.target.value as QuinielaQuestionType)}
+                className="flat-field"
+              >
+                {QUINIELA_TEMPLATES.map((tpl) => (
+                  <option key={tpl.type} value={tpl.type}>
+                    {tpl.shortTitle}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
 
-        {template.supportsCustomRanges && (
-          <details className="clv-guide-details rounded-xl border border-white/[0.09] bg-[#090A0D]/55 px-3 py-1">
-            <summary className="min-h-[44px] text-small font-semibold text-[#D1D5DB] select-none hover:text-[#C8F135]">
-              <SlidersHorizontal className="h-3.5 w-3.5 text-[#9CA3AF]" aria-hidden="true" />
-              <span>Editar rangos de esta semana</span>
-            </summary>
-
-            <div className="space-y-3 border-t border-white/[0.08] pt-3 pb-2.5 text-small">
+          {template.supportsCustomRanges && (
+            <fieldset className="space-y-3 text-small">
+              <legend className="mb-2 text-small font-semibold text-[var(--text-primary)]">Rangos de esta semana</legend>
               {item.questionType === 'winning_margin' && (
                 <>
                   <div className="flex flex-wrap gap-1.5">
@@ -409,11 +337,8 @@ function QuinielaCard({
                         onClick={() =>
                           onChangeCutoffs({ ...item.cutoffs, marginCuts: preset.cuts })
                         }
-                        className={`mono-nums min-h-[44px] rounded-lg border px-2.5 text-small font-semibold transition-colors ${
-                          marginCuts[0] === preset.cuts[0] && marginCuts[1] === preset.cuts[1]
-                            ? 'border-[#C8F135] bg-[#C8F135]/15 text-[#C8F135]'
-                            : 'border-white/[0.12] bg-white/[0.03] text-[#D1D5DB] hover:border-white/25'
-                        }`}
+                        aria-pressed={marginCuts[0] === preset.cuts[0] && marginCuts[1] === preset.cuts[1]}
+                        className="flat-btn mono-nums"
                       >
                         {preset.label}
                       </button>
@@ -424,18 +349,14 @@ function QuinielaCard({
                       onClick={() =>
                         onChangeCutoffs({ ...item.cutoffs, includeTie: !includeTie })
                       }
-                      className={`mono-nums min-h-[44px] rounded-lg border px-2.5 text-small font-semibold transition-colors ${
-                        includeTie
-                          ? 'border-teal-400/75 bg-teal-500/16 text-teal-300'
-                          : 'border-white/[0.12] bg-white/[0.03] text-[#D1D5DB] hover:border-white/25'
-                      }`}
+                      className="flat-btn mono-nums"
                     >
-                      {includeTie ? '✓ Con Empate' : '+ Empate'}
+                      {includeTie ? 'Quitar empate' : 'Agregar empate'}
                     </button>
                   </div>
                   <div className="grid grid-cols-2 gap-2.5">
                     <div>
-                      <label htmlFor={`${idBase}-m1`} className="block text-small text-[#9CA3AF]">
+                      <label htmlFor={`${idBase}-m1`} className="block text-small text-[var(--text-secondary)]">
                         Corte banda 1 (1–X)
                       </label>
                       <input
@@ -449,11 +370,11 @@ function QuinielaCard({
                           const c2 = Math.max(v + 1, marginCuts[1]);
                           onChangeCutoffs({ ...item.cutoffs, marginCuts: [v, c2] });
                         }}
-                        className="mono-nums mt-1 min-h-[44px] w-full rounded-lg border border-white/[0.14] bg-[#12141A] px-2.5 text-body text-[#F3F4F6] sm:text-small"
+                        className="flat-field mono-nums"
                       />
                     </div>
                     <div>
-                      <label htmlFor={`${idBase}-m2`} className="block text-small text-[#9CA3AF]">
+                      <label htmlFor={`${idBase}-m2`} className="block text-small text-[var(--text-secondary)]">
                         Corte banda 2 (hasta X)
                       </label>
                       <input
@@ -469,7 +390,7 @@ function QuinielaCard({
                           );
                           onChangeCutoffs({ ...item.cutoffs, marginCuts: [marginCuts[0], v] });
                         }}
-                        className="mono-nums mt-1 min-h-[44px] w-full rounded-lg border border-white/[0.14] bg-[#12141A] px-2.5 text-body text-[#F3F4F6] sm:text-small"
+                        className="flat-field mono-nums"
                       />
                     </div>
                   </div>
@@ -486,11 +407,8 @@ function QuinielaCard({
                         onClick={() =>
                           onChangeCutoffs({ ...item.cutoffs, fgBounds: preset.bounds })
                         }
-                        className={`mono-nums min-h-[44px] rounded-lg border px-2.5 text-small font-semibold transition-colors ${
-                          fgBounds[0] === preset.bounds[0] && fgBounds[1] === preset.bounds[1]
-                            ? 'border-[#C8F135] bg-[#C8F135]/15 text-[#C8F135]'
-                            : 'border-white/[0.12] bg-white/[0.03] text-[#D1D5DB] hover:border-white/25'
-                        }`}
+                        aria-pressed={fgBounds[0] === preset.bounds[0] && fgBounds[1] === preset.bounds[1]}
+                        className="flat-btn mono-nums"
                       >
                         {preset.label}
                       </button>
@@ -498,7 +416,7 @@ function QuinielaCard({
                   </div>
                   <div className="grid grid-cols-2 gap-2.5">
                     <div>
-                      <label htmlFor={`${idBase}-fg1`} className="block text-small text-[#9CA3AF]">
+                      <label htmlFor={`${idBase}-fg1`} className="block text-small text-[var(--text-secondary)]">
                         Banda baja (0–X)
                       </label>
                       <input
@@ -512,11 +430,11 @@ function QuinielaCard({
                           const hi = Math.max(lo + 2, fgBounds[1]);
                           onChangeCutoffs({ ...item.cutoffs, fgBounds: [lo, hi] });
                         }}
-                        className="mono-nums mt-1 min-h-[44px] w-full rounded-lg border border-white/[0.14] bg-[#12141A] px-2.5 text-body text-[#F3F4F6] sm:text-small"
+                        className="flat-field mono-nums"
                       />
                     </div>
                     <div>
-                      <label htmlFor={`${idBase}-fg2`} className="block text-small text-[#9CA3AF]">
+                      <label htmlFor={`${idBase}-fg2`} className="block text-small text-[var(--text-secondary)]">
                         Banda alta (X+)
                       </label>
                       <input
@@ -532,7 +450,7 @@ function QuinielaCard({
                           );
                           onChangeCutoffs({ ...item.cutoffs, fgBounds: [fgBounds[0], hi] });
                         }}
-                        className="mono-nums mt-1 min-h-[44px] w-full rounded-lg border border-white/[0.14] bg-[#12141A] px-2.5 text-body text-[#F3F4F6] sm:text-small"
+                        className="flat-field mono-nums"
                       />
                     </div>
                   </div>
@@ -549,11 +467,8 @@ function QuinielaCard({
                         onClick={() =>
                           onChangeCutoffs({ ...item.cutoffs, tdBounds: preset.bounds })
                         }
-                        className={`mono-nums min-h-[44px] rounded-lg border px-2.5 text-small font-semibold transition-colors ${
-                          tdBounds[0] === preset.bounds[0] && tdBounds[1] === preset.bounds[1]
-                            ? 'border-[#C8F135] bg-[#C8F135]/15 text-[#C8F135]'
-                            : 'border-white/[0.12] bg-white/[0.03] text-[#D1D5DB] hover:border-white/25'
-                        }`}
+                        aria-pressed={tdBounds[0] === preset.bounds[0] && tdBounds[1] === preset.bounds[1]}
+                        className="flat-btn mono-nums"
                       >
                         {preset.label}
                       </button>
@@ -561,7 +476,7 @@ function QuinielaCard({
                   </div>
                   <div className="grid grid-cols-2 gap-2.5">
                     <div>
-                      <label htmlFor={`${idBase}-td1`} className="block text-small text-[#9CA3AF]">
+                      <label htmlFor={`${idBase}-td1`} className="block text-small text-[var(--text-secondary)]">
                         Banda baja (0–X)
                       </label>
                       <input
@@ -575,11 +490,11 @@ function QuinielaCard({
                           const hi = Math.max(lo + 2, tdBounds[1]);
                           onChangeCutoffs({ ...item.cutoffs, tdBounds: [lo, hi] });
                         }}
-                        className="mono-nums mt-1 min-h-[44px] w-full rounded-lg border border-white/[0.14] bg-[#12141A] px-2.5 text-body text-[#F3F4F6] sm:text-small"
+                        className="flat-field mono-nums"
                       />
                     </div>
                     <div>
-                      <label htmlFor={`${idBase}-td2`} className="block text-small text-[#9CA3AF]">
+                      <label htmlFor={`${idBase}-td2`} className="block text-small text-[var(--text-secondary)]">
                         Banda alta (X+)
                       </label>
                       <input
@@ -595,7 +510,7 @@ function QuinielaCard({
                           );
                           onChangeCutoffs({ ...item.cutoffs, tdBounds: [tdBounds[0], hi] });
                         }}
-                        className="mono-nums mt-1 min-h-[44px] w-full rounded-lg border border-white/[0.14] bg-[#12141A] px-2.5 text-body text-[#F3F4F6] sm:text-small"
+                        className="flat-field mono-nums"
                       />
                     </div>
                   </div>
@@ -622,11 +537,8 @@ function QuinielaCard({
                           key={preset.label}
                           type="button"
                           onClick={() => applyCuts(preset.cuts)}
-                          className={`mono-nums min-h-[44px] rounded-lg border px-2.5 text-small font-semibold transition-colors ${
-                            current.every((v, i) => v === preset.cuts[i])
-                              ? 'border-[#C8F135] bg-[#C8F135]/15 text-[#C8F135]'
-                              : 'border-white/[0.12] bg-white/[0.03] text-[#D1D5DB] hover:border-white/25'
-                          }`}
+                          aria-pressed={current.every((v, i) => v === preset.cuts[i])}
+                        className="flat-btn mono-nums"
                         >
                           {preset.label}
                         </button>
@@ -637,7 +549,7 @@ function QuinielaCard({
                         <div key={ci}>
                           <label
                             htmlFor={`${idBase}-tp-${ci}`}
-                            className="block text-small text-[#9CA3AF]"
+                            className="block text-small text-[var(--text-secondary)]"
                           >
                             Tope #{ci + 1}
                           </label>
@@ -657,7 +569,7 @@ function QuinielaCard({
                               }
                               applyCuts(next);
                             }}
-                            className="mono-nums mt-1 min-h-[44px] w-full rounded-lg border border-white/[0.14] bg-[#12141A] px-2.5 text-body text-[#F3F4F6] sm:text-small"
+                            className="flat-field mono-nums"
                           />
                         </div>
                       ))}
@@ -665,10 +577,31 @@ function QuinielaCard({
                   </>
                 );
               })()}
-            </div>
-          </details>
-        )}
-      </div>
+            </fieldset>
+          )}
+
+          <div className="space-y-1 text-small text-[var(--text-secondary)]">
+            <p>
+              Proyección: {awayShort} {game.params.projected_away_pts.toFixed(0)}, {homeShort}{' '}
+              {game.params.projected_home_pts.toFixed(0)}. Total {game.params.eff_total.toFixed(1)}, primera mitad{' '}
+              {game.params.eff_total_1h.toFixed(1)},{' '}
+              {item.questionType === 'total_fgs' && game.params.expected_total_fgs !== undefined
+                ? `${game.params.expected_total_fgs.toFixed(1)} goles de campo`
+                : `${game.params.expected_total_tds.toFixed(1)} touchdowns`}
+              .
+              {game.params.market_home_spread !== undefined &&
+                ` Spread del mercado: ${homeShort} ${formatSpreadSigned(game.params.market_home_spread)}.`}
+            </p>
+            <p className="text-[var(--text-muted)]">{template.helperEs}</p>
+          </div>
+
+          {canDelete && (
+            <button type="button" onClick={onRemove} aria-label={`Quitar pregunta ${index + 1}`} className="flat-btn text-rose-300">
+              Quitar pregunta
+            </button>
+          )}
+        </div>
+      )}
     </motion.article>
   );
 }
@@ -713,9 +646,9 @@ export function QuinielaSection({
   savedBallot,
   onChangeBallot,
   onOpenHowItWorks,
+  onSignup,
   onNotify,
 }: QuinielaSectionProps) {
-  const prefersReducedMotion = useReducedMotion();
   const games = useMemo(
     () => filterUpcomingQuinielaGames(data?.games ?? [], nowMs),
     [data, nowMs]
@@ -818,209 +751,61 @@ export function QuinielaSection({
     }
   };
 
+  const maxProb = Math.max(1, ...resolvedRows.flatMap((row) => row.options.map((o) => o.prob)));
+  const firstKickoff = games.length > 0
+    ? formatGameSchedule(
+        games.reduce((a, b) => (new Date(b.commence_time) < new Date(a.commence_time) ? b : a)).commence_time,
+        nowMs
+      )
+    : null;
+
   return (
-    <section aria-labelledby="quiniela-heading" className="mt-4 space-y-4 sm:mt-6">
-      {/* Header + Toolbar */}
-      <div className="elevated-card rounded-2xl p-4 sm:rounded-3xl sm:p-6">
-        <div className="flex flex-wrap items-end justify-between gap-4">
-          <div className="max-w-2xl">
-            <p className="mono-nums text-small font-semibold tracking-[0.14em] text-[#9CA3AF] uppercase">
-              Noviquiniela · Modelo NFL
+    <section aria-labelledby="quiniela-heading" className="flat-screen mt-4 sm:mt-6">
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <h2 id="quiniela-heading" className="font-display-condensed text-display font-extrabold text-[var(--text-primary)]">
+            Quiniela NFL
+          </h2>
+          {resolvedRows.length > 0 && (
+            <p className="mt-1 text-small text-[var(--text-secondary)]">
+              {answeredCount} de {resolvedRows.length} {resolvedRows.length === 1 ? 'respondida' : 'respondidas'}.
+              {firstKickoff &&
+                ` Primer partido: ${firstKickoff.dayTag.toLowerCase()}, ${firstKickoff.timeLabel}.`}
             </p>
-            <h2
-              id="quiniela-heading"
-              className="font-display-condensed mt-1 flex items-center gap-2 text-display font-extrabold text-[#F8FAFC]"
-            >
-              <Trophy className="h-6 w-6 shrink-0 text-[#C8F135]" aria-hidden="true" />
-              <span>Quiniela NFL · Boleta semanal</span>
-            </h2>
-            <p className="mt-1.5 text-small leading-relaxed text-[#D1D5DB] sm:text-body">
-              Probabilidades ancladas a los momios actuales del mercado y ajustadas con frecuencias reales de la NFL
-              (márgenes clave, totales de 1ª mitad y ritmo de anotación). Puedes cambiar partidos, preguntas o rangos en segundos.
-            </p>
-            {modelMeta && modelMeta.trained_games > 0 && (
-              <div className="mono-nums mt-2.5 flex flex-wrap items-center gap-1.5 text-caption">
-                <span className="rounded-full border border-white/[0.12] bg-white/[0.04] px-2.5 py-0.5 text-[#D1D5DB]">
-                  Base histórica: {modelMeta.trained_games.toLocaleString('es-MX')} juegos NFL ({modelMeta.seasons})
-                </span>
-              </div>
-            )}
-          </div>
+          )}
+        </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={handleAddQuestion}
-              disabled={games.length === 0}
-              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full bg-[#C8F135] px-4 py-2 text-small font-bold text-[#090A0D] transition-opacity hover:opacity-90 disabled:opacity-50"
-            >
-              <Plus className="h-4 w-4" aria-hidden="true" />
-              <span>Agregar pregunta</span>
+        {games.length > 0 && (
+          <div className="flex flex-wrap items-center gap-2 max-sm:w-full">
+            <button type="button" onClick={handleResetWeek} className="flat-btn max-sm:flex-1">
+              Restaurar semana
             </button>
-
+            <button type="button" onClick={handleAddQuestion} className="flat-btn max-sm:flex-1">
+              Agregar pregunta
+            </button>
             <button
               type="button"
               onClick={handleCopySummary}
               disabled={resolvedRows.length === 0}
-              className={`${copied ? 'mi-pulse-rare' : ''} inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-teal-400/45 bg-teal-500/14 px-3.5 py-2 text-small font-semibold text-teal-200 transition-colors hover:border-teal-400/75 disabled:opacity-50`}
+              className={`${copied ? 'mi-pulse-rare' : ''} flat-btn flat-btn--primary max-sm:w-full`}
             >
               <MorphIcon stateKey={copied ? 'copied' : 'idle'}>
-                {copied ? (
-                  <Check className="h-3.5 w-3.5 text-teal-300" aria-hidden="true" />
-                ) : (
-                  <Copy className="h-3.5 w-3.5" aria-hidden="true" />
-                )}
+                {copied ? <Check className="h-4 w-4" aria-hidden="true" /> : <Copy className="h-4 w-4" aria-hidden="true" />}
               </MorphIcon>
-              <span>Copiar resumen</span>
+              <span>{copied ? 'Respuestas copiadas' : 'Copiar mis respuestas'}</span>
               <span role="status" className="visually-hidden">
-                {copied ? 'Resumen copiado' : ''}
+                {copied ? 'Respuestas copiadas' : ''}
               </span>
             </button>
-
-            <button
-              type="button"
-              onClick={handleResetWeek}
-              disabled={games.length === 0}
-              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-white/[0.14] bg-white/[0.04] px-3.5 py-2 text-small font-medium text-[#D1D5DB] transition-colors hover:border-white/30 hover:text-[#F3F4F6] disabled:opacity-50"
-            >
-              <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Restaurar semana</span>
-            </button>
           </div>
-        </div>
-
-        {/* Compact Quick-Entry Summary Strip */}
-        {resolvedRows.length > 0 && (
-          <div className="mt-4 border-t border-white/[0.08] pt-3.5">
-            <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-              <p className="text-small font-semibold text-[#D1D5DB]">
-                {answeredCount > 0
-                  ? `Resumen de tu boleta (${answeredCount}/${resolvedRows.length} respondidas)`
-                  : `Resumen rápido de mejores opciones (${resolvedRows.length})`}
-              </p>
-              {answeredCount > 0 && (
-                <span className="mono-nums inline-flex items-center gap-1 rounded-full border border-[#C8F135]/45 bg-[#C8F135]/12 px-2.5 py-0.5 text-caption font-semibold text-[#C8F135]">
-                  <Check className="h-3 w-3" aria-hidden="true" />
-                  <span>{answeredCount} {answeredCount === 1 ? 'respuesta guardada' : 'respuestas guardadas'}</span>
-                </span>
-              )}
-            </div>
-            <ol className="grid grid-cols-1 gap-2 sm:grid-cols-2 min-[90rem]:grid-cols-3">
-              {resolvedRows.map((row, idx) => {
-                const away = row.game.away_team.split(' ').slice(-1)[0];
-                const home = row.game.home_team.split(' ').slice(-1)[0];
-                const chosen = row.selectedOption;
-                return (
-                  <motion.li
-                    key={`sum-${row.item.id}`}
-                    initial={prefersReducedMotion ? false : { opacity: 0, y: 6 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    transition={
-                      prefersReducedMotion
-                        ? { duration: 0 }
-                        : { duration: 0.18, delay: rowStaggerDelay(idx), ease: EASE_STANDARD }
-                    }
-                    className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-2 text-small lg:max-xl:flex-wrap ${
-                      chosen
-                        ? 'border-[#C8F135]/40 bg-[#C8F135]/10'
-                        : 'border-white/[0.08] bg-[#090A0D]/60'
-                    }`}
-                  >
-                    <div className="min-w-0 lg:max-xl:flex-[1_0_9.5rem]">
-                      <span className="mono-nums font-bold text-[#C8F135]">#{idx + 1}</span>{' '}
-                      <span className="font-medium text-[#D1D5DB]">
-                        {away} @ {home}
-                      </span>
-                      <span className="block truncate text-caption text-[#9CA3AF]">
-                        {row.template.shortTitle}
-                      </span>
-                    </div>
-                    {chosen ? (
-                      <span className="mono-nums inline-flex shrink-0 items-center gap-1 rounded-lg border border-[#C8F135]/55 bg-[#C8F135]/15 px-2 py-1 font-bold text-[#C8F135]">
-                        <Check className="h-3 w-3 shrink-0" aria-hidden="true" />
-                        <span>
-                          {chosen.label} · {chosen.prob.toFixed(0)}%
-                        </span>
-                      </span>
-                    ) : (
-                      <span className="mono-nums shrink-0 rounded-lg border border-teal-400/40 bg-teal-500/14 px-2 py-1 font-bold text-teal-300">
-                        {row.best?.label ?? '—'} · {row.best?.prob.toFixed(0) ?? '0'}%
-                      </span>
-                    )}
-                  </motion.li>
-                );
-              })}
-            </ol>
-          </div>
-        )}
-
-        {/* Collapsible Out-of-Sample Walk-Forward Calibration Audit */}
-        {validationRows.length > 0 && (
-          <details className="clv-guide-details mt-4 rounded-xl border border-white/[0.08] bg-[#090A0D]/55 px-3.5 py-1">
-            <summary className="min-h-[44px] text-small font-semibold text-[#D1D5DB] select-none hover:text-[#C8F135]">
-              Qué tan bien acierta cada pregunta en temporadas que el modelo no había visto ({modelMeta?.oos_seasons ?? '2021–2025'} ·{' '}
-              {modelMeta?.oos_games?.toLocaleString('es-MX') ?? '1,424'} partidos NFL)
-            </summary>
-            <div className="mt-2 overflow-x-auto border-t border-white/[0.08] pt-3 pb-2.5">
-              <table className="w-full min-w-[540px] border-collapse text-left text-small">
-                <thead>
-                  <tr className="border-b border-white/[0.08] text-[#9CA3AF]">
-                    <th scope="col" className="py-1.5 pr-3 font-semibold">Pregunta</th>
-                    <th scope="col" className="px-2 py-1.5 font-semibold">Qué usa el modelo</th>
-                    <th scope="col" className="px-2 py-1.5 text-right font-semibold">Error (menor es mejor)</th>
-                    <th scope="col" className="px-2 py-1.5 text-right font-semibold">Error de probabilidad</th>
-                    <th scope="col" className="px-2 py-1.5 text-right font-semibold">Acierto</th>
-                    <th scope="col" className="py-1.5 pl-2 text-right font-semibold">Frente a solo momios</th>
-                  </tr>
-                </thead>
-                <tbody className="mono-nums divide-y divide-white/[0.06]">
-                  {validationRows.map((row) => {
-                    const verdict = marketVerdict(row);
-                    return (
-                    <tr key={row.question_key} className="text-[#D1D5DB]">
-                      <td className="py-2 pr-3 font-semibold text-[#F3F4F6]">
-                        {row.label_es}
-                      </td>
-                      <td className="px-2 py-2 text-[#9CA3AF]">
-                        {(() => {
-                          const fs = row.production_feature_set ?? row.winner_features;
-                          return (fs === 'market_novig' && MARKET_NOVIG_BY_Q[row.question_key]) || FEATURE_SET_LABELS[fs] || fs;
-                        })()}
-                      </td>
-                      <td className="px-2 py-2 text-right whitespace-nowrap">
-                        <strong className="text-teal-300">{(row.logloss_production ?? row.logloss_v2).toFixed(3)}</strong>
-                      </td>
-                      <td className="px-2 py-2 text-right whitespace-nowrap">
-                        <strong className="text-[#F3F4F6]">{(row.brier_production ?? row.brier_v2).toFixed(3)}</strong>
-                      </td>
-                      <td className="px-2 py-2 text-right whitespace-nowrap">
-                        <strong className="text-teal-300">{(row.hit_rate_production_pct ?? row.hit_rate_v2_pct).toFixed(1)}%</strong>
-                      </td>
-                      <td className="py-2 pl-2 text-right whitespace-nowrap">
-                        {verdict ? (
-                          <strong className={verdict.className}>{verdict.label}</strong>
-                        ) : (
-                          <span className="text-[#9CA3AF]">—</span>
-                        )}
-                      </td>
-                    </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-              <p className="mt-2 text-caption leading-relaxed text-[#9CA3AF]">
-                Métricas del modelo de producción evaluado fuera de muestra en cada temporada solo con temporadas anteriores. En las dos columnas de error, menos es mejor. «Frente a solo momios» compara contra usar únicamente momios del mercado: «Mejor» solo con 95 % de confianza; «Igual» significa que la diferencia podría ser azar. «Quién anota primero» excluye partidos cuya primera anotación fue safety.
-              </p>
-            </div>
-          </details>
         )}
       </div>
 
       {/* Ballot Cards Grid */}
       {loading && games.length === 0 ? (
-        <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
+        <div className="space-y-3">
           {[1, 2, 3, 4].map((n) => (
-            <div key={n} className="elevated-card h-64 animate-pulse rounded-2xl p-5" />
+            <div key={n} className="h-32 animate-pulse rounded-2xl bg-[var(--bg-surface)]" />
           ))}
         </div>
       ) : games.length === 0 ? (
@@ -1040,7 +825,7 @@ export function QuinielaSection({
           }
         />
       ) : (
-        <div className="mi-reveal-stagger grid grid-cols-1 gap-4 xl:grid-cols-2">
+        <div className="border-t border-[var(--line-1)]">
           {resolvedRows.map((row, idx) => (
             <QuinielaCard
               key={row.item.id}
@@ -1048,6 +833,8 @@ export function QuinielaSection({
               index={idx}
               game={row.game}
               games={games}
+              options={row.options}
+              maxProb={maxProb}
               nowMs={nowMs}
               canDelete={resolvedRows.length > 1}
               onChangeGame={(gameId) => {
@@ -1126,12 +913,100 @@ export function QuinielaSection({
                 );
               }}
               onRemove={() => {
-                offerUndo(`Pregunta #${idx + 1} quitada`, ballot);
+                offerUndo(`Pregunta ${idx + 1} quitada`, ballot);
                 updateBallot((prev) => prev.filter((it) => it.id !== row.item.id));
               }}
             />
           ))}
         </div>
+      )}
+
+      {resolvedRows.length > 0 && (
+        <div className="max-w-[78ch] space-y-1 text-small text-[var(--text-muted)]">
+          <p>
+            La altura de cada barra es la probabilidad del modelo. Toca una para responder y vuelve a tocarla para borrar tu
+            respuesta. Al copiar, las preguntas sin responder llevan la opción más probable.
+          </p>
+          <p>
+            Las probabilidades parten de los momios del mercado y se ajustan con lo que de verdad pasa en la NFL
+            {modelMeta && modelMeta.trained_games > 0
+              ? `: ${modelMeta.trained_games.toLocaleString('es-MX')} partidos, ${modelMeta.seasons}`
+              : ''}
+            .
+          </p>
+          {onSignup && (
+            <p>
+              Tus respuestas se guardan solo en este dispositivo.{' '}
+              <button
+                type="button"
+                onClick={onSignup}
+                className="inline-flex min-h-[44px] items-center font-semibold text-[var(--accent-ink)] hover:underline"
+              >
+                Inicia sesión para guardarlas en la nube
+              </button>
+            </p>
+          )}
+        </div>
+      )}
+
+      {validationRows.length > 0 && (
+        <details className="clv-guide-details">
+          <summary className="min-h-[44px] text-small font-semibold text-[var(--text-primary)] select-none hover:text-[var(--accent-ink)]">
+            Qué tan bien acierta cada pregunta en temporadas que el modelo no había visto ({modelMeta?.oos_seasons ?? '2021–2025'} ·{' '}
+            {modelMeta?.oos_games?.toLocaleString('es-MX') ?? '1,424'} partidos NFL)
+          </summary>
+          <div className="mt-2 overflow-x-auto border-t border-white/[0.08] pt-3 pb-2.5">
+            <table className="w-full min-w-[540px] border-collapse text-left text-small">
+              <thead>
+                <tr className="border-b border-white/[0.08] text-[#9CA3AF]">
+                  <th scope="col" className="py-1.5 pr-3 font-semibold">Pregunta</th>
+                  <th scope="col" className="px-2 py-1.5 font-semibold">Qué usa el modelo</th>
+                  <th scope="col" className="px-2 py-1.5 text-right font-semibold">Error (menor es mejor)</th>
+                  <th scope="col" className="px-2 py-1.5 text-right font-semibold">Error de probabilidad</th>
+                  <th scope="col" className="px-2 py-1.5 text-right font-semibold">Acierto</th>
+                  <th scope="col" className="py-1.5 pl-2 text-right font-semibold">Frente a solo momios</th>
+                </tr>
+              </thead>
+              <tbody className="mono-nums divide-y divide-white/[0.06]">
+                {validationRows.map((row) => {
+                  const verdict = marketVerdict(row);
+                  return (
+                  <tr key={row.question_key} className="text-[#D1D5DB]">
+                    <td className="py-2 pr-3 font-semibold text-[#F3F4F6]">
+                      {row.label_es}
+                    </td>
+                    <td className="px-2 py-2 text-[#9CA3AF]">
+                      {(() => {
+                        const fs = row.production_feature_set ?? row.winner_features;
+                        return (fs === 'market_novig' && MARKET_NOVIG_BY_Q[row.question_key]) || FEATURE_SET_LABELS[fs] || fs;
+                      })()}
+                    </td>
+                    <td className="px-2 py-2 text-right whitespace-nowrap">
+                      <strong className="text-teal-300">{(row.logloss_production ?? row.logloss_v2).toFixed(3)}</strong>
+                    </td>
+                    <td className="px-2 py-2 text-right whitespace-nowrap">
+                      <strong className="text-[#F3F4F6]">{(row.brier_production ?? row.brier_v2).toFixed(3)}</strong>
+                    </td>
+                    <td className="px-2 py-2 text-right whitespace-nowrap">
+                      <strong className="text-teal-300">{(row.hit_rate_production_pct ?? row.hit_rate_v2_pct).toFixed(1)}%</strong>
+                    </td>
+                    <td className="py-2 pl-2 text-right whitespace-nowrap">
+                      {verdict ? (
+                        <strong className={verdict.className}>{verdict.label}</strong>
+                      ) : (
+                        <span className="text-[#9CA3AF]">—</span>
+                      )}
+                    </td>
+                  </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+            <p className="mt-2 text-caption leading-relaxed text-[#9CA3AF]">
+              Métricas del modelo de producción evaluado fuera de muestra en cada temporada solo con temporadas anteriores. En las dos columnas de error, menos es mejor. «Frente a solo momios» compara contra usar únicamente momios del mercado: «Mejor» solo con 95 % de confianza; «Igual» significa que la diferencia podría ser azar. «Quién anota primero» excluye partidos cuya primera anotación fue safety.
+            </p>
+          </div>
+        </details>
       )}
     </section>
   );

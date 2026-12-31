@@ -2077,7 +2077,6 @@ export default function App() {
                   <ProjectionsTable
                     heading={boardHeading}
                     signals={dayFilteredSignals}
-                    marketFilter={marketFilter}
                     nowMs={nowMs}
                     lastUpdatedAt={lastUpdatedAt}
                     apiBaseUrl={API_BASE}
@@ -2135,12 +2134,6 @@ export default function App() {
           {/* VIEW 3: QUINIELA NFL (NOVIQUINIELA) */}
           {activeView === 'quiniela' && (
             <>
-              {!authUser && (
-                <CloudNotice
-                  detail="Inicia sesión para respaldar y sincronizar tu Quiniela en tiempo real entre computadora y celular sin perder tus respuestas."
-                  onSignup={() => openAuthModal('signup')}
-                />
-              )}
               <QuinielaSection
                 data={quinielaData}
                 nowMs={nowMs}
@@ -2148,6 +2141,7 @@ export default function App() {
                 savedBallot={quinielaBallot.items}
                 onChangeBallot={handleChangeQuinielaBallot}
                 onOpenHowItWorks={() => handleSelectView('como-funciona')}
+                onSignup={authUser ? undefined : () => openAuthModal('signup')}
                 onNotify={pushToast}
               />
             </>

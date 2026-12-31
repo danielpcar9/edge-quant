@@ -4,8 +4,6 @@ import { Bookmark, BookmarkCheck } from 'lucide-react';
 import type { ActiveSignal } from '../types';
 import {
   buildL10Series,
-  buildSignalSummaryContext,
-  buildTopFiveProofLines,
   computeProbabilityBridgeMetrics,
   displayBookName,
   formatCondensedPickHeadline,
@@ -18,7 +16,7 @@ import { EASE_STANDARD } from '../utils/motion';
 import { getTeamBranding } from '../utils/teamLogos';
 import { peekMotionIntensity } from '../utils/motionFrequency';
 import { followButtonLabel } from '../utils/followLabel';
-import { isMarketOnlySignal } from '../utils/viewMode';
+import { buildReason, teamName } from '../utils/pickReason';
 import { formatGameSchedule } from '../utils/timeFormat';
 import {
   formatMxn,
@@ -63,27 +61,6 @@ export interface TopFiveCardProps {
   cardRef?: (el: HTMLElement | null) => void;
   utilityActions?: ReactNode;
   staticRender?: boolean;
-}
-
-/** «Memphis Grizzlies» → «Grizzlies», para que el partido quepa en una línea. */
-function teamName(team: string): string {
-  return getShortTeamMascot(team)
-    .toLowerCase()
-    .replace(/(^|\s)\S/g, (c) => c.toUpperCase());
-}
-
-/**
- * Por qué está la jugada, en una línea bajo el título. Si solo la sostiene el dinero del mercado,
- * lo dice: un Pick con valor negativo sin explicación se lee como un error.
- */
-function buildReason(signal: ActiveSignal): string | null {
-  if (isMarketOnlySignal(signal)) {
-    const { sideMoney, sideBets } = buildSignalSummaryContext(signal);
-    return sideMoney !== null && sideBets !== null
-      ? `${sideMoney.toFixed(0)}% del dinero con ${sideBets.toFixed(0)}% de las apuestas; el modelo no lo confirma.`
-      : 'El dinero fuerte se movió a este lado, pero el modelo no lo confirma.';
-  }
-  return buildTopFiveProofLines(signal).find((p) => p.kind !== 'model')?.text ?? null;
 }
 
 function formatUnitPresetLabel(units: number): string {
