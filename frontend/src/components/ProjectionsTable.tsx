@@ -265,14 +265,9 @@ export function ProjectionsTable({
 
   const startLabel = (signal: ActiveSignal) => {
     const sched = formatGameSchedule(signal.commence_time, nowMs);
-    return {
-      isLive: sched.isLive,
-      text: sched.isLive
-        ? 'En curso'
-        : sched.relativeDay === 'today'
-          ? sched.timeLabel
-          : `${sched.dayTag} ${sched.timeLabel}`,
-    };
+    const day = sched.isLive || sched.relativeDay === 'today' ? null : sched.dayTag;
+    const time = sched.isLive ? 'En curso' : sched.timeLabel;
+    return { isLive: sched.isLive, day, time, text: day ? `${day} ${time}` : time };
   };
 
   const sortHeader = (key: SortKey, label: string, numeric: boolean, className = '') => (
@@ -375,13 +370,13 @@ export function ProjectionsTable({
                       ) : (
                         <TeamLogo sport={signal.sport} team={signal.recommended_team} size={32} />
                       )}
-                      <h4 className="font-display-condensed min-w-0 text-title leading-none sm:text-display font-extrabold text-[var(--text-primary)]">
+                      <h4 className="font-display-condensed min-w-0 text-title leading-none font-extrabold sm:text-display lg:text-title xl:text-display text-[var(--text-primary)]">
                         {headline.accent}
                         {is1H && ' 1H'}
                       </h4>
                     </div>
                     <p
-                      className={`font-display-condensed shrink-0 text-title leading-none sm:text-display font-extrabold whitespace-nowrap ${
+                      className={`font-display-condensed shrink-0 text-title leading-none font-extrabold sm:text-display lg:text-title xl:text-display whitespace-nowrap ${
                         inFavor ? 'text-[var(--accent-ink)]' : 'text-rose-300'
                       }`}
                     >
@@ -518,7 +513,9 @@ export function ProjectionsTable({
                         </button>
                       </th>
                       <td data-cell="time" className={`num text-right ${start.isLive ? 'text-amber-300' : 'text-[var(--text-muted)]'}`}>
-                        {start.text}
+                        {/* El día va en su propia línea: «Mañana 18:00» no cabe en la columna. */}
+                        {start.day && <span className="block font-display text-caption">{start.day}</span>}
+                        {start.time}
                       </td>
                       <td data-cell="side">
                         {sideLabel(signal)}
